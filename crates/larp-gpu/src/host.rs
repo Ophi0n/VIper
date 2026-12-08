@@ -2015,7 +2015,9 @@ fn create() -> windows::core::Result<Host> {
         larp_shader::emit::set_host_rdna2(rdna2);
         let native_half = rdna2 && crate::half_probe::matches(&device, &queue).unwrap_or(false);
         larp_shader::emit::half_convert::set_native(native_half);
-        tracing::info!(native_half, "host shader half-float conversion");
+        let native_min_max = is_amd && crate::half_probe::min_max_matches(&device, &queue).unwrap_or(false);
+        larp_shader::emit::half_convert::set_native_min_max(native_min_max);
+        tracing::info!(native_half, native_min_max, "host shader probes");
 
         if is_amd {
             let driver = adapter
