@@ -399,11 +399,17 @@ impl Module {
         }
     }
 
-    /// The value of an f32 constant; `None` for anything else.
+    /// The value of an f32 constant, or of an `i32` constant's bits read as
+    /// one (how the lowering hands a machine immediate to a float
+    /// operation); `None` for anything else.
     pub fn float_value(&self, v: V) -> Option<f32> {
         match v {
             V::Const(i) => match self.consts[i as usize].1 {
                 Const::Float(bits) => Some(f32::from_bits(bits)),
+                _ => None,
+            },
+            V::Inst(i) => match self.insts[i as usize].op {
+                Op::Cast(Cast::Bitcast, bits) => self.int_value(bits).map(|bits| f32::from_bits(bits as u32)),
                 _ => None,
             },
             _ => None,

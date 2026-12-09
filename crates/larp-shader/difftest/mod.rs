@@ -503,6 +503,42 @@ fn both_legacy_product_guards_match_the_console() {
     matches_console(f);
 }
 
+/// A legacy product by a finite constant other than zero asks only whether
+/// the other factor is zero: one compare of that factor, no minimum of
+/// magnitudes (`lower.rs` `legacy_mul`; the constant reaches it as an
+/// `i32` immediate's bits, `Module::float_value`).
+#[test]
+fn a_legacy_product_by_a_constant_takes_one_compare() {
+    if !alone("emit::difftest::a_legacy_product_by_a_constant_takes_one_compare", &[]) {
+        return;
+    }
+    let product = Fixture { name: "legacy_mul_constant", wave64: false, s0: None, body: |a| {
+        a.vop2(V_MUL_LEGACY_F32, 8, TWO, 1);
+    } };
+    let two_registers = Fixture { name: "legacy_mul_registers", wave64: false, s0: None, body: |a| {
+        a.vop2(V_MUL_LEGACY_F32, 8, v(1), 2);
+    } };
+    let minimum = "dx.op.binary.f32(36";
+    assert!(!translate(&product).0.text().contains(minimum));
+    assert!(translate(&two_registers).0.text().contains(minimum));
+    matches_console(&product);
+}
+
+/// The two forms of the legacy product `LARP_LEGACY_MUL_FORM` calls exact
+/// store what the console stores, for every pair of special values.
+#[test]
+fn the_exact_legacy_product_forms_match_the_console() {
+    for (name, form) in [
+        ("emit::difftest::the_exact_legacy_product_forms_match_the_console", "or"),
+        ("emit::difftest::the_exact_legacy_product_forms_match_the_console", "minabs"),
+    ] {
+        if alone(name, &[("LARP_LEGACY_MUL_FORM", form)]) {
+            matches_console(&fixtures()[0]);
+            return;
+        }
+    }
+}
+
 /// The sets of passes tried: each alone, constants with dead code, and all.
 const PASS_SETS: [u32; 8] = [opt::DEAD, opt::FOLD, opt::REUSE, opt::FACTS, opt::LOADS, opt::FIXED, opt::FOLD | opt::DEAD, opt::MODULE];
 
