@@ -128,7 +128,9 @@ fn compile(
         .filter_map(|e| Some(e.ok()?.path()))
         .collect();
     left.sort();
-    for file in left {
+    let names: Vec<String> = left.iter().map(|f| f.file_name().unwrap_or_default().to_string_lossy().to_lowercase()).collect();
+    let own = of_stage(&names, stage);
+    for (file, _) in left.iter().zip(&own).filter(|(_, own)| **own) {
         text += &std::fs::read_to_string(file).unwrap_or_default();
         text.push('\n');
     }
@@ -147,6 +149,29 @@ fn compile(
         return Err(format!("no listing ({}): {said}", output.status));
     }
     Ok(listing)
+}
+
+/// Which of RGA's output files (lower-case names) are of the blob's own
+/// stage: RGA compiles a pixel blob with a vertex stage of its own making and
+/// names each file by its stage, and that stage's listing and statistics are
+/// not the program's (an RX 6700 XT run: a pixel program reported with its
+/// auxiliary vertex stage's 46 VGPRs for its own 20). Files that name the
+/// stage, where any does; else those that name no other stage.
+fn of_stage(names: &[String], stage: &str) -> Vec<bool> {
+    const STAGES: [(&str, &[&str]); 6] = [
+        ("vertex", &["vert", "_vs"]),
+        ("pixel", &["pixel", "_pix", "_ps"]),
+        ("compute", &["comp", "_cs"]),
+        ("mesh", &["mesh", "_ms"]),
+        ("geometry", &["geom", "_gs"]),
+        ("hull", &["hull", "_hs"]),
+    ];
+    let names_stage = |name: &str, s: &str| STAGES.iter().any(|(st, tokens)| *st == s && tokens.iter().any(|t| name.contains(t)));
+    let named: Vec<bool> = names.iter().map(|n| names_stage(n, stage)).collect();
+    if named.iter().any(|&n| n) {
+        return named;
+    }
+    names.iter().map(|n| !STAGES.iter().any(|(st, _)| *st != stage && names_stage(n, st))).collect()
 }
 
 /// Every `.dxil` of `dir` through RGA, on `jobs` threads; `isa.json` in
@@ -251,6 +276,18 @@ echo "root $root"
             amdxc,
             extra,
         }
+    }
+
+    #[test]
+    fn only_the_blobs_own_stage_is_read() {
+        let names = |n: &[&str]| n.iter().map(|s| s.to_string()).collect::<Vec<_>>();
+        let pixel = names(&["gfx1031_isa_pixel.txt", "gfx1031_isa_vert.txt", "gfx1031_stats_pixel.csv", "gfx1031_stats_vert.csv"]);
+        assert_eq!(of_stage(&pixel, "pixel"), [true, false, true, false]);
+        let unnamed = names(&["isa.txt", "stats.csv", "isa_vert.txt"]);
+        assert_eq!(of_stage(&unnamed, "pixel"), [true, true, false], "no file names the stage: all but another stage's");
+        let compute = names(&["gfx1031_isa_comp.txt", "gfx1031_stats_comp.csv"]);
+        assert_eq!(of_stage(&compute, "compute"), [true, true]);
+        assert_eq!(of_stage(&names(&["isa.txt"]), "compute"), [true]);
     }
 
     #[test]
