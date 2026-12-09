@@ -31,6 +31,8 @@ mod lower;
 mod probes;
 mod rules;
 pub(crate) mod smt;
+mod smt_expr;
+mod smt_tests;
 mod spec;
 mod table;
 mod tests;
