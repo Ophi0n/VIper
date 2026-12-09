@@ -51,7 +51,8 @@ Classes de preuve : **mesuré par d'autres** (issue ou PR amont, non reproduit),
 | Modèle de divergence dans `viper-lab` | fait, dans `dev` | vérifié ici sur programmes synthétiques ; **non calibré** | [06](06-laboratoire.md) |
 | `viper-lab` | fait, dans `dev` | vérifié ici par tests ; jamais exécuté sur des données réelles ni avec RGA | [06](06-laboratoire.md) |
 | `viper-census` | fait, dans `dev` | vérifié ici (29 tests, 381 conteneurs PC) ; jamais lu de conteneur console | [06](06-laboratoire.md) |
-| Sondes matérielles (`wave_layout.hlsl`, `semantic_probe.hlsl`) | écrites, **jamais exécutées** ; pas de programme pour les lancer | — | [12](12-ir-typee.md), [11](11-campagne-de-mesure.md) |
+| Sondes matérielles (`wave_layout.hlsl`, `semantic_probe.hlsl`) et leur programme d'exécution `viper-probe` | faits, dans `dev` (`bd18db8`) ; **jamais exécutés sur une carte** ; contrôle des listings par RGA à la main | `viper-probe` : écrit sans Windows, première exécution en CI sur WARP (rien sur RDNA 2, MODE, NaN) | [06](06-laboratoire.md), [12](12-ir-typee.md), [11](11-campagne-de-mesure.md) |
+| Nouveaux outils du laboratoire (`cardtimes`, `calibrate`, `console --opcodes`, `backend rga --amdxc`) ; conteneurs des deux formes de la preuve de concept (`VIR_EMIT_DUMP`) | faits, dans `dev` (`bd18db8`) | vérifiés ici par tests sur données synthétiques ; lecteurs jamais confrontés à une vraie sortie de RGA ni à un vrai `play.log` | [06](06-laboratoire.md), [11](11-campagne-de-mesure.md) |
 | CI Windows et Linux | faite | vérifié ici (quatre passages verts ; `53f9323` en cours) | [06](06-laboratoire.md) |
 | Scripts de banc PowerShell | écrits, **jamais exécutés** | — | [07](07-protocole-de-mesure.md) |
 | DXIL d'origine | **résultat négatif** pour ce titre, à confirmer par le recensement | mesuré par d'autres (communauté) | [04](04-architectures-alternatives.md) |

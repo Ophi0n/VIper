@@ -21,7 +21,7 @@ Objectif à long terme fixé par le propriétaire : 60 FPS natifs sur RX 6700 XT
 | U9 | Si la résolution des descripteurs peut être différée | l'enregistrement différé | X10 |
 | U10 | Justesse de l'analyse d'uniformité | les formes D, H, I | cinq règles corrigées ; reste la précondition hôte de `LARP_SCALAR_MEMORY` (répertoire de pages stable pendant une liste), non garantie |
 | U11 | Si les outils non exécutés fonctionnent (scripts de banc, `backend rga`, recensement sur fichiers console) | toutes les mesures automatisées | première exécution, campagne [11](11-campagne-de-mesure.md) |
-| U12 | Si une wave hôte de calcul `[WaveSize(64)]` est exactement une wave console sur RDNA 2 | le niveau matériel du backend fidèle aux waves | sonde `wave_layout.hlsl` (programme d'exécution manquant) |
+| U12 | Si une wave hôte de calcul `[WaveSize(64)]` est exactement une wave console sur RDNA 2 | le niveau matériel du backend fidèle aux waves | `viper-probe wave-layout` (campagne, étape 3b) |
 | U13 | Si le modèle de divergence prédit les VGPR du compilateur Windows | son usage comme fonction objectif | calibration contre RGA, campagne étapes 4c et 6 |
 | U14 | Si le titre contient les constructions des constats F1 à F3, W1 et T3 | la priorité de leurs corrections | comptes d'opcodes de la campagne (T3) ; l'analyse d'invariance sur le dump (W1) |
 
@@ -43,8 +43,8 @@ Chacune est bon marché, lève une inconnue, et a une règle de décision écrit
 | X9 | Capture Tracy du thread `title: records lists` | [05](05-chemin-cpu.md) | une heure | part de la couche dans les 2,5–3 µs par draw : si elle domine, S7 ; sinon, les travaux CPU de la couche ont peu d'effet |
 | X10 | Compteur de divergence au `Close` (build de diagnostic) | [05](05-chemin-cpu.md) 5.3.3 | demande du code (petit) | 0 sur une session : la résolution peut être différée, enregistrement différé viable ; sinon, le gain se réduit à l'émission des appels hôte |
 | X11 | Tests GPU ignorés et suite complète sur la carte | campagne, étape 1 | une heure (estimé) | un échec sur RDNA 2 réel passe avant toute mesure de performance |
-| X12 | Listings RGA des sondes sémantiques ; exécution des sondes quand le programme d'exécution existera | campagne, étape 3 | une heure pour les listings (estimé) | N2, T6, T7, L1 tranchés ; `wave_layout.hlsl` : niveau 3 disponible ou non (U12) |
-| X13 | Calibration du modèle de divergence | campagne, étapes 4c et 6 | inclus dans X4 et X5 | `live vector` suit les VGPR de RGA : fonction objectif utilisable ; sinon, comparaisons entre stratégies seulement (U13) |
+| X12 | Sondes sur la carte (`viper-probe wave-layout`, `semantic`) et listings RGA de leurs blobs ; les deux formes de la preuve de concept sur la carte (`run-dxil`) et sous RGA | campagne, étapes 3 et 4b | quelques heures (estimé) | N2, T6, T7, L1 tranchés ; `wave_layout.hlsl` : niveau 3 disponible ou non (U12) |
+| X13 | Calibration du modèle de divergence (`viper-lab calibrate`) | campagne, étapes 4c et 6 | inclus dans X4 et X5 | `live vector` suit les VGPR de RGA : fonction objectif utilisable ; sinon, comparaisons entre stratégies seulement (U13) |
 
 ## 8.3 Étapes d'ingénierie
 
@@ -59,7 +59,7 @@ Dans l'ordre ; chaque étape suppose les expériences indiquées faites.
 
 Étapes d'ingénierie, suite :
 
-- **S0. Assainir la base vérifiée.** Fait : corrections de l'analyse d'uniformité et fuzzer intégrés, quatre passages verts de la CI (le cinquième, `53f9323`, en cours). Reste : corriger ou encadrer la lecture de première lane inexacte (`v_readfirstlane_b32`) et les constats ci-dessus ; mettre le README de `viper-lab` à jour (stratégies `legacy-*`, `scalar-memory`) ; écrire l'outillage manquant de [11-campagne-de-mesure.md](11-campagne-de-mesure.md), 11.4 (programme d'exécution des sondes, écriture des formes de la preuve de concept en conteneurs).
+- **S0. Assainir la base vérifiée.** Fait : corrections de l'analyse d'uniformité et fuzzer intégrés, quatre passages verts de la CI (le cinquième, `53f9323`, en cours). Reste : corriger ou encadrer la lecture de première lane inexacte (`v_readfirstlane_b32`) et les constats ci-dessus ; mettre le README de `viper-lab` à jour (stratégies `legacy-*`, `scalar-memory`). L'outillage de la campagne est écrit (`viper-probe`, `VIR_EMIT_DUMP`, `cardtimes`, `calibrate`, `console --opcodes`, `backend rga --amdxc` ; intégré en `bd18db8`) ; ce qui reste est listé dans [11-campagne-de-mesure.md](11-campagne-de-mesure.md), 11.4.
 - **S1. Remplacements HLSL des shaders d'ombres** (si X2 le justifie). Mécanisme existant (`shaders/replace/`, où 89 autres programmes ont déjà un remplacement d'après l'audit), désactivable fichier par fichier.
 - **S2. Idiome du produit legacy par hôte** (si X4 trouve une forme exacte repliée). Changer le défaut RDNA 2 ; sonde ou table par famille de GPU (B7).
 - **S3. Forme I** (pixel shaders : lecture de première lane d'une valeur prouvée uniforme), derrière un commutateur, après S0.
