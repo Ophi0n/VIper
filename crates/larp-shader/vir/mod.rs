@@ -30,6 +30,7 @@ mod interp;
 mod lower;
 mod probes;
 mod rules;
+pub(crate) mod smt;
 mod spec;
 mod table;
 mod tests;
