@@ -8,6 +8,15 @@
 #[path = "../larp-shader/src_hash.rs"]
 mod src_hash;
 
+fn head_file(dir: &std::path::Path) -> Option<std::path::PathBuf> {
+    let out = std::process::Command::new("git")
+        .args(["rev-parse", "--git-path", "HEAD"])
+        .current_dir(dir)
+        .output()
+        .ok()?;
+    out.status.success().then(|| dir.join(String::from_utf8_lossy(&out.stdout).trim()))
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=d3d12ma");
     println!("cargo:rerun-if-changed=src/shader_cache.rs");
@@ -30,8 +39,11 @@ fn main() {
     // which build it saw: the tag the checkout is at, with -dirty for local
     // changes (`git describe`); LARP_RELEASE_VERSION for a build whose sources
     // have no git (a release zip); and nothing, read as "source", otherwise.
-    // A rebuild picks up a new tag: cargo watches .git/HEAD, not the tags.
-    println!("cargo:rerun-if-changed=../../.git/HEAD");
+    // A rebuild picks up a new tag: cargo watches HEAD (of the worktree, where
+    // `.git` is a file), not the tags.
+    if let Some(head) = head_file(&root) {
+        println!("cargo:rerun-if-changed={}", head.display());
+    }
     println!("cargo:rerun-if-env-changed=LARP_RELEASE_VERSION");
     let version = std::env::var("LARP_RELEASE_VERSION")
         .ok()
