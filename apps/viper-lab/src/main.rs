@@ -128,6 +128,14 @@ enum Backend {
         /// The target; gfx1031 is the RX 6700 XT.
         #[arg(long, default_value = "gfx1031")]
         asic: String,
+        /// The installed driver's `amdxc64.dll`, to compile with it and not
+        /// with the one RGA picks: passed to RGA as `--offline --amdxc <DLL>`.
+        #[arg(long, value_name = "DLL")]
+        amdxc: Option<PathBuf>,
+        /// One more argument for RGA, as it is, once for each
+        /// (`--rga-arg=--debug-layer`).
+        #[arg(long = "rga-arg", value_name = "ARG", allow_hyphen_values = true)]
+        rga_args: Vec<String>,
         /// The root signature of a program without a `<hash>.<stage>.rootsig` beside it.
         #[arg(long, value_name = "FILE")]
         rs_bin: Option<PathBuf>,
@@ -197,18 +205,21 @@ fn main() -> Result<()> {
                     dir,
                     rga,
                     asic,
+                    amdxc,
+                    rga_args,
                     rs_bin,
                     out,
                     jobs,
                 },
-        } => rga::run(
-            &dir,
-            rga.as_deref(),
-            &asic,
-            rs_bin.as_deref(),
-            out.as_deref(),
-            jobs,
-        ),
+        } => {
+            let tool = rga::Tool {
+                rga: rga.as_deref(),
+                asic: &asic,
+                amdxc: amdxc.as_deref(),
+                extra: &rga_args,
+            };
+            rga::run(&dir, &tool, rs_bin.as_deref(), out.as_deref(), jobs)
+        }
         Command::Report {
             dirs,
             out,
@@ -243,5 +254,42 @@ fn main() -> Result<()> {
             emit,
             jobs,
         } => translate::worker(&paths, &out, emit, jobs),
+    }
+}
+
+#[cfg(test)]
+mod cli {
+    use super::*;
+
+    fn parse(args: &[&str]) -> Command {
+        Cli::try_parse_from([&["viper-lab"], args].concat())
+            .unwrap()
+            .command
+    }
+
+    #[test]
+    fn arguments_for_rga_pass_as_they_are() {
+        let command = parse(&[
+            "backend",
+            "rga",
+            "run",
+            "--rga-arg",
+            "--debug-layer",
+            "--amdxc",
+            "amdxc64.dll",
+            "--rga-arg=--dxc",
+            "--rga-arg",
+            "a folder",
+        ]);
+        let Command::Backend {
+            backend: Backend::Rga {
+                rga_args, amdxc, ..
+            },
+        } = command
+        else {
+            panic!("not the RGA backend");
+        };
+        assert_eq!(rga_args, ["--debug-layer", "--dxc", "a folder"]);
+        assert_eq!(amdxc, Some(PathBuf::from("amdxc64.dll")));
     }
 }

@@ -247,15 +247,20 @@ pub fn run(files: &[PathBuf], out: Option<&Path>) -> Result<()> {
         programs.insert(program_key(file), listing.json());
     }
     let Some(out) = out else { return Ok(()) };
-    write(out, programs)
+    write(out, programs, None)
 }
 
-/// Writes `isa.json` in `dir`: the host listings by program.
-pub fn write(dir: &Path, programs: BTreeMap<String, Json>) -> Result<()> {
-    let doc = Json::obj([
-        ("kind", Json::from("isa")),
-        ("programs", Json::Obj(programs)),
-    ]);
+/// Writes `isa.json` in `dir`: the host listings by program, and the
+/// compiler that made them where the lab ran it (`rga.rs`).
+pub fn write(dir: &Path, programs: BTreeMap<String, Json>, compiler: Option<Json>) -> Result<()> {
+    let doc = Json::obj(
+        [
+            ("kind", Json::from("isa")),
+            ("programs", Json::Obj(programs)),
+        ]
+        .into_iter()
+        .chain(compiler.map(|c| ("compiler", c))),
+    );
     std::fs::create_dir_all(dir)?;
     let path = dir.join("isa.json");
     std::fs::write(&path, doc.write()).with_context(|| format!("writing {}", path.display()))?;

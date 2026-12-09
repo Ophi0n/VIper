@@ -12,6 +12,12 @@
 //! program gets a folder of its own and every file RGA leaves there is read
 //! (`isa.rs`). A program RGA refuses is recorded with its error and the
 //! others go on.
+//!
+//! Which compiler: RGA's own choice, unless `--amdxc <amdxc64.dll>` names
+//! the installed driver's, passed as `--offline --amdxc <file>` (RGA's
+//! `kc_parse_cmd_line.cpp`: "an alternative amdxc64.dll to be loaded in
+//! offline mode (must be used together with --offline)", "instead of the
+//! driver that is bundled with the tool"). `isa.json` records which.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -23,6 +29,39 @@ use crate::isa::{self, Listing};
 use crate::json::Json;
 
 const LOG: &str = "rga.log";
+
+/// How RGA is run for every program.
+pub struct Tool<'a> {
+    /// RGA's executable ([`find`]).
+    pub rga: Option<&'a Path>,
+    pub asic: &'a str,
+    /// The `amdxc64.dll` to compile with instead of the one RGA picks.
+    pub amdxc: Option<&'a Path>,
+    /// Arguments passed to RGA as they are, after the lab's own.
+    pub extra: &'a [String],
+}
+
+impl Tool<'_> {
+    /// What `isa.json` records of the compiler: the mode, the given
+    /// `amdxc64.dll` by its size and the first sixteen hex digits of its
+    /// BLAKE3 (not by its path), and the arguments passed through.
+    fn compiler(&self) -> Result<Json> {
+        let extra = self.extra.iter().map(|a| Json::from(a.as_str())).collect();
+        let mut fields = vec![
+            ("mode", Json::from("rga-default")),
+            ("rga_args", Json::Arr(extra)),
+        ];
+        let Some(amdxc) = self.amdxc else {
+            return Ok(Json::obj(fields));
+        };
+        let dll = std::fs::read(amdxc).with_context(|| format!("reading {}", amdxc.display()))?;
+        fields[0].1 = Json::from("amdxc");
+        fields.push(("amdxc_bytes", Json::from(dll.len() as u64)));
+        let hash = blake3::hash(&dll).to_hex();
+        fields.push(("amdxc_blake3", Json::from(&hash[..16])));
+        Ok(Json::obj(fields))
+    }
+}
 
 /// RGA's executable: as given, else `RGA` of the environment, else `rga`
 /// in a folder of `PATH`.
@@ -52,7 +91,7 @@ fn blob_option(stage: &str) -> Option<&'static str> {
 /// One program through RGA: what it left in `out`, read as a listing.
 fn compile(
     rga: &Path,
-    asic: &str,
+    tool: &Tool,
     blob: &Path,
     root: Option<&Path>,
     out: &Path,
@@ -64,7 +103,9 @@ fn compile(
     let _ = std::fs::remove_dir_all(out);
     std::fs::create_dir_all(out).map_err(|e| e.to_string())?;
     let mut command = Command::new(rga);
-    command.args(["-s", "dx12", "-c", asic, option]).arg(blob);
+    command
+        .args(["-s", "dx12", "-c", tool.asic, option])
+        .arg(blob);
     if let Some(root) = root {
         command.arg("--rs-bin").arg(root);
     }
@@ -73,6 +114,10 @@ fn compile(
         .arg(out.join("isa.txt"))
         .arg("-a")
         .arg(out.join("stats.csv"));
+    if let Some(amdxc) = tool.amdxc {
+        command.arg("--offline").arg("--amdxc").arg(amdxc);
+    }
+    command.args(tool.extra);
     let output = command
         .output()
         .map_err(|e| format!("{}: {e}", rga.display()))?;
@@ -110,15 +155,15 @@ fn compile(
 /// where there is one, else `root`, else none is passed.
 pub fn run(
     dir: &Path,
-    rga: Option<&Path>,
-    asic: &str,
+    tool: &Tool,
     root: Option<&Path>,
     out: Option<&Path>,
     jobs: usize,
 ) -> Result<()> {
-    let rga = find(rga).context(
+    let rga = find(tool.rga).context(
         "Radeon GPU Analyzer not found: pass --rga <rga.exe>, set RGA, or put it on PATH",
     )?;
+    let compiler = tool.compiler()?;
     let entries = std::fs::read_dir(dir).with_context(|| format!("reading {}", dir.display()))?;
     let mut blobs: Vec<PathBuf> = entries
         .filter_map(|e| Some(e.ok()?.path()))
@@ -135,7 +180,7 @@ pub fn run(
         } else {
             root
         };
-        match compile(&rga, asic, blob, root, &out.join(&key)) {
+        match compile(&rga, tool, blob, root, &out.join(&key)) {
             Ok(listing) => (key, listing.json()),
             Err(e) => {
                 eprintln!("{key}: {e}");
@@ -152,7 +197,8 @@ pub fn run(
         made.len(),
         rga.display()
     );
-    isa::write(dir, made.into_iter().collect::<BTreeMap<_, _>>())
+    let programs = made.into_iter().collect::<BTreeMap<_, _>>();
+    isa::write(dir, programs, Some(compiler))
 }
 
 #[cfg(all(test, unix))]
@@ -162,7 +208,8 @@ mod tests {
 
     /// A stand-in for RGA, NOT RGA: it checks the options it is given and
     /// writes a listing and statistics under the names RGA's sources give
-    /// (`<asic>_<name>_<stage>.<ext>`), or fails for a pixel blob.
+    /// (`<asic>_<name>_<stage>.<ext>`), or fails for a pixel blob. It says
+    /// the root signature it was given and every argument it does not read.
     const STAND_IN: &str = r#"#!/bin/sh
 [ "$1 $2 $3 $4" = "-s dx12 -c gfx1031" ] || exit 9
 case "$5" in
@@ -173,25 +220,42 @@ shift 6
 root=none
 while [ $# -gt 0 ]; do
   case "$1" in
-    --rs-bin) root=$(basename "$2") ;;
-    --isa) isa=$(dirname "$2") ;;
-    -a) stats=$(dirname "$2") ;;
+    --rs-bin) root=$(basename "$2"); shift ;;
+    --isa) isa=$(dirname "$2"); shift ;;
+    -a) stats=$(dirname "$2"); shift ;;
+    --amdxc) root="$root --amdxc $(basename "$2")"; shift ;;
+    *) root="$root $1" ;;
   esac
-  shift 2
+  shift
 done
 printf 'shader main\n  vgpr_count(24)\n  sgpr_count(30)\n  v_min_u32  v9, v1, v2  // 000000000000: 26120501\n  s_endpgm  // 000000000004: BFB00000\nend\n' > "$isa/gfx1031_isa_comp.txt"
 printf 'Statistics:\n    - resourceUsage.scratchMemUsageInBytes = 64\n' > "$stats/gfx1031_stats_comp.csv"
 echo "root $root"
 "#;
 
-    #[test]
-    fn programs_go_through_the_tool_and_one_refused_stops_nothing() {
-        let dir = std::env::temp_dir().join(format!("viper-lab-rga-{}", std::process::id()));
+    /// A folder of `test`'s own with the stand-in in it.
+    fn stand_in(test: &str) -> (PathBuf, PathBuf) {
+        let dir = std::env::temp_dir().join(format!("viper-lab-{test}-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).unwrap();
         let tool = dir.join("stand-in.sh");
         std::fs::write(&tool, STAND_IN).unwrap();
         std::fs::set_permissions(&tool, std::fs::Permissions::from_mode(0o755)).unwrap();
+        (dir, tool)
+    }
+
+    fn tool<'a>(rga: &'a Path, amdxc: Option<&'a Path>, extra: &'a [String]) -> Tool<'a> {
+        Tool {
+            rga: Some(rga),
+            asic: "gfx1031",
+            amdxc,
+            extra,
+        }
+    }
+
+    #[test]
+    fn programs_go_through_the_tool_and_one_refused_stops_nothing() {
+        let (dir, tool_path) = stand_in("rga");
         for name in [
             "aaaaaaaaaaaaaaaa.compute",
             "bbbbbbbbbbbbbbbb.pixel",
@@ -202,16 +266,12 @@ echo "root $root"
         }
         std::fs::write(dir.join("aaaaaaaaaaaaaaaa.compute.rootsig"), b"root").unwrap();
         std::fs::write(dir.join("shared.bin"), b"root").unwrap();
-        run(
-            &dir,
-            Some(&tool),
-            "gfx1031",
-            Some(&dir.join("shared.bin")),
-            None,
-            2,
-        )
-        .unwrap();
+        let shared = dir.join("shared.bin");
+        run(&dir, &tool(&tool_path, None, &[]), Some(&shared), None, 2).unwrap();
         let doc = Json::parse(&std::fs::read_to_string(dir.join("isa.json")).unwrap()).unwrap();
+        assert_eq!(doc.at("compiler/mode").str(), Some("rga-default"));
+        assert_eq!(doc.at("compiler/rga_args"), &Json::Arr(vec![]));
+        assert!(doc.at("compiler/amdxc_blake3").is_null());
         let program = |key: &str| doc.get("programs").get(key).clone();
         let made = program("aaaaaaaaaaaaaaaa.compute");
         assert_eq!(made.get("instructions").num(), Some(2.0));
@@ -244,16 +304,37 @@ echo "root $root"
     }
 
     #[test]
+    fn the_drivers_compiler_and_other_arguments_reach_the_tool_and_the_record() {
+        let (dir, tool_path) = stand_in("rga-amdxc");
+        std::fs::write(dir.join("aaaaaaaaaaaaaaaa.compute.dxil"), b"DXBC").unwrap();
+        let dll = dir.join("amdxc64.dll");
+        std::fs::write(&dll, b"not a compiler").unwrap();
+        let extra = ["--debug-layer".to_owned(), "--dxc=a folder".to_owned()];
+        run(&dir, &tool(&tool_path, Some(&dll), &extra), None, None, 1).unwrap();
+        let said = std::fs::read_to_string(dir.join("isa/aaaaaaaaaaaaaaaa.compute").join(LOG));
+        assert_eq!(
+            said.unwrap().trim(),
+            "root none --offline --amdxc amdxc64.dll --debug-layer --dxc=a folder"
+        );
+        let text = std::fs::read_to_string(dir.join("isa.json")).unwrap();
+        let compiler = Json::parse(&text).unwrap().get("compiler").clone();
+        assert_eq!(compiler.get("mode").str(), Some("amdxc"));
+        assert_eq!(compiler.get("amdxc_bytes").num(), Some(14.0));
+        let hash = blake3::hash(b"not a compiler").to_hex();
+        assert_eq!(compiler.get("amdxc_blake3").str(), Some(&hash[..16]));
+        let passed = Json::Arr(extra.iter().map(|a| Json::from(a.as_str())).collect());
+        assert_eq!(compiler.get("rga_args"), &passed);
+        assert!(!text.contains(dir.to_str().unwrap()), "{text}");
+
+        let missing = dir.join("no-such.dll");
+        assert!(run(&dir, &tool(&tool_path, Some(&missing), &[]), None, None, 1).is_err());
+        std::fs::remove_dir_all(&dir).unwrap();
+    }
+
+    #[test]
     fn a_tool_that_is_not_there_is_said() {
         let dir = std::env::temp_dir();
-        let e = run(
-            &dir,
-            Some(Path::new("/nonexistent/rga")),
-            "gfx1031",
-            None,
-            None,
-            1,
-        );
-        assert!(e.is_err());
+        let rga = Path::new("/nonexistent/rga");
+        assert!(run(&dir, &tool(rga, None, &[]), None, None, 1).is_err());
     }
 }

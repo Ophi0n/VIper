@@ -268,6 +268,7 @@ pub fn build(
         ("translator", dxil.get("translator").clone()),
         ("host", dxil.get("host").clone()),
         ("switches", dxil.get("switches").clone()),
+        ("compiler", isa.get("compiler").clone()),
         ("totals", totals),
         (
             "ranking",
@@ -450,6 +451,17 @@ pub fn markdown(report: &Json, top: usize, comparison: Option<&Comparison>) -> S
         cell(report.get("switches"))
     )
     .unwrap();
+    let compiler = report.get("compiler");
+    if let Json::Arr(more) = compiler.get("rga_args") {
+        writeln!(
+            md,
+            "Host compiler (`backend rga`): mode `{}`, amdxc64.dll BLAKE3 `{}`, {} more RGA arguments.\n",
+            cell(compiler.get("mode")),
+            cell(compiler.get("amdxc_blake3")),
+            more.len(),
+        )
+        .unwrap();
+    }
     writeln!(md, "## Totals\n").unwrap();
     let rows = totals.get("rows");
     if rows.fields().next().is_none() {
@@ -865,6 +877,27 @@ mod tests {
         assert_eq!(markdown(&first, 50, None), markdown(&second, 50, None));
         assert_eq!(Json::parse(&first.write()).unwrap().write(), first.write());
         assert!(markdown(&first, 50, None).contains("| 1 | `aaaaaaaaaaaaaaaa.compute` |"));
+    }
+
+    #[test]
+    fn the_host_listings_compiler_is_carried_over() {
+        let [console, dxil, mut isa] = inputs();
+        let plain = build(&console, &dxil, &isa, None);
+        assert!(plain.get("compiler").is_null());
+        assert!(!markdown(&plain, 50, None).contains("Host compiler"));
+        let compiler = Json::obj([
+            ("mode", Json::from("amdxc")),
+            ("amdxc_blake3", Json::from("0123456789abcdef")),
+            ("rga_args", Json::Arr(vec![Json::from("--debug-layer")])),
+        ]);
+        if let Json::Obj(fields) = &mut isa {
+            fields.insert("compiler".to_owned(), compiler.clone());
+        }
+        let report = build(&console, &dxil, &isa, None);
+        assert_eq!(report.get("compiler"), &compiler);
+        assert!(markdown(&report, 50, None).contains(
+            "mode `amdxc`, amdxc64.dll BLAKE3 `0123456789abcdef`, 1 more RGA arguments."
+        ));
     }
 
     const LIMITS: Thresholds = Thresholds {
