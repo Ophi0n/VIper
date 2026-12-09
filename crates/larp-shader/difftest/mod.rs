@@ -9,6 +9,8 @@
 //! - [`passes_keep_every_result`]: the module as the lowering makes it and
 //!   the module after each set of clean-up passes (`bitcode::opt`) store
 //!   the same.
+//! - `synthetic.rs`: the same of a module written by hand to hold what each
+//!   pass looks for.
 //! - [`a_loop_past_the_limit_is_cut`]: a difference that is known and meant.
 //!
 //! These files lie outside `src` and are mounted by `#[cfg(test)]` `mod`
@@ -39,6 +41,7 @@
 
 mod asm;
 mod console;
+mod synthetic;
 
 use std::collections::HashMap;
 
