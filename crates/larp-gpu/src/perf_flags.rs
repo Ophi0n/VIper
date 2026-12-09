@@ -14,6 +14,17 @@ pub(crate) fn env_bool(cell: &OnceLock<bool>, var: &str, label: &str) -> bool {
     })
 }
 
+/// A switch that is off unless set to `1` or `on`: for a change that has not
+/// run on a card yet.
+#[inline]
+pub(crate) fn env_opt_in(cell: &OnceLock<bool>, var: &str, label: &str) -> bool {
+    *cell.get_or_init(|| {
+        let on = std::env::var_os(var).is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("on"));
+        tracing::info!(on, "perf: {label} ({var})");
+        on
+    })
+}
+
 #[inline]
 pub(crate) fn fast_heap_tables() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
@@ -80,7 +91,8 @@ pub(crate) fn opt_card_clock() -> bool {
 
 /// The fed graphics heap is written by the CPU straight into the card's
 /// memory, through a `D3D12_HEAP_TYPE_GPU_UPLOAD` heap the CPU maps
-/// (`LARP_FED_GPU_UPLOAD=0` turns it off). Off where the device has no such
+/// (`LARP_FED_GPU_UPLOAD=1` turns it on; off by default until it has run on
+/// a card with this port: it was ported by hand and never executed). Off where the device has no such
 /// heaps (no resizable BAR), where the feed stages through upload arenas and
 /// the copy queue as before: `Host::fed_buffer_in_gpu_upload_heap` says once
 /// which it is and why.
@@ -94,7 +106,7 @@ pub(crate) fn opt_card_clock() -> bool {
 #[inline]
 pub(crate) fn fed_gpu_upload() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    env_bool(&ON, "LARP_FED_GPU_UPLOAD", "the fed graphics heap written by the CPU in the card's memory")
+    env_opt_in(&ON, "LARP_FED_GPU_UPLOAD", "the fed graphics heap written by the CPU in the card's memory")
 }
 
 /// Streamed geometry's pieces are committed whole rather than mapped tile by
