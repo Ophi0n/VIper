@@ -1,6 +1,6 @@
 # Capture et rejeu de niveau A
 
-Branche `viper/autolab-capture-a`, sur `viper/autolab`. Mise en œuvre de la recommandation 1 de [recherche-capture-rejeu.md](recherche-capture-rejeu.md) (section 4.1, forme A1 côté hôte) : un dispatch de calcul capturé en jeu avec tout ce qu'il lit, puis rejoué hors du jeu sous d'autres traductions, ses sorties comparées bit à bit. Le chronométrage du rejeu attend la session D3D12 de `viper/autolab-gpu` (section 4.4).
+Branche `viper/autolab-capture-a`, sur `viper/autolab`. Mise en œuvre de la recommandation 1 de [recherche-capture-rejeu.md](recherche-capture-rejeu.md) (section 4.1, forme A1 côté hôte) : un dispatch de calcul capturé en jeu avec tout ce qu'il lit, puis rejoué hors du jeu sous d'autres traductions, ses sorties comparées bit à bit, puis chronométré sur la session de mesure du laboratoire GPU ([laboratoire-gpu.md](laboratoire-gpu.md)).
 
 **Règle des données.** Un paquet capturé contient le DXIL du titre, son programme console et le contenu de ses ressources. Il reste sur le PC du propriétaire. L'écrivain refuse tout dossier situé dans un arbre de travail git (il remonte les dossiers jusqu'à un `.git`). Seuls des verdicts, des empreintes et des nombres sortent du PC. Les tests du dépôt n'emploient que des paquets synthétiques.
 
@@ -81,15 +81,18 @@ Quand la liste a tourné, le thread d'écriture de l'enregistreur relit les copi
 viper-probe replay <dossier du paquet> [--adapter hardware|warp|<n>]
     [--dxil <fichier>]...                  autre DXIL, même signature racine
     [--translate <NOM=VALEUR,...|as-captured>]...   programme console retraduit
-    [--out <fichier.jsonl>]
+    [--out <fichier.jsonl>]                verdicts, viper.replay/1
+    [--time [--mode isolated|chained:N|chained-barrier:N] [--seed N] [--smoke]
+            [--clock normal|dev-stable] [--records <dossier>] [--card-times <cardtimes.json>]]
 ```
 
 Le rejoueur (`apps/viper-probe/src/replay.rs`, partie D3D12 dans `replay/d3d12.rs`) fonctionne ainsi :
 
-1. Il ouvre et vérifie le paquet.
+1. Il ouvre et vérifie le paquet, puis la session de mesure (`apps/viper-probe/src/bench.rs` : un périphérique, une file, une liste, une fence, un tas de timestamps).
 2. Il construit la signature racine depuis le manifeste, les ressources, le tas de vues et le tas de samplers.
 3. Pour chaque variante, il crée un pipeline et le lance deux fois. À chaque fois, il restaure d'abord les plages et sous-ressources capturées, puis dispatche, puis relit les sorties et calcule leurs empreintes.
 4. Il juge le résultat.
+5. Avec `--time`, il chronomètre les variantes jugées `ok` (section suivante).
 
 Les variantes sont, dans l'ordre :
 
@@ -99,7 +102,6 @@ Les variantes sont, dans l'ordre :
 
 Une variante dont le `PSV0` lie un registre absent de la signature racine du paquet, ou dont l'interface hôte diffère de celle capturée, n'est pas lancée.
 
-Le rejeu enregistre ses quatre morceaux à part, pour la session chronométrée : `record_restore`, `record_enter`, `record_dispatch`, `record_leave`. Les timestamps entoureront `record_dispatch` seul ; la restauration reste hors de la zone mesurée, comme dans `d3d12-replayer`.
 
 | Verdict | Sens |
 |---|---|
@@ -109,9 +111,51 @@ Le rejeu enregistre ses quatre morceaux à part, pour la session chronométrée 
 | `nondeterministic` | deux exécutions de la même traduction diffèrent (atomiques, courses). Ne comparer qu'avec tolérance |
 | `failed` | pipeline refusé, périphérique retiré, paquet abîmé |
 
-Chaque variante donne une ligne à l'écran et, avec `--out`, un enregistrement JSON `viper.replay/1` : paquet, programme, variante, empreinte du DXIL, empreinte des réglages, adaptateur, verdict, raison, et pour chaque sortie l'empreinte attendue et celles des deux exécutions. Les temps iront dans `viper.run/1` quand la session chronométrée sera branchée.
+Chaque variante donne une ligne à l'écran et, avec `--out`, un enregistrement JSON `viper.replay/1` : paquet, programme, variante, empreinte du DXIL, empreinte des réglages, adaptateur, verdict, raison, et pour chaque sortie l'empreinte attendue et celles des deux exécutions.
 
-**Étalonnage.** Le temps du rejeu `base` d'un programme se compare à son temps `LARP_CARD_TIMES` en jeu. Un rapport loin de 1 signale une capture non représentative : caches froids, autre taille, concurrence absente. Cela se fera avec le rejeu chronométré.
+## Le rejeu chronométré (`--time`)
+
+Le verdict sert de porte. Une variante qui n'est pas `ok` n'est jamais chronométrée ; son enregistrement `viper.run/1` dit pourquoi :
+
+- `refused` avec le verdict (`output-mismatch`, `nondeterministic`, `incompatible-binding`) ;
+- `failed` pour un échec.
+
+Les variantes `ok` passent sur la session de mesure comme les expériences du laboratoire ([laboratoire-gpu.md](laboratoire-gpu.md)), dans `apps/viper-probe/src/replay/timed.rs`.
+
+**Un échantillon.** Chaque variante est un `Work` de la session (`Pass`, `replay/d3d12.rs`), et chaque échantillon se déroule ainsi :
+
+1. Hors des timestamps, les plages et sous-ressources capturées sont restaurées depuis le paquet, puis chaque ressource passe dans l'état où le dispatch la lit ou l'écrit.
+2. Entre les timestamps, le dispatch seul. Les liaisons (tas, signature racine, pipeline, arguments) sont posées une fois par liste.
+3. Hors des timestamps, les ressources reviennent en `COPY_DEST`. Les sorties ne sont relues que pour les deux exécutions du verdict.
+
+**Modes.**
+
+- `isolated` (défaut) : barrière UAV, timestamp, dispatch, timestamp. Une restauration à chaque échantillon.
+- `chained:N` et `chained-barrier:N` : une restauration, puis N dispatches entre deux timestamps. Les dispatches après le premier relisent ce que le précédent a écrit, comme `--skip-uav-refresh` de `d3d12-replayer`.
+
+**Plan.** C'est un plan du laboratoire (`lab::spec`, identifiant `gpu.replay`, nom `replay-<hachage>`), avec ses valeurs par défaut, et sa forme `smoke` avec `--smoke` :
+
+- chauffe de la session par le noyau de référence (200 ms) ;
+- trois exécutions jetées par variante ;
+- taille de bloc calculée sur le temps mur d'une liste d'un échantillon, restauration comprise (50 ms par liste, 64 échantillons au plus) ;
+- manches dans un ordre tiré au hasard avec la graine `--seed`, gardée dans chaque enregistrement. Chaque manche contient chaque variante encore active et le noyau de référence ;
+- règle d'arrêt de NVBench (bruit sous 0,5 %, au moins 10 échantillons et 0,5 s mesurées, 15 s au plus) ;
+- échantillons filtrés par la référence de leur manche (`lab::analysis`).
+
+**Sorties.** `records.jsonl` (`viper.run/1` via `crates/viper-record` et `lab::record`) et `rounds.txt` (l'ordre de chaque manche) dans `--records`, par défaut `viper-lab-out/replay-<hachage>`. Ces fichiers ne contiennent que des nombres et des empreintes :
+
+- paramètres `program` et `dispatch` ;
+- réglages `dxil` (empreinte) et `settings_digest` ;
+- conditions `mode`, `dispatches_per_sample`, `restore`, adaptateur, horloges.
+
+**Étalonnage contre `LARP_CARD_TIMES`.** Avec `--card-times <cardtimes.json>`, le rejeu compare le temps `base` au temps en jeu du même programme :
+
+- Le temps en jeu est la somme des médianes en millisecondes par image des entrées `all.programs` du hachage, une par file, tirées de `viper-lab cardtimes`.
+- La capture compte les dispatches du programme dans l'image capturée : `capture.dispatches_in_frame` du manifeste, avec `frame_complete` à `false` si l'image n'était pas finie à l'écriture.
+- Le temps en jeu d'un dispatch est le premier divisé par le second.
+- Le rapport est la médiane du rejeu divisée par ce temps.
+
+Le résultat s'affiche et entre dans les compteurs de l'enregistrement `base` : `calibration.card_ms_per_frame`, `calibration.dispatches_in_frame`, `calibration.game_ns_per_dispatch`, `calibration.ratio`. Un rapport loin de 1 signale une capture peu représentative : caches froids ou chauds, autre concurrence, autre horloge. Le temps en jeu est une moyenne par dispatch qui inclut le recouvrement avec le reste de l'image ; seul l'ordre de grandeur se compare.
 
 ## Ce que le Codex du propriétaire lance sur le PC
 
@@ -137,7 +181,15 @@ Chaque variante donne une ligne à l'écran et, avec `--out`, un enregistrement 
    target\release\viper-probe replay D:\viper-captures\<hash>-<n> --translate as-captured --translate LARP_SHADER_OPT=0 --out ...
    target\release\viper-probe replay D:\viper-captures\<hash>-<n> --dxil <conteneur de viper-lab translate --emit> --out ...
    ```
-5. Ne rapporter que les lignes de verdict, les empreintes et les raisons de refus. Jamais un paquet, un blob ou un DXIL. Un `base` qui ne donne pas `ok` est le résultat à rapporter d'abord : la capture n'est pas fidèle pour ce programme.
+5. Chronométrer les variantes `ok` et étalonner contre le jeu. Le `cardtimes.json` doit venir de la partie même où le paquet a été capturé :
+   ```
+   viper-lab cardtimes play.log --out D:\viper-captures\cardtimes
+   target\release\viper-probe replay D:\viper-captures\<hash>-<n> --adapter hardware --time --seed 7 `
+       --translate as-captured --translate LARP_SHADER_OPT=0 `
+       --card-times D:\viper-captures\cardtimes\cardtimes.json --records D:\viper-captures\replay-<hash>
+   ```
+   Refaire une fois avec `--clock dev-stable` (mode développeur de Windows) et vérifier que le classement des variantes est le même.
+6. Ne rapporter que les lignes de verdict, `records.jsonl`, `rounds.txt`, les empreintes et les raisons de refus. Jamais un paquet, un blob ou un DXIL. Un `base` qui ne donne pas `ok` est le résultat à rapporter d'abord : la capture n'est pas fidèle pour ce programme.
 
 ## Sommets et pixels (A2) : difficultés et plan
 
@@ -183,17 +235,19 @@ Rien de ceci n'est implémenté. Le format garde `program.stage` à `compute` ; 
 | Contrôle des liaisons par `PSV0`, verdicts, enregistrement `viper.replay/1` | oui | oui | oui | idem | en attente |
 | Générateur de paquets synthétiques (HLSL ou programme console traduit) | oui | oui (programme `vir-eligible` et cas de l'interprète console) | oui | idem | sans objet |
 | Conversions D3D12 partagées (`viper_capture::d3d12`) | oui | non (Windows seulement) | oui | 2 tests écrits, pas encore lancés | en attente |
-| `viper-probe replay`, non chronométré | oui | partie portable (6 tests) | oui | 1 test WARP écrit (les deux formes de `vir-eligible`, une variante qui écrit autrement, une qui lie autrement, une table de vues, des textures), pas encore lancé | en attente |
+| `viper-probe replay`, verdicts | oui | partie portable (10 tests du rejeu) | oui | 1 test WARP écrit (les deux formes de `vir-eligible`, une variante qui écrit autrement, une qui lie autrement, une table de vues, des textures), pas encore lancé | en attente |
 | `--translate` (retraduction par `with_options`) | oui | réglages seulement : aucun conteneur console dans le dépôt | oui | non | en attente |
 | Capture dans `larp-gpu` (`LARP_RECORD=<hash>:p`) | oui | non (Windows seulement) | oui (`--features diagnostics` et sans) | compilée par le job `diag`, aucun test | en attente |
-| Rejeu chronométré et étalonnage contre `LARP_CARD_TIMES` | non : attend la session de `viper/autolab-gpu` | non | non | non | non |
+| Rejeu chronométré sur la session de mesure, porte des verdicts, `viper.run/1` | oui | plan, porte et enregistrement (tests portables) | oui | essai `--time --smoke` sur WARP écrit (base et forme par lane chronométrées, variante fausse refusée, enregistrements vérifiés), pas encore lancé | en attente |
+| Étalonnage contre `LARP_CARD_TIMES` (`--card-times`, `dispatches_in_frame`) | oui | calcul et lecture de `cardtimes.json` (test portable) | oui | non | en attente : une capture et une partie réelles |
 | Sommets et pixels (A2) | non : plan ci-dessus | non | non | non | non |
 
 ## Ce qui n'est pas vérifié
 
 - Aucun paquet n'a été capturé en jeu : la capture n'a jamais tourné.
 - La couverture réelle des programmes chauds est inconnue : combien seront refusés, et pour quelle raison.
-- Le rejeu D3D12, ses tests WARP et les conversions D3D12 n'ont été que compilés.
+- Le rejeu D3D12, son chronométrage, ses tests WARP et les conversions D3D12 n'ont été que compilés.
+- Que les barrières de transition après la restauration vident bien les copies avant le premier timestamp sur la RX 6700 XT. Un échantillon `isolated` en dépend.
 - `--translate` n'a jamais traduit un vrai programme console.
 - La copie d'une texture lit son état sur la liste (`HostList::last_use`) et suit `barriers::read_first`, comme l'enregistreur de passes. Elle n'a pas été vérifiée sur les textures en disposition de ressource de shader.
 - Les copies de tampons supposent, comme l'enregistreur, que les tampons hôtes se copient dans l'état où la liste les a.

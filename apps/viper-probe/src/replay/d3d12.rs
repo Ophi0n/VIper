@@ -1,84 +1,132 @@
 //! A package on a D3D12 device: its root signature, resources and heaps made once
 //! ([`Replayer::new`]), then any number of runs of any pipeline made under that root
-//! signature. A run is four pieces recorded on one list, so that a timed session can put
-//! its timestamps around [`Replayer::record_dispatch`] alone:
+//! signature, on the measurement session (`crate::bench`) as a [`Pass`]:
 //!
-//! 1. [`Replayer::record_restore`]: every captured range and subresource copied again
-//!    from the package (all resources start and end a run in `COPY_DEST`; bytes outside
-//!    the ranges keep the zeros a committed resource starts with);
-//! 2. [`Replayer::record_enter`]: each into the state the dispatch reads or writes it in;
-//! 3. [`Replayer::record_dispatch`]: heaps, root signature, pipeline, arguments, dispatch;
-//! 4. [`Replayer::record_leave`]: the outputs copied to the read-back buffer, every
-//!    resource back to `COPY_DEST`.
+//! - `begin`: heaps, root signature, pipeline, arguments ([`Replayer::record_bind`]);
+//! - `before`, outside the timestamps: every captured range and subresource copied again
+//!   from the package ([`Replayer::record_restore`]; all resources start and end a sample
+//!   in `COPY_DEST`, bytes outside the ranges keep the zeros a committed resource starts
+//!   with), then each into the state the dispatch uses it in ([`Replayer::record_enter`]);
+//! - `dispatch`, between the timestamps: the dispatch alone;
+//! - `after`, outside the timestamps: the outputs copied to the read-back buffer when the
+//!   pass reads, every resource back to `COPY_DEST` ([`Replayer::record_leave`]).
 //!
-//! [`Replayer::outputs`] then hashes what the last run wrote. [`Replayer::run`] does all
-//! of it untimed on a queue of its own.
-
-use std::cell::Cell;
-use std::time::{Duration, Instant};
+//! [`Replayer::outputs`] then hashes what the last pass that read wrote.
 
 use larp_shader::emit::host::Host;
-use viper_capture::{Argument, Manifest, Output, Package, Parameter, RangeKind, Resource, Verdict};
+use viper_capture::{
+    Argument, Manifest, Output, Package, Parameter, RangeKind, Replayed, Resource, Verdict,
+};
 use windows::Win32::Graphics::Direct3D12::*;
-use windows::core::Interface;
 
 use super::{Replay, Variant, line, record, variants, verdict};
+use crate::bench::{Bench, Work};
+use crate::gpu::{buffer, transition};
 
-/// How long a run may take before it is given up.
-const PATIENCE: Duration = Duration::from_secs(120);
 /// Where placed footprints and buffer images begin in the upload and read-back buffers.
 const ALIGN: u64 = 512;
 
 fn err(what: &str) -> impl Fn(windows::core::Error) -> String + '_ {
-    move |e| format!("{what}: {} ({:#010x})", e.message(), e.code().0)
+    move |e| format!("{what}: {}", crate::gpu::err(e))
 }
 
-/// `viper-probe replay`: the package, each variant twice, a verdict a line.
+/// `viper-probe replay`: the package, each variant twice, a verdict a line; with
+/// `--time`, those judged `ok` timed.
 pub fn run(args: &Replay) -> Result<(), String> {
     let package = Package::open(&args.package)?;
     let all = variants(&package, args)?;
-    let (host, adapter) = crate::gpu::open(args.adapter)?;
-    println!("adapter: {}", adapter.line());
-    let replayer = Replayer::new(&host, &package)?;
+    let mut bench = Bench::open(args.adapter)?;
+    println!("adapter: {}", bench.adapter.line());
+    if args.clock == "dev-stable" {
+        bench.stable_power()?;
+    }
+    let replayer = Replayer::new(&bench.host, &package)?;
     let mut lines = String::new();
+    let mut judged = Vec::new();
     for v in &all {
-        let r = replay(&replayer, &package, v, &adapter.name);
+        let (r, pso) = replay(&mut bench, &replayer, &package, v);
         println!("{}", line(&r));
         lines += &r.json();
         lines.push('\n');
+        judged.push((r, pso));
     }
-    match &args.out {
-        Some(out) => std::fs::write(out, lines).map_err(|e| format!("{}: {e}", out.display())),
-        None => Ok(()),
+    if let Some(out) = &args.out {
+        std::fs::write(out, lines).map_err(|e| format!("{}: {e}", out.display()))?;
     }
+    if !args.time {
+        return Ok(());
+    }
+    super::timed::time(&mut bench, &replayer, &package, &all, &judged, args)
 }
 
-/// `v` run twice on `replayer` and judged.
+/// `v` run twice on `bench` and judged; its pipeline where it was made.
 pub fn replay(
+    bench: &mut Bench,
     replayer: &Replayer,
     p: &Package,
     v: &Variant,
-    adapter: &str,
-) -> viper_capture::Replayed {
+) -> (Replayed, Option<ID3D12PipelineState>) {
+    let adapter = bench.adapter.name.clone();
     if let Some(why) = &v.refused {
-        return record(
+        let r = record(
             p,
             v,
-            adapter,
+            &adapter,
             Verdict::IncompatibleBinding,
             Some(why.clone()),
             &[],
         );
+        return (r, None);
     }
     let pso = match replayer.pipeline(&v.dxil) {
         Ok(pso) => pso,
-        Err(why) => return record(p, v, adapter, Verdict::Failed, Some(why), &[]),
+        Err(why) => {
+            return (
+                record(p, v, &adapter, Verdict::Failed, Some(why), &[]),
+                None,
+            );
+        }
+    };
+    let pass = Pass {
+        replayer,
+        pso: &pso,
+        read: true,
     };
     let runs = (0..2)
-        .map(|_| replayer.run(&pso))
+        .map(|_| bench.once(&pass).and_then(|()| replayer.outputs()))
         .collect::<Result<Vec<_>, _>>();
     let (verdict, reason) = verdict(p, &runs);
-    record(p, v, adapter, verdict, reason, &runs.unwrap_or_default())
+    (
+        record(p, v, &adapter, verdict, reason, &runs.unwrap_or_default()),
+        Some(pso),
+    )
+}
+
+/// A pipeline of a package's replay as the session runs it; `read`: the outputs read
+/// back after each sample.
+pub struct Pass<'a> {
+    pub replayer: &'a Replayer,
+    pub pso: &'a ID3D12PipelineState,
+    pub read: bool,
+}
+
+impl Work for Pass<'_> {
+    fn begin(&self, list: &ID3D12GraphicsCommandList) {
+        self.replayer.record_bind(list, self.pso);
+    }
+
+    fn before(&self, list: &ID3D12GraphicsCommandList) {
+        self.replayer.record_restore(list);
+        self.replayer.record_enter(list);
+    }
+
+    fn dispatch(&self, list: &ID3D12GraphicsCommandList) {
+        self.replayer.record_dispatch(list);
+    }
+
+    fn after(&self, list: &ID3D12GraphicsCommandList) {
+        self.replayer.record_leave(list, self.read);
+    }
 }
 
 /// Where a resource's captured contents lie in the upload buffer, or where an output's
@@ -112,17 +160,8 @@ enum Bound {
     Table(u64),
 }
 
-/// A queue, a list and a fence of their own, for untimed runs.
-struct Runner {
-    queue: ID3D12CommandQueue,
-    allocator: ID3D12CommandAllocator,
-    list: ID3D12GraphicsCommandList,
-    fence: ID3D12Fence,
-    value: Cell<u64>,
-}
-
-pub struct Replayer<'h> {
-    host: &'h Host,
+pub struct Replayer {
+    host: Host,
     root: ID3D12RootSignature,
     views: Option<ID3D12DescriptorHeap>,
     samplers: Option<ID3D12DescriptorHeap>,
@@ -133,45 +172,6 @@ pub struct Replayer<'h> {
     reads: Vec<(usize, Vec<Place>)>,
     arguments: Vec<Bound>,
     dispatch: [u32; 3],
-    runner: Runner,
-}
-
-fn buffer(
-    device: &ID3D12Device,
-    bytes: u64,
-    heap: D3D12_HEAP_TYPE,
-    uav: bool,
-    state: D3D12_RESOURCE_STATES,
-) -> Result<ID3D12Resource, String> {
-    let props = D3D12_HEAP_PROPERTIES {
-        Type: heap,
-        ..Default::default()
-    };
-    let desc = D3D12_RESOURCE_DESC {
-        Dimension: D3D12_RESOURCE_DIMENSION_BUFFER,
-        Width: bytes.max(1),
-        Height: 1,
-        DepthOrArraySize: 1,
-        MipLevels: 1,
-        SampleDesc: windows::Win32::Graphics::Dxgi::Common::DXGI_SAMPLE_DESC {
-            Count: 1,
-            Quality: 0,
-        },
-        Layout: D3D12_TEXTURE_LAYOUT_ROW_MAJOR,
-        Flags: if uav {
-            D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS
-        } else {
-            D3D12_RESOURCE_FLAG_NONE
-        },
-        ..Default::default()
-    };
-    let mut made: Option<ID3D12Resource> = None;
-    // SAFETY: valid descriptions alive for the call, and a valid out pointer.
-    unsafe {
-        device.CreateCommittedResource(&props, D3D12_HEAP_FLAG_NONE, &desc, state, None, &mut made)
-    }
-    .map_err(err(&format!("a buffer of {bytes} bytes")))?;
-    made.ok_or(format!("a buffer of {bytes} bytes: none was made"))
 }
 
 fn texture(device: &ID3D12Device, desc: &D3D12_RESOURCE_DESC) -> Result<ID3D12Resource, String> {
@@ -321,7 +321,9 @@ fn fill(p: &Package, r: &Resource, places: &[Place], image: &mut [u8]) -> Result
     match r {
         Resource::Buffer { ranges, .. } => {
             for (s, place) in ranges.iter().zip(places) {
-                let Place::Bytes { at, .. } = *place else { continue };
+                let Place::Bytes { at, .. } = *place else {
+                    continue;
+                };
                 let bytes = p.bytes_or_zeros(s.blob.as_deref(), s.bytes)?;
                 image[at as usize..at as usize + bytes.len()].copy_from_slice(&bytes);
             }
@@ -348,9 +350,12 @@ fn fill(p: &Package, r: &Resource, places: &[Place], image: &mut [u8]) -> Result
     Ok(())
 }
 
-impl<'h> Replayer<'h> {
-    pub fn new(host: &'h Host, p: &Package) -> Result<Replayer<'h>, String> {
+impl Replayer {
+    pub fn new(host: &Host, p: &Package) -> Result<Replayer, String> {
         let m = &p.manifest;
+        let host = Host {
+            device: host.device.clone(),
+        };
         let device = &host.device;
         let serialized = viper_capture::d3d12::serialize_root(&m.root)?;
         // SAFETY: the bytes are a serialized root signature.
@@ -362,11 +367,10 @@ impl<'h> Replayer<'h> {
             let (image, next) = places(device, r, end, &viper_capture::regions(r))?;
             end = next;
             let resource = match r {
-                Resource::Buffer { bytes, uav, .. } => buffer(
+                Resource::Buffer { bytes, .. } => buffer(
                     device,
                     *bytes,
                     D3D12_HEAP_TYPE_DEFAULT,
-                    *uav,
                     D3D12_RESOURCE_STATE_COPY_DEST,
                 )?,
                 Resource::Texture { .. } => texture(
@@ -386,7 +390,6 @@ impl<'h> Replayer<'h> {
                     device,
                     end,
                     D3D12_HEAP_TYPE_UPLOAD,
-                    false,
                     D3D12_RESOURCE_STATE_GENERIC_READ,
                 )
             })
@@ -420,7 +423,6 @@ impl<'h> Replayer<'h> {
                     device,
                     back,
                     D3D12_HEAP_TYPE_READBACK,
-                    false,
                     D3D12_RESOURCE_STATE_COPY_DEST,
                 )
             })
@@ -438,7 +440,6 @@ impl<'h> Replayer<'h> {
             reads,
             arguments: Vec::new(),
             dispatch: m.dispatch,
-            runner: Runner::new(device)?,
         };
         replayer.describe(m)?;
         let arguments = replayer.bind(m)?;
@@ -635,7 +636,7 @@ impl<'h> Replayer<'h> {
         self.barriers(list, |_, m| Some((D3D12_RESOURCE_STATE_COPY_DEST, m.state)));
     }
 
-    pub fn record_dispatch(&self, list: &ID3D12GraphicsCommandList, pso: &ID3D12PipelineState) {
+    pub fn record_bind(&self, list: &ID3D12GraphicsCommandList, pso: &ID3D12PipelineState) {
         let heaps: Vec<Option<ID3D12DescriptorHeap>> = [&self.views, &self.samplers]
             .into_iter()
             .filter(|h| h.is_some())
@@ -667,13 +668,18 @@ impl<'h> Replayer<'h> {
                     ),
                 }
             }
-            let [x, y, z] = self.dispatch;
-            list.Dispatch(x, y, z);
         }
     }
 
-    pub fn record_leave(&self, list: &ID3D12GraphicsCommandList) {
-        let read = |i: usize| self.reads.iter().any(|r| r.0 == i);
+    pub fn record_dispatch(&self, list: &ID3D12GraphicsCommandList) {
+        let [x, y, z] = self.dispatch;
+        // SAFETY: an open list, bound by `record_bind`.
+        unsafe { list.Dispatch(x, y, z) };
+    }
+
+    /// Every resource back to `COPY_DEST`, the outputs read back first if `read`.
+    pub fn record_leave(&self, list: &ID3D12GraphicsCommandList, read: bool) {
+        let read = |i: usize| read && self.reads.iter().any(|r| r.0 == i);
         self.barriers(list, |i, m| {
             Some((
                 m.state,
@@ -684,7 +690,11 @@ impl<'h> Replayer<'h> {
                 },
             ))
         });
-        if let Some(back) = &self.readback {
+        if let Some(back) = self
+            .readback
+            .as_ref()
+            .filter(|_| self.reads.iter().any(|r| read(r.0)))
+        {
             for (i, places) in &self.reads {
                 let from = &self.made[*i].resource;
                 for place in places {
@@ -741,17 +751,6 @@ impl<'h> Replayer<'h> {
             hashes
         };
         Ok(all)
-    }
-
-    /// One untimed run of `pso`: restore, dispatch, read back; the outputs' hashes.
-    pub fn run(&self, pso: &ID3D12PipelineState) -> Result<Vec<Output>, String> {
-        self.runner.submit(&self.host.device, |list| {
-            self.record_restore(list);
-            self.record_enter(list);
-            self.record_dispatch(list, pso);
-            self.record_leave(list);
-        })?;
-        self.outputs()
     }
 }
 
@@ -820,100 +819,6 @@ fn location(
                 SubresourceIndex: index.unwrap_or(0),
             },
         },
-    }
-}
-
-fn transition(
-    resource: &ID3D12Resource,
-    from: D3D12_RESOURCE_STATES,
-    to: D3D12_RESOURCE_STATES,
-) -> D3D12_RESOURCE_BARRIER {
-    D3D12_RESOURCE_BARRIER {
-        Type: D3D12_RESOURCE_BARRIER_TYPE_TRANSITION,
-        Flags: D3D12_RESOURCE_BARRIER_FLAG_NONE,
-        Anonymous: D3D12_RESOURCE_BARRIER_0 {
-            Transition: std::mem::ManuallyDrop::new(D3D12_RESOURCE_TRANSITION_BARRIER {
-                // SAFETY: a borrowed pointer the barrier never releases (`ManuallyDrop`),
-                // used while `resource` lives.
-                pResource: unsafe { std::mem::transmute_copy(resource) },
-                Subresource: D3D12_RESOURCE_BARRIER_ALL_SUBRESOURCES,
-                StateBefore: from,
-                StateAfter: to,
-            }),
-        },
-    }
-}
-
-impl Runner {
-    fn new(device: &ID3D12Device) -> Result<Runner, String> {
-        let desc = D3D12_COMMAND_QUEUE_DESC {
-            Type: D3D12_COMMAND_LIST_TYPE_DIRECT,
-            ..Default::default()
-        };
-        // SAFETY: plain creation calls on a live device with valid descriptions.
-        unsafe {
-            let allocator: ID3D12CommandAllocator = device
-                .CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)
-                .map_err(err("a command allocator"))?;
-            let list: ID3D12GraphicsCommandList = device
-                .CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None)
-                .map_err(err("a command list"))?;
-            list.Close().map_err(err("closing the command list"))?;
-            Ok(Runner {
-                queue: device
-                    .CreateCommandQueue(&desc)
-                    .map_err(err("a command queue"))?,
-                allocator,
-                list,
-                fence: device
-                    .CreateFence(0, D3D12_FENCE_FLAG_NONE)
-                    .map_err(err("a fence"))?,
-                value: Cell::new(0),
-            })
-        }
-    }
-
-    /// What `record` records, run and waited for.
-    fn submit(
-        &self,
-        device: &ID3D12Device,
-        record: impl FnOnce(&ID3D12GraphicsCommandList),
-    ) -> Result<(), String> {
-        let value = self.value.get() + 1;
-        self.value.set(value);
-        // SAFETY: the allocator's last list has run (each submission is waited for); the
-        // list is closed before it is executed.
-        unsafe {
-            self.allocator
-                .Reset()
-                .map_err(err("resetting the allocator"))?;
-            self.list
-                .Reset(&self.allocator, None)
-                .map_err(err("resetting the list"))?;
-            record(&self.list);
-            self.list.Close().map_err(err("closing the list"))?;
-            self.queue
-                .ExecuteCommandLists(&[Some(self.list.cast().map_err(err("the list"))?)]);
-            self.queue
-                .Signal(&self.fence, value)
-                .map_err(err("signalling the fence"))?;
-        }
-        let start = Instant::now();
-        loop {
-            // SAFETY: plain queries on live objects; a removed device completes every fence,
-            // so the device is asked after the fence.
-            let done = unsafe { self.fence.GetCompletedValue() } >= value;
-            if let Err(e) = unsafe { device.GetDeviceRemovedReason() } {
-                return Err(err("the device was removed")(e));
-            }
-            if done {
-                return Ok(());
-            }
-            if start.elapsed() > PATIENCE {
-                return Err(format!("the run did not end in {} s", PATIENCE.as_secs()));
-            }
-            std::thread::sleep(Duration::from_millis(1));
-        }
     }
 }
 

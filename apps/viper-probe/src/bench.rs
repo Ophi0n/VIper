@@ -7,6 +7,9 @@
 //! dispatch and a timestamp (a dispatch's latency, fixed cost included); `Chained` a
 //! timestamp, N dispatches and a timestamp (throughput, overlap included); `Stamps` the
 //! two timestamps alone (what a pair costs).
+//!
+//! What a block runs is a [`Work`]: a lab kernel's [`Binding`], or a replayed package
+//! (`crate::replay`), whose restore and read-back lie outside the timestamps.
 
 use std::time::Duration;
 
@@ -38,7 +41,17 @@ pub enum Shape {
     Stamps,
 }
 
+/// What a block records, on its open list: `begin` once, then per sample `before`
+/// outside the timestamps, `dispatch` (or a chain of it) between them, `after` outside.
+pub trait Work {
+    fn begin(&self, list: &ID3D12GraphicsCommandList);
+    fn before(&self, _list: &ID3D12GraphicsCommandList) {}
+    fn dispatch(&self, list: &ID3D12GraphicsCommandList);
+    fn after(&self, _list: &ID3D12GraphicsCommandList) {}
+}
+
 /// What one dispatch binds: the bindings of every lab kernel (`gpu::Pipeline`).
+#[derive(Clone, Copy)]
 pub struct Binding<'a> {
     pub pipeline: &'a Pipeline,
     pub input: &'a ID3D12Resource,
@@ -115,6 +128,25 @@ pub fn developer_mode() -> bool {
         )
     };
     read.is_ok() && value == 1
+}
+
+impl Work for Binding<'_> {
+    fn begin(&self, list: &ID3D12GraphicsCommandList) {
+        // SAFETY: an open list; what the binding names lives until the list has run (the
+        // session waits for every list it submits).
+        unsafe {
+            list.SetComputeRootSignature(&self.pipeline.root);
+            list.SetPipelineState(&self.pipeline.state);
+            list.SetComputeRootShaderResourceView(1, self.input.GetGPUVirtualAddress());
+            list.SetComputeRootUnorderedAccessView(2, self.output.GetGPUVirtualAddress());
+            list.SetComputeRoot32BitConstants(0, 4, self.constants.as_ptr().cast(), 0);
+        }
+    }
+
+    fn dispatch(&self, list: &ID3D12GraphicsCommandList) {
+        // SAFETY: an open list, bound by `begin`.
+        unsafe { list.Dispatch(self.groups[0], self.groups[1], self.groups[2]) };
+    }
 }
 
 impl Bench {
@@ -246,26 +278,6 @@ impl Bench {
         Ok(())
     }
 
-    /// SAFETY: the list is open; what `b` names lives until the list has run.
-    unsafe fn bind(&self, b: &Binding) {
-        // SAFETY: as the function says.
-        unsafe {
-            self.list.SetComputeRootSignature(&b.pipeline.root);
-            self.list.SetPipelineState(&b.pipeline.state);
-            self.list
-                .SetComputeRootShaderResourceView(1, b.input.GetGPUVirtualAddress());
-            self.list
-                .SetComputeRootUnorderedAccessView(2, b.output.GetGPUVirtualAddress());
-            self.list
-                .SetComputeRoot32BitConstants(0, 4, b.constants.as_ptr().cast(), 0);
-        }
-    }
-
-    fn dispatch(&self, b: &Binding) {
-        // SAFETY: called between `bind` and `submit`.
-        unsafe { self.list.Dispatch(b.groups[0], b.groups[1], b.groups[2]) };
-    }
-
     fn barrier(&self) {
         // SAFETY: an open list; a UAV barrier on no resource orders all UAV accesses.
         unsafe { self.list.ResourceBarrier(&[uav_barrier()]) };
@@ -280,31 +292,49 @@ impl Bench {
     }
 
     /// `runs` dispatches, timed by nothing: the pipeline, the caches and the clocks warm.
-    pub fn warm(&mut self, b: &Binding, runs: u32) -> Result<(), String> {
+    pub fn warm(&mut self, w: &impl Work, runs: u32) -> Result<(), String> {
         self.begin()?;
-        // SAFETY: `b` lives until `submit` has waited.
-        unsafe { self.bind(b) };
+        w.begin(&self.list);
         for _ in 0..runs.max(1) {
-            self.dispatch(b);
+            w.before(&self.list);
+            w.dispatch(&self.list);
+            w.after(&self.list);
         }
+        self.submit()
+    }
+
+    /// `w` once, untimed, its sample's every piece: what its `after` reads back is there
+    /// when this returns.
+    pub fn once(&mut self, w: &impl Work) -> Result<(), String> {
+        self.begin()?;
+        w.begin(&self.list);
+        w.before(&self.list);
+        w.dispatch(&self.list);
+        w.after(&self.list);
         self.submit()
     }
 
     /// One block: `samples` samples of `shape` in one command list, each sample's
     /// duration in nanoseconds.
-    pub fn measure(&mut self, b: &Binding, shape: Shape, samples: u32) -> Result<Vec<f64>, String> {
+    pub fn measure(
+        &mut self,
+        w: &impl Work,
+        shape: Shape,
+        samples: u32,
+    ) -> Result<Vec<f64>, String> {
         let samples = samples.clamp(1, STAMPS / 2 - 1);
         self.begin()?;
-        // SAFETY: `b` lives until `submit` has waited.
-        unsafe { self.bind(b) };
+        w.begin(&self.list);
         self.barrier();
         for s in 0..samples {
             match shape {
                 Shape::Isolated => {
+                    w.before(&self.list);
                     self.barrier();
                     self.stamp(2 * s);
-                    self.dispatch(b);
+                    w.dispatch(&self.list);
                     self.stamp(2 * s + 1);
+                    w.after(&self.list);
                 }
                 Shape::Stamps => {
                     self.barrier();
@@ -312,14 +342,16 @@ impl Bench {
                     self.stamp(2 * s + 1);
                 }
                 Shape::Chained { n, barrier } => {
+                    w.before(&self.list);
                     self.stamp(2 * s);
                     for d in 0..n.max(1) {
                         if barrier && d > 0 {
                             self.barrier();
                         }
-                        self.dispatch(b);
+                        w.dispatch(&self.list);
                     }
                     self.stamp(2 * s + 1);
+                    w.after(&self.list);
                 }
             }
         }
@@ -366,13 +398,13 @@ impl Bench {
             ..*b
         };
         self.begin()?;
+        fresh.begin(&self.list);
         // SAFETY: what the list names lives until `submit` has waited; the copy lies
         // inside both buffers; the statistics query is begun and ended in this list.
         unsafe {
-            self.bind(&fresh);
             self.list
                 .BeginQuery(&self.statistics, D3D12_QUERY_TYPE_PIPELINE_STATISTICS, 0);
-            self.dispatch(&fresh);
+            fresh.dispatch(&self.list);
             self.list
                 .EndQuery(&self.statistics, D3D12_QUERY_TYPE_PIPELINE_STATISTICS, 0);
             self.list.ResolveQueryData(

@@ -28,8 +28,8 @@ use crate::lab::{builtin, out_dir};
 
 /// The reference kernel's groups and iterations: about 2 ms a dispatch on an RX 6700 XT
 /// (2560 groups of 256 threads, 64 multiply-adds a thread an iteration).
-const REFERENCE: (u32, u32) = (2560, 256);
-const REFERENCE_SMOKE: (u32, u32) = (2, 4);
+pub(crate) const REFERENCE: (u32, u32) = (2560, 256);
+pub(crate) const REFERENCE_SMOKE: (u32, u32) = (2, 4);
 
 /// A kernel compiled, and its listing where RGA ran.
 struct Built {

@@ -674,6 +674,29 @@ fn config() -> &'static Config {
     })
 }
 
+/// The dispatches of each watched program, by frame (`crate::queue::presented` at each):
+/// the last few frames, for the calibration of a replay against the card's times.
+static SEEN: Mutex<Option<HashMap<String, Vec<(u64, u32)>>>> = Mutex::new(None);
+const SEEN_FRAMES: usize = 8;
+
+fn seen(program: &str) {
+    let frame = crate::queue::presented();
+    let mut seen = lock(&SEEN);
+    let frames = seen.get_or_insert_with(HashMap::new).entry(program.to_owned()).or_default();
+    match frames.last_mut() {
+        Some(last) if last.0 == frame => last.1 += 1,
+        _ => frames.push((frame, 1)),
+    }
+    if frames.len() > SEEN_FRAMES {
+        frames.remove(0);
+    }
+}
+
+fn seen_in(program: &str, frame: u64) -> Option<u32> {
+    let seen = lock(&SEEN);
+    seen.as_ref()?.get(program)?.iter().find(|f| f.0 == frame).map(|f| f.1)
+}
+
 /// Packages taken and refusals said, per program.
 static TAKEN: Mutex<Option<HashMap<String, (u32, u32)>>> = Mutex::new(None);
 
@@ -713,7 +736,11 @@ pub(crate) fn before<'a>(
     let watched = c.watch.iter().any(|w| {
         w.package && hash.len() >= w.prefix.len() && hash[..w.prefix.len()].eq_ignore_ascii_case(w.prefix.as_bytes())
     });
-    if !watched || !wanted(&stage.shader.hash) {
+    if !watched {
+        return None;
+    }
+    seen(&stage.shader.hash);
+    if !wanted(&stage.shader.hash) {
         return None;
     }
     match start(list, p, dispatch, &bound()) {
@@ -818,6 +845,11 @@ fn write(p: Pending) {
     let mut manifest = p.manifest;
     manifest.capture.insert("submission".to_owned(), p.ordinal.unwrap_or(0).to_string());
     manifest.capture.insert("frame".to_owned(), p.frame.to_string());
+    if let Some(n) = seen_in(&program, p.frame) {
+        manifest.capture.insert("dispatches_in_frame".to_owned(), n.to_string());
+        let complete = crate::queue::presented() > p.frame;
+        manifest.capture.insert("frame_complete".to_owned(), complete.to_string());
+    }
     let written = viper_capture::capture::write(&dir, manifest, &p.copied, &p.dxil, Some(&p.console), bytes);
     // SAFETY: mapped above; nothing written.
     unsafe { p.readback.Unmap(0, Some(&D3D12_RANGE { Begin: 0, End: 0 })) };

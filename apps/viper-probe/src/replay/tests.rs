@@ -7,6 +7,9 @@ use viper_capture::synthetic::{self, Layout, Synthetic, Written};
 use viper_capture::{Output, Package, Verdict, shader};
 
 use super::*;
+use crate::lab::json::Json;
+use crate::lab::record::Status;
+use crate::lab::spec::Mode;
 use crate::{cli, fixtures, text};
 
 /// A fresh folder outside any repository, for one test.
@@ -49,11 +52,15 @@ pub fn fixture_package(test: &str, case: &text::Case, container: &[u8]) -> Packa
     Package::open(&dir).expect("the package is read")
 }
 
-fn args(line: &str) -> Replay {
-    match cli::Cli::try_parse_from(line.split(' ')).map(|c| c.command) {
+fn parsed(words: &[&str]) -> Replay {
+    match cli::Cli::try_parse_from(words).map(|c| c.command) {
         Ok(cli::Command::Replay(replay)) => replay,
-        other => panic!("{line}: {other:?}"),
+        other => panic!("{words:?}: {other:?}"),
     }
+}
+
+fn args(line: &str) -> Replay {
+    parsed(&line.split(' ').collect::<Vec<_>>())
 }
 
 #[test]
@@ -126,35 +133,19 @@ fn variants_are_the_base_then_each_one_asked_for() {
     let p = fixture_package("variants", &cases[1], fixtures::WAVE_FAITHFUL);
     let other = p.dir.join("per-lane.dxil");
     std::fs::write(&other, fixtures::PER_LANE).unwrap();
-    let line = format!(
-        "viper-probe replay {} --dxil {}",
-        p.dir.display(),
-        other.display()
-    );
+    let dir = p.dir.display().to_string();
+    let other = other.display().to_string();
     let all = variants(
         &p,
-        &Replay {
-            package: p.dir.clone(),
-            adapter: cli::Choice::Warp,
-            dxil: vec![other],
-            translate: Vec::new(),
-            out: None,
-        },
+        &parsed(&["viper-probe", "replay", &dir, "--dxil", &other]),
     )
     .unwrap();
     assert_eq!(
         all.iter().map(|v| v.refused.is_none()).collect::<Vec<_>>(),
-        [true, true],
-        "{line}"
+        [true, true]
     );
     assert!(all[1].name.ends_with("per-lane.dxil"));
-    let translate = Replay {
-        package: p.dir.clone(),
-        adapter: cli::Choice::Warp,
-        dxil: Vec::new(),
-        translate: vec!["as-captured".into()],
-        out: None,
-    };
+    let translate = parsed(&["viper-probe", "replay", &dir, "--translate", "as-captured"]);
     assert!(variants(&p, &translate).is_err_and(|e| e.contains("no console program")));
 }
 
@@ -223,4 +214,115 @@ fn runs_are_judged_and_recorded() {
     assert!(!r.json().contains('\n'));
     assert_eq!(viper_capture::Replayed::parse(&r.json()), Ok(r.clone()));
     assert_eq!(line(&r), "base: ok");
+}
+
+#[test]
+fn the_timing_options_are_read() {
+    let r = args("viper-probe replay pkg");
+    assert_eq!(
+        (r.time, r.mode, r.seed, r.smoke, r.clock.as_str()),
+        (false, Mode::Isolated, 1, false, "normal")
+    );
+    let r = args(
+        "viper-probe replay pkg --time --mode chained-barrier:4 --seed 9 --smoke --clock dev-stable --records out --card-times c.json",
+    );
+    assert_eq!(
+        (r.time, r.mode, r.seed, r.smoke),
+        (
+            true,
+            Mode::Chained {
+                n: 4,
+                barrier: true
+            },
+            9,
+            true
+        )
+    );
+    assert_eq!(
+        (r.records, r.card_times),
+        (Some("out".into()), Some("c.json".into()))
+    );
+    let refused =
+        cli::Cli::try_parse_from(["viper-probe", "replay", "pkg", "--mode", "shader-clock"]);
+    assert!(refused.is_err_and(|e| e.to_string().contains("not implemented")));
+}
+
+#[test]
+fn the_timing_is_a_lab_plan_with_its_seed() {
+    let chained = Mode::Chained {
+        n: 8,
+        barrier: false,
+    };
+    let spec = timing("0123456789abcdef", chained, 42, false).unwrap();
+    assert_eq!(
+        (spec.id.as_str(), spec.name.as_str()),
+        ("gpu.replay", "replay-0123456789abcdef")
+    );
+    assert_eq!((spec.rounds.seed, spec.mode), (42, chained));
+    let smoke = timing("0123456789abcdef", Mode::Isolated, 42, true).unwrap();
+    assert_eq!((smoke.rounds.seed, smoke.rounds.max_rounds), (42, 4));
+    assert!(smoke.rounds.max_rounds < spec.rounds.max_rounds);
+}
+
+#[test]
+fn only_an_ok_verdict_is_timed() {
+    let cases = text::cases(fixtures::CASES).expect("the cases");
+    let p = fixture_package("gate", &cases[4], fixtures::WAVE_FAITHFUL);
+    let v = base(&p).unwrap();
+    let judged = |verdict, reason: Option<&str>| {
+        record(&p, &v, "WARP", verdict, reason.map(str::to_owned), &[])
+    };
+    let ok = outcome(&p, &v, &judged(Verdict::Ok, None), Mode::Isolated);
+    assert_eq!(ok.status, Status::Ok);
+    assert_eq!(
+        ok.params.get("program"),
+        Some(&Json::Str("vir-eligible".into()))
+    );
+    assert!(ok.settings.contains_key("dxil"));
+    let mismatch = judged(Verdict::OutputMismatch, Some("resources [1]"));
+    let wrong = outcome(&p, &v, &mismatch, Mode::Isolated);
+    assert_eq!(wrong.status, Status::Refused);
+    assert!(
+        wrong
+            .reason
+            .is_some_and(|r| r.starts_with("output-mismatch"))
+    );
+    let failed = outcome(
+        &p,
+        &v,
+        &judged(Verdict::Failed, Some("removed")),
+        Mode::Isolated,
+    );
+    assert_eq!(failed.status, Status::Failed);
+    let unstable = outcome(
+        &p,
+        &v,
+        &judged(Verdict::Nondeterministic, None),
+        Mode::Isolated,
+    );
+    assert_eq!(unstable.status, Status::Refused);
+}
+
+#[test]
+fn the_replay_is_set_beside_the_games_time() {
+    let doc = serde_json::json!({ "all": { "programs": {
+        "0123456789abcdef.compute": { "median": 0.25, "mean": 0.3 },
+        "0123456789abcdef.compute (compute queue)": { "median": 0.05 },
+        "fedcba9876543210.compute": { "median": 1.0 },
+    } } });
+    assert_eq!(card_time(&doc, "0123456789abcdef"), Some(0.3));
+    assert_eq!(card_time(&doc, "1111111111111111"), None);
+    let c = calibration(0.3, 4.0, 150_000.0);
+    assert_eq!(
+        c[2],
+        ("calibration.game_ns_per_dispatch".to_owned(), 75_000.0)
+    );
+    assert_eq!(c[3], ("calibration.ratio".to_owned(), 2.0));
+    let cases = text::cases(fixtures::CASES).expect("the cases");
+    let mut p = fixture_package("calibration", &cases[5], fixtures::WAVE_FAITHFUL);
+    assert_eq!(dispatches_in_frame(&p), None);
+    p.manifest
+        .capture
+        .insert("dispatches_in_frame".to_owned(), "12".to_owned());
+    assert_eq!(dispatches_in_frame(&p), Some(12.0));
 }

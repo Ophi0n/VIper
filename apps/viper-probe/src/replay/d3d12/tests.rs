@@ -1,33 +1,38 @@
 //! Replays of synthetic packages on the hardware adapter and WARP, those there are (a CI
 //! runner has WARP alone): the proof of concept's program in its two forms against what
 //! the console interpreter stores, HLSL variants that write otherwise or bind otherwise,
-//! a table of buffer views, and textures. One test, its parts in turn: several GPU tests
-//! at once on WARP have hung `larp-shader`'s.
+//! a table of buffer views, and textures; then, on WARP, a timed replay in smoke mode
+//! whose records are checked. One test, its parts in turn: several GPU tests at once on
+//! WARP have hung `larp-shader`'s.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use larp_shader::emit::host::Host;
 use viper_capture::synthetic::{self, Layout, Synthetic, Written};
 use viper_capture::*;
 
 use super::super::tests::{fixture_package, folder};
 use super::super::{Variant, base};
 use super::{Replayer, replay};
-use crate::cli::Choice;
+use crate::bench::Bench;
+use crate::cli::{self, Choice};
 use crate::dxc::Dxc;
-use crate::{fixtures, gpu, text};
+use crate::lab::record::{self, Status};
+use crate::{fixtures, text};
 
 fn say(text: &str) {
     use std::io::Write as _;
     let _ = writeln!(std::io::stderr(), "viper-probe replay: {text}");
 }
 
-fn devices() -> Vec<(Host, String)> {
+fn devices() -> Vec<(Bench, String)> {
     let mut found = Vec::new();
     for (label, choice) in [("hardware", Choice::Hardware), ("warp", Choice::Warp)] {
-        match gpu::open(choice) {
-            Ok((host, adapter)) => found.push((host, adapter.name)),
+        match Bench::open(choice) {
+            Ok(bench) => {
+                let name = bench.adapter.name.clone();
+                found.push((bench, name));
+            }
             Err(why) => say(&format!("no {label} device ({why}); skipped")),
         }
     }
@@ -57,9 +62,9 @@ fn variant(p: &Package, name: &str, dxil: Vec<u8>) -> Variant {
     }
 }
 
-fn verdict(host: &Host, adapter: &str, p: &Package, v: &Variant) -> Verdict {
-    let replayer = Replayer::new(host, p).unwrap_or_else(|why| panic!("{adapter}: {why}"));
-    let r = replay(&replayer, p, v, adapter);
+fn verdict(bench: &mut Bench, adapter: &str, p: &Package, v: &Variant) -> Verdict {
+    let replayer = Replayer::new(&bench.host, p).unwrap_or_else(|why| panic!("{adapter}: {why}"));
+    let (r, _) = replay(bench, &replayer, p, v);
     say(&format!("{adapter}: {}", super::super::line(&r)));
     r.verdict
 }
@@ -255,17 +260,17 @@ fn synthetic_packages_replay_to_their_verdicts() {
         .map_err(|why| say(&format!("{why}; the HLSL variants are skipped")))
         .ok();
     let dir: PathBuf = folder("hlsl");
-    for (host, adapter) in devices() {
+    for (mut bench, adapter) in devices() {
         for (n, case) in cases.iter().take(3).enumerate() {
             let p = fixture_package(&format!("fixture-{n}"), case, fixtures::WAVE_FAITHFUL);
             assert_eq!(
-                verdict(&host, &adapter, &p, &base(&p).unwrap()),
+                verdict(&mut bench, &adapter, &p, &base(&p).unwrap()),
                 Verdict::Ok,
                 "{adapter}, case {n}, wave-faithful"
             );
             let per_lane = variant(&p, "per-lane", fixtures::PER_LANE.to_vec());
             assert_eq!(
-                verdict(&host, &adapter, &p, &per_lane),
+                verdict(&mut bench, &adapter, &p, &per_lane),
                 Verdict::Ok,
                 "{adapter}, case {n}, per-lane"
             );
@@ -278,7 +283,7 @@ fn synthetic_packages_replay_to_their_verdicts() {
             compile(dxc, &dir, "other-writes", OTHER_WRITES),
         );
         assert_eq!(
-            verdict(&host, &adapter, &p, &writes),
+            verdict(&mut bench, &adapter, &p, &writes),
             Verdict::OutputMismatch,
             "{adapter}"
         );
@@ -288,21 +293,93 @@ fn synthetic_packages_replay_to_their_verdicts() {
             compile(dxc, &dir, "other-binds", OTHER_BINDS),
         );
         assert_eq!(
-            verdict(&host, &adapter, &p, &binds),
+            verdict(&mut bench, &adapter, &p, &binds),
             Verdict::IncompatibleBinding,
             "{adapter}"
         );
         let table = table_package(&compile(dxc, &dir, "sum", SUM));
         assert_eq!(
-            verdict(&host, &adapter, &table, &base(&table).unwrap()),
+            verdict(&mut bench, &adapter, &table, &base(&table).unwrap()),
             Verdict::Ok,
             "{adapter}, table"
         );
         let textures = texture_package(&compile(dxc, &dir, "texels", TEXELS));
         assert_eq!(
-            verdict(&host, &adapter, &textures, &base(&textures).unwrap()),
+            verdict(&mut bench, &adapter, &textures, &base(&textures).unwrap()),
             Verdict::Ok,
             "{adapter}, textures"
         );
     }
+    let Some(dxc) = &dxc else { return };
+    timed_smoke(dxc, &dir, &cases[0]);
+}
+
+/// `viper-probe replay --time --smoke` on WARP: a base and a variant that keep the
+/// package's outputs are timed, one that writes otherwise is refused untimed, the
+/// reference kernel is timed too, and every record is a well-formed `viper.run/1`.
+fn timed_smoke(dxc: &Dxc, dir: &std::path::Path, case: &text::Case) {
+    if let Err(why) = Bench::open(Choice::Warp) {
+        say(&format!(
+            "no WARP device ({why}); the timed replay is skipped"
+        ));
+        return;
+    }
+    let p = fixture_package("timed", case, fixtures::WAVE_FAITHFUL);
+    let per_lane = dir.join("per-lane.dxil");
+    std::fs::write(&per_lane, fixtures::PER_LANE).expect("the per-lane form");
+    let writes = dir.join("other-writes.dxil");
+    std::fs::write(&writes, compile(dxc, dir, "other-writes", OTHER_WRITES)).expect("a variant");
+    let records = folder("timed-records");
+    let words = [
+        "viper-probe".to_owned(),
+        "replay".to_owned(),
+        p.dir.display().to_string(),
+        "--adapter".to_owned(),
+        "warp".to_owned(),
+        "--dxil".to_owned(),
+        per_lane.display().to_string(),
+        "--dxil".to_owned(),
+        writes.display().to_string(),
+        "--time".to_owned(),
+        "--smoke".to_owned(),
+        "--records".to_owned(),
+        records.display().to_string(),
+    ];
+    let Ok(cli::Command::Replay(args)) =
+        <cli::Cli as clap::Parser>::try_parse_from(&words).map(|c| c.command)
+    else {
+        panic!("{words:?}")
+    };
+    crate::replay::run(&args).unwrap_or_else(|why| panic!("the timed replay: {why}"));
+    let text = std::fs::read_to_string(records.join("records.jsonl")).expect("the records");
+    let runs: Vec<_> = text
+        .lines()
+        .map(|line| record::check(line).unwrap_or_else(|why| panic!("{why}: {line}")))
+        .collect();
+    let named = |name: &str| {
+        runs.iter()
+            .find(|r| r.variant.name.ends_with(name))
+            .unwrap_or_else(|| panic!("no record of {name}"))
+    };
+    for timed in ["base", "per-lane.dxil", "reference"] {
+        let r = named(timed);
+        assert!(
+            matches!(r.status, Status::Ok | Status::Timeout),
+            "{timed}: {:?} {:?}",
+            r.status,
+            r.reason
+        );
+        assert!(!r.samples.is_empty(), "{timed}: no sample");
+    }
+    let refused = named("other-writes.dxil");
+    assert_eq!(refused.status, Status::Refused);
+    assert!(refused.samples.is_empty());
+    assert!(
+        refused
+            .reason
+            .as_deref()
+            .is_some_and(|r| r.starts_with("output-mismatch"))
+    );
+    assert_eq!(runs[0].plan.as_ref().and_then(|p| p.seed), Some(1));
+    say(&format!("timed replay on WARP: {} records", runs.len()));
 }
