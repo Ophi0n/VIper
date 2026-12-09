@@ -1,0 +1,12 @@
+# A loop lanes leave of more rounds than the translation runs (mod.rs a_loop_past_the_limit_is_cut): written by hand.
+passes default
+verdict known: a loop past the iteration limit
+wave 32
+threads 2
+constants 0 0 0 0
+lane 0x00001388 0 0
+lane 3 0 0
+while v1 & 8191 {
+  v_add_nc_u32 v4, v4, 1
+}
+store v4, 3

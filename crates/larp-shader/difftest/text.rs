@@ -4,10 +4,10 @@
 //! ```text
 //! # what the file shows
 //! seed 0x2a
+//! passes default
+//! verdict disagree: stores: thread 1 stores ...
 //! wave 32
 //! threads 2
-//! passes default
-//! verdict disagree: thread 1 stores ...
 //! constants 0 0 0 0
 //! lane 0 0x7fc00000 0
 //! lane 0 0 0
@@ -34,7 +34,8 @@
 //! `flip` one as LLVM writes it (`gen.rs` `Shape`).
 //! `constants` and one `lane` a thread (`v1 v2 v3`) give the one dispatch
 //! the program is run on; without them it is run on the dispatches of its
-//! seed. `passes` is the `LARP_SHADER_OPT` the verdict is of.
+//! seed. `seed` is the seed the campaign made the program from, where it
+//! did; `passes` the `LARP_SHADER_OPT` the verdict is of.
 
 use std::fmt::Write as _;
 
@@ -48,6 +49,9 @@ const WORDS: [(&str, Shape); 3] = [("mask", Shape::Mask), ("if", Shape::If), ("f
 pub(super) struct File {
     /// The `#` lines at its head.
     pub notes: Vec<String>,
+    /// The seed the campaign made the program from, where it did: the
+    /// case's seed (0 without).
+    pub seed: Option<u64>,
     /// None: every pass.
     pub passes: Option<u32>,
     pub verdict: String,
@@ -130,12 +134,15 @@ impl File {
     pub(super) fn print(&self) -> String {
         let mut out: String = self.notes.iter().map(|n| format!("# {n}\n")).collect();
         let passes = self.passes.map_or("default".into(), |p| p.to_string());
-        let _ = write!(out, "seed {:#x}\npasses {passes}\nverdict {}\n{}", self.case.seed, self.verdict, program(&self.case));
+        if let Some(seed) = self.seed {
+            let _ = writeln!(out, "seed {seed:#x}");
+        }
+        let _ = write!(out, "passes {passes}\nverdict {}\n{}", self.verdict, program(&self.case));
         out
     }
 
     pub(super) fn parse(text: &str) -> Result<File, String> {
-        let mut file = File { notes: Vec::new(), passes: None, verdict: String::new(), case: Case { seed: 0, wave64: false, threads: 64, body: Vec::new(), input: None } };
+        let mut file = File { notes: Vec::new(), seed: None, passes: None, verdict: String::new(), case: Case { seed: 0, wave64: false, threads: 64, body: Vec::new(), input: None } };
         let (mut constants, mut lanes) = (None, Vec::new());
         let mut lines = text.lines().enumerate().peekable();
         while let Some(&(at, line)) = lines.peek() {
@@ -149,7 +156,7 @@ impl File {
             match word {
                 "#" => file.notes.push(rest.into()),
                 "" => {}
-                "seed" => file.case.seed = number64(rest).ok_or_else(|| fail("a seed"))?,
+                "seed" => file.seed = Some(number64(rest).ok_or_else(|| fail("a seed"))?),
                 "wave" => file.case.wave64 = rest == "64",
                 "threads" => file.case.threads = number(rest).filter(|t| (1..=64).contains(t)).ok_or_else(|| fail("1 to 64 threads"))?,
                 "passes" => file.passes = if rest == "default" { None } else { Some(number(rest).ok_or_else(|| fail("a set of passes"))?) },
@@ -167,6 +174,7 @@ impl File {
             }
             file.case.input = Some(Input { constants, lanes });
         }
+        file.case.seed = file.seed.unwrap_or(0);
         file.case.body = block(&mut lines, false)?.0;
         if !super::r#gen::valid(&file.case.body) {
             return Err("not a program gen.rs takes (registers, depth, a break outside a while, or too long a run)".into());
@@ -271,7 +279,7 @@ mod tests {
                 case.threads = 2;
                 case.input = Some(Input { constants: [1, 0x7FC0_0000, 3, 0xFFFF_FFFF], lanes: vec![[0, 65, 0x8000_0000], [7, 8, 9]] });
             }
-            let file = File { notes: vec!["a note".into()], passes: (seed % 2 == 0).then_some(4), verdict: "disagree: v4, as found".into(), case };
+            let file = File { notes: vec!["a note".into()], seed: Some(seed), passes: (seed % 2 == 0).then_some(4), verdict: "disagree: v4, as found".into(), case };
             let text = file.print();
             assert_eq!(File::parse(&text).as_ref(), Ok(&file), "{text}");
         }

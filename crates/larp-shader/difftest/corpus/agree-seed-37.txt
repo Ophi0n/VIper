@@ -1,0 +1,57 @@
+# The program of seed 0x37, whole: one that agrees on every dispatch of its seed.
+seed 0x37
+passes default
+verdict agree
+wave 32
+threads 64
+v_add3_u32 v8, v3, v4, v3
+v_min3_i32 v7, s0, s0, v8
+if v_cmp_eq_u32 1, 0x00010000 {
+  v_med3_i32 v7, v3, 0xfffffff0, v2
+  v_max3_u32 v7, v3, v2, s16
+  repeat 2 {
+    if v_cmp_le_u32 v4, s0 {
+      v_mul_f32 v1, v6, v1
+      s_or_b32 s18, s16, s2
+      v_sub_nc_u32 v5, v1, v2
+    } else {
+      s_max_u32 s16, s2, s2
+      v_cmp_lt_f32 0x00080004, 0
+      v_cvt_f32_ubyte3 v5, v5
+      v_cmp_gt_i32 s1, v5
+    }
+    v_ceil_f32 v5, v7
+    while v3 & 7 {
+      v_subrev_nc_u32 v1, v7, v2
+      s_cmp_lg_i32 s17, s19
+    }
+    v_not_b32 v7, v8
+  }
+  v_ffbh_u32 v7, s17
+  repeat 2 {
+    flip v_cmp_ne_u32 24, 33 {
+      s_lshl3_add_u32 s17, s16, 0x00080004
+      v_bfrev_b32 v1, v1
+      v_cmp_nlg_f32 v1, v1
+      v_cmp_gt_i32 s0, v1
+      load v7, v0, 1
+    } else {
+      v_add_f32 v7, v7, 0x0000ffff
+    }
+    while v6 & 3 {
+      break v_cmp_nge_f32 1, 0x477ff000
+    }
+  }
+}
+store v1, 0
+store v2, 1
+store v3, 2
+store v4, 3
+store v5, 4
+store v6, 5
+store v7, 6
+store v8, 7
+store s16, 8
+store s17, 9
+store s18, 10
+store s19, 11

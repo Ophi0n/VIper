@@ -1,0 +1,9 @@
+# A float sum of a denormal, which a console that flushes denormals reads as 0: written by hand.
+passes default
+verdict known: float operations on denormals (kept here; a console that flushes them differs)
+wave 32
+threads 1
+constants 0 0 0 0
+lane 0x007fffff 0x3f800000 0
+v_add_f32 v4, v1, v2
+store v4, 3

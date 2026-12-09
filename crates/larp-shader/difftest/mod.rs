@@ -12,6 +12,9 @@
 //! - `synthetic.rs`: the same of a module written by hand to hold what each
 //!   pass looks for.
 //! - [`a_loop_past_the_limit_is_cut`]: a difference that is known and meant.
+//! - `gen.rs`, `fuzz.rs`, `reduce.rs`, `text.rs`, `corpus/`: the same of
+//!   random programs, the least of each one that differs, and those kept
+//!   (`README.md`).
 //!
 //! These files lie outside `src` and are mounted by `#[cfg(test)]` `mod`
 //! lines, so neither they nor their mounts are part of the translator's
@@ -41,6 +44,7 @@
 
 mod asm;
 mod console;
+mod fuzz;
 mod r#gen;
 mod reduce;
 mod synthetic;
