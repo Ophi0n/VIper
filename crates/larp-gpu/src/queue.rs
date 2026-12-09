@@ -596,6 +596,7 @@ pub(crate) extern "system" fn create(
     iid: *const Iid,
     out: *mut This,
 ) -> HRESULT {
+    crate::tracecount::object(24);
     // SAFETY: the title passes a description (null is tolerated).
     let Some(&desc) = (unsafe { desc.as_ref() }) else {
         return E_INVALIDARG;
@@ -633,6 +634,7 @@ pub(crate) extern "system" fn create_x(
     iid: *const Iid,
     out: *mut This,
 ) -> HRESULT {
+    crate::tracecount::object(24);
     // SAFETY: the title passes a description (null is tolerated).
     let Some(&x) = (unsafe { desc.as_ref() }) else {
         return E_INVALIDARG;
@@ -664,6 +666,7 @@ extern "system" fn query(this: This, iid: *const Iid, out: *mut This) -> HRESULT
 /// one finds it there freed. A release that leaves a reference takes
 /// neither.
 extern "system" fn release(this: This) -> u32 {
+    crate::tracecount::object(0);
     let mut held_releasing = false;
     let count = object::release_boxed_held::<Queue, _>(this, || {
         let one = releasing(Releaser::Queue);
@@ -683,6 +686,7 @@ extern "system" fn release(this: This) -> u32 {
 /// Runs the lists' host lists and waits for them (decision 0007). A queue
 /// that waits for a fence keeps them until the fence is reached.
 extern "system" fn execute(this: This, count: u32, lists: *const This) {
+    crate::tracecount::submit(count);
     if lists.is_null() {
         return;
     }
@@ -777,6 +781,7 @@ extern "system" fn signal2_x(
 /// Markers and events only matter to profilers.
 extern "system" fn marker(_: This) {}
 extern "system" fn signal(this: This, fence: This, value: u64) -> HRESULT {
+    crate::tracecount::sync(16);
     if fence.is_null() {
         return E_INVALIDARG;
     }
@@ -803,6 +808,7 @@ extern "system" fn signal(this: This, fence: This, value: u64) -> HRESULT {
 /// ([`Held`]) until a signal or a list's bottom-of-pipe write gets the
 /// fence there.
 extern "system" fn wait(this: This, fence: This, value: u64) -> HRESULT {
+    crate::tracecount::sync(16);
     if fence.is_null() {
         return E_INVALIDARG;
     }
@@ -976,6 +982,7 @@ extern "system" fn present(
     plane_parameters: *const Plane,
     _parameters: *const u8,
 ) -> HRESULT {
+    crate::tracecount::present();
     larp_tracy::title_thread_name("title: presents");
     let _zones = crate::submitzones::enter(crate::submitzones::Place::Present);
     let _timed = crate::framewaits::call(crate::framewaits::Call::Present);

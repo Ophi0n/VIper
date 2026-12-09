@@ -141,6 +141,7 @@ pub extern "system" fn XMemVirtualAlloc(
     flags: u64,
     protect: u32,
 ) -> *mut c_void {
+    larp_gpu::trace_count(larp_gpu::TraceKind::Memory, 40);
     let (asked_kind, asked_protect) = (kind, protect);
     let (lowest, highest) = address_range(flags);
     let mut requirements = MEM_ADDRESS_REQUIREMENTS {
@@ -776,6 +777,7 @@ pub extern "system" fn XMemAllocatePhysicalPages(
     }
     // SAFETY: checked non-null.
     let n = unsafe { *count };
+    larp_gpu::trace_count(larp_gpu::TraceKind::Memory, 16 + n * 8);
     let Some(size) = n.checked_mul(PAGE).filter(|&s| s > 0) else {
         return 0;
     };
@@ -844,6 +846,7 @@ const FRAMES: usize = PAGE >> 12;
 
 /// Pages still mapped stay readable through their views until unmapped.
 pub extern "system" fn XMemFreePhysicalPages(n: usize, pages: *const usize) -> BOOL {
+    larp_gpu::trace_count(larp_gpu::TraceKind::Memory, 8 + n * 8);
     if pages.is_null() {
         return 0;
     }
@@ -862,6 +865,7 @@ pub extern "system" fn XMemMapPhysicalPages(
     n: usize,
     pages: *const usize,
 ) -> *mut c_void {
+    larp_gpu::trace_count(larp_gpu::TraceKind::Memory, 16 + n * 8);
     let base = address as usize;
     #[cfg(feature = "diagnostics")]
     count_change(n, !pages.is_null());

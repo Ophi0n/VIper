@@ -177,6 +177,7 @@ pub(crate) extern "system" fn create(
     iid: *const Iid,
     out: *mut This,
 ) -> HRESULT {
+    crate::tracecount::object(64);
     if blob.is_null() || size == 0 {
         return E_INVALIDARG;
     }

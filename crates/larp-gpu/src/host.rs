@@ -2937,6 +2937,16 @@ pub(crate) fn dred_on() -> bool {
     *ON.get_or_init(|| std::env::var_os("LARP_D3D12_DRED").is_some())
 }
 
+/// Whether a build without diagnostics notes the programs of the title's
+/// draws and dispatches as marker commands: with device-removed data, or
+/// alone with `LARP_MARKERS`, for a capture tool (PIX, RenderDoc) to name
+/// each draw and dispatch by the title's programs.
+#[cfg(not(feature = "diagnostics"))]
+pub(crate) fn markers_on() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| dred_on() || std::env::var_os("LARP_MARKERS").is_some())
+}
+
 /// Indirect mesh dispatches since the last frame line: the largest group
 /// count a record asked for, and the groups asked in all (from the lists'
 /// budget buffers, a run late).
@@ -11132,7 +11142,7 @@ impl HostList {
     /// command of the layer's own has no marker before it.
     #[cfg(not(feature = "diagnostics"))]
     pub(crate) fn note_program(&self, what: impl FnOnce() -> String) {
-        if dred_on() {
+        if markers_on() {
             self.marker(what(), None);
         }
     }
