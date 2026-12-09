@@ -3,9 +3,9 @@
 //! every `.rs` file under `src`, without comments, doc comments and
 //! `#[cfg(test)]` items, but the data files of the rules by hash
 //! (`emit/by_hash/*.rs` and `emit/sites/table.rs`), which each program's
-//! key takes what applies to it of (`emit::rules_for`). With no
-//! `rerun-if-changed` line this runs again whenever a file of the package
-//! changes.
+//! key takes what applies to it of (`emit::rules_for`). It runs again when
+//! `src`, `src_hash.rs` or the manifest changes, and not for the test-only
+//! files of the package (`difftest`, `vir`).
 
 #[path = "src_hash.rs"]
 mod src_hash;
@@ -34,6 +34,9 @@ fn sources(root: &Path, dir: &Path, out: &mut Vec<PathBuf>) {
 }
 
 fn main() {
+    for watched in ["build.rs", "src_hash.rs", "src", "translation-manifest.txt"] {
+        println!("cargo:rerun-if-changed={watched}");
+    }
     let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
     let mut files = Vec::new();
     sources(&root, Path::new("src"), &mut files);
