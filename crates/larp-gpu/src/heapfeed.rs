@@ -16,6 +16,12 @@
 //! alone, and the ranges the card alone writes (the title's frame heaps 4
 //! and 5, [`cards_own`]) are never a copy's destination.
 //!
+//! Where the device has GPU upload heaps the card buffer is one the CPU maps
+//! (`crate::perf_flags::fed_gpu_upload`, larp-amd pull request 832): an
+//! announcement's bytes are written into the card's memory at once
+//! ([`Feed::write_mapped`]), nothing is queued, and no submission waits for
+//! the copy queue on the heap's account.
+//!
 //! The feed knows nothing of the title's structures: the hooks turn the
 //! title's calls into byte ranges.
 //!
@@ -201,6 +207,10 @@ struct Heap {
     end: usize,
     /// Its copy, the fed heap (`Shadow::fed`), which holds the card buffer.
     shadow: Arc<Shadow>,
+    /// The CPU mapping of the card buffer, where the title's bytes are written
+    /// straight into the card's memory (0: not mapped, and every announcement
+    /// is staged through upload arenas and copied up the copy queue).
+    mapped: usize,
 }
 
 /// What the feed holds, under one lock: an announcement takes its bytes and
@@ -346,6 +356,34 @@ impl Feed {
         QUEUED.store(true, Ordering::Release);
         Ok(())
     }
+
+    /// Title bytes `[from, to)` of the heap written straight into the card's
+    /// memory where the shaders read them: `mapped` is the mapping of the
+    /// heap's whole card buffer, whose first byte is title address `start`
+    /// (`Host::fed_buffer_in_gpu_upload_heap`, larp-amd pull request 832).
+    /// No copy is queued and nothing waits on the copy queue. The card sees
+    /// the bytes from now on, where a queued copy showed them from the next
+    /// host submission on: as the console's card does, which reads the
+    /// title's memory itself. Under the feed's lock, as every taking of the
+    /// heap's bytes is, so a later write of the same bytes holds later bytes.
+    fn write_mapped(&mut self, mapped: usize, start: usize, from: usize, to: usize) {
+        let dst = (mapped + (from - start)) as *mut u8;
+        // With the check: taken into the model, and from there into the
+        // mapping (write-combined: not read back).
+        #[cfg(feature = "diagnostics")]
+        if let Some(model) = &mut self.model {
+            let beside = &mut model[from - start..to - start];
+            take(from, beside.as_mut_ptr(), to - from);
+            // SAFETY: `dst` is `to - from` bytes of the heap's mapping, apart
+            // from the model.
+            unsafe { std::ptr::copy_nonoverlapping(beside.as_ptr(), dst, to - from) };
+            std::sync::atomic::fence(Ordering::SeqCst);
+            return;
+        }
+        take(from, dst, to - from);
+        // The write-combined stores, done before the card may read them.
+        std::sync::atomic::fence(Ordering::SeqCst);
+    }
 }
 
 /// No upload memory could be made for a range of the heap: it did not go
@@ -366,6 +404,7 @@ fn no_upload_memory() {
 pub(crate) fn fill(shadow: &Arc<Shadow>) -> bool {
     let (start, len) = shadow.span();
     let (start, end) = (start as usize, (start + len) as usize);
+    let mapped = shadow.fed_mapped().map_or(0, |data| data as usize);
     let mut made: Option<Made> = None;
     loop {
         let mut feed = feed();
@@ -378,7 +417,15 @@ pub(crate) fn fill(shadow: &Arc<Shadow>) -> bool {
         if check_on() {
             feed.model = Some(vec![0; end - start]);
         }
-        if let Err(want) = feed.queue(start, start, end, &mut made) {
+        // A mapped heap is written where the shaders read it: no upload
+        // memory, no copy.
+        let queued = if mapped != 0 {
+            feed.write_mapped(mapped, start, start, end);
+            Ok(())
+        } else {
+            feed.queue(start, start, end, &mut made)
+        };
+        if let Err(want) = queued {
             #[cfg(feature = "diagnostics")]
             {
                 feed.model = None;
@@ -403,13 +450,20 @@ pub(crate) fn fill(shadow: &Arc<Shadow>) -> bool {
                  each list's submission over the ranges its binds read"
             );
         }
-        feed.heap = Some(Heap { start, end, shadow: shadow.clone() });
+        feed.heap = Some(Heap { start, end, shadow: shadow.clone(), mapped });
         // (Before the range: a caller that finds the range finds the copy.)
         let _ = FED.set(shadow.clone());
         RANGE[0].store(start as u64, Ordering::Release);
         RANGE[1].store(end as u64, Ordering::Release);
         drop(feed);
         drop(made);
+        if mapped != 0 {
+            tracing::info!(
+                "the title's graphics heap {start:#x}+{len:#x}: one buffer in the card's memory, written by the CPU where \
+                 the shaders read it at the title's announcements; no copies, nothing compared, nothing fetched back"
+            );
+            return true;
+        }
         tracing::info!(
             "the title's graphics heap {start:#x}+{len:#x}: one buffer in the card's memory, fed from title memory at the \
              title's announcements through the copy queue; nothing compared, nothing fetched back, no guards"
@@ -507,14 +561,22 @@ pub fn written(address: usize, len: usize, event: Event) {
             count(DROPPED + 1, len as u64);
             return;
         };
-        let (start, from, to) = (heap.start, at.max(heap.start), end.min(heap.end));
+        let (start, from, to, mapped) = (heap.start, at.max(heap.start), end.min(heap.end), heap.mapped);
         // The range that wants upload memory, and where it begins.
         let mut wanted: Option<(Want, usize)> = None;
         if from < to {
             let pieces = outside(from, to, &feed.cards_own);
             let mut kept = 0;
             for (a, b) in pieces {
-                match feed.queue(start, a, b, &mut made) {
+                // Mapped: the bytes go where the shaders read them, with no
+                // copy queued and nothing for the copy queue to wait for.
+                let queued = if mapped != 0 {
+                    feed.write_mapped(mapped, start, a, b);
+                    Ok(())
+                } else {
+                    feed.queue(start, a, b, &mut made)
+                };
+                match queued {
                     Ok(()) => {
                         kept += b - a;
                         count(2 * event as usize, 1);

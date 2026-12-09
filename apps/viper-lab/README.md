@@ -124,6 +124,23 @@ draws/frame (menus, loading) are left out, as `scripts\bench\Summarize-Bench.ps1
 names and percentiles these are. Only numbers, program hashes and the layer's own names of its
 work are written, never a line of the log.
 
+From the same run's other `LARP_CARD_TIMES` lines it also prints where the title's frame stands
+in the layer: the title's calls by their time inside the layer (ms a frame, calls a frame), the
+waits for a frame event that slept, the title's own `Sleep` loops by call site (the offset in
+its image and the milliseconds asked for: `Sleep(0)` is its spin at the fence), from a title's
+signal of a fence to the fence's value by fence (ranked by signals, the address not written),
+how submissions stood sent and not begun by the waits ahead of them (stretches a frame, how long
+before they were sent), and the draws recorded and submissions begun by the millisecond after
+the present. The lines `larp-gpu` logs every second of the copy queue, the submissions sent
+ahead, the settles' waits, the relay and the presents are read as info lines with
+`(LARP_CARD_TIMES)` behind their subject (a release build from `viper/gpu-waits` on, or of
+larp-amd with its pull request 832) and as the debug lines of a diagnostics build; a release
+build older than that does not log them. Last comes a critical path derived from the medians,
+each quantity with its formula: the card busy and idle by cause, the title's calls inside the
+layer, its spin and the settles (what the frame was measured waiting for the card, W), and for
+each cause of idle time I_c the bounds `F - I_c` and `F - min(I_c, W)` on the frame without
+it. They are bounds that assume nothing else moves, not predictions.
+
 ## Opcode counts of the console code
 
 ```powershell
@@ -248,8 +265,10 @@ No RGA, AMD card or game file was available where the lab was written.
   driver's or the one bundled with RGA) has not been observed.
 - The reading of `larp shader-info --disasm` listings follows the code that prints them.
 - `cardtimes` and the `LARP_CARD_TIMES` reader follow the format strings of `larp-gpu`'s
-  `host.rs` and `cardzones.rs`, and agree with `Summarize-Bench.ps1`'s self-test on its
-  synthetic samples; they have not read a real `play.log`.
+  `host.rs`, `cardzones.rs` and `framewaits.rs`, and agree with `Summarize-Bench.ps1`'s
+  self-test on its synthetic samples; they have not read a real `play.log`. The critical path's
+  `W` takes every `Sleep(0)` call site for the render thread's spin at the fence, which is what
+  `framewaits.rs` says of the title and no run has confirmed.
 - `calibrate` is arithmetic checked by hand on invented numbers; its inputs have never held a
   real compiler's statistics.
 - `console --opcodes` counts what larp-shader's decoder reaches from offset 0 of each program;
