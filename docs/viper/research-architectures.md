@@ -315,3 +315,110 @@ Vulkan
 
 Recherche
 - https://ieeexplore.ieee.org/document/8366956 (Crawford, O'Boyle, évaluation multi-plateforme des optimisations de shaders ; extrait)
+
+## E. DXIL d'origine
+
+Ajout du 2026-12-09, mêmes étiquettes ([V], [S], [M], [NV]) plus **[C]** : mesure ou note d'un projet communautaire, non reproduite ici. Aucun fichier du jeu n'a été lu.
+
+### E0. Ce qui décide
+
+1. **D'après la documentation de Leonida, les shaders du jeu n'embarquent aucun bitcode.** [C] `avivetech/Leonida`, `docs/fssm_crosscheck.md` : sur le corpus du jeu, « 26,503/26,503 have exactly that chunk set » = `SFI0;ISG1;OSG1;PSV0;HASH;DXIL;PRIV`, et dans `XDAT` les étiquettes « `0x07` (DxilProgramHeader/NOBC), `0x0D` (XBCH), `0x12` (hash). 26,503/26,503 have that tag set » ; `tools/fssm_unpack.py` : « tag 0x07 DxilProgramHeader with 'NOBC' (no LLVM bitcode is shipped) ». Pas de `STAT`, `RTS0`, `RDAT` ni `ILDN`.
+2. **Les seuls conteneurs avec bitcode qu'elle recense sont les 52 shaders de calcul de `XboxBvhBuilder.dll`** (constructeur de BVH de Microsoft) : [C] `docs/embedded_shaders.md`, « Every one of the 52 containers carries two representations of its program: an LLVM bitcode blob in the `DXIL` chunk … and an `XDAT` directory with tag `0x0d` whose payload starts with `XBCH` » ; parties `SFI0 ISG1 OSG1 PSV0 RTS0 STAT ILDN HASH DXIL`. Les 10 conteneurs de l'exécutable sont `NOBC` (28 octets).
+3. C'est cohérent avec « certains gardent leur bitcode, d'autres portent NOBC », mais la proportion serait 52 contre 26 503, et les 52 sont du code XDXR, le plus chargé en intrinsèques console (E2).
+4. **À mesurer sur vos fichiers avant toute décision** : `larp shader-info <dossier>` imprime « with LLVM bitcode N » (`apps/larp/src/shader.rs`). Si N est de l'ordre de 52, l'architecture « DXIL d'origine » n'a pas d'entrée pour les shaders qui coûtent du temps GPU.
+
+### E1. Ce que le compilateur Xbox documente publiquement
+
+La documentation officielle est sous NDA : [V] les pages `learn.microsoft.com/gaming/gdk/.../shadercompiler/dxc-xbox-defines` et `dxc-xbox-intrinsics` répondent « Access to this topic requires membership in a non-disclosure agreement (NDA) Xbox developer program ». Ce qui suit vient de code publié par Microsoft ou par des moteurs ouverts.
+
+- **Retrait du DXIL** : [V] échantillon Microsoft `Xbox-GDK-Samples/Samples/Graphics/HlslCompile/MyHlslCompiler/MyHlslCompiler.cpp` : « Remove the DXIL from the final binary. Only the Xbox precompiled code is needed at runtime. » avec `-D __XBOX_STRIP_DXIL=1` ; juste au-dessus : « Reflection data isn't needed at runtime. » avec `-Qstrip_reflect`. C'est la recette recommandée, ce qui explique E0.
+- **Moteur ouvert** : [V] DagorEngine `prog/gameLibs/dxil/compiler_dxc.cpp` : « if we generate final binary, remove dxil (except shaders with stream output) » → `__XBOX_STRIP_DXIL=1` ; il passe aussi `-Qstrip_debug -Qstrip_reflect -Qstrip_rootsignature`.
+- **Autres définitions vues dans du code public** (noms seulement, la sémantique officielle est sous NDA) : `__XBOX_DISABLE_PRECOMPILE` et variantes `_ES/_GS/_LS/_HS` ; `__XBOX_PRECOMPILE_VS_HS`, `_DS_GS`, `_DS_PS`, `_VS_GS`, `_VS_PS` (Dagor : « on XSCARLETT this defines are mandatory to produce all needed stages! ») ; `__XBOX_ENABLE_HSOFFCHIP`, `__XBOX_ENABLE_GSONCHIP`, `__XBOX_ENABLE_PSPRIMID`, `__XBOX_ENABLE_WAVE32` ; `__XBOX_DISABLE_LICM`, `__XBOX_STRUCTURIZER`, `__XBOX_INLINE_SOURCE`, `__XBOX_REQUIRED_THREADGROUP_SIZE` (Dagor, shaders XDXR) ; `__XBOX_DISABLE_SHADER_NAME_EMPLACEMENT`, `__XBOX_PER_THREAD_SCRATCH_SIZE_LIMIT_IN_BYTES` (Microsoft DirectXTK12 `CompileShaders.cmd`).
+- **`xbop`** : aucune documentation publique trouvée [NV]. Le dépôt l'identifie comme « compiler options » (`crates/larp-shader/src/native.rs`). Dans le bitcode, les options apparaissent comme métadonnée nommée `!xbox.compiler.options` [C, notes TomBox `omonkeyz/xbox-emulator` `docs/BLOCKERS.md` ; visible aussi dans les en-têtes `.xs.h` publiés par NauEngine].
+- **Ce qui reste quand le DXIL est retiré** :
+  - [C] OpenScarlett `docs/provenance.md` (compilations propres avec le compilateur du kit) : « XDAT entry offsets are relative to the XDAT header; entry 0x7 is the DXIL bitcode (or the stub `NOBC`), 0xd the precompiled shader as a zlib stream …, 0x12 two sizes, 0x10 a hash ». Conteneur non retiré : « SFI0, ISG1, OSG1, PSV0, RTS0, STAT, HASH, DXIL ».
+  - [C] même source, shaders retirés de l'échantillon Microsoft : « keep native code only in DXIL; the program is in ILDB (embedded PDB), in an MSF PDB stream's ILDB part (full PDB), or only as sources (slim PDB, `/Zs`; STAT holds a declaration) ». Le bitcode complet ne survit donc que dans les PDB, que les titres ne livrent pas.
+  - [C] xvalkyrie `docs/research/gdk-titles.md` (un titre Xbox One du commerce) : « the `DXIL` chunk holds a program header followed by `XDAT` data instead of bitcode, and the module in `STAT` has declarations only (the entry point is declared, not defined) with the metadata `__XBOX_STRIP_DXIL = 1` ».
+  - [C] Leonida, corpus du jeu : même `STAT` absent ; restent `SFI0`, `ISG1`, `OSG1`, `PSV0`, `HASH`, `PRIV`.
+- **Métadonnées survivantes dans le cas du jeu** : signatures d'entrée et de sortie (`ISG1`, `OSG1`), `PSV0` (étage, informations d'exécution du pipeline, liaisons de ressources avec type, espace et plage de registres [M pour le contenu exact de PSV0], masques de dépendance entrée/sortie), drapeaux `SFI0`, hachage. **Perdus** : dispositions des cbuffers, noms et types des membres, types HLSL, propriétés d'entrée au-delà de PSV0 (TomBox : « partitioning and max tess factor: not in PSV0 and the DXIL is `NOBC` »), signature racine (`RTS0` absent ; l'ABI réelle est dans les enregistrements FSSM que le dépôt lit déjà).
+- **Compilateur** : [V] en-tête publié par Microsoft (`Xbox-GDK-Samples/Kits/OpenSource/imgui/backends/shaders/imgui_impl_dx12_xs_ps.h`) : `target triple = "dxil-ms-xb2"`, `!llvm.ident = "dxcxbox 2410.2501.11901.10020"`, `!dx.valver = {1, 8}`, puis « XBOX SHADER COMPILER … Dumping Xbox Precompiled Shaders », `PipelineCompileOptions { asic: GFX10 compiler: NB pipeline: GCN … }`, `num_vgprs: 15`, `num_sgprs: 28`. Le sens de « NB » est [NV].
+
+### E2. DXIL propre à la console
+
+- [S] extrait de la page Microsoft (NDA) : les intrinsèques Xbox « expand into new DXIL that only works on Xbox One or Xbox Series X|S ».
+- **Triplet et métadonnées** : `dxil-ms-xb2` (Series), `dxil-ms-xb1` (One) au lieu de `dxil-ms-dx` ; métadonnée `!xbox.compiler.options` [V pour le triplet, en-tête Microsoft ci-dessus ; C pour le reste].
+- **Forme des appels** : [C] OpenScarlett : « `__XB_MemTime()` compiles to `call { i32, i32 } @xbox.MemTime(i32 140)` (target triple `dxil-ms-xb2`) ». Les intrinsèques sont donc des fonctions `@xbox.*`, hors de l'espace `dx.op.*` que valide le PC.
+- **Liste publique des intrinsèques HLSL `__XB_*`** (110 noms dans `tgjones/HlslTools`, `IntrinsicFunctions.Xbox.cs`, outil tiers ; l'origine de sa liste n'est pas indiquée) : entiers 64 bits (`__XB_AddI64`, `MulU64`, `DivI64`, `ShlU64`…), 24 bits (`MulI24`, `MadU24`, `MulU24Hi`), champs de bits (`UBFE`, `IBFE`, `BFI`, `BFM`), `Min3/Max3/Med3_{F32,I32,U32}`, scalaires (`S_BCNT1_U64`, `S_FF1_U32`, `S_BREV_U32`…), empaquetage (`PackF32ToUNORM16`, `PackF32ToU8`, `UnpackByte0-3`), cubemap (`Cube_ID/MA/SC/TC`), `Rcp_Clamp`, `Rsq_Clamp`, `Log_Clamp`, `Sin_F32`, `Cos_F32`, waves (`Ballot64`, `MBCNT64`, `ReadLane`, `WriteLane`, `LaneSwizzle`, `MakeUniform`, `WaveAND/OR`, `WaveAdd/Min/Max_*`, `GetLaneID`, `GetWaveID`, `GetEntryActiveMask64`), matériel (`GetCUID`, `GetSEID`, `GetSIMDID`, `MemTime`, `GetShaderUserData`, `GetEntryM0`), barycentriques bruts (`GetBarycentricCoords_*`, `GetRawInterpoland`), GDS (`GDS_Read_U32`, `GDS_Write_U32`, `GdsOrderedCount`), `V_CNDMASK_B32`.
+- **Vus en plus dans du code public** : `__XB_AsHalf`, `__XB_V_PACK_B32_F16` (AMD FidelityFX SDK, `ffx_fsr2_callbacks_hlsl.h`) ; `__XB_global_load_dword[x2/x3/x4]`, `__XB_global_store_dword`, `__XB_global_atomic_add`, `__XB_s_load_dword`, `__XB_BvhIntersectRay`, `__XB_BvhMakeDescriptor` (DagorEngine, shaders XDXR) ; `__XB_Ballot64`, `__XB_MBCNT64`, `__XB_S_BCNT1_U64` (échantillon Microsoft MeshletCull) ; `__XB_Min3/Max3/Med3_U32` (Microsoft MiniEngine).
+- **Ray tracing** : [C] TomBox : bibliothèques `lib_6_x` avec `XDXR_IgnoreHit`, `XDXR_Runtime_Callback_GetDispatchRaysIndex` : « the Xbox raytracing runtime ».
+- Numéros d'opcodes `dx.op` propres à la console : [NV].
+- **Estimation de la part transmissible telle quelle** : aucune à l'octet près. Même un shader sans intrinsèque demande de réécrire le triplet, retirer les métadonnées `xbox.*`, reconstruire le conteneur sans `XDAT` et le re-hacher (E3). [C] TomBox le formule ainsi : « re-emitting the bitstream with triple `dxil-ms-dx` and without the xbox metadata, signing it with dxil.dll … and keeping register/space bindings consistent with the PC root signature ». Les intrinsèques arithmétiques ont un équivalent HLSL exact et se réécrivent ; les accès mémoire globaux (`global_load`, `s_load_dword`, `GetShaderUserData`), GDS, identifiants matériels et BVH n'en ont pas. La fréquence de chaque famille dans un corpus réel est [NV] ; les 52 shaders avec bitcode sont précisément du code XDXR/BVH.
+
+### E3. Faire accepter par D3D12 un conteneur DXIL non produit localement
+
+- [V] spécification Microsoft `hlsl-specs` INF-0004 : BYPASS = `01010101010101010101010101010101`, PREVIEW_BYPASS = `02020202020202020202020202020202`. Un shader BYPASS s'exécute sans vérification du hachage, mode développeur ou non, s'il vise un modèle de shader pris en charge et non expérimental ; PREVIEW_BYPASS exige le mode développeur et `D3D12ExperimentalShaderModels` ; un hachage à zéro est rejeté. « Starting with AgilitySDK version 1.615 » ; sur l'exécutif du système, interroger `D3D12_FEATURE_BYTECODE_BYPASS_HASH_SUPPORTED`.
+- [V] blog DirectX du 2025-01-30 : « The D3D runtime as of 1.615 officially supports applications opting to bypass shader hash validation » ; « The runtime will just let them through to drivers » ; la couche de débogage passe alors le validateur DXIL par défaut.
+- [V] DXC `include/dxc/DxilContainer/DxilContainer.h` : `PreviewByPassHash = {2, 2, …}`. L'algorithme est public depuis DXC 1.8.2502 (« DXIL Validator Hash is open sourced », PR 6846) : MD5 modifié (`lib/DxilHash/DxilHash.cpp`, « derived from RFC 1321 »). Microsoft : le hachage « was never intended as a security feature ».
+- Le dépôt valide déjà son DXIL avec `dxil.dll` (`larp translate --validate`) : rien de neuf à construire de ce côté.
+- Compatibilité de version du validateur : l'exemple console porte `dx.valver = {1, 8}`, DXIL 1.0, SM 6.0. Qu'un pilote PC accepte toute version de validateur inférieure ou égale à la sienne est [M] ; aucune règle écrite trouvée dans les pages lues.
+- Le hachage ne protège de rien : un DXIL invalide passé en BYPASS arrive tel quel au pilote. Le garde-fou reste le validateur.
+
+### E4. Compilateur console et compilateur du pilote PC : code commun ?
+
+[NV]. Aucune déclaration publique d'AMD ou de Microsoft trouvée. Deux indices indirects, qui ne prouvent rien :
+
+- le désassemblage du compilateur Xbox (« shader main / asic(GFX10_A) / type(PS) ») a la même forme que celui du pilote PC montré par AMD (« shader main / asic(GFX10_3) / type(CS) / sgpr_count(6) / vgpr_count(8) / wave_size(32) », diapositives GPC 2024) ;
+- [V] Microsoft, 2026-12-02 : un compilateur expérimental « for XBOX Series X|S based on ACO from Mesa », face au « legacy backend », avec « average improvements of 8%, peaking at 20% » et, chez Activision, « Series S: ~20.65% » de temps GPU. Le backend historique n'est donc pas ACO, et ACO produit sur ce matériel du code nettement meilleur que lui. Cela renforce B2 (RADV comme référence de qualité) et B5 (voie Linux).
+
+### E5. Précédents
+
+- **Réutilisation de l'IR d'origine dans la même niche** :
+  - [C] OpenScarlett `src/gfx/dxbc.cpp` : « this file rebuilds the container: every part is copied unchanged except DXIL, which is reduced to header + bitcode, and the container checksum is recomputed » (shaders du kit non retirés).
+  - [C] xvalkyrie : pour les shaders du kit, « The host takes them as they are » ; pour le titre du commerce, retiré, « not usable ».
+  - [C] TomBox : 206 shaders Xbox One `__XBOX_DISABLE_PRECOMPILE` que le pilote console compile à la création du PSO ; passe-plat DXIL listé comme « Needed », non fait.
+  - [C] Leonida a mesuré une « PC-compiler experiment » sur le bitcode des 52 shaders BVH, puis a retenu la traduction du code machine : « The RT builder does not need a DXIL path for the console code ».
+- **Hors niche** : les consoles livrent en général du code machine ou un bytecode bas niveau (Xenos sur 360, GCN sur PS4/PS5, Maxwell sur Switch) que les émulateurs décompilent [M]. Xbox One en D3D11.X conserve du DXBC ; que WinDurango le transmette tel quel à D3D11 est [NV].
+- **Réflexion survivante pour guider un décompilateur** : [S] XenosRecomp/ShaderRecomp : le conteneur Xbox 360 « includes constant buffer reflection data, definitions, interpolators, vertex declarations, instructions », exploités par le recompilateur. Les décompilateurs DXBC → HLSL s'appuient sur RDEF/ISGN/OSGN [M]. Ici `PSV0`, `ISG1` et `OSG1` jouent ce rôle, et le dépôt les utilise déjà (« Rows are registers of the container's signature parts »).
+
+### E6. Ce que le DXIL d'origine apprend même sans être utilisé
+
+- **Le produit legacy n'est pas une exigence du programme source.** [V] dans l'en-tête Microsoft cité en E1, le DXIL contient `%14 = fmul fast float %10, %5` (quatre fois) et le code console correspondant est `v_mul_legacy_f32 v2, v11, v6` (quatre fois). Le compilateur console choisit donc `v_mul_legacy_f32` pour un `fmul fast` ordinaire. Dans le shader de sommets du même échantillon, `fmul fast` + `fadd fast` deviennent `v_fma_f32`/`v_fmac_f32`.
+- Conséquence pour B3 : les 9,5 % de produits legacy du code console sont vraisemblablement, pour la plupart, des multiplications ordinaires. Émettre un `fmul` simple reste dans la sémantique du DXIL d'origine (`fast` autorise à supposer ni NaN ni infini), mais pas dans celle de la console pour 0 × ∞ ou 0 × NaN. Des titres en dépendent sans le savoir : [C] OpenScarlett note qu'un échantillon devient noir « with IEEE rsqrt … so console shaders must clamp rsqrt ». La variante inexacte déjà mesurée (−12,7 % d'instructions, ~−10 % de temps) est donc défendable programme par programme, pas globalement. Un seul échantillon, deux shaders : indice fort, pas preuve générale.
+- **Corpus public de paires DXIL ↔ GFX10** : les en-têtes `*_xs_*.h` de `microsoft/Xbox-GDK-Samples` et les `.xs.h` de `NauEngine/NauEnginePublic` contiennent le DXIL et le désassemblage console du même shader. C'est une base légitime pour apprendre les idiomes du compilateur console (quel DXIL donne quel motif machine) et en déduire des règles de décompilation qui remontent plus haut que l'instruction.
+
+### E7. Contexte juridique à connaître
+
+- La documentation GDK des définitions et intrinsèques est sous NDA (E1) ; `MaDeInCCCP2/victory-documentation` en reprend manifestement la substance (« [Documented] … ») sans source : à ne pas citer comme référence.
+- [V] API GitHub : `Marvisak/VIctory` (bloqué le 2026-12-01) et `xcl-dev/xcl` (2026-12-03) renvoient HTTP 451, motif DMCA, avis `take-two-6` et `take-two-3`. `ItsNotRexed/Leonida` est hors ligne depuis le 2026-11-24 ; la copie lue est `avivetech/Leonida`.
+- [S] la presse rapporte une fuite d'outils GDKX comprenant le compilateur de shaders. Rien de tel n'a été consulté ; ne pas s'en servir.
+
+### E8. Non vérifié (section E)
+
+- Le décompte bitcode/NOBC sur vos fichiers (E0.4) : seule la mesure communautaire de Leonida existe.
+- La sémantique officielle de chaque `__XBOX_*` et la liste officielle des intrinsèques (NDA) ; les numéros d'opcodes DXIL console.
+- `xbop` : format et contenu.
+- La fréquence des intrinsèques console dans un corpus réel.
+- Tout lien de code entre le compilateur console (« NB ») et celui du pilote PC.
+- Les règles de compatibilité de version du validateur côté pilote.
+- Que WinDurango transmette le DXBC d'origine.
+- Que `v_mul_legacy_f32` pour `fmul fast` soit systématique (vu sur un échantillon Microsoft, compilateur 2410).
+
+### Sources de la section E
+
+- https://github.com/avivetech/Leonida : `docs/embedded_shaders.md`, `docs/fssm_crosscheck.md`, `tools/fssm_unpack.py`
+- https://github.com/microsoft/Xbox-GDK-Samples : `Samples/Graphics/HlslCompile/MyHlslCompiler/MyHlslCompiler.cpp`, `Samples/Graphics/HlslCompile/readme.md`, `Kits/OpenSource/imgui/backends/shaders/imgui_impl_dx12_xs_ps.h` et `_vs.h`, `Samples/Graphics/MeshletCull/Common.hlsli`
+- https://github.com/GaijinEntertainment/DagorEngine : `prog/gameLibs/dxil/compiler_dxc.cpp`, `prog/gameLibs/bvh/shaders/XDXRStandaloneTraverseShortStack.hlsli`, `prog/tools/ShaderCompiler2/predefines_dx12xs.hlsl`
+- https://github.com/microsoft/DirectXTK12/blob/main/Src/Shaders/CompileShaders.cmd
+- https://github.com/tgjones/HlslTools/blob/master/src/ShaderTools.CodeAnalysis.Hlsl/Symbols/IntrinsicFunctions.Xbox.cs
+- https://github.com/GPUOpen-LibrariesAndSDKs/FidelityFX-SDK : `Kits/FidelityFX/upscalers/fsr3/include/gpu/fsr2/ffx_fsr2_callbacks_hlsl.h`
+- https://github.com/OpenCommunityEdition/OpenScarlett : `docs/provenance.md`, `src/gfx/dxbc.cpp`
+- https://github.com/omonkeyz/xbox-emulator : `docs/BLOCKERS.md`, `crates/tombox-xshader/src/lib.rs`
+- https://github.com/sammwyy/xvalkyrie : `docs/research/gdk-titles.md`
+- https://github.com/MaDeInCCCP2/victory-documentation : `02-shaders/SHADER_BINARY_FORMAT.md` (provenance incertaine)
+- https://learn.microsoft.com/en-us/gaming/gdk/docs/tools/tools-console/shadercompiler/dxc-xbox-defines (accès restreint, NDA)
+- https://developer.microsoft.com/en-us/games/articles/2026/12/aco-shader-compiler-for-xbox-series-x-s/
+- https://microsoft.github.io/hlsl-specs/proposals/infra/inf-0004-validator-hashing
+- https://devblogs.microsoft.com/directx/agility-sdk-1-716-0-preview-1-615-retail-shader-hash-bypass/
+- https://devblogs.microsoft.com/directx/open-sourcing-dxil-validator-hash/
+- https://github.com/microsoft/DirectXShaderCompiler : `include/dxc/DxilContainer/DxilContainer.h`, `lib/DxilHash/DxilHash.cpp`, `docs/ReleaseNotes.md` (1.8.2502, 1.8.2505)
+- https://github.com/hedge-dev/XenosRecomp (extrait de recherche)

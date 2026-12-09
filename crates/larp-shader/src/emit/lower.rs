@@ -9,7 +9,7 @@
 use std::collections::{BTreeMap, HashMap, HashSet};
 
 use super::UserData;
-use super::bitcode::{Attr, Bin, Cast, FMF_ARCP, Rmw, Term, V, pred};
+use super::bitcode::{Attr, Bin, Cast, FMF_ARCP, FMF_FAST, Rmw, Term, V, pred};
 use super::container::SigElement;
 use super::shader::{Shader, flags};
 use crate::ShaderError;
@@ -2176,6 +2176,55 @@ pub(super) fn fast_legacy_mul() -> bool {
     match std::env::var("LARP_FAST_LEGACY_MUL").ok().as_deref().map(str::trim) {
         Some("1") => true,
         _ => false,
+    }
+}
+
+/// The form a console legacy product (`0 × anything = 0`) is emitted in when
+/// `LARP_LEGACY_MUL_FORM` names one, to find out under the host's compiler
+/// which idiom it folds back into its own legacy multiply (each open compiler
+/// knows another: `docs/viper/research-architectures.md`, B3).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum LegacyMul {
+    /// `a == 0 || b == 0 ? +0 : a × b`. Exact.
+    Or,
+    /// `min(|a|, |b|) == 0 ? +0 : a × b`. Exact.
+    MinAbs,
+    /// `(b == 0 ? 0 : a) × (a == 0 ? 0 : b)`. Not exact: a product with a
+    /// zero operand takes its sign from the operands (-0 where the console
+    /// gives +0).
+    Masked,
+    /// `a × b` with every fast-math flag, as the title's own source reads
+    /// where its compiler chose the legacy multiply. Not exact: `0 × inf`
+    /// and `0 × NaN` are the host's to decide.
+    Fast,
+}
+
+pub(super) fn parse_legacy_mul_form(value: Option<&str>) -> Option<LegacyMul> {
+    match value?.trim() {
+        "or" => Some(LegacyMul::Or),
+        "minabs" => Some(LegacyMul::MinAbs),
+        "masked" => Some(LegacyMul::Masked),
+        "fast" => Some(LegacyMul::Fast),
+        _ => None,
+    }
+}
+
+/// `LARP_LEGACY_MUL_FORM` ([`LegacyMul`]); unset or unknown: the form this
+/// host takes without it.
+pub(super) fn legacy_mul_form() -> Option<LegacyMul> {
+    parse_legacy_mul_form(std::env::var("LARP_LEGACY_MUL_FORM").ok().as_deref())
+}
+
+#[cfg(test)]
+#[test]
+fn a_legacy_product_form_is_named_exactly_or_not_at_all() {
+    use LegacyMul::*;
+    for (name, form) in [("or", Or), ("minabs", MinAbs), ("masked", Masked), ("fast", Fast)] {
+        assert_eq!(parse_legacy_mul_form(Some(name)), Some(form));
+        assert_eq!(parse_legacy_mul_form(Some(&format!(" {name}\n"))), Some(form));
+    }
+    for other in [None, Some(""), Some("1"), Some("OR"), Some("plain")] {
+        assert_eq!(parse_legacy_mul_form(other), None, "{other:?}: the form this host takes without the switch");
     }
 }
 
@@ -5430,6 +5479,18 @@ impl<'a> Lower<'a> {
         if fast_legacy_mul() {
             return self.s.m.bin(c, Bin::Mul, a, b);
         }
+        let form = legacy_mul_form();
+        if form == Some(LegacyMul::Fast) {
+            return self.s.m.bin_flags(c, Bin::Mul, a, b, FMF_FAST);
+        }
+        if form == Some(LegacyMul::Masked) {
+            let zero = self.s.m.f32(0);
+            let za = self.s.m.cmp(c, pred::OEQ, a, zero);
+            let zb = self.s.m.cmp(c, pred::OEQ, b, zero);
+            let a = self.s.m.select(c, zb, zero, a);
+            let b = self.s.m.select(c, za, zero, b);
+            return self.s.m.bin(c, Bin::Mul, a, b);
+        }
         let m = self.s.m.bin(c, Bin::Mul, a, b);
         let finite_nonzero = |v: V| {
             self.s
@@ -5453,7 +5514,7 @@ impl<'a> Lower<'a> {
             self.s.m.cmp(c, pred::OEQ, b, zero)
         } else if b_const {
             self.s.m.cmp(c, pred::OEQ, a, zero)
-        } else if host_is_rdna4() {
+        } else if form == Some(LegacyMul::Or) || (form.is_none() && host_is_rdna4()) {
             // On RDNA 4 (gfx1201), `min(|a|, |b|) == 0` emits more static instructions
             // than the two-compare guard (+0.3–0.8% in RGA) because of VOP3/VOPD encoding;
             // keep the constant-operand fold above and use `a == 0 || b == 0` here.

@@ -17,6 +17,11 @@ base:
 no-loop-exit: LARP_LOOP_EXIT=0 LARP_JOIN_EDGES=0
 opt-0: LARP_SHADER_OPT=0
 fast-legacy-mul: LARP_FAST_LEGACY_MUL=1
+legacy-or: LARP_LEGACY_MUL_FORM=or
+legacy-minabs: LARP_LEGACY_MUL_FORM=minabs
+legacy-masked: LARP_LEGACY_MUL_FORM=masked
+legacy-fast: LARP_LEGACY_MUL_FORM=fast
+scalar-memory: LARP_SCALAR_MEMORY=1
 wave32: LARP_HOST_MAX_WAVE=32
 ";
 

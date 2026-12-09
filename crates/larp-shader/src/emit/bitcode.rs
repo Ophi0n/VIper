@@ -164,6 +164,9 @@ enum Op {
 
 /// LLVM 3.7 FastMathFlags bit for `arcp` (allow reciprocal on `fdiv`).
 pub(crate) const FMF_ARCP: u8 = 1 << 4;
+/// Every LLVM 3.7 FastMathFlags bit (`fast`): unsafe algebra, no NaNs, no
+/// infinities, no signed zeros, allow reciprocal.
+pub(crate) const FMF_FAST: u8 = 0x1f;
 
 #[derive(Debug, Clone)]
 struct Inst {
