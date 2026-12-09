@@ -26,7 +26,7 @@ The files live outside `src` and are mounted by `#[cfg(test)]` `mod` lines, so t
 | Verdict | Meaning |
 | --- | --- |
 | `agree` | the same stores on every dispatch and every host wave size tried |
-| `disagree: <kind>: ...` | a finding: `stores` differ; a value the host may choose reaches a store (`undefined`); the module does not run (`module`); the translator panicked (`panic`) or did not finish in 20 s (`hang`) |
+| `disagree: <kind>: ...` | a finding: `stores` differ (`stores behind a first-lane read of no lane` where the console run read the first lane of an empty EXEC, a finding the corpus has, kept apart so that it does not hide the others); a value the host may choose reaches a store (`undefined`); the module does not run (`module`); the translator panicked (`panic`) or did not finish in 20 s (`hang`) |
 | `known: <area>` | a difference the documentation has, told apart as below |
 | `refused: <construct>` | the translator does not take the program (`ShaderError::Unsupported`): not a failure |
 | `unsupported: <operation>` | `dxil.rs` lacks an operation the translation calls: work for the interpreter, not a finding |

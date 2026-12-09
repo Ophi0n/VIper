@@ -67,6 +67,8 @@ pub(super) struct Console {
     /// Set where a float operation read or made a denormal in a lane of
     /// EXEC: a console whose MODE flushes them stores something else.
     pub denormals: bool,
+    /// Set where a `v_readfirstlane_b32` ran with EXEC empty, and read lane 0.
+    pub no_first_lane: bool,
 }
 
 fn denormal(bits: u32) -> bool {
@@ -464,6 +466,7 @@ impl Wave<'_> {
         if name == "v_readfirstlane_b32" {
             let Some(Operand::Scalar { code, .. }) = v.dst else { panic!("{name}: a destination that is no SGPR") };
             self.s[usize::from(code)] = src(self, 0, active.first().copied().unwrap_or(0));
+            self.world.no_first_lane |= active.is_empty();
             return;
         }
         // Compares: `v_cmp_<cond>_<type>` and `v_cmpx_...`, a bit per lane in EXEC.

@@ -6,9 +6,10 @@
 //! What becomes of a program ([`Outcome`]):
 //!
 //! - `agree`;
-//! - `disagree`: a finding. The stores differ; or the translation stores a
-//!   value the host may choose, does not run, or the translator panicked or
-//!   did not finish in [`BUDGET`];
+//! - `disagree`: a finding. The stores differ (apart, those behind a
+//!   first-lane read of no lane, [`NO_FIRST_LANE`]); or the translation
+//!   stores a value the host may choose, does not run, or the translator
+//!   panicked or did not finish in [`BUDGET`];
 //! - `known`: a difference the translator's documentation has, told from a
 //!   finding as said at each of [`DENORMALS`], [`FIRST_LANE`],
 //!   [`WAVE_SCALAR`] and [`LOOP_LIMIT`];
@@ -58,6 +59,14 @@ const WAVE_SCALAR: &str = "a scalar the wave writes under a branch each lane tak
 const LOOP_LIMIT: &str = "a loop past the iteration limit";
 const LIMIT: u32 = 4095;
 
+/// The kind of a finding whose console run made a first-lane read with
+/// EXEC empty: the console reads lane 0 of the wave, the translation the
+/// first lane that runs the block (`lower.rs` `first_lane`: "the read is
+/// not used"), which is another where lane 0 has left the loop or skipped
+/// the branch around the read. Kept apart from the other stores that
+/// differ, which it would hide in every table.
+const NO_FIRST_LANE: &str = "stores behind a first-lane read of no lane";
+
 /// The time a translation may take.
 const BUDGET: Duration = Duration::from_secs(20);
 
@@ -65,8 +74,8 @@ const BUDGET: Duration = Duration::from_secs(20);
 enum Outcome {
     Agree,
     Known(&'static str),
-    /// A finding: its kind (`stores`, `undefined`, `module`, `panic`,
-    /// `hang`) and what was seen.
+    /// A finding: its kind (`stores`, [`NO_FIRST_LANE`], `undefined`,
+    /// `module`, `panic`, `hang`) and what was seen.
     Disagree(&'static str, String),
     Refused(String),
     Unsupported(String),
@@ -95,15 +104,15 @@ impl Outcome {
 }
 
 /// The class of a verdict: what a reduction keeps, and what a file of the
-/// corpus is held to. Of stores that differ, that they do; of another
+/// corpus is held to. Of stores that differ, their kind; of another
 /// finding, what was seen without its numbers and its dispatch; else the
 /// whole verdict.
 fn class_of(verdict: &str) -> String {
-    if verdict.starts_with("disagree: stores") {
-        return "disagree: stores".into();
-    }
     if !verdict.starts_with("disagree") {
         return verdict.into();
+    }
+    if let Some((kind, _)) = verdict.split_once(": thread ") {
+        return kind.into();
     }
     let seen = verdict.split(" (dispatch").next().unwrap_or(verdict);
     let mut class = String::new();
@@ -221,6 +230,11 @@ fn fnv(text: &str) -> u64 {
     text.bytes().fold(0xCBF2_9CE4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3))
 }
 
+/// Runs the case on the console's waves and, translated, on the host's:
+/// what became of it. A translation that requires a wave size is run on
+/// that; one without wave operations on waves of 1, 32 and 64 (no lane
+/// can tell); another on the console's, and on the others for what is
+/// known of first-lane reads.
 fn judge(case: &Case) -> Judged {
     let code = assemble(case);
     let inputs = inputs(case);
@@ -259,7 +273,7 @@ fn judge(case: &Case) -> Judged {
         None => vec![(1, true), (32, true), (64, true)],
     };
     let mut known = None;
-    for (round, (world, (want, denormals))) in worlds.iter().zip(&wants).enumerate() {
+    for (round, (world, (want, denormals, no_first_lane))) in worlds.iter().zip(&wants).enumerate() {
         if *denormals {
             known = known.or(Some(DENORMALS));
         }
@@ -281,10 +295,11 @@ fn judge(case: &Case) -> Judged {
                 FIRST_LANE
             } else if must && long {
                 LOOP_LIMIT
-            } else if must && wave && (first_lane || console(true, world).is_ok_and(|(alone, _)| alone == got)) {
+            } else if must && wave && (first_lane || console(true, world).is_ok_and(|(alone, ..)| alone == got)) {
                 WAVE_SCALAR
             } else {
-                return judged(Disagree("stores", difference(&inputs[round], &got, want, lanes, round)));
+                let kind = if *no_first_lane { NO_FIRST_LANE } else { "stores" };
+                return judged(Disagree(kind, difference(&inputs[round], &got, want, lanes, round)));
             });
         }
     }
@@ -586,6 +601,7 @@ mod tests {
         assert_eq!(outcome("v_readfirstlane_b32 s16, v1\nstore s16, 8"), Known(FIRST_LANE));
         assert_eq!(class_of("disagree: stores: thread 1: a, b"), "disagree: stores");
         assert_eq!(class_of("known: a: b"), "known: a: b");
+        assert_eq!(class_of(&Disagree(NO_FIRST_LANE, "thread 3 stores 0x1 in v1".into()).to_string()), format!("disagree: {NO_FIRST_LANE}"));
         assert_eq!(class_of("disagree: module: %127 in b4 has no value from b3 (dispatch 0, host waves of 1)"), "disagree: module: %N in bN has no value from bN");
     }
 

@@ -339,9 +339,10 @@ fn run_console(f: &Fixture, world: &World) -> World {
 }
 
 /// Runs console `code` for `threads` threads on the console's waves (or
-/// each thread `alone`, `console::Console::alone`): what it leaves, and
-/// whether its floats met a denormal.
-fn console_run(code: &[u8], wave64: bool, threads: u32, alone: bool, world: &World) -> (World, bool) {
+/// each thread `alone`, `console::Console::alone`): what it leaves, whether
+/// its floats met a denormal, and whether a first-lane read met an empty
+/// EXEC.
+fn console_run(code: &[u8], wave64: bool, threads: u32, alone: bool, world: &World) -> (World, bool, bool) {
     let descriptor = |k: u64, bytes: usize| [(k * console::BUFFER_SPACING) as u32, 0, bytes as u32, 0, 0, 0, 0, 0];
     let table = [descriptor(1, world.output.len()), descriptor(2, world.input.len())].concat();
     let mut sgprs = world.constants.to_vec();
@@ -354,11 +355,12 @@ fn console_run(code: &[u8], wave64: bool, threads: u32, alone: bool, world: &Wor
         buffers: vec![world.output.clone(), world.input.clone()],
         alone,
         denormals: false,
+        no_first_lane: false,
     };
     c.run(code);
     let input = c.buffers.pop().expect("the input");
     let output = c.buffers.pop().expect("the output");
-    (World { input, output, ..world.clone() }, c.denormals)
+    (World { input, output, ..world.clone() }, c.denormals, c.no_first_lane)
 }
 
 /// Dwords every operation is tried on: zeros, infinities, NaNs (quiet,

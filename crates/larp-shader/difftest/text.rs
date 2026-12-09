@@ -32,7 +32,10 @@
 //!
 //! `mask` is an `if` without the branches that skip a side no lane takes,
 //! `flip` one as LLVM writes it (`gen.rs` `Shape`); `loop` is a `while`
-//! that tests after its body, as LLVM writes it.
+//! that tests after its body, as LLVM writes it. `load`, `reload` and
+//! `store` name a column of a buffer (`gen.rs` `Stmt`); a number is a
+//! dword, in hex above 64.
+//!
 //! `constants` and one `lane` a thread (`v1 v2 v3`) give the one dispatch
 //! the program is run on; without them it is run on the dispatches of its
 //! seed. `seed` is the seed the campaign made the program from, where it
