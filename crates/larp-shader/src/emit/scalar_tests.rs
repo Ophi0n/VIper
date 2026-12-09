@@ -374,6 +374,16 @@ fn a_number_taken_as_a_lane_mask_picks_per_lane() {
     assert_eq!(b.counts().memory_loads_uniform, 0);
 }
 
+/// Rule 5: EXEC named as a source is data, the wave's ballot, not the mask every vector
+/// instruction runs under: `v_mov_b32 v5, exec_lo` is not uniform.
+#[test]
+fn exec_as_a_source_is_not_uniform() {
+    let b = addressed_by_v5(&[v_mov(5, EXEC_LO)]);
+    assert!(!b.uniform("v_mov_b32", 0, Reg::V(5)));
+    assert!(!b.uniform("v_readfirstlane_b32", 0, Reg::S(12)));
+    assert_eq!(b.counts().memory_loads_uniform, 0);
+}
+
 // ---- LARP_SCALAR_MEMORY ----
 
 /// A scalar load of title memory at the address in the root constants `s[0:1]`, and one

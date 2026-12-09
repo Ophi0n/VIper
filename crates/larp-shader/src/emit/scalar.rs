@@ -28,7 +28,8 @@
 //!    takes it, a texture store changes no buffer.
 //! 5. **Vector instructions** (VALU without DPP that write VGPRs only, and
 //!    `buffer_load_*`). Uniform when unguarded ([`Structured::guards`]: every lane that
-//!    arrives writes), every operand (EXEC aside) holds a uniform value, and for a load the
+//!    arrives writes), every operand holds a uniform value (the EXEC it runs under aside;
+//!    EXEC named as a source is the wave's ballot, never uniform), and for a load the
 //!    program holds no store (rule 4). Not the cross-lane ones (`v_writelane_b32`,
 //!    `v_readlane_b32`, `v_mbcnt_*`, the M0-relative moves). `v_readfirstlane_b32` of a
 //!    uniform value is uniform, guarded or not: every lane holds the number it reads. An
@@ -131,6 +132,12 @@ fn is_exec(reg: Reg) -> bool {
 /// a register of the IR), an interpolation attribute.
 fn special(op: &Operand) -> bool {
     matches!(op, Operand::Const(251 | 252 | 254) | Operand::Attr { .. })
+}
+
+/// EXEC named as an operand: data (the wave's ballot), where a vector instruction's own
+/// read of EXEC is only the mask it runs under.
+fn names_exec(op: &Operand) -> bool {
+    matches!(*op, Operand::Scalar { code, .. } if code == EXEC || code == EXEC + 1)
 }
 
 /// Whether the vector instruction `name` takes a scalar operand as a lane mask (a pick, a
@@ -331,10 +338,10 @@ impl Facts<'_> {
                     && all(false)
                     && self.fixed(site, name)
             }
-            Fields::Valu(v) if name == "v_readfirstlane_b32" => v.dpp.is_none() && all(true),
+            Fields::Valu(v) if name == "v_readfirstlane_b32" => v.dpp.is_none() && !v.src.iter().any(names_exec) && all(true),
             Fields::Valu(v) => {
                 v.dpp.is_none()
-                    && !v.src.iter().any(special)
+                    && !v.src.iter().any(|op| special(op) || names_exec(op))
                     && !name.contains("lane")
                     && !name.contains("mbcnt")
                     && !name.contains("movrel")
@@ -344,8 +351,12 @@ impl Facts<'_> {
                     && self.st.guards[site.0][site.1].is_none()
                     && all(true)
             }
-            Fields::Buffer { lds: false, tfe: false, .. } => {
-                name.starts_with("buffer_load_") && !self.stores && self.st.guards[site.0][site.1].is_none() && all(true)
+            Fields::Buffer { lds: false, tfe: false, soffset, .. } => {
+                name.starts_with("buffer_load_")
+                    && !names_exec(soffset)
+                    && !self.stores
+                    && self.st.guards[site.0][site.1].is_none()
+                    && all(true)
             }
             _ => false,
         }
