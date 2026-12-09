@@ -42,6 +42,21 @@
 //! translator is certain of something of (`bitcode/proofs.rs`): the other
 //! statements meet such a factor too seldom to try what
 //! `LARP_LEGACY_MUL_PROOFS` leaves out.
+//!
+//! # Three generators, by the seed
+//!
+//! A seed's bits from 32 name the [`Features`] its program may use: below
+//! [`FULL`] the classic generator (every program it made before fused
+//! products and source modifiers, seed for seed); from [`FULL`] every
+//! feature; from [`SWARM`] each feature on or off by a toss of the seed
+//! (swarm testing: a feature left out leaves room for the others and no
+//! longer hides what they do).
+//!
+//! The console interpreter has neither fused products nor source modifiers:
+//! it runs [`reference`], the same program written with what it has.
+
+use std::collections::HashMap;
+use std::sync::{LazyLock, Mutex};
 
 use super::asm::*;
 use super::{AT, IN, OUT};
@@ -177,24 +192,31 @@ pub(super) enum Form {
 use Form::*;
 
 /// An instruction the programs use: its name, encoding, opcode (numbers as
-/// in `gfx10/opcodes.rs`) and sources.
+/// in `gfx10/opcodes.rs`) and sources; and its source modifiers, a bit a
+/// source, `|x|` applied before `-x` (a float operation of [`OPS`] with
+/// modifiers is named after it: `v_fma_f32.neg1.abs4`, [`modified`]).
+#[derive(Clone, Copy)]
 pub(super) struct Op {
     pub name: &'static str,
     pub form: Form,
     code: u32,
     pub sources: usize,
+    pub neg: u8,
+    pub abs: u8,
 }
 
 const fn op(name: &'static str, form: Form, code: u32, sources: usize) -> Op {
-    Op { name, form, code, sources }
+    Op { name, form, code, sources, neg: 0, abs: 0 }
 }
 
-/// Every instruction both interpreters know and the translator lowers
-/// exactly. Left out: operations whose result the host may choose
-/// (`v_fma_f32` and the other fused products, a float to an integer out of
-/// its range, `v_rcp_f32`, `v_sqrt_f32` and the like), `v_fract_f32` and
-/// `v_med3_f32` (their edges are not in the console interpreter), operand
-/// modifiers, 16-bit and 64-bit data, lane moves but `v_readfirstlane_b32`.
+/// Every instruction the console interpreter knows, or knows another form
+/// of ([`reference`]), and the translator lowers. Left out: operations whose
+/// result the host may choose and the interpreters do not give (a float to
+/// an integer out of its range, `v_rcp_f32`, `v_sqrt_f32` and the like),
+/// `v_fract_f32` and `v_med3_f32` (their edges are not in the console
+/// interpreter), the clamp and the output modifier, 16-bit and 64-bit data,
+/// lane moves but `v_readfirstlane_b32`. The fused products are compared
+/// unfused: the host's FMad may round twice, and `dxil.rs` does.
 pub(super) const OPS: &[Op] = &[
     op("v_cndmask_b32", Vop2, 0x01, 2),
     op("v_add_f32", Vop2, 0x03, 2),
@@ -218,6 +240,7 @@ pub(super) const OPS: &[Op] = &[
     op("v_xor_b32", Vop2, 0x1D, 2),
     op("v_xnor_b32", Vop2, 0x1E, 2),
     op("v_mac_f32", Vop2, 0x1F, 2),
+    op("v_fmac_f32", Vop2, 0x2B, 2),
     op("v_add_nc_u32", Vop2, 0x25, 2),
     op("v_sub_nc_u32", Vop2, 0x26, 2),
     op("v_subrev_nc_u32", Vop2, 0x27, 2),
@@ -241,6 +264,7 @@ pub(super) const OPS: &[Op] = &[
     op("v_ffbl_b32", Vop1, 0x3A, 1),
     op("v_ffbh_i32", Vop1, 0x3B, 1),
     op("v_mad_f32", Vop3, 0x141, 3),
+    op("v_fma_f32", Vop3, 0x14B, 3),
     op("v_mad_i32_i24", Vop3, 0x142, 3),
     op("v_mad_u32_u24", Vop3, 0x143, 3),
     op("v_bfe_u32", Vop3, 0x148, 3),
@@ -358,7 +382,162 @@ pub(super) const OPS: &[Op] = &[
 ];
 
 pub(super) fn entry(name: &str) -> Option<&'static Op> {
-    OPS.iter().find(|o| o.name == name)
+    match name.split_once('.') {
+        None => OPS.iter().find(|o| o.name == name),
+        Some((base, marks)) => {
+            let base = OPS.iter().find(|o| o.name == base)?;
+            let (neg, abs) = marks.split('.').try_fold((0, 0), |(neg, abs), mark| match (mark.strip_prefix("neg"), mark.strip_prefix("abs")) {
+                (Some(bits), _) => Some((bits.parse().ok()?, abs)),
+                (_, Some(bits)) => Some((neg, bits.parse().ok()?)),
+                _ => None,
+            })?;
+            let all = (1u8 << base.sources) - 1;
+            let fits = base.takes_modifiers() && neg | abs != 0 && (neg | abs) & !all == 0;
+            fits.then(|| modified(base, neg, abs)).filter(|o| o.name == name)
+        }
+    }
+}
+
+/// The instruction without its modifiers.
+pub(super) fn base(name: &str) -> &str {
+    name.split('.').next().unwrap_or(name)
+}
+
+/// `base` with source modifiers, named after them: one entry a name for the
+/// life of the process.
+pub(super) fn modified(base: &Op, neg: u8, abs: u8) -> &'static Op {
+    static MADE: LazyLock<Mutex<HashMap<String, &'static Op>>> = LazyLock::new(Mutex::default);
+    let mark = |word: &str, bits: u8| if bits == 0 { String::new() } else { format!(".{word}{bits}") };
+    let name = format!("{}{}{}", base.name, mark("neg", neg), mark("abs", abs));
+    let mut made = MADE.lock().expect("the modified instructions");
+    if let Some(o) = made.get(&name) {
+        return o;
+    }
+    let o: &'static Op = Box::leak(Box::new(Op { name: Box::leak(name.clone().into_boxed_str()), neg, abs, ..*base }));
+    made.insert(name, o);
+    o
+}
+
+/// The classes of instructions a [`Features`] turns on or off.
+pub(super) const FLOAT: u64 = 1;
+pub(super) const LEGACY: u64 = 1 << 1;
+pub(super) const FUSED: u64 = 1 << 2;
+pub(super) const MIN_MAX: u64 = 1 << 3;
+pub(super) const ROUND: u64 = 1 << 4;
+pub(super) const CONVERT: u64 = 1 << 5;
+pub(super) const HALF: u64 = 1 << 6;
+pub(super) const INT: u64 = 1 << 7;
+pub(super) const BITS: u64 = 1 << 8;
+pub(super) const SELECT: u64 = 1 << 9;
+pub(super) const FIRST_LANE: u64 = 1 << 10;
+pub(super) const FLOAT_COMPARE: u64 = 1 << 11;
+pub(super) const INT_COMPARE: u64 = 1 << 12;
+pub(super) const SCALAR: u64 = 1 << 13;
+pub(super) const SCALAR_COMPARE: u64 = 1 << 14;
+/// The statements and forms a [`Features`] turns on or off: masked regions
+/// by [`Shape`] and their other side, uniform branches, uniform loops, loops
+/// lanes leave testing first and last, breaks, loads, the scratch column
+/// written and read back, statements made again, source modifiers, waves of 64, groups of other
+/// than 64 threads, the legacy products of known factors.
+pub(super) const MASK: u64 = 1 << 15;
+pub(super) const IF: u64 = 1 << 16;
+pub(super) const FLIP: u64 = 1 << 17;
+pub(super) const ELSE: u64 = 1 << 18;
+pub(super) const BRANCH: u64 = 1 << 19;
+pub(super) const REPEAT: u64 = 1 << 20;
+pub(super) const WHILE: u64 = 1 << 21;
+pub(super) const LOOP: u64 = 1 << 22;
+pub(super) const BREAK: u64 = 1 << 23;
+pub(super) const LOAD: u64 = 1 << 24;
+pub(super) const RELOAD: u64 = 1 << 25;
+pub(super) const AGAIN: u64 = 1 << 26;
+pub(super) const MODIFIERS: u64 = 1 << 27;
+pub(super) const WAVE64: u64 = 1 << 28;
+pub(super) const PARTIAL: u64 = 1 << 29;
+pub(super) const PRODUCTS: u64 = 1 << 30;
+
+/// Every feature by its name, for the campaign's account.
+pub(super) const FEATURES: [(&str, u64); 31] = [
+    ("float", FLOAT),
+    ("legacy", LEGACY),
+    ("fused", FUSED),
+    ("min-max", MIN_MAX),
+    ("round", ROUND),
+    ("convert", CONVERT),
+    ("half", HALF),
+    ("int", INT),
+    ("bits", BITS),
+    ("select", SELECT),
+    ("first-lane", FIRST_LANE),
+    ("float-compare", FLOAT_COMPARE),
+    ("int-compare", INT_COMPARE),
+    ("scalar", SCALAR),
+    ("scalar-compare", SCALAR_COMPARE),
+    ("mask", MASK),
+    ("if", IF),
+    ("flip", FLIP),
+    ("else", ELSE),
+    ("branch", BRANCH),
+    ("repeat", REPEAT),
+    ("while", WHILE),
+    ("loop", LOOP),
+    ("break", BREAK),
+    ("load", LOAD),
+    ("reload", RELOAD),
+    ("again", AGAIN),
+    ("modifiers", MODIFIERS),
+    ("wave64", WAVE64),
+    ("partial", PARTIAL),
+    ("products", PRODUCTS),
+];
+
+/// The vector classes [`Gen::any`] makes an instruction of.
+const VECTOR: [u64; 10] = [FLOAT, LEGACY, FUSED, MIN_MAX, ROUND, CONVERT, HALF, INT, BITS, SELECT];
+
+/// What a program may use, a bit a feature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct Features(pub u64);
+
+impl Features {
+    pub(super) const ALL: Features = Features((1 << FEATURES.len()) - 1);
+    pub(super) const CLASSIC: Features = Features(Self::ALL.0 & !(FUSED | MODIFIERS));
+
+    /// Each feature on or off by a toss, with a vector class at least.
+    fn swarm(seed: u64) -> Features {
+        let mut rng = Rng::new(seed ^ 0x5357_4152_4D00_0000);
+        let drawn = Features(rng.next() & Self::ALL.0);
+        match drawn.makes_instructions() {
+            true => drawn,
+            false => Features(drawn.0 | rng.pick(&VECTOR)),
+        }
+    }
+
+    /// Whether a vector class is on: what [`Gen::any`] needs.
+    pub(super) fn makes_instructions(self) -> bool {
+        VECTOR.iter().any(|&c| self.on(c))
+    }
+
+    pub(super) fn on(self, f: u64) -> bool {
+        self.0 & f != 0
+    }
+
+    /// The names of the features on.
+    pub(super) fn names(self) -> Vec<&'static str> {
+        FEATURES.iter().filter(|(_, f)| self.on(*f)).map(|(name, _)| *name).collect()
+    }
+}
+
+/// The first seed of every feature, and of a swarm of them ([`Features`]).
+pub(super) const FULL: u64 = 1 << 32;
+pub(super) const SWARM: u64 = 2 << 32;
+
+/// The features of the program of `seed`.
+pub(super) fn features(seed: u64) -> Features {
+    match seed >> 32 {
+        0 => Features::CLASSIC,
+        1 => Features::ALL,
+        _ => Features::swarm(seed),
+    }
 }
 
 impl Op {
@@ -376,17 +555,53 @@ impl Op {
         matches!(self.form, Sop1 | Sop2 | Sopc | Sopk)
     }
 
-    fn reads_scc(&self) -> bool {
+    /// Its class ([`Features`]).
+    pub(super) fn class(&self) -> u64 {
+        static CLASSES: LazyLock<HashMap<&'static str, u64>> = LazyLock::new(|| OPS.iter().map(|o| (o.name, o.classify())).collect());
+        CLASSES[base(self.name)]
+    }
+
+    fn classify(&self) -> u64 {
+        const LOGIC: [&str; 11] = ["and", "or", "not", "bfrev", "ffb", "bfe", "bfi", "alignbit", "bcnt", "shl", "shr"];
+        let name = base(self.name);
+        let logic = !name.contains("add") && name.split('_').any(|w| LOGIC.iter().any(|l| w.contains(l)));
+        match self.form {
+            Vopc if name.ends_with("_f32") => FLOAT_COMPARE,
+            Vopc => INT_COMPARE,
+            Sopc => SCALAR_COMPARE,
+            Sop1 | Sop2 | Sopk => SCALAR,
+            _ => match name {
+                "v_fma_f32" | "v_fmac_f32" => FUSED,
+                "v_mul_legacy_f32" => LEGACY,
+                "v_cndmask_b32" => SELECT,
+                "v_readfirstlane_b32" => FIRST_LANE,
+                "v_cvt_f16_f32" | "v_cvt_f32_f16" => HALF,
+                "v_trunc_f32" | "v_ceil_f32" | "v_rndne_f32" | "v_floor_f32" => ROUND,
+                _ if name.starts_with("v_cvt_") => CONVERT,
+                _ if name.ends_with("_f32") && (name.contains("min") || name.contains("max")) => MIN_MAX,
+                _ if name.ends_with("_f32") => FLOAT,
+                _ if logic => BITS,
+                _ => INT,
+            },
+        }
+    }
+
+    /// A float operation of two or three sources, which source modifiers apply to.
+    pub(super) fn takes_modifiers(&self) -> bool {
+        matches!(self.form, Vop2 | Vop3) && self.class() & (FLOAT | LEGACY | FUSED | MIN_MAX) != 0
+    }
+
+    pub(super) fn reads_scc(&self) -> bool {
         matches!(self.name, "s_cselect_b32" | "s_addc_u32" | "s_subb_u32")
     }
 
     /// A scalar instruction whose destination is a source too.
-    fn reads_dst(&self) -> bool {
+    pub(super) fn reads_dst(&self) -> bool {
         matches!(self.name, "s_bitset0_b32" | "s_bitset1_b32" | "s_addk_i32" | "s_mulk_i32")
     }
 
     /// As AMD's reference has it (and `ir.rs` `writes_scc`).
-    fn writes_scc(&self) -> bool {
+    pub(super) fn writes_scc(&self) -> bool {
         const KEEP: [&str; 16] = [
             "s_mov_b32", "s_movk_i32", "s_mulk_i32", "s_cselect_b32", "s_mul_i32", "s_mul_hi_u32", "s_mul_hi_i32", "s_bfm_b32", "s_brev_b32",
             "s_ff1_i32_b32", "s_flbit_i32_b32", "s_flbit_i32", "s_sext_i32_i8", "s_sext_i32_i16", "s_bitset0_b32", "s_bitset1_b32",
@@ -451,12 +666,14 @@ fn inst(a: &mut Asm, i: &Inst) {
     }
     let mut lit = None;
     let c: Vec<u32> = i.src.iter().map(|&s| code(s, &mut lit)).collect();
-    // A second source that is no VGPR takes the VOP3 encoding of the same opcode.
+    // (VOP3: `abs` in bits 8 to 10 of the first word, `neg` in bits 29 to 31 of the second)
+    let (vdst, neg) = (dst | u32::from(o.abs) << 8, u32::from(o.neg) << 11);
+    // A second source that is no VGPR, or a modifier, takes the VOP3 encoding of the same opcode.
     match o.form {
-        Vop2 if c[1] >= 256 => a.vop2(o.code, dst, c[0], c[1] - 256),
-        Vop2 => a.vop3(0x100 + o.code, dst, c[0], c[1], if i.op == "v_cndmask_b32" { VCC } else { 0 }),
+        Vop2 if c[1] >= 256 && o.neg | o.abs == 0 => a.vop2(o.code, dst, c[0], c[1] - 256),
+        Vop2 => a.vop3(0x100 + o.code, vdst, c[0], c[1], neg | if i.op == "v_cndmask_b32" { VCC } else { 0 }),
         Vop1 => a.vop1(o.code, dst, c[0]),
-        Vop3 => a.vop3(o.code, dst, c[0], c[1], c.get(2).copied().unwrap_or(0)),
+        Vop3 => a.vop3(o.code, vdst, c[0], c[1], neg | c.get(2).copied().unwrap_or(0)),
         Vopc if c[1] >= 256 => a.vopc(o.code, c[0], c[1] - 256),
         Vopc => a.vop3(o.code, VCC, c[0], c[1], 0),
         Sop2 => a.sop2(o.code, dst, c[0], c[1]),
@@ -617,7 +834,75 @@ pub(super) fn assemble(case: &Case) -> Vec<u8> {
 /// [`assemble`], with what `tail` writes behind the body.
 pub(super) fn assemble_with(case: &Case, tail: impl FnOnce(&mut Asm)) -> Vec<u8> {
     assert!(valid(&case.body), "a program the assembler does not take");
-    let m = &MASKS[usize::from(case.wave64)];
+    emit(&case.body, case.wave64, tail)
+}
+
+/// The VGPR a modified source is moved to in [`reference`], by its place.
+const MODIFIED: u8 = 9;
+
+/// The case's console program as the console interpreter runs it: a fused
+/// product as a product rounded then a sum (`v_mad_f32`, `v_mac_f32`: the
+/// host's FMad unfused, as `dxil.rs` runs it); a modified source moved to a
+/// VGPR of its own, its sign bit cleared (`|x|`), then flipped (`-x`), or,
+/// `by_sub`, `-x` as `-0 - x`: the translation's form (`lower.rs` `fsrc`),
+/// the same but for the sign of a NaN. The same code as [`assemble`]'s for
+/// a program of neither.
+pub(super) fn reference(case: &Case, by_sub: bool) -> Vec<u8> {
+    assert!(valid(&case.body), "a program the assembler does not take");
+    emit(&plainly(&case.body, by_sub), case.wave64, |_| {})
+}
+
+fn plainly(body: &[Stmt], by_sub: bool) -> Vec<Stmt> {
+    let list = |l: &[Stmt]| plainly(l, by_sub);
+    body.iter()
+        .flat_map(|s| match s {
+            Stmt::Op(i) => unfused(i, by_sub),
+            Stmt::If { cmp, shape, then, els } => vec![Stmt::If { cmp: cmp.clone(), shape: *shape, then: list(then), els: els.as_deref().map(list) }],
+            Stmt::Branch { cmp, then, els } => vec![Stmt::Branch { cmp: cmp.clone(), then: list(then), els: list(els) }],
+            Stmt::Repeat { trips, body } => vec![Stmt::Repeat { trips: *trips, body: list(body) }],
+            Stmt::While { count, mask, last, body } => vec![Stmt::While { count: *count, mask: *mask, last: *last, body: list(body) }],
+            s => vec![s.clone()],
+        })
+        .collect()
+}
+
+fn unfused(i: &Inst, by_sub: bool) -> Vec<Stmt> {
+    let o = entry(i.op).expect("an instruction of OPS");
+    let op = match base(i.op) {
+        "v_fma_f32" => "v_mad_f32",
+        "v_fmac_f32" => "v_mac_f32",
+        name => name,
+    };
+    let mut out = Vec::new();
+    let mut src = i.src.clone();
+    for (k, s) in src.iter_mut().enumerate().filter(|(k, _)| (o.neg | o.abs) >> k & 1 != 0) {
+        let t = MODIFIED + k as u8;
+        out.push(Stmt::Op(plain("v_mov_b32", t, &[*s])));
+        if o.abs >> k & 1 != 0 {
+            out.push(Stmt::Op(plain("v_and_b32", t, &[Src::Imm(0x7FFF_FFFF), Src::V(t)])));
+        }
+        if o.neg >> k & 1 != 0 {
+            out.push(Stmt::Op(plain(if by_sub { "v_sub_f32" } else { "v_xor_b32" }, t, &[Src::Imm(0x8000_0000), Src::V(t)])));
+        }
+        *s = Src::V(t);
+    }
+    out.push(Stmt::Op(Inst { op: entry(op).expect("an instruction of OPS").name, dst: i.dst, src }));
+    out
+}
+
+/// Whether a statement of `body` is a fused product, or has a source negated.
+pub(super) fn has(body: &[Stmt], what: impl Fn(&Op) -> bool + Copy) -> bool {
+    body.iter().any(|s| match s {
+        Stmt::Op(i) => entry(i.op).is_some_and(what),
+        Stmt::If { then, els, .. } => has(then, what) || els.as_deref().is_some_and(|l| has(l, what)),
+        Stmt::Branch { then, els, .. } => has(then, what) || has(els, what),
+        Stmt::Repeat { body, .. } | Stmt::While { body, .. } => has(body, what),
+        _ => false,
+    })
+}
+
+fn emit(body: &[Stmt], wave64: bool, tail: impl FnOnce(&mut Asm)) -> Vec<u8> {
+    let m = &MASKS[usize::from(wave64)];
     let mut a = Asm::default();
     // (s5 holds the group id until here; the table's address is s[4:5])
     a.sop1(S_MOV_B32, 5, k(0));
@@ -635,7 +920,7 @@ pub(super) fn assemble_with(case: &Case, tail: impl FnOnce(&mut Asm)) -> Vec<u8>
         a.sop1(S_MOV_B32, 16 + n, n);
     }
     a.sopc(entry("s_cmp_lg_u32").expect("in OPS").code, 0, 1).vopc(V_CMP_LT_U32, v(1), 2);
-    block(&mut a, &case.body, m, 0);
+    block(&mut a, body, m, 0);
     tail(&mut a);
     a.finish()
 }
@@ -905,6 +1190,7 @@ pub(super) fn hollow(body: &[Stmt]) -> bool {
 
 struct Gen {
     rng: Rng,
+    features: Features,
     wave_scalars: bool,
     /// Statements still to make.
     left: u32,
@@ -945,9 +1231,11 @@ impl Gen {
         src
     }
 
+    /// A compare of `form`: of a class that is on, where one is.
     fn compare(&mut self, form: Form) -> Inst {
-        let ops: Vec<&Op> = OPS.iter().filter(|o| o.form == form).collect();
-        let o = self.rng.pick(&ops);
+        let all: Vec<&Op> = OPS.iter().filter(|o| o.form == form).collect();
+        let on: Vec<&Op> = all.iter().copied().filter(|o| self.features.on(o.class())).collect();
+        let o = self.rng.pick(if on.is_empty() { &all } else { &on });
         let cmp = Inst { op: o.name, dst: 0, src: self.sources(o) };
         self.a.inst(&cmp);
         self.made.push(Stmt::Op(cmp.clone()));
@@ -981,11 +1269,33 @@ impl Gen {
         Some(s)
     }
 
-    /// Any instruction but a first-lane read: one in five a scalar one.
+    /// Any instruction of a class that is on but a first-lane read: one in
+    /// five a scalar one, where a scalar class is on; a fused product one
+    /// vector instruction in eight, where they are on (as often as in the
+    /// title's code: `results/06-opcodes.md`).
     fn any(&mut self) -> &'static Op {
         let scalar = self.rng.chance(22);
-        let ops: Vec<&Op> = OPS.iter().filter(|o| o.scalar() == scalar && o.name != "v_readfirstlane_b32").collect();
+        let fused = !scalar && self.features.on(FUSED) && self.rng.chance(12);
+        let of = |scalar: bool| -> Vec<&'static Op> {
+            let on = |o: &Op| if fused { o.class() == FUSED } else { self.features.on(o.class()) };
+            OPS.iter().filter(|o| o.scalar() == scalar && o.name != "v_readfirstlane_b32" && on(o)).collect()
+        };
+        let ops = match of(scalar) {
+            ops if ops.is_empty() => of(!scalar),
+            ops => ops,
+        };
         self.rng.pick(&ops)
+    }
+
+    /// `o` with source modifiers, one at least.
+    fn modifiers(&mut self, o: &Op) -> &'static Op {
+        let all = 1 << o.sources;
+        loop {
+            let (neg, abs) = (self.rng.below(all) as u8, self.rng.below(all) as u8);
+            if neg | abs != 0 {
+                return modified(o, neg, abs);
+            }
+        }
     }
 
     /// The instruction `name`, behind the compare it needs where the flag
@@ -999,6 +1309,10 @@ impl Gen {
             out.push(Stmt::Op(self.compare(Vopc)));
         }
         let src = self.sources(o);
+        let o = match self.features.on(MODIFIERS) && o.takes_modifiers() && self.rng.chance(30) {
+            true => self.modifiers(o),
+            false => o,
+        };
         let dst = match o.dst() {
             Some('v') => {
                 self.last = self.vgpr();
@@ -1105,16 +1419,23 @@ impl Gen {
                 self.a.ok = EVERY;
             }
             let nest = depth + 1 < DEPTH;
+            let features = self.features;
+            let on = |f: u64| features.on(f);
             match self.rng.below(100) {
-                0..10 if nest => {
+                0..10 if nest && on(MASK | IF | FLIP) => {
                     let cmp = self.compare(Vopc);
-                    let shape = self.rng.pick(&[Shape::Mask, Shape::If, Shape::If, Shape::Flip, Shape::Flip]);
+                    let shapes: Vec<Shape> = [(Shape::Mask, MASK), (Shape::If, IF), (Shape::If, IF), (Shape::Flip, FLIP), (Shape::Flip, FLIP)]
+                        .into_iter()
+                        .filter(|(_, f)| on(*f))
+                        .map(|(s, _)| s)
+                        .collect();
+                    let shape = self.rng.pick(&shapes);
                     let then = self.side(depth + 1, shape);
-                    let els = self.rng.chance(50).then(|| self.side(depth + 1, shape));
+                    let els = (self.rng.chance(50) && on(ELSE)).then(|| self.side(depth + 1, shape));
                     self.a.masked();
                     out.push(Stmt::If { cmp, shape, then, els });
                 }
-                10..15 if nest => {
+                10..15 if nest && on(BRANCH) => {
                     let cmp = self.compare(Sopc);
                     let (before, most) = (self.a, 1 + self.rng.below(4));
                     let then = self.list(depth + 1, most, false);
@@ -1123,13 +1444,14 @@ impl Gen {
                     self.a = Alike { ok: self.a.ok & after.ok, dirty: self.a.dirty | after.dirty };
                     out.push(Stmt::Branch { cmp, then, els });
                 }
-                15..19 if nest => {
+                15..19 if nest && on(REPEAT) => {
                     let body = self.round(depth + 1, false, false);
                     self.a.wrote(SCC);
                     out.push(Stmt::Repeat { trips: 1 + self.rng.below(4), body });
                 }
-                19..25 if nest => {
-                    let (count, mask, last) = (self.vgpr(), self.rng.pick(&[1, 3, 3, 7]), self.rng.chance(45));
+                19..25 if nest && on(WHILE | LOOP) => {
+                    let (count, mask, drawn) = (self.vgpr(), self.rng.pick(&[1, 3, 3, 7]), self.rng.chance(45));
+                    let last = !on(WHILE) || drawn && on(LOOP);
                     if !last {
                         self.a.before_while();
                     }
@@ -1140,22 +1462,23 @@ impl Gen {
                     }
                     out.push(Stmt::While { count, mask, last, body });
                 }
-                38..42 if breaks => {
+                38..42 if breaks && on(BREAK) => {
                     let cmp = self.compare(Vopc);
                     self.a.masked();
                     out.push(Stmt::Break(cmp));
                 }
-                25..34 => {
+                25..34 if on(LOAD | RELOAD) => {
                     self.last = self.vgpr();
-                    let s = match self.rng.below(9) {
-                        0..4 => Stmt::Load { dst: self.last, index: self.rng.below(9) as u8, column: self.rng.below(3) as u8 },
-                        4..7 => Stmt::Store { src: Src::V(self.last), column: SCRATCH },
+                    let k = self.rng.below(9);
+                    let s = match (k, on(LOAD), on(RELOAD)) {
+                        (0..4, true, _) | (_, true, false) => Stmt::Load { dst: self.last, index: self.rng.below(9) as u8, column: self.rng.below(3) as u8 },
+                        (0..7, ..) => Stmt::Store { src: Src::V(self.last), column: SCRATCH },
                         _ => Stmt::Reload { dst: self.last },
                     };
                     self.made.push(s.clone());
                     out.push(s);
                 }
-                42..50 => match self.again() {
+                42..50 if on(AGAIN) => match self.again() {
                     Some(s) => out.push(s),
                     None => {
                         let o = self.any();
@@ -1165,13 +1488,13 @@ impl Gen {
                 // What reads the flags the others leave: VCC as it stands (a compare's
                 // under whatever mask it ran), SCC as it stands (a carry, a result's not
                 // being zero).
-                50..58 => self.op(&mut out, "v_cndmask_b32"),
-                58..63 => {
+                50..58 if on(SELECT) => self.op(&mut out, "v_cndmask_b32"),
+                58..63 if on(SCALAR) => {
                     let name = self.rng.pick(&["s_cselect_b32", "s_cselect_b32", "s_addc_u32", "s_subb_u32"]);
                     self.op(&mut out, name);
                 }
                 // (a first-lane read is the wave's by its nature: not with the scalars that are)
-                34..38 if !self.wave_scalars => {
+                34..38 if !self.wave_scalars && on(FIRST_LANE) => {
                     let i = Inst { op: "v_readfirstlane_b32", dst: 16 + self.rng.below(4) as u8, src: vec![Src::V(self.vgpr())] };
                     self.statement(&mut out, i);
                 }
@@ -1187,13 +1510,20 @@ impl Gen {
 
 /// The program of `seed`: the same for the same seed.
 pub(super) fn generate(seed: u64) -> Case {
+    generate_with(seed, features(seed))
+}
+
+/// The program of `seed` with `features`: the same choices but those a
+/// feature that is off leaves out.
+pub(super) fn generate_with(seed: u64, features: Features) -> Case {
     let mut rng = Rng::new(seed);
-    let wave64 = rng.chance(35);
-    let threads = if rng.chance(75) { 64 } else { rng.pick(&[1, 7, 33, 40]) };
+    let wave64 = rng.chance(35) && features.on(WAVE64);
+    let threads = if rng.chance(75) || !features.on(PARTIAL) { 64 } else { rng.pick(&[1, 7, 33, 40]) };
     let left = 4 + rng.below(28);
-    let mut g = Gen { rng, wave_scalars: seed % WAVE_SCALARS == WAVE_SCALARS - 1, left, a: Alike { ok: EVERY, dirty: 0 }, last: 4, made: Vec::new() };
+    let wave_scalars = seed % WAVE_SCALARS == WAVE_SCALARS - 1;
+    let mut g = Gen { rng, features, wave_scalars, left, a: Alike { ok: EVERY, dirty: 0 }, last: 4, made: Vec::new() };
     let mut body = Vec::new();
-    if seed % KNOWN == 1 {
+    if seed % KNOWN == 1 && features.on(PRODUCTS) {
         g.known_products(&mut body);
     }
     body.extend(g.list(0, u32::MAX, false));
@@ -1233,6 +1563,105 @@ mod tests {
         }
     }
 
+    /// A modified instruction is read back as its instruction with its
+    /// modifiers, and its name is its own.
+    #[test]
+    fn modifiers_are_read_back_by_the_decoder_and_by_name() {
+        for o in OPS.iter().filter(|o| o.takes_modifiers()) {
+            for (neg, abs) in [(1, 0), (0, 2), (3, 1), ((1 << o.sources) - 1, (1 << o.sources) - 1)] {
+                let m = modified(o, neg, abs);
+                assert!(std::ptr::eq(entry(m.name).expect("its name"), m), "{}", m.name);
+                assert_eq!((base(m.name), m.class()), (o.name, o.class()));
+                let mut a = Asm::default();
+                inst(&mut a, &Inst { op: m.name, dst: 1, src: (0..o.sources).map(|n| Src::V(n as u8 + 2)).collect() });
+                let decoded = gfx10::decode(&a.finish()).expect("decodes");
+                let gfx10::Fields::Valu(v) = decoded[0].fields(false) else { panic!("{}: not a vector instruction", m.name) };
+                assert_eq!((decoded[0].name(), v.neg, v.abs), (Some(o.name), neg, abs), "{}", m.name);
+            }
+        }
+        for wrong in ["v_add_f32.neg4", "v_add_f32.neg0", "v_add_f32.abs1.neg1", "v_add_nc_u32.neg1", "v_cndmask_b32.abs1", "v_add_f32.", "v_add_f32.sat1"] {
+            assert!(entry(wrong).is_none(), "{wrong}");
+        }
+    }
+
+    /// The console interpreter's program is the program where it has neither
+    /// a fused product nor a modifier; where it has, it has none of either.
+    #[test]
+    fn the_reference_has_no_fused_product_and_no_modifier() {
+        for seed in 0..100 {
+            let case = generate(seed);
+            assert_eq!(reference(&case, false), assemble(&case), "seed {seed}");
+        }
+        let (mut fused, mut modified) = (0, 0);
+        for seed in 0..300 {
+            let case = generate(FULL | seed);
+            fused += usize::from(has(&case.body, |o| o.class() == FUSED));
+            modified += usize::from(has(&case.body, |o| o.neg | o.abs != 0));
+            for by_sub in [false, true] {
+                for i in gfx10::decode(&reference(&case, by_sub)).expect("decodes") {
+                    assert!(!matches!(i.name(), Some("v_fma_f32" | "v_fmac_f32")), "seed {seed}");
+                    if let gfx10::Fields::Valu(v) = i.fields(case.wave64) {
+                        assert_eq!((v.neg, v.abs), (0, 0), "seed {seed}: {:?}", i.name());
+                    }
+                }
+            }
+        }
+        assert!(fused > 120 && modified > 80, "{fused} programs with fused products, {modified} with modifiers");
+    }
+
+    /// A swarm seed's program has nothing of a feature that is off, and each
+    /// feature is on in about half the seeds.
+    #[test]
+    fn a_swarm_leaves_out_what_is_off() {
+        fn all(body: &[Stmt], out: &mut Vec<Stmt>) {
+            for s in body {
+                out.push(s.clone());
+                match s {
+                    Stmt::If { then, els, .. } => {
+                        all(then, out);
+                        all(els.as_deref().unwrap_or(&[]), out);
+                    }
+                    Stmt::Branch { then, els, .. } => {
+                        all(then, out);
+                        all(els, out);
+                    }
+                    Stmt::Repeat { body, .. } | Stmt::While { body, .. } => all(body, out),
+                    _ => {}
+                }
+            }
+        }
+        let mut on = [0; FEATURES.len()];
+        for seed in 0..1000 {
+            let (case, f) = (generate(SWARM | seed), features(SWARM | seed));
+            for (k, (_, bit)) in FEATURES.iter().enumerate() {
+                on[k] += usize::from(f.on(*bit));
+            }
+            let mut stmts = Vec::new();
+            all(&case.body, &mut stmts);
+            let made = |what: &dyn Fn(&Stmt) -> bool| stmts.iter().any(what);
+            let op = |what: &dyn Fn(&Op) -> bool| stmts.iter().any(|s| matches!(s, Stmt::Op(i) if entry(i.op).is_some_and(what)));
+            let off = |feature: u64| !f.on(feature);
+            assert!(!off(FUSED) || !op(&|o| o.class() == FUSED), "seed {seed}");
+            assert!(!off(MODIFIERS) || !op(&|o| o.neg | o.abs != 0), "seed {seed}");
+            assert!(!off(BRANCH) || !made(&|s| matches!(s, Stmt::Branch { .. })), "seed {seed}");
+            assert!(!off(REPEAT) || !made(&|s| matches!(s, Stmt::Repeat { .. })), "seed {seed}");
+            assert!(!off(WHILE) || !made(&|s| matches!(s, Stmt::While { last: false, .. })), "seed {seed}");
+            assert!(!off(LOOP) || !made(&|s| matches!(s, Stmt::While { last: true, .. })), "seed {seed}");
+            assert!(!off(BREAK) || !made(&|s| matches!(s, Stmt::Break(_))), "seed {seed}");
+            assert!(!off(ELSE) || !made(&|s| matches!(s, Stmt::If { els: Some(_), .. })), "seed {seed}");
+            assert!(!off(LOAD) || !made(&|s| matches!(s, Stmt::Load { .. })), "seed {seed}");
+            assert!(!off(RELOAD) || !made(&|s| matches!(s, Stmt::Reload { .. } | Stmt::Store { column: SCRATCH, .. })), "seed {seed}");
+            for (shape, feature) in [(Shape::Mask, MASK), (Shape::If, IF), (Shape::Flip, FLIP)] {
+                assert!(!off(feature) || !made(&|s| matches!(s, Stmt::If { shape: made, .. } if *made == shape)), "seed {seed}");
+            }
+            assert!(!off(WAVE64) || !case.wave64, "seed {seed}");
+            assert!(!off(PARTIAL) || case.threads == 64, "seed {seed}");
+        }
+        for (k, (name, _)) in FEATURES.iter().enumerate() {
+            assert!((400..600).contains(&on[k]), "{name} is on in {} swarm seeds of 1000", on[k]);
+        }
+    }
+
     #[test]
     fn a_seed_is_one_program() {
         for seed in 0..200 {
@@ -1266,9 +1695,12 @@ mod tests {
             }
         }
         let mut made = std::collections::BTreeSet::new();
-        (0..4000).for_each(|seed| names(&generate(seed).body, &mut made));
+        (0..4000).for_each(|seed| names(&generate(FULL | seed).body, &mut made));
         let missing: Vec<&str> = OPS.iter().map(|o| o.name).filter(|n| !made.iter().any(|m| m.split(' ').any(|word| word == *n))).collect();
         assert!(missing.is_empty(), "never made: {missing:?}");
+        for o in OPS.iter().filter(|o| o.takes_modifiers()) {
+            assert!(made.iter().any(|m| m.starts_with(&format!("{}.", o.name))), "never made with a modifier: {}", o.name);
+        }
         for kind in ["load", "reload", "store", "repeat", "while false", "while true"] {
             assert!(made.contains(kind), "never made: {kind}");
         }

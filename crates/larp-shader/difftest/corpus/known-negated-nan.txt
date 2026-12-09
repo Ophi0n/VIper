@@ -1,0 +1,11 @@
+# Found by the campaign: 42 statements, 64 threads. Reduced by reduce.rs to 2.
+# The console flips the sign bit of a negated source, of a NaN too; the translation writes -x as -0 - x, which dxil.rs runs as a subtraction that keeps the NaN's sign. 144 programs of 2000 of the full generator showed it before it was told apart.
+seed 0x100000010
+passes default
+verdict known: the sign of a NaN a modifier negates
+wave 32
+threads 1
+constants 0 0 0 0
+lane 0x7fc00000 0 0
+v_fma_f32.neg3.abs5 v8, 0, v1, 0
+store v8, 7

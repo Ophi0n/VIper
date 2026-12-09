@@ -296,7 +296,7 @@ mod tests {
         assert!(refused("s_add_u32 s16, v1, 1").contains("gen.rs"));
         assert!(refused("break v_cmp_eq_u32 v1, v2").contains("gen.rs"));
         assert!(refused("repeat 70000 {\nreload v1\n}").contains("gen.rs"));
-        assert!(refused("v_fma_f32 v1, v1, v2, v3").contains("line 1"));
+        assert!(refused("v_rcp_f32 v1, v2").contains("line 1"));
         assert!(refused("repeat 2 {\nreload v1").contains("not closed"));
         assert!(refused("threads 2\nconstants 0 0 0 0\nlane 0 0 0\nreload v1").contains("1 lanes"));
     }
