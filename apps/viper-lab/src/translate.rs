@@ -23,8 +23,10 @@ use crate::strategy;
 /// 6700 XT as far as it is known without one: AMD, RDNA 2, waves of 64
 /// lanes, the two null slots of the view heap that `larp translate` names
 /// for the cards measured so far, and none of the half-float probes passed.
-/// A run's `play.log` says what the card really reported.
-const HOST: [(&str, u32); 9] = [
+/// A run's `play.log` says what the card really reported. The last is not
+/// the card's: what the divergence model assumes of its compiler
+/// (`stats::Assumptions`).
+const HOST: [(&str, u32); 10] = [
     ("LAB_HOST_AMD", 1),
     ("LAB_HOST_RDNA2", 1),
     ("LAB_HOST_RDNA4", 0),
@@ -34,17 +36,20 @@ const HOST: [(&str, u32); 9] = [
     ("LAB_NATIVE_HALF", 0),
     ("LAB_NATIVE_HALF_OPS", 0),
     ("LAB_NATIVE_MIN_MAX", 0),
+    ("LAB_UNIFORM_READONLY_LOADS", 1),
 ];
+
+/// The value of variable `n` of [`HOST`] in this process.
+fn value(n: usize) -> u32 {
+    let (name, default) = HOST[n];
+    std::env::var(name)
+        .ok()
+        .and_then(|v| v.trim().parse().ok())
+        .unwrap_or(default)
+}
 
 /// Tells the translator its host and gives what it was told.
 fn set_host() -> Json {
-    let value = |n: usize| {
-        let (name, default) = HOST[n];
-        std::env::var(name)
-            .ok()
-            .and_then(|v| v.trim().parse().ok())
-            .unwrap_or(default)
-    };
     emit::set_host_amd(value(0) != 0);
     emit::set_host_rdna2(value(1) != 0);
     emit::set_host_rdna4(value(2) != 0);
@@ -60,7 +65,9 @@ fn set_host() -> Json {
 /// One program's translation as the worker records it.
 fn translate(p: &Program, emit_to: Option<&Path>) -> Json {
     let error = |text: String| Json::obj([("error", Json::Str(text))]);
-    let assumed = stats::Assumptions::default();
+    let assumed = stats::Assumptions {
+        uniform_readonly_loads: value(9) != 0,
+    };
     let translated = catch_unwind(AssertUnwindSafe(|| stats::translate(&p.container, assumed)));
     let (shader, stats) = match translated {
         Ok(Ok(made)) => made,
@@ -92,6 +99,21 @@ fn translate(p: &Program, emit_to: Option<&Path>) -> Json {
     let counts =
         |map: Vec<(String, u32)>| Json::obj(map.into_iter().map(|(k, n)| (k, Json::from(n))));
     let live = stats.max_live;
+    let found = stats.divergence;
+    let split = |s: stats::Split| {
+        Json::obj([
+            ("uniform", Json::from(s.uniform)),
+            ("divergent", Json::from(s.divergent)),
+        ])
+    };
+    let values = |v: stats::Values| {
+        Json::obj([
+            ("int", Json::from(v.int)),
+            ("float", Json::from(v.float)),
+            ("bool", Json::from(v.bool)),
+            ("other", Json::from(v.other)),
+        ])
+    };
     fields.extend([
         ("blocks".to_owned(), Json::from(stats.blocks)),
         (
@@ -120,6 +142,26 @@ fn translate(p: &Program, emit_to: Option<&Path>) -> Json {
                 ("float", Json::from(live.float)),
                 ("bool", Json::from(live.bool)),
                 ("other", Json::from(live.other)),
+                ("scalar", Json::from(live.scalar)),
+                ("vector", Json::from(live.vector)),
+            ]),
+        ),
+        (
+            "divergence".to_owned(),
+            Json::obj([
+                ("uniform", values(found.uniform)),
+                ("divergent", values(found.divergent)),
+                ("branches", split(found.branches)),
+                (
+                    "phis",
+                    Json::obj([
+                        ("uniform", Json::from(found.phis.uniform)),
+                        ("data", Json::from(found.phis.data)),
+                        ("temporal", Json::from(found.phis.temporal)),
+                        ("sync", Json::from(found.phis.sync)),
+                    ]),
+                ),
+                ("loads", split(found.loads)),
             ]),
         ),
     ]);

@@ -10,6 +10,7 @@ use larp_shader::gfx10;
 use crate::json::Json;
 use crate::{console, dump, report, translate};
 
+const VCC: u32 = 106;
 const EXEC_LO: u32 = 126;
 /// A VGPR as a source operand.
 const V: u32 = 256;
@@ -19,6 +20,20 @@ const fn inline(n: u32) -> u32 {
 const fn s_mov_b32(sdst: u32, src0: u32) -> u32 {
     0xBE80_0300 | sdst << 16 | src0
 }
+const fn sop1(op: u32, sdst: u32, src0: u32) -> u32 {
+    0xBE80_0000 | sdst << 16 | op << 8 | src0
+}
+const fn sop2(op: u32, sdst: u32, src0: u32, src1: u32) -> u32 {
+    0x8000_0000 | op << 23 | sdst << 16 | src1 << 8 | src0
+}
+const fn sopc(op: u32, src0: u32, src1: u32) -> u32 {
+    0xBF00_0000 | op << 16 | src1 << 8 | src0
+}
+/// A branch `op` over the next `words` words (back: negative).
+const fn branch(op: u32, words: i16) -> u32 {
+    0xBF80_0000 | op << 16 | words as u16 as u32
+}
+/// `vdst` of `v_readfirstlane_b32` is an SGPR.
 const fn vop1(op: u32, vdst: u32, src0: u32) -> u32 {
     0x7E00_0000 | vdst << 17 | op << 9 | src0
 }
@@ -28,13 +43,22 @@ const fn vop2(op: u32, vdst: u32, src0: u32, vsrc1: u32) -> u32 {
 const fn vopc(op: u32, src0: u32, vsrc1: u32) -> u32 {
     0x7C00_0000 | op << 17 | (vsrc1 & 0xFF) << 9 | src0
 }
+const S_ADD_U32: u32 = 0x00;
+const S_AND_B32: u32 = 0x0E;
+const S_AND_SAVEEXEC_B32: u32 = 0x3C;
+const S_CMP_EQ_U32: u32 = 0x06;
+const S_BRANCH: u32 = 0x02;
+const S_CBRANCH_SCC1: u32 = 0x05;
+const S_CBRANCH_EXECZ: u32 = 0x08;
 const V_MOV_B32: u32 = 0x01;
+const V_READFIRSTLANE_B32: u32 = 0x02;
 const V_CNDMASK_B32: u32 = 0x01;
 const V_MUL_LEGACY_F32: u32 = 0x07;
 const V_MIN_U32: u32 = 0x13;
 const V_LSHLREV_B32: u32 = 0x1A;
 const V_AND_B32: u32 = 0x1B;
 const V_OR_B32: u32 = 0x1C;
+const V_ADD_NC_U32: u32 = 0x25;
 const V_CMP_GT_U32: u32 = 0xC4;
 
 /// What the program below decodes to.
@@ -61,9 +85,7 @@ const MNEMONICS: [&str; 14] = [
 /// `scale` is the constant of one instruction: programs that differ by it
 /// are different containers.
 fn words(scale: u32) -> Vec<u32> {
-    let mut w = vec![s_mov_b32(21, 5), s_mov_b32(5, inline(0))];
-    // s_load_dwordx4 s[8:11], s[4:5], 0
-    w.extend([0x3D << 26 | 0x02 << 18 | 8 << 6 | 4 >> 1, 125 << 25]);
+    let mut w = prologue();
     w.extend([
         vop1(V_MOV_B32, 1, inline(0)),
         vop2(V_AND_B32, 2, inline(3), V),
@@ -76,12 +98,82 @@ fn words(scale: u32) -> Vec<u32> {
         s_mov_b32(20, EXEC_LO),
     ]);
     // buffer_store_dword v4, v5, s[8:11], 0 offen
-    w.extend([
-        0xE000_0000 | 0x1C << 18 | 1 << 12,
-        0x80 << 24 | (8 >> 2) << 16 | 4 << 8 | 5,
-    ]);
-    w.push(0xBF81_0000); // s_endpgm
+    w.extend(STORE);
     w
+}
+
+/// The group id to s21, the output buffer's descriptor to s[8:11].
+fn prologue() -> Vec<u32> {
+    // s_load_dwordx4 s[8:11], s[4:5], 0
+    let load = [0x3D << 26 | 0x02 << 18 | 8 << 6 | 4 >> 1, 125 << 25];
+    [s_mov_b32(21, 5), s_mov_b32(5, inline(0)), load[0], load[1]].into()
+}
+
+/// `buffer_store_dword v4, v5, s[8:11], 0 offen`, `s_endpgm`.
+const STORE: [u32; 3] = [
+    0xE000_0000 | 0x1C << 18 | 1 << 12,
+    0x80 << 24 | (8 >> 2) << 16 | 4 << 8 | 5,
+    0xBF81_0000,
+];
+
+/// Programs of the same frame as [`words`], each storing `v4` at its
+/// thread's index, by what their code does to the scalar s22 it reads at
+/// the end:
+/// - `masked`: written in a region only the lanes of a mask run (a
+///   compare of the thread's id, `s_and_saveexec_b32`, `s_cbranch_execz`);
+/// - `uniform`: written in a region the whole wave runs or skips (a
+///   compare of a root constant, `s_cbranch_scc1`);
+/// - `lane_loop`: counted up in a loop each lane leaves on its own count;
+/// - `first_lane`: the first lane's value of a VGPR.
+fn programs() -> Vec<(&'static str, Vec<u32>)> {
+    let masked = [
+        s_mov_b32(22, inline(3)),
+        vopc(V_CMP_GT_U32, inline(8), V),
+        sop1(S_AND_SAVEEXEC_B32, 20, VCC),
+        branch(S_CBRANCH_EXECZ, 1),
+        s_mov_b32(22, inline(7)),
+        s_mov_b32(EXEC_LO, 20),
+        vop1(V_MOV_B32, 4, 22),
+    ];
+    let uniform = [
+        s_mov_b32(22, inline(3)),
+        sopc(S_CMP_EQ_U32, 0, inline(0)),
+        branch(S_CBRANCH_SCC1, 1),
+        s_mov_b32(22, inline(7)),
+        vop1(V_MOV_B32, 4, 22),
+    ];
+    let lane_loop = [
+        vop2(V_AND_B32, 2, inline(15), V),
+        vop1(V_MOV_B32, 3, inline(0)),
+        s_mov_b32(22, inline(0)),
+        s_mov_b32(20, EXEC_LO),
+        vopc(V_CMP_GT_U32, V + 2, V + 3),
+        sop2(S_AND_B32, EXEC_LO, EXEC_LO, VCC),
+        branch(S_CBRANCH_EXECZ, 3),
+        vop2(V_ADD_NC_U32, 3, inline(1), V + 3),
+        sop2(S_ADD_U32, 22, 22, inline(1)),
+        branch(S_BRANCH, -6),
+        s_mov_b32(EXEC_LO, 20),
+        vop2(V_ADD_NC_U32, 4, 22, V + 3),
+    ];
+    let first_lane = [
+        vop2(V_AND_B32, 2, inline(3), V),
+        vop1(V_READFIRSTLANE_B32, 22, V + 2),
+        vop2(V_ADD_NC_U32, 4, 22, V),
+    ];
+    let program = |body: &[u32]| {
+        let mut w = prologue();
+        w.extend(body);
+        w.push(vop2(V_LSHLREV_B32, 5, inline(2), V));
+        w.extend(STORE);
+        w
+    };
+    vec![
+        ("masked", program(&masked)),
+        ("uniform", program(&uniform)),
+        ("lane_loop", program(&lane_loop)),
+        ("first_lane", program(&first_lane)),
+    ]
 }
 
 /// A zlib stream of `data` in stored blocks.
@@ -175,19 +267,24 @@ fn container(code: &[u32]) -> Vec<u8> {
     dxbc
 }
 
-/// A folder of this test's own, holding the two programs as a dump has them.
-fn dump_dir(test: &str) -> (PathBuf, Vec<String>) {
+/// Writes the program `code` in `dir` as a dump has it; its key.
+fn dump_program(dir: &Path, code: &[u32]) -> String {
+    let bytes = container(code);
+    let key = dump::program(Path::new("x"), &bytes).unwrap().key;
+    std::fs::write(dir.join(format!("{key}.cdxil")), bytes).unwrap();
+    key
+}
+
+/// A folder of this test's own, holding `programs` as a dump has them, and
+/// their keys.
+fn dump_dir(test: &str, programs: &[Vec<u32>]) -> (PathBuf, Vec<String>) {
     let dir = std::env::temp_dir().join(format!("viper-lab-{test}-{}", std::process::id()));
     let _ = std::fs::remove_dir_all(&dir);
     std::fs::create_dir_all(dir.join("dump")).unwrap();
-    let mut keys = Vec::new();
-    for scale in [8, 9] {
-        let bytes = container(&words(scale));
-        let key = dump::program(Path::new("x"), &bytes).unwrap().key;
-        std::fs::write(dir.join("dump").join(format!("{key}.cdxil")), bytes).unwrap();
-        keys.push(key);
-    }
-    keys.sort();
+    let keys = programs
+        .iter()
+        .map(|code| dump_program(&dir.join("dump"), code))
+        .collect();
     (dir, keys)
 }
 
@@ -255,7 +352,7 @@ fn console_statistics_are_those_of_the_code() {
 /// report again.
 #[test]
 fn a_dump_goes_through_to_the_same_report_twice() {
-    let (dir, keys) = dump_dir("run");
+    let (dir, keys) = dump_dir("run", &[words(8), words(9)]);
     let dump = [dir.join("dump")];
     let report_of = |run: &Path| {
         console::run(&dump, Some(run)).unwrap();
@@ -341,4 +438,81 @@ fn a_dump_goes_through_to_the_same_report_twice() {
         &Json::Bool(false)
     );
     std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The divergence model over modules the real translator made. A scalar
+/// written where only the lanes of a mask run is a join the model finds
+/// divergent with nothing divergent coming in, and a value more in a vector
+/// register than the same code behind a branch of the whole wave; a scalar
+/// counted in a loop lanes leave apart is each lane's own after it.
+#[test]
+fn a_scalar_joined_behind_a_lane_branch_is_reported() {
+    let programs = programs();
+    let code: Vec<_> = programs.iter().map(|p| p.1.clone()).collect();
+    let (dir, keys) = dump_dir("divergence", &code);
+    let dump = [dir.join("dump")];
+    console::run(&dump, Some(&dir)).unwrap();
+    translate::worker(&dump, &dir.join("base"), false, 2).unwrap();
+    let limits = report::Thresholds {
+        instructions_pct: 1.0,
+        vgprs: 8.0,
+        dxil_pct: 2.0,
+    };
+    let dirs = [dir.clone(), dir.join("base")];
+    report::run(&dirs, None, None, None, 50, &limits).unwrap();
+    let report = read(&dir.join("report.json"));
+    let of = |name: &str, path: &str| {
+        let n = programs.iter().position(|p| p.0 == name).unwrap();
+        let dxil = report.get("programs").get(&keys[n]).get("dxil");
+        dxil.at(path)
+            .num()
+            .unwrap_or_else(|| panic!("{name}: no {path} in {dxil:?}"))
+    };
+    assert!(of("masked", "divergence/branches/divergent") >= 1.0);
+    assert!(of("masked", "divergence/phis/sync") >= 1.0);
+    assert_eq!(of("uniform", "divergence/branches/divergent"), 0.0);
+    assert_eq!(of("uniform", "divergence/phis/sync"), 0.0);
+    assert!(of("uniform", "divergence/phis/uniform") >= 1.0);
+    assert!(of("masked", "max_live/vector") > of("uniform", "max_live/vector"));
+    assert!(of("lane_loop", "divergence/branches/divergent") >= 1.0);
+    assert!(of("lane_loop", "divergence/phis/temporal") >= 1.0);
+    assert_eq!(of("first_lane", "divergence/branches/divergent"), 0.0);
+    let mut joins = 0.0;
+    for (name, _) in &programs {
+        // Each thread stores at its own index: a vector at least.
+        assert!(of(name, "max_live/vector") >= 1.0, "{name}");
+        let apart = of(name, "max_live/scalar") + of(name, "max_live/vector");
+        assert!(apart >= of(name, "max_live/total"), "{name}");
+        assert_eq!(of(name, "divergence/loads/divergent"), 0.0, "{name}");
+        joins += of(name, "divergence/phis/sync");
+    }
+    assert_eq!(
+        report.at("totals/dxil/divergence/phis/sync").num(),
+        Some(joins)
+    );
+    assert_eq!(
+        report.at("host/LAB_UNIFORM_READONLY_LOADS").num(),
+        Some(1.0)
+    );
+    let page = std::fs::read_to_string(dir.join("report.md")).unwrap();
+    assert!(page.contains("Divergence model of the DXIL"), "{page}");
+    assert!(
+        page.contains("| live scalar | live vector | parked joins |"),
+        "{page}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Every synthetic program as a dump in the folder `VIPER_LAB_DUMP` names,
+/// with a line of key and name each: for a run of the lab over them.
+#[test]
+#[ignore = "writes a dump: set VIPER_LAB_DUMP to a folder"]
+fn the_synthetic_programs_as_a_dump() {
+    let dir = PathBuf::from(std::env::var_os("VIPER_LAB_DUMP").expect("VIPER_LAB_DUMP"));
+    std::fs::create_dir_all(&dir).unwrap();
+    let mut all = vec![("scale_8", words(8)), ("scale_9", words(9))];
+    all.extend(programs());
+    for (name, code) in all {
+        println!("{} {name}", dump_program(&dir, &code));
+    }
 }
