@@ -3,8 +3,9 @@
 //! signature. A run is four pieces recorded on one list, so that a timed session can put
 //! its timestamps around [`Replayer::record_dispatch`] alone:
 //!
-//! 1. [`Replayer::record_restore`]: every resource copied again from its captured
-//!    contents (all of them start and end a run in `COPY_DEST`);
+//! 1. [`Replayer::record_restore`]: every captured range and subresource copied again
+//!    from the package (all resources start and end a run in `COPY_DEST`; bytes outside
+//!    the ranges keep the zeros a committed resource starts with);
 //! 2. [`Replayer::record_enter`]: each into the state the dispatch reads or writes it in;
 //! 3. [`Replayer::record_dispatch`]: heaps, root signature, pipeline, arguments, dispatch;
 //! 4. [`Replayer::record_leave`]: the outputs copied to the read-back buffer, every
