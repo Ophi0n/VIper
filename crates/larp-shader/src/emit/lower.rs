@@ -2194,8 +2194,10 @@ pub(super) enum LegacyMul {
     /// gives +0).
     Masked,
     /// `a × b` with every fast-math flag, as the title's own source reads
-    /// where its compiler chose the legacy multiply. Not exact: `0 × inf`
-    /// and `0 × NaN` are the host's to decide.
+    /// where its compiler chose the legacy multiply. Not exact: a product
+    /// with a zero operand takes its sign from the operands (-0 where the
+    /// console gives +0), and with an infinite or NaN operand or result the
+    /// flags leave the value undefined.
     Fast,
 }
 
@@ -2212,7 +2214,8 @@ pub(super) fn parse_legacy_mul_form(value: Option<&str>) -> Option<LegacyMul> {
 /// `LARP_LEGACY_MUL_FORM` ([`LegacyMul`]); unset or unknown: the form this
 /// host takes without it.
 pub(super) fn legacy_mul_form() -> Option<LegacyMul> {
-    parse_legacy_mul_form(std::env::var("LARP_LEGACY_MUL_FORM").ok().as_deref())
+    static FORM: std::sync::OnceLock<Option<LegacyMul>> = std::sync::OnceLock::new();
+    *FORM.get_or_init(|| parse_legacy_mul_form(std::env::var("LARP_LEGACY_MUL_FORM").ok().as_deref()))
 }
 
 #[cfg(test)]
