@@ -455,11 +455,12 @@ fn rebase(m: &mut Manifest, planned: &mut [Planned]) -> Result<(), Refused> {
         let views: Vec<&mut HeapView> = m.heap.views.iter_mut().filter(|v| v.view.resource() == Some(i)).collect();
         let candidate = viper_capture::capture_base(first, &r.elements);
         let base = if views.iter().all(|v| v.view.rebased(candidate).is_some()) { candidate } else { 0 };
+        let viewed = views.iter().filter_map(|v| v.view.buffer_bytes()).map(|(_, start, len)| start + len).max();
         for v in views {
             v.view = v.view.rebased(base).ok_or_else(|| format!("slot {}: its view moved by {base:#x}", v.slot))?;
         }
         r.base = base;
-        let end = ranges.last().map_or(0, |e| e.0 + e.1);
+        let end = ranges.last().map_or(0, |e| e.0 + e.1).max(viewed.unwrap_or(0));
         let spans = ranges.iter().map(|&(offset, bytes)| Span { offset: offset - base, bytes, blob: None }).collect();
         m.resources.push(Resource::Buffer { bytes: (end - base).max(1), uav: r.uav, ranges: spans });
         for a in &mut m.arguments {
