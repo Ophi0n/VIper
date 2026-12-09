@@ -544,6 +544,9 @@ pub(crate) struct HostPipeline {
     /// What the card's time spent in it goes under (`crate::cardzones::pipeline`): made at its
     /// first mark and kept for the run.
     pub(crate) card_name: std::sync::OnceLock<&'static str>,
+    /// Its root signature as serialized (the pass recorder's dispatch packages).
+    #[cfg(feature = "diagnostics")]
+    pub(crate) root_blob: Vec<u8>,
 }
 
 /// Logs a pipeline that gets no host pipeline, once per reason.
@@ -809,6 +812,8 @@ impl HostPipeline {
                 sample_mask: u32::MAX,
                 quad_stage: false,
                 card_name: std::sync::OnceLock::new(),
+                #[cfg(feature = "diagnostics")]
+                root_blob: root_blob.clone(),
             });
         }
         let Some(g) = g else {
@@ -871,6 +876,8 @@ impl HostPipeline {
                 sample_mask: g.sample_mask,
                 quad_stage: quad_stage.is_some(),
                 card_name: std::sync::OnceLock::new(),
+                #[cfg(feature = "diagnostics")]
+                root_blob: root_blob.clone(),
             });
         }
 
@@ -999,6 +1006,8 @@ impl HostPipeline {
             sample_mask: g.sample_mask,
             quad_stage: quad_stage.is_some(),
             card_name: std::sync::OnceLock::new(),
+            #[cfg(feature = "diagnostics")]
+            root_blob: root_blob.clone(),
             state: {
                 let (d, r, b) = (&g.depth, &g.rasterizer, &g.blend.RenderTarget[0]);
                 let face = |f: &D3D12_DEPTH_STENCILOP_DESC| {

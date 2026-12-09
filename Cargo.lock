@@ -274,6 +274,7 @@ dependencies = [
  "quote",
  "syn 2.0.119",
  "tracing",
+ "viper-capture",
  "windows",
  "windows-sys",
  "zlib-rs",
