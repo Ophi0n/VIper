@@ -21,6 +21,8 @@ const HEAVIEST: &str =
     "the heaviest as ms a frame (stretches a frame, the longest stretch in ms): ";
 const DRAWS: &str = "; the draws of all pipelines by their last stage's program";
 const DRAWS_LIST: &str = " as ms a frame: ";
+/// What the names of the time between a queue's lists start with.
+const BETWEEN: &str = "between lists";
 const STAGES: [&str; 7] = [
     "vertex", "pixel", "compute", "mesh", "domain", "hull", "geometry",
 ];
@@ -59,8 +61,9 @@ pub fn parse(log: &str) -> BTreeMap<String, f64> {
         all_frames += frames;
         let entries = heaviest
             .split("; ")
-            // (`NAME MS (STRETCHES, LONGEST)`; a pipeline's draws are in the other list)
-            .filter(|entry| !entry.starts_with("draws"))
+            // (`NAME MS (STRETCHES, LONGEST)`; a pipeline's draws are in the other list,
+            // and the time between lists is no program's, whatever work it came after)
+            .filter(|entry| !entry.starts_with("draws") && !entry.starts_with(BETWEEN))
             .filter_map(|entry| entry.rsplit_once(" ("))
             .map(|(entry, _)| entry)
             .chain(draws.split("; "));
@@ -100,7 +103,8 @@ mod tests {
     const HEAVIEST: &str = "compute 39f0e9aeb156a61c 13.700 (1.0, 14.100); \
         draws: vertex 1111111111111111 + pixel 2222222222222222 2.500 (310.0, 0.400); \
         between lists 1.250 (9.0, 0.300); \
-        between lists: a submission sent and not begun, behind nothing (compute queue) 0.100 (1.0, 0.100); \
+        between lists: a submission sent and not begun, no wait put on the queue (compute queue) 0.100 (1.0, 0.100); \
+        between lists: a list the queue had and not begun, after compute 39f0e9aeb156a61c 0.700 (2.0, 0.500); \
         Gather [compute 7a071f906f98311b] (compute queue) 1.600 (2.0, 0.900); \
         compute 7a071f906f98311b 0.400 (1.0, 0.400); \
         dispatches 0.010 (1.0, 0.010)";
