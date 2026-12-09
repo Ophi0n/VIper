@@ -7,7 +7,7 @@
 //! told otherwise a program ends by storing `v0` to the buffer.
 
 use super::scalar::{Classes, ScalarClass, classes, counts};
-use super::{lower, shader};
+use super::{lower, shader, sites};
 use crate::ir::{Program, Reg, Value};
 use crate::native::{ComputeIo, HwStage, NativeProgram, ResourceType, RootParam, RootType, StageIo, UsedResource};
 use crate::resource::Resources;
@@ -307,6 +307,27 @@ fn nothing_is_uniform_behind_a_branch_left_out() {
     assert!(!stripped.uniform("s_add_u32", 0, Reg::S(12)));
     // (the prologue's load lies before the branch)
     assert!(stripped.uniform("s_load_dwordx4", 0, Reg::S(8)));
+}
+
+/// An instruction of the translator's own (`sites::Synthetic`, here a site's proceed flag in
+/// `v5`) reads only EXEC as the IR has it, and writes what the host's ray query gives each
+/// lane: nothing it writes is uniform, nor the first-lane read of it, nor the address of
+/// the load behind that.
+#[test]
+fn the_translators_own_instructions_prove_nothing() {
+    let mut body = vec![v_readfirstlane(12, 5), s_mov(13, k(0))];
+    body.extend(smem(0, 14, 12, 0));
+    body.push(v_mov(0, 14));
+    let flag = sites::Synthetic { kind: sites::Kind::Proceed, site: 0, spare: 5, fields: 0 };
+    assert_eq!(flag.proceed(), Reg::V(5));
+    let p = ir::rebuilt(&Built::new(&body, true).p, |blocks| {
+        blocks[0].insts.insert(0, sites::synthetic_inst(flag, false));
+        Ok(())
+    });
+    let b = Built::of(native(&body, true), p.expect("ir::rebuilt"));
+    assert!(sites::Synthetic::of(&b.p.blocks[0].insts[0].machine).is_some());
+    assert!(!b.uniform("v_readfirstlane_b32", 0, Reg::S(12)));
+    assert_eq!(b.counts().memory_loads_uniform, 0);
 }
 
 // ---- LARP_SCALAR_MEMORY ----

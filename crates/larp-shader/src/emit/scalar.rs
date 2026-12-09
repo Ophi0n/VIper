@@ -46,6 +46,8 @@
 //!    region with its loads giving zero (`lower.rs` `gone`): nothing written in the region
 //!    is uniform, and every block behind the branch is split.
 //! 9. A program with an indirect exit: nothing is proven.
+//! 10. **The translator's own instructions** ([`super::sites::Synthetic`]) write what a host
+//!     ray query gives each lane: nothing they write is uniform.
 //!
 //! The proof is a fixpoint from below: with no value proven every branch is lane-varying;
 //! each round can only prove more branches uniform, and so more values.
@@ -298,8 +300,12 @@ impl Facts<'_> {
     /// Rules 2 to 5: what `inst` writes is a function of uniform values alone.
     fn pure(&self, uniform: &HashSet<Value>, site: Site, inst: &Inst) -> bool {
         let name = inst.name();
-        // (no name: an instruction of the translator's own, `emit::sites`)
-        if name.is_empty() || inst.writes.is_empty() || inst.writes.iter().any(|&(r, v)| is_exec(r) || self.mask(v)) {
+        // An instruction of the translator's own writes what the host's ray query gives each
+        // lane, and the IR names none of that as a read.
+        if super::sites::Synthetic::of(&inst.machine).is_some() {
+            return false;
+        }
+        if inst.writes.is_empty() || inst.writes.iter().any(|&(r, v)| is_exec(r) || self.mask(v)) {
             return false;
         }
         // A write of part of a register (a 16-bit result, SDWA's preserve) keeps the rest of

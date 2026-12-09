@@ -681,6 +681,13 @@ impl Synthetic {
     }
 }
 
+/// The IR instruction of `s` (values unset), for tests of what reads a program with
+/// synthetic instructions in it.
+#[cfg(test)]
+pub(crate) fn synthetic_inst(s: Synthetic, wave64: bool) -> Inst {
+    s.inst(0, wave64)
+}
+
 /// One site as [`plan`] verified it.
 #[derive(Debug)]
 struct Planned {
