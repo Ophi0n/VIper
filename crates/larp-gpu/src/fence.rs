@@ -44,6 +44,7 @@ pub(crate) extern "system" fn create(
     iid: *const Iid,
     out: *mut This,
 ) -> HRESULT {
+    crate::tracecount::object(24);
     tracing::debug!(initial, flags, "fence: made");
     let fence = Box::new(Fence {
         object: Object::new(&FUNCTIONS),
@@ -68,10 +69,14 @@ extern "system" fn query(this: This, iid: *const Iid, out: *mut This) -> HRESULT
     )
 }
 extern "system" fn release(this: This) -> u32 {
+    crate::tracecount::object(0);
     object::release_boxed::<Fence>(this)
 }
 /// The title's call: the value.
 extern "system" fn completed(this: This) -> u64 {
+    if crate::tracecount::on() {
+        crate::tracecount::fence_read(this as usize, value(this));
+    }
     let _zone = larp_tracy::zone_fine!("fence: completed value");
     fence(this).value.load(Ordering::Acquire)
 }
@@ -80,6 +85,7 @@ pub(crate) fn value(this: This) -> u64 {
     fence(this).value.load(Ordering::Acquire)
 }
 extern "system" fn set_event_on_completion(this: This, value: u64, event: *mut c_void) -> HRESULT {
+    crate::tracecount::sync(16);
     let _zone = larp_tracy::zone!("fence: SetEventOnCompletion");
     let fence = fence(this);
     let mut waiters = fence.waiters.lock().unwrap_or_else(|e| e.into_inner());

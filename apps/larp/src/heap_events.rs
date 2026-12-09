@@ -43,6 +43,7 @@ const HIT_RECORD: usize = 17;
 /// Slot `row` of [`ORIGINALS`] holds the function as it was, of type `F`
 /// (stored by the detour before the hook could be reached).
 unsafe fn original<F: Copy>(row: usize) -> F {
+    larp_hle::trace_count(larp_hle::TraceKind::Hook, 4 + 6 * 8);
     let at = ORIGINALS[row].load(Ordering::Acquire);
     // SAFETY: by the contract, a function pointer of type `F`.
     unsafe { std::mem::transmute_copy(&at) }
