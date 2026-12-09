@@ -1382,17 +1382,33 @@ fn read_words<const N: usize>(handle: u64) -> [u32; N] {
     if handle.is_multiple_of(16) {
         let mut words = [0; N];
         for (k, part) in words.chunks_mut(4).enumerate() {
-            // SAFETY: inside the slot (16 bytes at least, 32 for a view's
-            // whole record), aligned; volatile, so one load of the 16 bytes.
-            let four: [u32; 4] = unsafe {
-                std::mem::transmute(((handle + 16 * k as u64) as *const core::arch::x86_64::__m128i).read_volatile())
-            };
+            let four = load_16(handle + 16 * k as u64);
             part.copy_from_slice(&four[..part.len()]);
         }
         return words;
     }
     // SAFETY: the handle is a descriptor slot the title passes back.
     unsafe { (handle as *const [u32; N]).read_unaligned() }
+}
+
+/// The 16 bytes at `at` in one `movdqa`. A volatile read of an `__m128i`
+/// is not enough: rustc can lower it as `load volatile i128`, which x86-64
+/// carries out as two 8-byte loads, and a 32-byte store of the title's can
+/// land between them.
+#[cfg(target_arch = "x86_64")]
+fn load_16(at: u64) -> [u32; 4] {
+    let value: core::arch::x86_64::__m128i;
+    // SAFETY: `at` is 16-byte aligned and inside a slot of the title's heaps
+    // (16 bytes at least, 32 for a view's whole record).
+    unsafe {
+        core::arch::asm!(
+            "movdqa {value}, xmmword ptr [{at}]",
+            value = out(xmm_reg) value,
+            at = in(reg) at,
+            options(nostack, preserves_flags, readonly),
+        );
+        std::mem::transmute(value)
+    }
 }
 
 /// Diagnostics, per frame: record reads that read again for a write of the
