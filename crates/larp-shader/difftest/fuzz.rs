@@ -291,15 +291,18 @@ fn judge(case: &Case) -> Judged {
             if got == *want {
                 continue;
             }
+            let alone = || console(true, world).is_ok_and(|(alone, ..)| alone == got);
             known = Some(if !must && first_lane {
                 FIRST_LANE
             } else if must && long {
                 LOOP_LIMIT
-            } else if must && wave && (first_lane || console(true, world).is_ok_and(|(alone, ..)| alone == got)) {
+            } else if must && wave && (first_lane || alone()) {
                 WAVE_SCALAR
             } else {
                 let kind = if *no_first_lane { NO_FIRST_LANE } else { "stores" };
-                return judged(Disagree(kind, difference(&inputs[round], &got, want, lanes, round)));
+                // (a hint: the difference is of what the wave's lanes share)
+                let hint = if alone() { ", as each thread stores run alone" } else { "" };
+                return judged(Disagree(kind, format!("{}{hint}", difference(&inputs[round], &got, want, lanes, round))));
             });
         }
     }

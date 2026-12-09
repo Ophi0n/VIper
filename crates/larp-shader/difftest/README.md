@@ -75,6 +75,7 @@ verdict refused: a lane mask read as data
 
 - **A finding is fixed.** `the_corpus_keeps_its_verdicts` fails: the file says `disagree` and is now `agree`. Change its verdict line to `verdict agree` and keep the file: it is a regression test from then on.
 - **The quick test finds a new one.** It names the seed. Run the campaign on it (`LARP_FUZZ_START=<seed> LARP_FUZZ_SEEDS=1`), commit the file it writes, and the quick test passes again: a finding is allowed there only while the corpus holds a `disagree` file with its seed.
+- **The campaign writes several files for one fault.** Each is another least program. Keep the smallest that shows it and delete the others.
 - **`gen.rs` changes.** Every seed then makes another program. Files stay valid (they hold their program), but a `seed` line no longer names the program the seed makes: run the campaign over seeds 0 to 299 again.
 - **`refused` and `unsupported` files** are lists of work: they fail, and are to be rewritten, when the translator or `dxil.rs` learns the construct.
 
@@ -87,7 +88,7 @@ LARP_FUZZ_SEEDS=20000 LARP_FUZZ_PASSES=default LARP_FUZZ_GATE=LARP_NEW_FORM=1 \
   cargo test -p larp-shader --release --lib fuzz::campaign -- --ignored --nocapture
 ```
 
-For a new pass the setting is the passes themselves, every one and the new bit: `LARP_FUZZ_GATE=LARP_SHADER_OPT=0xff`. The test fails where a program disagrees with the switch and not without it, or where the switch changed no translation at all. It is not rejected when it prints, for N programs, 0 findings added and a count of translations that differ that is not small: a transformation that fired in a handful of programs was not tested. If the count is low, the generator does not make what the transformation looks for: add the construct to `gen.rs` first.
+For a new pass the setting is the passes themselves, every one and the new bit: `LARP_FUZZ_GATE=LARP_SHADER_OPT=0xff`. The test fails where a program disagrees with the switch and not without it, or where the switch changed no translation at all. It is not rejected when it prints, for N programs, 0 findings added and a count of translations that differ that is not small: a transformation that fired in a handful of programs was not tested. If the count is low, the generator does not make what the transformation looks for: add the construct to `gen.rs` first. Read the `refused` and `unsupported` rows of the gate's column too: a program the translator or `dxil.rs` does not take with the switch was not tested with it.
 
 ## What is not covered
 
