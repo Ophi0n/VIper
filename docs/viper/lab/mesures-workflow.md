@@ -318,3 +318,89 @@ Lecture :
 - Un **calibrage par le jeu** : les compteurs de diagnostic `drawstat::LOOKED`, `LOCK_WAITS` et `LOCK_T` (déjà dans `make_from` sous `diagnostics` ; ils comptent les attentes du verrou de bande, pas celles de `VIEWS`, qu'il faudrait ajouter) et les zones Tracy donnent les regards par image, le nombre de threads et la part des attentes ; ce sont eux qui fixent les paramètres.
 
 `scripts/bench/sampler_stands.rs` fait les points 1, 3 (sans relecture), 4 et 5 ; il ne fait ni la fin de `make_from` (`freed_held`, `readable()`), ni la relecture d'une séquence réelle, ni l'épinglage des threads sur les cœurs.
+
+## 11. Changements appliqués
+
+Branche `viper/autolab-workflow` (partie de `viper/autolab`), mesuré le 9 décembre 2026 sur le même Mac (Apple M3, 8 cœurs), dans le worktree d'agent `agent-ac7cd2cbc6f269ad8`. Même chronomètre et même convention que plus haut : minimum et médiane de 3 à 5 essais, `touch` hors chronomètre. La charge (moyenne à 1 minute) était élevée parce que d'autres agents compilaient en même temps : de 3 à 12 pendant les mesures des tableaux, jusqu'à 24 pendant des essais de contrôle.
+
+Les « avant » sont mesurés sur le code de `viper/autolab`, dans le même `target/`, juste avant chaque changement.
+
+### Script de build de larp-shader (`109146a`)
+
+`build.rs` écrit maintenant `rerun-if-changed` pour `build.rs`, `src_hash.rs`, `src` (dossier, parcouru récursivement par cargo) et `translation-manifest.txt`. Les fichiers de test `difftest/` et `vir/`, hors de `src/`, ne le relancent plus ni ne forcent la recompilation de la bibliothèque normale.
+
+| Commande après `touch` (mesuré) | Avant : essais (s) | Min / méd. | Après : essais (s) | Min / méd. |
+|---|---|---:|---|---:|
+| `cargo build -p larp-shader`, `touch vir/tests.rs` | 1,68 ; 1,50 ; 1,54 ; 1,55 | 1,50 / 1,55 | 0,06 ; 0,05 ; 0,05 ; 0,05 | 0,05 / 0,05 |
+| `cargo build -p larp-shader`, `touch difftest/gen.rs` | 12,33 (froid) ; 1,75 ; 1,55 | 1,55 / 1,75 | 0,06 ; 0,05 ; 0,05 ; 0,05 | 0,05 / 0,05 |
+| `cargo test -p larp-shader --no-run`, `touch vir/tests.rs` | 2,74 ; 2,17 ; 2,13 ; 2,57 | 2,13 / 2,57 | 3,06 (froid) ; 1,39 ; 1,11 ; 1,16 | 1,11 / 1,39 |
+| `cargo test -p larp-shader --no-run`, `touch difftest/gen.rs` | 2,76 ; 2,51 ; 2,11 | 2,11 / 2,51 | 1,35 ; 1,27 ; 1,30 ; 1,18 | 1,18 / 1,30 |
+| `cargo test -p larp-shader --no-run`, `touch src/emit/lower.rs` (contrôle : inchangé attendu) | 2,15 ; 2,00 ; 2,03 | 2,00 / 2,03 | 2,78 ; 2,92 ; 2,30 | 2,30 / 2,78 |
+
+La dernière ligne est un contrôle : le script tourne encore pour un fichier de `src/`, et l'écart est du bruit de charge, non un effet du changement.
+
+**Preuve que le condensé change toujours.** Script de contrôle (hors dépôt, `python3 digest_check.py <worktree>`) : il lit `LARP_SHADER_SOURCES` dans le fichier `output` du script de build après chaque `cargo build -p larp-shader`, ajoute un item (`const DIGEST_PROBE: () = ();`) à la fin de chacun des 46 fichiers que `build.rs` condense (`src/**/*.rs` sauf `emit/by_hash/` et `emit/sites/table.rs`), reconstruit, compare, puis restaure le fichier. Résultat mesuré : le condensé a changé pour les 46 fichiers (« digest unchanged after a change to: none »), puis est revenu à sa valeur de départ. Le même script ajoute l'item à `difftest/gen.rs` et à `vir/tests.rs` et compte les lignes `Running ... build-script-build` de `cargo build -v` : 0 pour les deux. Le test existant `the_key_is_the_digest_of_the_sources_as_they_are` garde le lien entre `build.rs` et `SOURCES`. `cargo test -p larp-shader` : 158 réussis, 5 ignorés.
+
+### Scripts de build de larp-gpu et larp (`fc5dfaf`)
+
+Le fichier surveillé est `git rev-parse --git-path HEAD`, joint au dossier du script : `.git/HEAD` dans un checkout normal (vérifié dans un dépôt de contrôle : `../.git/HEAD` depuis un sous-dossier), `<dépôt>/.git/worktrees/<nom>/HEAD` dans un worktree (vérifié ici). Sans git, rien n'est surveillé. Ce que les scripts incorporent (`LARP_VERSION`, issu de `git describe`) ne change pas. La référence vers laquelle HEAD pointe n'est pas surveillée, comme avant : un nouveau commit sur la même branche ne relance pas le script.
+
+Commande : `cargo check -p larp -p viper-lab -p viper-probe -p viper-census --tests --target x86_64-pc-windows-msvc` avec les compilateurs factices, `CARGO_TARGET_DIR` à part, dans le worktree.
+
+| Situation (mesuré) | Avant : essais (s) | Min / méd. | Après : essais (s) | Min / méd. |
+|---|---|---:|---|---:|
+| rien changé | 1,80 ; 1,79 ; 1,77 ; 1,79 ; 1,79 | 1,77 / 1,79 | 2,96 (recompile avec le nouveau script) ; 0,16 ; 0,07 ; 0,07 ; 0,07 | 0,07 / 0,07 |
+| `touch crates/larp-gpu/src/draw.rs` | 1,90 ; 1,80 ; 1,79 ; 1,94 | 1,79 / 1,90 | 1,52 ; 1,50 ; 1,52 ; 1,51 | 1,50 / 1,52 |
+| `touch crates/larp-shader/src/emit/lower.rs` | 2,44 ; 2,35 ; 2,36 ; 2,46 | 2,35 / 2,44 | 2,53 ; 2,47 ; 2,44 ; 2,50 | 2,44 / 2,50 |
+
+Une vérification sans changement dans un worktree passe de 1,79 s à 0,07 s ; larp-gpu, larp-hle et larp ne se recompilent plus sans raison. La modification de `lower.rs` n'est pas touchée, comme prévu.
+
+### Graines du test de partition (`6a27856`)
+
+Les 500 graines de `programs_proven_invariant_store_the_same_in_any_waves` sont réparties par `std::thread::scope` sur `available_parallelism()` fils (graine `k` au fil `(k − début) mod fils`). Chaque graine est jugée par une fonction à part, les résultats sont triés par graine puis agrégés par la boucle d'origine : le tableau imprimé est identique d'un lancement à l'autre (diff de deux sorties `--nocapture`, mesuré), et en cas d'échec le message reste `seeds [...]` croissant, la plus petite d'abord, avec sa réduction (vérifié en inversant temporairement la condition d'échec, puis rétabli).
+
+| Commande (mesuré) | Avant : essais (s) | Min / méd. | Après : essais (s) | Min / méd. |
+|---|---|---:|---|---:|
+| `cargo test -p larp-shader --lib -- emit::difftest::partition::programs_proven_invariant_store_the_same_in_any_waves --exact` | 23,37 ; 20,48 ; 20,58 | 20,48 / 20,58 | 5,80 ; 5,43 ; 5,22 ; 5,29 | 5,22 / 5,43 |
+| `cargo test -p larp-shader --lib` (charge 7 avant, 11 après) | 32,61 ; 33,34 ; 27,32 | 27,32 / 32,61 | 16,46 ; 15,95 ; 16,64 | 15,95 / 16,46 |
+
+La section 3 mesurait 26,2 s à 26,4 s pour la suite complète avant le changement (charge plus basse) ; le test seul est à 5,4 s, et c'est maintenant le fuzz (9 s) qui fixe le mur. Contrôle sous forte charge (23 à 24) : 29,7 ; 32,0 ; 40,8 ; 18,4 s pour la suite complète, ce qui montre que ces chiffres dépendent de la charge ; le minimum de 15,95 s est le chiffre à retenir.
+
+### Chemin rapide (`b0ba87e`)
+
+Alias de `.cargo/config.toml` :
+
+- `cargo tfast` : `cargo test -p larp-shader --lib -- --skip difftest::partition --skip difftest::fuzz --skip bitcode::proofs --skip difftest::passes_keep_every_result --skip vir::tests`.
+- Commande complète, inchangée : `cargo test -p larp-shader` (et `cargo test --workspace` pour tout). Aucun test n'est caché de ces commandes ; un argument ajouté à l'alias (`cargo tfast lower`) est un filtre de nom de plus.
+
+`cargo tfast` lance 107 tests (1 ignoré) sur les 158 (5 ignorés) de la bibliothèque : 51 sont laissés, dont les cinq groupes de plus d'une seconde de la section 3. Mesuré : 1,91 ; 1,83 ; 2,76 ; 3,95 s (min 1,83, médiane 2,76, charge 8), contre 1,55 s à 1,62 s avec le binaire lancé directement dans la section 3 ; l'écart vient de la charge et de l'appel de cargo. Un cycle « modifier, compiler, tester » coûte donc environ 5 s (compilation de 2 à 4 s plus ces 2 à 3 s) au lieu d'environ 30 s (estimé à partir de ces mesures).
+
+### CI (`5e47d0a`)
+
+Changements : le build diag est un job `diag` en parallèle, avec ses propres étapes (chaîne d'outils, recherche de dxc, caches, mise à jour des dates, paquet, `larp-diag`) ; le job `windows` garde le build release, le paquet `larp-release`, les tests et Clippy. Les artefacts, leurs noms, leur contenu (`BUILD-INFO.txt` identique, ligne `profile:` incluse) et leur durée de rétention sont ceux d'avant. Le job `windows` lance `cargo test --workspace --no-fail-fast -- --skip difftest::partition --skip difftest::fuzz --skip bitcode::proofs --skip difftest::passes_keep_every_result` : une seule invocation, donc les mêmes fonctionnalités de larp-shader qu'avant ; seul larp-shader contient ces noms (vérifié par `--list` sur les crates qui se compilent sur Mac et par recherche dans les sources des autres). `vir::tests` reste sur Windows : l'un de ses tests lance aussi le validateur DXIL (`#[cfg(windows)]`, `vir/tests.rs`), ce que Linux ne fait pas. Le job `portable` ajoute `viper-probe` et `viper-census` (même garde « le dossier existe » que viper-lab) : ils se compilent et leurs tests passent sur le Mac, de même configuration que Linux (26 et 29 tests réussis, mesuré).
+
+**Le job portable lance bien les groupes retirés de Windows.** Aucun de ces groupes n'a de `cfg(windows)` (recherche dans `difftest/`, `vir/` et `src/emit/bitcode/`), et le journal de l'exécution archived (`gh run view -R Ophi0n/VIper --job archived --log`) montre `emit::bitcode::proofs::...`, `emit::difftest::fuzz::random_programs_match_the_console`, `emit::difftest::passes_keep_every_result` et `emit::difftest::partition::programs_proven_invariant_store_the_same_in_any_waves` réussis sur Ubuntu, avec `158 passed; 0 failed; 5 ignored` en 106,8 s pour la bibliothèque (177 réussis et 7 ignorés sur Windows, pour la même exécution : les 19 réussis et 2 ignorés de plus sont les tests de Windows seulement).
+
+| Tests (nombre lancé, branche actuelle) | Windows avant | Windows après | Ubuntu avant | Ubuntu après |
+|---|---|---|---|---|
+| larp-shader, `difftest::partition` (19) | oui | non | oui | oui |
+| larp-shader, `difftest::fuzz` (10 ; 3 ignorés partout) | oui | non | oui | oui |
+| larp-shader, `bitcode::proofs` (10) | oui | non | oui | oui |
+| larp-shader, `difftest::passes_keep_every_result` (1) | oui | non | oui | oui |
+| larp-shader, `vir::tests` (11 ; 1 ignoré) | oui, avec le validateur DXIL | oui, avec le validateur | oui, sans validateur | oui, sans validateur |
+| larp-shader, autres tests de la bibliothèque (107 ; 1 ignoré) | oui | oui | oui | oui |
+| larp-shader, tests de la bibliothèque propres à Windows (19 ; 2 ignorés : hôte D3D12, WARP, sortie de boucle) | oui | oui | non | non |
+| larp-shader, `tests/gfx10_decode.rs` (2) | oui | oui | oui | oui |
+| larp-core, larp-formats, larp-pipeline, larp-pe | oui | oui | oui | oui |
+| viper-lab (61 ; 1 ignoré) | oui | oui | oui | oui |
+| viper-probe (26) | oui | oui | non | **oui** |
+| viper-census (29) | oui | oui | non | **oui** |
+| larp-gpu, larp-hle, larp-loader, larp-game, larp-tracy, larp (Windows seulement) | oui | oui | non | non |
+
+Les nombres de la bibliothèque de larp-shader (sauf les 19 et 2 de Windows, pris du journal) sont ceux d'un `--list` local de 163 tests dont 5 ignorés ; 19 + 10 + 10 + 1 + 11 + 107 = 158 tests lancés. Sur la bibliothèque : Windows 177 réussis et 7 ignorés avant, 137 et 7 après (40 de moins) ; Ubuntu 158 et 5 avant et après. Sur toute la CI, aucun test lancé au moins une fois ne disparaît ; 55 tests s'ajoutent (viper-probe et viper-census sur Ubuntu) ; seul le doublon Windows des quatre groupes est retiré.
+
+Temps attendus, **estimés** (rien n'est mesuré tant que la CI n'a pas tourné) : le job `windows` perd le build diag (443 s en médiane, section 7) et environ 125 s des 137 s de tests de larp-shader, soit environ 500 s de médiane au lieu de 1 083 s ; le job `diag` dure à peu près 443 s plus l'installation et les caches (environ 60 s) ; le mur de la CI devient celui du plus long des trois (diag ou windows, environ 9 à 10 min). Le job portable grandit un peu de la compilation de viper-probe et de viper-census, et son test de partition passe à environ le quart du temps sur un runner à 4 cœurs, moins sur 2 cœurs.
+
+### Non fait ou non vérifié
+
+La CI n'a pas tourné (on ne pousse pas). La syntaxe YAML est lue par Ruby (`ruby -ryaml`, PyYAML absent) : les trois jobs et leurs étapes y sont lus comme prévu. Le cache `shader-replace` a la même clé dans `windows` et `diag` : au premier passage sans cache, les deux jobs compilent les shaders et un seul enregistre le cache (l'autre signale un enregistrement impossible, non bloquant). Le comportement sur Windows des groupes retirés (réglages de traduction propres à Windows, `on_wine`) n'est plus couvert : ils tournent sur Linux seulement. `cargo test --workspace` n'a pas été lancé sur Mac (les crates Windows ne s'y compilent pas) ; la vérification de types Windows de la commande standard réussit.

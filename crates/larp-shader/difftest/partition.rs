@@ -293,10 +293,36 @@ fn code(case: &Case) -> Vec<u8> {
     }
 }
 
+type Judged = Option<(Case, Proof, bool)>;
+
+fn judge(seed: u64) -> Judged {
+    let case = generate(seed);
+    let code = code(&case);
+    let (proof, same) = (proof_of(&code, case.wave64, case.threads)?, invariant(&code, &case)?);
+    Some((case, proof, same))
+}
+
+/// The seeds judged on every core, in the order of the seeds.
+fn judge_all(seeds: std::ops::Range<u64>) -> Vec<(u64, Judged)> {
+    let workers = std::thread::available_parallelism().map_or(1, |n| n.get() as u64);
+    let mut judged: Vec<(u64, Judged)> = std::thread::scope(|scope| {
+        let handles: Vec<_> = (0..workers)
+            .map(|worker| {
+                let mine = seeds.clone().skip(worker as usize).step_by(workers as usize);
+                scope.spawn(move || mine.map(|seed| (seed, judge(seed))).collect::<Vec<_>>())
+            })
+            .collect();
+        handles.into_iter().flat_map(|h| h.join().expect("a seed panicked")).collect()
+    });
+    judged.sort_by_key(|(seed, _)| *seed);
+    judged
+}
+
 /// The metamorphic test: `LARP_PARTITION_SEEDS` programs (500) from seed
-/// `LARP_PARTITION_START` (0). A program proven invariant that stores otherwise in some
-/// partition is a fault of the analysis: the least such program is printed. The table
-/// (`--nocapture`) counts the programs by verdict and by what the runs showed.
+/// `LARP_PARTITION_START` (0), spread over the cores. A program proven invariant that stores
+/// otherwise in some partition is a fault of the analysis: the least such program is
+/// printed. The table (`--nocapture`) counts the programs by verdict and by what the runs
+/// showed.
 #[test]
 fn programs_proven_invariant_store_the_same_in_any_waves() {
     let variable = |name: &str, default: u64| std::env::var(name).ok().and_then(|v| v.parse().ok()).unwrap_or(default);
@@ -304,10 +330,8 @@ fn programs_proven_invariant_store_the_same_in_any_waves() {
     // By verdict and reason: programs that stored the same in every partition, and not.
     let mut table: BTreeMap<(String, &str), [u32; 2]> = BTreeMap::new();
     let (mut unsound, mut skipped, mut regions, mut escaping, mut cascades) = (Vec::new(), 0, [0u32; 2], [0u32; 2], [0u32; 2]);
-    for seed in start..start + seeds {
-        let case = generate(seed);
-        let code = code(&case);
-        let (Some(proof), Some(same)) = (proof_of(&code, case.wave64, case.threads), invariant(&code, &case)) else {
+    for (seed, judged) in judge_all(start..start + seeds) {
+        let Some((case, proof, same)) = judged else {
             skipped += 1;
             continue;
         };

@@ -26,6 +26,11 @@ use std::path::{Path, PathBuf};
 use std::process::Command;
 use std::time::SystemTime;
 
+fn head_file(dir: &Path) -> Option<PathBuf> {
+    let out = Command::new("git").args(["rev-parse", "--git-path", "HEAD"]).current_dir(dir).output().ok()?;
+    out.status.success().then(|| dir.join(String::from_utf8_lossy(&out.stdout).trim()))
+}
+
 fn main() {
     println!("cargo:rerun-if-changed=build.rs");
     if std::env::var("CARGO_CFG_TARGET_ENV").as_deref() == Ok("msvc") {
@@ -36,8 +41,12 @@ fn main() {
     // at, with -dirty for local changes (`git describe`);
     // LARP_RELEASE_VERSION for a build whose sources have no git (a release
     // zip); and nothing, read as "source", otherwise. A rebuild picks up a
-    // new tag: cargo watches .git/HEAD, not the tags.
-    println!("cargo:rerun-if-changed=../../.git/HEAD");
+    // new tag: cargo watches HEAD (of the worktree, where `.git` is a file),
+    // not the tags.
+    let repo = Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join("..");
+    if let Some(head) = head_file(&repo) {
+        println!("cargo:rerun-if-changed={}", head.display());
+    }
     println!("cargo:rerun-if-env-changed=LARP_RELEASE_VERSION");
     let version = std::env::var("LARP_RELEASE_VERSION")
         .ok()
@@ -46,7 +55,7 @@ fn main() {
         .or_else(|| {
             let out = std::process::Command::new("git")
                 .args(["describe", "--tags", "--always", "--dirty"])
-                .current_dir(Path::new(env!("CARGO_MANIFEST_DIR")).join("..").join(".."))
+                .current_dir(&repo)
                 .output()
                 .ok()?;
             (out.status.success())
