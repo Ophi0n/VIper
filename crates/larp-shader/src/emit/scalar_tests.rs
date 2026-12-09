@@ -1,15 +1,18 @@
-//! The rules of [`super::scalar`], each on a synthetic console compute program.
+//! The rules of [`super::scalar`], each on a synthetic console compute program, and
+//! `LARP_SCALAR_MEMORY` ([`super::scalar_memory`]): what it changes, and that the
+//! translation is the same bytes as before with it off.
 //!
 //! The programs (wave32, 64 threads): `s0..s3` root constants, `s4` the table of a raw
 //! buffer view whose descriptor is loaded into `s[8:11]`; `v0` is the thread's id. Unless
 //! told otherwise a program ends by storing `v0` to the buffer.
 
 use super::scalar::{Classes, ScalarClass, classes, counts};
+use super::{lower, shader};
 use crate::ir::{Program, Reg, Value};
 use crate::native::{ComputeIo, HwStage, NativeProgram, ResourceType, RootParam, RootType, StageIo, UsedResource};
 use crate::resource::Resources;
 use crate::structure::Structured;
-use crate::{ir, resource, structure};
+use crate::{io, ir, resource, structure};
 
 const S_ENDPGM: u32 = 0xBF81_0000;
 const VCC_LO: u32 = 106;
@@ -149,6 +152,28 @@ impl Built {
         let phis = self.p.blocks.iter().flat_map(|b| &b.phis).filter(|phi| phi.reg == reg);
         phis.map(|phi| c.uniform.contains(&phi.value)).collect()
     }
+
+    /// The translation with `LARP_SCALAR_MEMORY` as `on`: its bytes, its view-heap handles
+    /// (`(sampler, nonuniform)`) and the `dx.op` calls it makes, in order.
+    fn lowered(&self, on: bool) -> (Vec<u8>, Vec<(bool, bool)>, Vec<String>) {
+        let io = io::raise(&self.p, &self.native).expect("io::raise");
+        let parts = lower::Parts {
+            native: &self.native,
+            p: &self.p,
+            st: &self.st,
+            io: &io,
+            res: &self.res,
+            inputs: Vec::new(),
+            outputs: Vec::new(),
+            prims: Vec::new(),
+            mesh_stride: 0,
+        };
+        shader::HEAP_HANDLES.take();
+        let was = super::TEST_SCALAR_MEMORY.replace(Some(on));
+        let (l, ops) = shader::recording(|| lower::lower(&parts));
+        super::TEST_SCALAR_MEMORY.set(was);
+        (l.expect("lower").dxil, shader::HEAP_HANDLES.take(), ops)
+    }
 }
 
 // ---- the rules ----
@@ -281,4 +306,90 @@ fn nothing_is_uniform_behind_a_branch_left_out() {
     assert!(!stripped.uniform("s_add_u32", 0, Reg::S(12)));
     // (the prologue's load lies before the branch)
     assert!(stripped.uniform("s_load_dwordx4", 0, Reg::S(8)));
+}
+
+// ---- LARP_SCALAR_MEMORY ----
+
+/// A scalar load of title memory at the address in the root constants `s[0:1]`, and one
+/// at the address it read; `v0` is what the second read.
+fn chased() -> Vec<u32> {
+    let mut body: Vec<u32> = smem(1, 12, 0, 16).into_iter().chain(smem(0, 14, 12, 0)).collect();
+    body.push(v_mov(0, 14));
+    body
+}
+
+/// Whether each handle of title memory among `handles` is marked non-uniform: all but the
+/// last, the table's view the program stores through at its end.
+fn memory_handles(handles: &[(bool, bool)]) -> Vec<bool> {
+    handles[..handles.len() - 1].iter().map(|h| h.1).collect()
+}
+
+/// The first load's address is the root constants': with the switch its handle loses the
+/// non-uniform mark. The second load's address was read from memory the program stores
+/// to: its handle keeps the mark. The `dx.op` calls are the same, in the same order.
+#[test]
+fn a_load_at_a_uniform_address_is_read_through_a_uniform_handle() {
+    let b = Built::new(&chased(), true);
+    let (off, handles_off, ops_off) = b.lowered(false);
+    let (on, handles_on, ops_on) = b.lowered(true);
+    assert_eq!(memory_handles(&handles_off), [true, true], "{handles_off:?}");
+    assert_eq!(memory_handles(&handles_on), [false, true], "{handles_on:?}");
+    assert_eq!(handles_off.last(), handles_on.last());
+    assert_eq!(ops_off, ops_on);
+    assert_ne!(off, on);
+}
+
+/// An address that is the first lane's own, and one joined behind a per-lane skip, keep
+/// the mark with the switch on: the translation is the same bytes.
+#[test]
+fn a_load_at_an_address_not_proven_uniform_keeps_its_mark() {
+    let mut first_lane = vec![v_readfirstlane(12, 0), s_mov(13, k(0))];
+    first_lane.extend(smem(0, 14, 12, 0));
+    first_lane.push(v_mov(0, 14));
+    let mut joined = vec![s_mov(12, 0), s_mov(13, 1)];
+    joined.extend(skip(&[s_mov(12, 2)]));
+    joined.extend(smem(0, 14, 12, 0));
+    joined.push(v_mov(0, 14));
+    for body in [first_lane, joined] {
+        let b = Built::new(&body, true);
+        let (off, handles_off, _) = b.lowered(false);
+        let (on, handles_on, _) = b.lowered(true);
+        assert_eq!(memory_handles(&handles_on), [true], "{handles_on:?}");
+        assert_eq!(handles_off, handles_on);
+        assert_eq!(off, on);
+    }
+}
+
+/// The programs of [`bytes_are_as_before_with_the_switch_off`]: plain arithmetic, a
+/// per-lane skip with a joined scalar, a scalar loop, and the chased loads.
+fn programs() -> [Vec<u32>; 4] {
+    let mut skipped = vec![s_mov(12, k(1))];
+    skipped.extend(skip(&[s_mov(12, k(5)), s_add(13, 0, 1)]));
+    skipped.push(v_mov(0, 12));
+    [
+        vec![s_add(12, 0, 1), v_mov(0, 12)],
+        skipped,
+        vec![s_mov(12, k(0)), s_add(12, 12, k(1)), s_cmp(10, 12, 0), sopp(5, -3), v_mov(0, 12)],
+        chased(),
+    ]
+}
+
+/// With the switch off the translation is byte for byte what it was before the switch
+/// existed: the digests (BLAKE3) of these programs' containers were taken at c974ca8, the
+/// commit before it. A change of the lowering that is meant to change them takes them anew.
+/// With the switch on, a program without a scalar load of title memory is the same bytes.
+#[test]
+fn bytes_are_as_before_with_the_switch_off() {
+    const BEFORE: [&str; 4] = [
+        "bafd7e8cc295b0a1eca6935ec53143b6f755f5279febd86924abf597c5bd8244",
+        "f23d151c56d2f1ce01d66ffaaa45645188ddb16c1504e5bba4d3984ff3b01308",
+        "1246256c8e1f07d6f9e2fc7f759a15976f1f2804a44c7d881bffcf01dbc5d1f6",
+        "3addfa40ab1c260a3f1e6f320b78bf391be1b9a5a277b65a7e37f276419edac9",
+    ];
+    let built = programs().map(|body| Built::new(&body, true));
+    let off = built.each_ref().map(|b| b.lowered(false).0);
+    assert_eq!(off.each_ref().map(|dxil| blake3::hash(dxil).to_hex().to_string()), BEFORE);
+    for n in 0..3 {
+        assert_eq!(built[n].lowered(true).0, off[n], "program {n}");
+    }
 }

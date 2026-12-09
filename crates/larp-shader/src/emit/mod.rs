@@ -119,7 +119,7 @@ mod own_bits;
 mod rect;
 mod sampler;
 mod scalar;
-/// The rules of [`scalar`], on synthetic console programs.
+/// The rules of [`scalar`] and `LARP_SCALAR_MEMORY`, on synthetic console programs.
 #[cfg(test)]
 mod scalar_tests;
 mod shader;
@@ -247,6 +247,30 @@ pub fn loop_exit() -> bool {
 pub fn join_edges() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| windows_switch("LARP_JOIN_EDGES"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests on this thread: [`scalar_memory`] as given, whatever the environment says.
+    pub(crate) static TEST_SCALAR_MEMORY: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// `LARP_SCALAR_MEMORY`: a scalar load of title memory by address (`s_load_dword*`,
+/// `resource::MEMORY`) whose address registers are proven to hold one number for every
+/// invocation ([`scalar`]) is read through a view-heap handle without the non-uniform mark.
+/// The console reads such an address once for the wave, from SGPRs; the mark tells the
+/// driver that each lane may name another view. Exact: the handle's index is a function of
+/// the address and of the host's page directory alone, so without the mark D3D12's rule for
+/// it (one index for every lane) holds, and the same bytes are read. Off by default (never
+/// measured on a card); `1` turns it on. Part of the translation: the shader cache keys on
+/// it ([`crate::SWITCHES`], and its value as this host takes it).
+pub fn scalar_memory() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_SCALAR_MEMORY.get() {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_SCALAR_MEMORY").is_ok_and(|v| v.trim() == "1"))
 }
 
 /// The clean-up passes that run over a translated program before it is

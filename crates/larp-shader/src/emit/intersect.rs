@@ -158,7 +158,7 @@ impl<'a> Lower<'a> {
                 // One look for the node's copy, before the branches: a
                 // node is 64 bytes on 64, so its first half lies in one
                 // 64 KiB page whatever its kind.
-                let (handle, byte) = self.memory(low, high, guard);
+                let (handle, byte) = self.memory(low, high, guard, true);
                 NodeAt::Memory {
                     handle,
                     byte,
@@ -235,7 +235,7 @@ impl<'a> Lower<'a> {
                 NodeAt::Memory { low, high, .. } => *second.get_or_insert_with(|| {
                     let (low, high) = self.address_plus(low, high, 64);
                     // Every lane in this block runs the instruction.
-                    let (handle, byte) = self.memory(low, high, None);
+                    let (handle, byte) = self.memory(low, high, None, true);
                     let k64 = self.s.m.i32(64);
                     (handle, self.s.m.bin(self.cur, Bin::Sub, byte, k64))
                 }),
