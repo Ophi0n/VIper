@@ -560,7 +560,7 @@ mod tests {
         let back = m.cast(b, Cast::Bitcast, dword, f32t);
         let two = m.i32(0x4000_0000);
         let cond = m.bool(true);
-        let picked = m.select(b, cond, dword, two);
+        let picked = m.select(b, cond, two, dword);
         let sum = m.bin(b, Bin::Add, count, count);
         let fast = m.bin_flags(b, Bin::Add, count, count, FMF_FAST);
         let quotient = m.bin(b, Bin::SDiv, count, count);
@@ -602,6 +602,34 @@ mod tests {
         for unknown in [x, w, fast, quotient, root, fused, round, next] {
             assert_eq!(of(unknown), Fact::UNKNOWN, "{unknown:?}");
         }
+    }
+
+    /// A product that has one compare already (`legacy_mul`'s, for a constant factor)
+    /// gets no other: a denormal constant, which a host may read as a zero, by a load
+    /// stays as it is, and by a count is the plain product.
+    #[test]
+    fn a_test_the_lowering_left_out_is_not_put_back() {
+        let (mut m, b, load, word) = module();
+        let f32t = m.float();
+        let (x, w) = (m.call(b, load, vec![]), m.call(b, word, vec![]));
+        let count = m.cast(b, Cast::UiToFp, w, f32t);
+        let (denormal, zero) = (m.f32(1), m.f32(0));
+        let mut product = |m: &mut Module, other: V| {
+            let product = m.bin(b, Bin::Mul, denormal, other);
+            let test = m.cmp(b, pred::OEQ, other, zero);
+            let result = m.select(b, test, zero, product);
+            m.legacy_product(denormal, other, product, result, (false, true), false);
+            (test, result)
+        };
+        let ((test, kept), (_, plain)) = (product(&mut m, x), product(&mut m, count));
+        m.prove_legacy_products(true);
+        assert_eq!(m.legacy_proofs, [1, 0, 1, 0]);
+        let op = |v: V| match v {
+            V::Inst(i) => m.insts[i as usize].op.clone(),
+            _ => unreachable!(),
+        };
+        assert!(matches!(op(kept), Op::Select(t, ..) if t == test) && matches!(op(test), Op::Cmp(pred::OEQ, of, _) if of == x));
+        assert!(matches!(op(plain), Op::Bin(Bin::Mul, p, q) if p == denormal && q == count));
     }
 
     /// What the guarded mode keeps a test for: a quotient, an exp, a log and the roots,
