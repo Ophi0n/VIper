@@ -6,6 +6,7 @@ pub mod isa;
 pub mod json;
 pub mod kernels;
 pub mod plan;
+pub mod record;
 pub mod rga;
 pub mod spec;
 pub mod stats;
