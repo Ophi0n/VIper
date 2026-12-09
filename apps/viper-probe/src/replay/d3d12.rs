@@ -313,18 +313,16 @@ fn map_write(
     Ok(())
 }
 
-/// The captured contents of `r` written at its places in `image` (a buffer has one place,
-/// the whole of it; what its ranges do not cover stays zeros).
+/// The captured contents of `r` written at its places in `image`, a buffer's range by
+/// range: what its ranges do not cover is never written, and stays the zeros a committed
+/// resource starts with.
 fn fill(p: &Package, r: &Resource, places: &[Place], image: &mut [u8]) -> Result<(), String> {
     match r {
         Resource::Buffer { ranges, .. } => {
-            let Some(&Place::Bytes { at, .. }) = places.first() else {
-                return Ok(());
-            };
-            for s in ranges.iter().filter(|s| s.blob.is_some()) {
+            for (s, place) in ranges.iter().zip(places) {
+                let Place::Bytes { at, .. } = *place else { continue };
                 let bytes = p.bytes_or_zeros(s.blob.as_deref(), s.bytes)?;
-                let start = (at + s.offset) as usize;
-                image[start..start + bytes.len()].copy_from_slice(&bytes);
+                image[at as usize..at as usize + bytes.len()].copy_from_slice(&bytes);
             }
         }
         Resource::Texture { subresources, .. } => {
@@ -360,11 +358,7 @@ impl<'h> Replayer<'h> {
         let mut made = Vec::new();
         let mut end = 0;
         for (i, r) in m.resources.iter().enumerate() {
-            let regions = match r {
-                Resource::Buffer { bytes, .. } => vec![(0, *bytes)],
-                Resource::Texture { .. } => Vec::new(),
-            };
-            let (image, next) = places(device, r, end, &regions)?;
+            let (image, next) = places(device, r, end, &viper_capture::regions(r))?;
             end = next;
             let resource = match r {
                 Resource::Buffer { bytes, uav, .. } => buffer(
