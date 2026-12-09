@@ -1,7 +1,7 @@
 //! The tuner's records, and nothing else of the tuner reads or writes them: each
 //! evaluation a `viper.run/1` of `viper-record`, the keys the tuner finds it by in one
 //! more field, `tune`, which other readers of the store ignore (a known schema's unknown
-//! fields are ignored); and the game's comparisons.
+//! fields are ignored); the game's runs and comparisons; the plans' files.
 
 use std::collections::{BTreeMap, HashMap};
 use std::path::Path;
@@ -9,7 +9,7 @@ use std::path::Path;
 use anyhow::{Context, Result};
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
-use viper_record::{BenchRef, Comparison, Host, Provenance, Record, Run, Variant};
+use viper_record::{BenchRef, Comparison, Host, Plan, Provenance, Record, Run, Variant};
 
 use super::eval::{Fidelity, Outcome};
 
@@ -178,11 +178,20 @@ impl Entry {
     }
 }
 
-/// The game's comparisons, in the tuner's folder.
+/// The game's runs `results import bench` wrote, as the tuner keeps them.
+pub const GAME: &str = "game.jsonl";
+/// The game's comparisons the tuner made of them.
 pub const COMPARISONS: &str = "comparisons.jsonl";
 
 /// The game's comparisons by program and candidate point.
 pub type Games = HashMap<(String, String), Comparison>;
+
+pub fn read_runs(path: &Path) -> Result<Vec<Run>> {
+    if !path.exists() {
+        return Ok(Vec::new());
+    }
+    Ok(viper_record::store::read(&[path.to_owned()])?.runs)
+}
 
 /// The comparisons of `dir`, by program and candidate point.
 pub fn comparisons(dir: &Path) -> Result<Games> {
@@ -197,4 +206,20 @@ pub fn comparisons(dir: &Path) -> Result<Games> {
         .into_iter()
         .filter_map(|c| Some(((program(&c)?, c.candidate.label.clone()), c)))
         .collect())
+}
+
+/// A plan file, as `results plan` writes one.
+pub fn write_plan(path: &Path, plan: &Plan) -> Result<()> {
+    let record = Record::Plan(Box::new(plan.clone()));
+    std::fs::write(path, serde_json::to_string_pretty(&record)? + "\n")?;
+    Ok(())
+}
+
+pub fn read_plan(path: &Path) -> Result<Plan> {
+    let text =
+        std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
+    match Record::parse(&text)? {
+        Record::Plan(plan) => Ok(*plan),
+        _ => anyhow::bail!("{} is not a viper.plan/1", path.display()),
+    }
 }

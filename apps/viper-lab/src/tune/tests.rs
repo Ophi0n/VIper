@@ -7,7 +7,7 @@ use std::path::{Path, PathBuf};
 use std::process::Command as Process;
 
 use clap::Parser;
-use viper_record::Status;
+use viper_record::{BenchRef, PlanRef, Record, Run, Status, Variant};
 
 use super::eval::{self, Fidelity, Outcome};
 use super::holdout::{self, Facts};
@@ -16,7 +16,7 @@ use super::rank::{self, State};
 use super::record::Entry;
 use super::search::{Search, Strategy};
 use super::space::{self, Space};
-use super::{Command, SpaceArgs, space_of};
+use super::{Command, SpaceArgs, budget, space_of};
 use crate::dump;
 
 #[derive(Parser)]
@@ -331,6 +331,21 @@ fn near_duplicates_are_held_out_together_and_the_split_stays() {
 }
 
 #[test]
+fn detection_grows_with_the_gain_and_the_rounds() {
+    let d = |gain, cv, rounds| budget::detectability(1.0, gain, cv, 0.005, rounds);
+    assert!(d(0.05, 0.05, 6) < d(0.10, 0.05, 6));
+    assert!(d(0.05, 0.05, 6) < d(0.05, 0.05, 12));
+    assert!(d(0.05, 0.10, 6) < d(0.05, 0.05, 6));
+    let at_threshold = 1.959964 * 0.05 * (2.0f64 / 6.0).sqrt();
+    assert!((d(at_threshold, 0.05, 6) - 0.5).abs() < 1e-3);
+    assert_eq!(budget::detectability(0.0, 0.1, 0.05, 0.005, 6), 0.0);
+    assert!(
+        budget::detectability(0.001, 0.1, 0.0, 0.005, 6) < 0.1,
+        "under the log's resolution"
+    );
+}
+
+#[test]
 fn a_refusal_is_an_infeasible_point_recorded_as_such() {
     let dir = scratch("refused");
     let mut programs = dump::programs(&[synthetic_dump(&dir)]).unwrap();
@@ -484,7 +499,6 @@ fn rga_is_judged_by_the_files_it_leaves() {
 }
 
 /// A play.log line of the card's times naming `programs` with their milliseconds.
-#[cfg(unix)]
 fn card_times(programs: &[(String, f64)]) -> String {
     let draws: Vec<String> = programs
         .iter()
@@ -500,8 +514,53 @@ fn card_times(programs: &[(String, f64)]) -> String {
     )
 }
 
+/// The game's runs of plan `plan` as `results import bench` writes them: B 10 % faster
+/// on every program, six rounds.
+fn game_runs(plan: &str, programs: &[(String, f64)]) -> Vec<Record> {
+    let mut records = Vec::new();
+    for round in 1..=6 {
+        for (side, factor) in [("A", 1.0), ("B", 0.9)] {
+            for (n, (key, ms)) in programs.iter().enumerate() {
+                let noise = 1.0 + 0.01 * ((round * 7 + n) % 3) as f64;
+                let run = Run {
+                    run_id: String::new(),
+                    plan: Some(PlanRef {
+                        id: plan.into(),
+                        seed: None,
+                        position: None,
+                        round: Some(round),
+                    }),
+                    bench: BenchRef {
+                        id: "game.card.program".into(),
+                        version: 1,
+                        params: BTreeMap::from([("program".to_owned(), key.as_str().into())]),
+                    },
+                    variant: Variant {
+                        name: side.into(),
+                        settings: BTreeMap::new(),
+                    },
+                    provenance: viper_record::Provenance {
+                        tool: "Run-Bench.ps1".into(),
+                        ..Default::default()
+                    },
+                    host: Default::default(),
+                    toolchain: BTreeMap::new(),
+                    conditions: BTreeMap::new(),
+                    status: Status::Ok,
+                    reason: None,
+                    unit: "ms".into(),
+                    samples: vec![ms * factor * noise; 3],
+                    counters: BTreeMap::new(),
+                    summary: None,
+                };
+                records.push(Record::Run(Box::new(run.sealed())));
+            }
+        }
+    }
+    records
+}
+
 /// The dump with times in the game for its programs: the dump, the log, the programs.
-#[cfg(unix)]
 fn timed_dump(dir: &Path) -> (PathBuf, PathBuf, Vec<(String, f64)>) {
     let dump = synthetic_dump(dir);
     let programs: Vec<(String, f64)> = dump::programs(std::slice::from_ref(&dump))
@@ -563,5 +622,85 @@ fn each_distinct_dxil_goes_through_a_stand_in_rga_once() {
         report.contains("on the front at L2") || report.contains("same ISA as base"),
         "{report}"
     );
+    tune(&["plan", "--out", s(&out), "--card-times", s(&log)]);
+    let plan = std::fs::read_to_string(out.join("plan.json")).unwrap();
+    assert!(
+        !plan.contains("no ISA"),
+        "every candidate has its ISA: no prior gain\n{plan}"
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// The plan for the game, the game's runs (made here, as `results import bench`
+/// writes them) imported into comparisons, and the report that shows them.
+#[test]
+fn the_plans_runs_come_back_as_comparisons() {
+    let dir = scratch("game");
+    let (dump, log, programs) = timed_dump(&dir);
+    let out = dir.join("tune");
+    tune(&["run", s(&dump), "--out", s(&out), "--card-times", s(&log)]);
+    tune(&[
+        "plan",
+        "--out",
+        s(&out),
+        "--card-times",
+        s(&log),
+        "--comparisons",
+        "2",
+        "--explore",
+        "0",
+    ]);
+    let plan: serde_json::Value =
+        serde_json::from_str(&std::fs::read_to_string(out.join("plan.json")).unwrap()).unwrap();
+    let comparisons = plan["comparisons"].as_array().unwrap();
+    assert!(!comparisons.is_empty() && comparisons.len() <= 2);
+    let values: Vec<f64> = comparisons
+        .iter()
+        .map(|c| c["value"].as_f64().unwrap())
+        .collect();
+    assert!(values.windows(2).all(|w| w[0] >= w[1]), "{values:?}");
+    let id = comparisons[0]["id"].as_str().unwrap();
+    let viper = super::record::read_plan(&out.join("plans").join(format!("{id}.json"))).unwrap();
+    assert_eq!(
+        (viper.rounds, viper.tasks.len(), viper.variants.len()),
+        (6, 12, 2)
+    );
+    let page = std::fs::read_to_string(out.join("plan.md")).unwrap();
+    assert!(
+        page.contains("Run-Bench.ps1")
+            && page.contains(&format!("-Label {id}"))
+            && page.contains("LARP_CARD_TIMES = '1'"),
+        "{page}"
+    );
+
+    let store = dir.join("game.jsonl");
+    viper_record::store::append(&store, &game_runs(id, &programs)).unwrap();
+    tune(&["import", "--out", s(&out), s(&store)]);
+    let made = viper_record::store::read(&[out.join("comparisons.jsonl")]).unwrap();
+    assert_eq!(
+        made.comparisons.len(),
+        programs.len(),
+        "every program the side measured"
+    );
+    assert!(
+        made.comparisons
+            .iter()
+            .all(|c| c.verdict == viper_record::Verdict::Improved && c.ratio.estimate < 0.95)
+    );
+    let tasks = viper_record::store::read(&[out.join("plans").join(format!("{id}.journal.jsonl"))])
+        .unwrap();
+    assert_eq!(tasks.journal.len(), 12);
+    tune(&["import", "--out", s(&out), s(&store)]);
+    assert_eq!(
+        viper_record::store::read(&[out.join("comparisons.jsonl")])
+            .unwrap()
+            .comparisons
+            .len(),
+        programs.len()
+    );
+
+    tune(&["report", "--out", s(&out), "--card-times", s(&log)]);
+    let report = std::fs::read_to_string(out.join("tune.md")).unwrap();
+    assert!(report.contains("B/A 0.9"), "{report}");
     std::fs::remove_dir_all(&dir).unwrap();
 }

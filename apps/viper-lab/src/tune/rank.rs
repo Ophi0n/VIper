@@ -99,6 +99,11 @@ impl State {
             State::Infeasible => "infeasible",
         }
     }
+
+    /// Whether it goes on to the game.
+    pub fn promoted(self) -> bool {
+        matches!(self, State::Front | State::Margin)
+    }
 }
 
 /// One output of a program: the points that give it, the simplest first.
@@ -121,6 +126,14 @@ fn objectives(isa: &Outcome) -> [f64; 4] {
 /// Whether `a` dominates `b`: no worse in any count, better in one.
 fn dominates(a: &[f64; 4], b: &[f64; 4]) -> bool {
     a.iter().zip(b).all(|(x, y)| x <= y) && a.iter().zip(b).any(|(x, y)| x < y)
+}
+
+/// Whether `candidate`'s ISA is no worse than `base`'s in any count.
+pub fn no_worse(candidate: &Outcome, base: &Outcome) -> bool {
+    objectives(candidate)
+        .iter()
+        .zip(&objectives(base))
+        .all(|(c, b)| c <= b)
 }
 
 pub fn change(name: &str, before: f64, after: f64) -> String {
