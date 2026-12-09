@@ -61,10 +61,11 @@ const LIMIT: u32 = 4095;
 
 /// The kind of a finding whose console run made a first-lane read with
 /// EXEC empty: the console reads lane 0 of the wave, the translation the
-/// first lane that runs the block (`lower.rs` `first_lane`: "the read is
-/// not used"), which is another where lane 0 has left the loop or skipped
-/// the branch around the read. Kept apart from the other stores that
-/// differ, which it would hide in every table.
+/// first lane that runs the block, which is another where lane 0 has left
+/// the loop or skipped the branch around the read. The translator refuses
+/// a program that reads such a read outside its EXEC (`lower.rs`
+/// `no_lane`), so none should be left. Kept apart from the other stores
+/// that differ, which it would hide in every table.
 const NO_FIRST_LANE: &str = "stores behind a first-lane read of no lane";
 
 /// The time a translation may take.
@@ -644,6 +645,32 @@ mod tests {
         ] {
             let now = outcome(&format!("{LOST}{unread}"));
             assert!(matches!(now, Agree | Known(DENORMALS)), "{unread}\n{now}");
+        }
+    }
+
+    /// A first-lane read with no lane in EXEC reads lane 0 (finding F2). Where every lane
+    /// runs the block the translation reads it too; where lane 0 may have gone another way
+    /// the read is good for the lanes of EXEC alone, and a program that reads it elsewhere
+    /// is refused.
+    #[test]
+    fn a_first_lane_read_of_no_lane_is_of_lane_0() {
+        const ELSEWHERE: &str = "a first-lane read of no lane where lane 0 may be elsewhere";
+        let here = "mask v_cmp_ne_u32 v1, v1 {\n  v_readfirstlane_b32 s16, v2\n}\nv_mov_b32 v4, s16\nstore v4, 3";
+        assert_eq!(outcome(here), Known(FIRST_LANE));
+        for read in [
+            "if v_cmp_ne_u32 v1, 0 {\n  mask v_cmp_ne_u32 v2, v2 {\n    v_readfirstlane_b32 s16, v3\n  }\n  v_mov_b32 v4, s16\n}\nstore v4, 3",
+            "while v1 & 1 {\n  mask v_cmp_ne_u32 v2, 0 {\n    v_readfirstlane_b32 s16, v3\n    s_add_u32 s17, s16, 1\n  }\n  v_mov_b32 v4, s17\n}\nstore v4, 3",
+            "loop v1 & 3 {\n  mask v_cmp_gt_u32 s16, v2 {\n    v_readfirstlane_b32 s16, v3\n    v_max_i32 v5, 0, 1\n  }\n}\nstore v5, 4",
+        ] {
+            assert_eq!(outcome(read), Refused(ELSEWHERE.into()), "{read}");
+        }
+        for unread in [
+            "if v_cmp_ne_u32 v1, 0 {\n  mask v_cmp_ne_u32 v2, 0 {\n    v_readfirstlane_b32 s16, v3\n    v_mov_b32 v4, s16\n  }\n}\nstore v4, 3",
+            "if v_cmp_ne_u32 v1, 0 {\n  mask v_cmp_ne_u32 v2, 0 {\n    v_readfirstlane_b32 s16, v3\n    s_add_u32 s17, s16, 1\n    v_mov_b32 v4, s17\n  }\n}\nstore v4, 3",
+            "if v_cmp_ne_u32 v1, 0 {\n  v_readfirstlane_b32 s16, v3\n  v_mov_b32 v4, s16\n}\nstore v4, 3",
+        ] {
+            let now = outcome(unread);
+            assert!(matches!(now, Agree | Known(FIRST_LANE | DENORMALS)), "{unread}\n{now}");
         }
     }
 

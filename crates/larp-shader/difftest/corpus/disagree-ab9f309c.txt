@@ -1,0 +1,17 @@
+# Found by the campaign: 40 statements, 64 threads. Reduced by reduce.rs to 5.
+seed 0x5c65
+passes default
+verdict refused: a first-lane read of no lane where lane 0 may be elsewhere
+wave 32
+threads 3
+constants 0x33000000 0 0 0
+lane 0x7fc00000 0 0
+lane 0 0 0
+lane 0x7f7fffff 0 0
+loop v4 & 3 {
+  mask v_cmp_gt_u32 s16, v4 {
+    v_readfirstlane_b32 s16, v4
+    v_max_i32 v5, 0, 1
+  }
+}
+store v5, 4

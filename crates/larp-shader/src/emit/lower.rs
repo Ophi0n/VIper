@@ -57,7 +57,9 @@ enum Val {
 /// What a partial write kept of its register's old value ([`Lower::held`]).
 #[derive(Clone, Copy)]
 struct Kept {
-    old: Value,
+    /// (or why the lanes that did not run the write hold nothing of theirs: a first-lane
+    /// read, [`Lower::no_lane`])
+    old: Result<Value, Why>,
     /// The bits of `old` that the lanes that ran the write kept.
     bits: u32,
     /// Where the write ran under a guard ([`Lower::at`]): the other lanes kept `old` whole.
@@ -356,6 +358,11 @@ struct Lower<'a> {
     need: u32,
     /// A partial write is reading the old value it keeps ([`Self::old`]).
     keeping: bool,
+    /// The instruction being lowered is a scalar one that writes numbers only: what it makes
+    /// of a first-lane read good for the lanes of an EXEC alone is good for those lanes
+    /// alone (`passed`, [`Self::held`]).
+    passing: bool,
+    passed: Option<Kept>,
     params: HashMap<Value, (usize, u32)>,
     user_data: Option<V>,
     user_reads: BTreeMap<u32, UserData>,
@@ -577,6 +584,9 @@ struct Lower<'a> {
     /// [`all_lane_blocks`], made at a compute program's first sample with derivatives
     /// ([`Self::quad_lanes`]).
     quad_every: Option<Option<Vec<bool>>>,
+    /// Per IR block: only some lanes may run it, some time it runs ([`lane_rounds`]); made
+    /// at the first first-lane read under a guard ([`Self::no_lane`]).
+    some_lanes: Option<Vec<bool>>,
     /// Loads being lowered behind `gone`: see [`Span`].
     span: Option<Span>,
     /// A guard and "the wave is not gone" together, by DXIL block and guard.
@@ -739,6 +749,22 @@ pub(super) fn all_lane_blocks(st: &Structured) -> Option<Vec<bool>> {
 /// ([`Structured::wide`]), nor those on scalar conditions. None with an indirect exit.
 pub(super) fn lane_regions(st: &Structured) -> Option<Vec<(usize, Vec<bool>)>> {
     branch_regions(st, false)
+}
+
+/// [`lane_regions`] as lanes run them each time: with the block of a branch that closes a
+/// loop, which only the lanes still in the loop run from the second round on (its region
+/// holds the blocks that do not post-dominate it, so not itself).
+pub(super) fn lane_rounds(st: &Structured) -> Option<Vec<(usize, Vec<bool>)>> {
+    let mut regions = lane_regions(st)?;
+    for (d, region) in &mut regions {
+        let back = |b: usize| match st.exits[b] {
+            LaneExit::Jump(t) => t == *d,
+            LaneExit::Branch { taken, not_taken, .. } => taken == *d || not_taken == *d,
+            _ => false,
+        };
+        region[*d] = (0..region.len()).any(|b| (b == *d || region[b]) && back(b));
+    }
+    Some(regions)
 }
 
 /// Blocks every thread of the group reaches: inside no branch's region, wave-wide and uniform
@@ -3339,11 +3365,14 @@ impl<'a> Lower<'a> {
             pending_masks: Vec::new(),
             data_phis: Vec::new(),
             read_phis: HashSet::new(),
+            some_lanes: None,
             kept: HashMap::new(),
             at: NOWHERE,
             joining: false,
             need: u32::MAX,
             keeping: false,
+            passing: false,
+            passed: None,
             stale: HashSet::new(),
             params: x.res.params.iter().map(|&(v, p, d)| (v, (p, d))).collect(),
             user_data: None,
@@ -4152,8 +4181,15 @@ impl<'a> Lower<'a> {
                 // (a lane read takes its lane whatever EXEC: no guard says which lanes it reads)
                 let lane_read = p.blocks[b].insts[i].name() == "v_readlane_b32";
                 self.at = if lane_read { NOWHERE } else { (b, self.x.st.guards[b][i]) };
+                let numbers = |w: &(Reg, Value)| matches!(w.0, Reg::Scc | Reg::S(0..=105));
+                self.passing = matches!(p.blocks[b].insts[i].fields, Fields::Sop { .. }) && p.blocks[b].insts[i].writes.iter().all(numbers);
                 self.inst(b, i)?;
-                self.at = NOWHERE;
+                (self.at, self.passing) = (NOWHERE, false);
+                if let Some(k) = self.passed.take() {
+                    for &(_, w) in &p.blocks[b].insts[i].writes {
+                        self.kept.insert(w, k);
+                    }
+                }
                 self.mode16 = round16_after(&p.blocks[b].insts[i], self.mode16);
                 if let Some(end) = self.sections.get(&b).and_then(|s| s.get(&i)).map(|s| s.end) {
                     self.close_span();
@@ -4501,10 +4537,57 @@ impl<'a> Lower<'a> {
         if bits == 0 {
             return Ok(());
         }
+        let old = match k.old {
+            Ok(old) => old,
+            // (a number made of it by scalar instructions: good for the same lanes)
+            Err(_) if self.passing && self.passed.is_none_or(|p| p.under == k.under) => {
+                self.passed = Some(k);
+                return Ok(());
+            }
+            Err(why) => return Err(why),
+        };
         let (need, free) = (std::mem::replace(&mut self.need, bits), std::mem::replace(&mut self.free_on, false));
-        let r = self.get(k.old).map(|_| ());
+        let r = self.get(old).map(|_| ());
         (self.need, self.free_on) = (need, free);
         r
+    }
+
+    /// Why `v` has no DXIL form in the lanes that did not run the write that made it, where
+    /// that is known when it is asked (a join nothing has read yet says nothing).
+    fn lost(&self, v: Value) -> Option<Why> {
+        if let Some(&Val::Missing(why)) = self.vals.get(&v) {
+            return Some(why);
+        }
+        let k = self.kept.get(&v).filter(|k| k.under.is_some())?;
+        match k.old {
+            Ok(old) => self.lost(old),
+            Err(why) => Some(why),
+        }
+    }
+
+    /// A first-lane read under a guard, where no lane of the wave may be in EXEC: the console
+    /// then reads lane 0, whatever EXEC ("Lane# = FindFirst1fromLSB(exec) (Lane# = 0 if exec
+    /// is zero). Ignores exec mask for the access.": the instruction's description in gem5's
+    /// Vega model, `vop1.cc`, whose `execute` does so). Where every lane runs the block
+    /// each time it runs, the first lane here is lane 0 ([`Self::first_lane`]), with `x` as
+    /// it holds it.
+    /// Where lanes went other ways, lane 0 may be among them, and no lane here has its
+    /// value: what the read writes is then good for the lanes of EXEC alone, which read a
+    /// lane of theirs ([`Self::held`] refuses another read of it).
+    fn no_lane(&mut self, inst: &Inst, x: Option<Value>) {
+        const ELSEWHERE: Why = "a first-lane read of no lane where lane 0 may be elsewhere";
+        let st = self.x.st;
+        let some = self.some_lanes.get_or_insert_with(|| match lane_rounds(st) {
+            Some(regions) => (0..st.exits.len()).map(|b| regions.iter().any(|r| r.1[b])).collect(),
+            None => vec![true; st.exits.len()],
+        });
+        let why = match some[self.cur_ir] {
+            false => x.and_then(|x| self.lost(x)),
+            true => Some(ELSEWHERE),
+        };
+        if let (Some(why), Some(&(_, w))) = (why, inst.writes.first()) {
+            self.kept.insert(w, Kept { old: Err(why), bits: 0, under: Some(self.at) });
+        }
     }
 
     /// Whether every lane the read being lowered is made in ran the write at `block` under
@@ -4561,7 +4644,7 @@ impl<'a> Lower<'a> {
     fn old(&mut self, inst: &Inst, reg: Reg, bits: u32, masked: bool, float: bool) -> V {
         let o = inst.read(reg);
         if let (Some(old), Some(new)) = (o, inst.write(reg)) {
-            let k = self.kept.entry(new).or_insert(Kept { old, bits: 0, under: None });
+            let k = self.kept.entry(new).or_insert(Kept { old: Ok(old), bits: 0, under: None });
             k.bits |= bits;
             if masked {
                 k.under = Some(self.at);
@@ -7214,7 +7297,9 @@ impl<'a> Lower<'a> {
         let in_hi = self.s.m.cmp(c, pred::NE, hi, z);
         let any = self.s.m.bin(c, Bin::Or, in_lo, in_hi);
         let lane = self.s.m.select(c, in_lo, flo, fhi);
-        // no lane in EXEC: read this lane (one that is here); the read is not used
+        // no lane in EXEC: read this lane (one that is here), for the lane read to have a
+        // lane; the result is `first`, lane 0's where every lane runs the block as the
+        // console reads it, and good for no lane elsewhere ([`Self::no_lane`])
         // (lane pairs: lane 0, which is here as every lane is, so that the lane read is one
         // value for the wave)
         let me = if LANE_PAIRS.get() { z } else { self.s.op(c, "waveGetLaneIndex", Attr::ReadOnly, i32t, 111, &[]) };
@@ -11670,6 +11755,15 @@ impl<'a> Lower<'a> {
                     return int(self, a);
                 }
                 let (mine, any) = self.first_lane(a, guard);
+                // (a guard of its own: under that of a branch left out alone, a wave with no
+                // lane is one the console does not run here, `gone`)
+                if guard.is_some() && self.at.1.is_some() {
+                    let x = match v.src.first() {
+                        Some(&Operand::Vector { reg, .. }) => inst.read(Reg::V(reg)),
+                        _ => None,
+                    };
+                    self.no_lane(inst, x);
+                }
                 let halves = self.exchange.as_ref().is_some_and(|e| !e.1) && !self.local;
                 let r = if halves && !alike {
                     if !self.all_lanes(self.cur_ir) {
