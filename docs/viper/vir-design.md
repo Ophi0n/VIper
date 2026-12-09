@@ -1,5 +1,7 @@
 # VIper typed IR: design, proof of concept, findings
 
+*Annexe technique en anglais. Résumé en français, avec le statut de chaque constat : [12-ir-typee.md](12-ir-typee.md). Les « information-loss notes » citées ci-dessous ont été fondues dans [03-traducteur.md](03-traducteur.md).*
+
 Working notes for an editor. Base: `dev` at `fd855bb`, branch `viper/vir`. Code: `crates/larp-shader/vir/` (tests only, mounted by one `#[cfg(test)]` line in `src/emit/mod.rs`; the source digest is unchanged, `f751dc70...`).
 
 Nothing here ran on a GPU, through a driver compiler or through the DXIL validator. Public sources were read as text by research passes on 2026-12-09 and are paraphrased, never copied; places (file, function, section) are theirs of that day. Every claim about hardware is either a cited source or marked open.
@@ -59,7 +61,7 @@ None holds an opcode. Each is a walk over entries.
 
 | Class | Per-lane backend (every host) | Wave-faithful backend (eligible programs, capable hosts) |
 |---|---|---|
-| `Draw` | one SSA value; root constants as `cbufferLoadLegacy`; handles without the non-uniform mark where the region's precondition holds (form H of the information-loss notes); a first-lane read is the value (form I) | the same |
+| `Draw` | one SSA value; root constants as `cbufferLoadLegacy`; handles without the non-uniform mark where the region's precondition holds (form H of the information-loss notes, [03-traducteur.md](03-traducteur.md) 3.4); a first-lane read is the value (form I) | the same |
 | `Wave`, not `Draw` | an `i32` of each invocation; a join behind a lane-varying branch is a per-lane phi | an `i32` computed in blocks the whole host wave runs; joins are phis behind uniform branches with uniform inputs; `v_readfirstlane_b32` is `WaveReadLaneFirst` (under a mask: a lane read at the first set bit of the active ballot) |
 | `Lane` | an `i32`; a guarded write is a branch or a select | an `i32`; a write in a region is `select(active, new, old)`; a store sits in a per-lane `if` |
 | `Mask` | the lane's own `i1`; a number only where `WaveSize` is the console's | the lane's own `i1`; entering a region is `WaveActiveAnyTrue`; a number through `WaveActiveBallot` only where the host wave is the console's |
@@ -71,7 +73,7 @@ If the wave-layout probe succeeds (section 6), a compute program declared with t
 
 ### 3.1 The two backends
 
-The console code is a wave program: scalar registers hold one value per wave, a masked region is entered by the wave when any lane is active, a wave loop runs until no lane is. Today's lowering re-expresses it per invocation (`structure.rs`: a wave-wide test of a mask becomes a branch on the lane's own bit). Every scalar joined behind such a branch becomes a per-lane phi, which is root cause 1 of register pressure and root cause 2 of instruction inflation in `translator-information-loss.md` (1.9).
+The console code is a wave program: scalar registers hold one value per wave, a masked region is entered by the wave when any lane is active, a wave loop runs until no lane is. Today's lowering re-expresses it per invocation (`structure.rs`: a wave-wide test of a mask becomes a branch on the lane's own bit). Every scalar joined behind such a branch becomes a per-lane phi, which is root cause 1 of register pressure and root cause 2 of instruction inflation in the information-loss notes (now [03-traducteur.md](03-traducteur.md) 3.3).
 
 - **Per-lane backend**: the universal fallback, what `lower.rs` does.
 - **Wave-faithful backend**: keeps the console's structure. A masked region is a uniform branch on `WaveActiveAnyTrue(lane's bit)`; scalar-class instructions sit in its body unguarded; lane-class writes are selects on the lane's bit; a wave loop is a uniform loop on "any lane still active" with a per-lane active flag. EXEC and VCC stay masks.
@@ -127,7 +129,7 @@ The shipped translation of the two grouping-dependent programs requires no wave 
 
 Not controllable: register allocation and the class of register a value gets, live-range splitting and spilling, where descriptors are reloaded, instruction selection (whether an idiom folds to `v_mul_legacy_f32`), scheduling, the wave size unless declared.
 
-Indirect levers: uniform control dependence (a phi behind a uniform branch with uniform inputs is uniform to LLVM's and NIR's analyses, per the sources read in the information-loss notes); live-range shape (recompute near the use or keep one value alive); load placement; the non-uniform mark; always-uniform anchors (`WaveReadLaneFirst`, ballots); `WaveSize`.
+Indirect levers: uniform control dependence (a phi behind a uniform branch with uniform inputs is uniform to LLVM's and NIR's analyses, per the sources read in the information-loss notes, [03-traducteur.md](03-traducteur.md) 3.2.1); live-range shape (recompute near the use or keep one value alive); load placement; the non-uniform mark; always-uniform anchors (`WaveReadLaneFirst`, ballots); `WaveSize`.
 
 ### 3.6 Counter-evidence
 
