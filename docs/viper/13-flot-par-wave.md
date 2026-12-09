@@ -1,8 +1,8 @@
 # 13. Flot de contrôle par wave : l'élargissement existant, l'analyse d'invariance, `LARP_WAVE_FLOW`
 
-Notes techniques (branche `viper/wave-flow`, base `dev` à `2641587`). Elles décrivent le mécanisme d'élargissement que le traducteur livre déjà, l'analyse d'invariance par partition de [10-invariance-par-partition.md](10-invariance-par-partition.md) telle qu'elle est maintenant implémentée (`crates/larp-shader/src/emit/partition.rs`), les preuves réunies, et l'émission par région derrière `LARP_WAVE_FLOW=proven`.
+Ce document décrit le mécanisme d'élargissement que le traducteur livre déjà, l'analyse d'invariance par partition de [10-invariance-par-partition.md](10-invariance-par-partition.md) telle qu'elle est implémentée (`crates/larp-shader/src/emit/partition.rs`), les preuves réunies, et l'émission par région derrière `LARP_WAVE_FLOW=proven`. Code : branche `viper/wave-flow`, construite sur `dev` à `2641587` et intégrée en `523465e`, après les corrections F1 à F3 de `viper/fuzz-fixes` (intégrées en `c5b8fee`) ; les chiffres de 13.4 ont été pris sur la branche, donc **sans** ces corrections. Les `fichier:ligne` sont ceux de la branche ; les noms de fonctions sont la référence stable.
 
-**Statut.** Tout a été vérifié sur macOS avec les oracles du dépôt : tests unitaires, interpréteur console sous plusieurs partitions, harnais différentiel et fuzzer. **Rien n'a tourné sur un GPU, à travers un compilateur de pilote ni à travers le validateur DXIL.** Les effets sur le code du pilote (registres, taille, temps) sont inconnus ; le modèle de divergence du laboratoire n'est qu'un indicateur. La preuve du théorème de [10](10-invariance-par-partition.md) n'est pas écrite : l'analyse est étayée par le test, pas démontrée.
+**Statut.** Tout a été vérifié sur macOS avec les oracles du dépôt : tests unitaires, interpréteur console sous plusieurs partitions, harnais différentiel et fuzzer ; la CI Windows de l'état intégré est en cours à la date de ce document. **Rien de `partition.rs` ni de `LARP_WAVE_FLOW` n'a tourné sur un GPU, à travers un compilateur de pilote ni à travers le validateur DXIL.** Les effets sur le code du pilote (registres, taille, temps) sont inconnus ; le modèle de divergence du laboratoire n'est qu'un indicateur, et sa calibration sur la carte du propriétaire ne le rend pas encore utilisable (Spearman 0,61 contre les VGPR réels, [06-laboratoire.md](06-laboratoire.md), 6.1). La preuve du théorème de [10](10-invariance-par-partition.md) n'est pas écrite : l'analyse est étayée par le test sur programmes synthétiques, pas démontrée. Ce que la première campagne de mesure a dit de ce sujet : la disposition des waves hôtes (13.1) et le comportement des deux émissions de la preuve de concept sur la carte (13.4).
 
 ## 13.1 Le mécanisme existant : `widen`
 
@@ -24,7 +24,7 @@ Notes techniques (branche `viper/wave-flow`, base `dev` à `2641587`). Elles dé
 | Programme wave64 sur hôte à waves de 32, encore bloqué à 64 lanes | règles par hash `WaveWide`, `WaveWideMade`, `ConsoleBranches` (`by_hash.rs`), puis en dernier recours pour tout programme resté bloqué ; groupe d'une seule wave console (64 threads) | hôtes à waves de 32 (NVIDIA) |
 | `lane_pairs` | tous les branchements sur masque, deux lanes console par thread hôte | hôtes à waves de 32, par hash |
 
-Historique AMD : l'élargissement a été coupé après un plantage d'`amdxc64` sur RX 9070 XT (`c1eee35dbc50a9ef`), remplacé par le handle non uniforme, puis réactivé pour un programme par hash (`4c382d4`). Mesuré par d'autres sur RX 7700 XT : `39f0e9aeb156a61c` passe de 1,20 à 0,74 ms par image, sauts par lane 6 281 → 28, lectures et écritures de scratch 8 882 → 4 272 ; `a53a7977fe762268` (144 → 256 VGPR) et `c1eee35dbc50a9ef` (176 → 239) **grossissent**.
+Historique AMD : l'élargissement a été coupé après un plantage d'`amdxc64` sur RX 9070 XT (`c1eee35dbc50a9ef`), remplacé par le handle non uniforme, puis réactivé pour un programme par hash (`4c382d4`), d'après le fork `missionaryj/lisan-al-gaib`. Mesuré par l'auteur de ce fork sur RX 7700 XT (RGA `gfx1101` pour les comptes) : `39f0e9aeb156a61c` passe de 1,20 à 0,74 ms par image, sauts par lane 6 281 → 28, lectures et écritures de scratch 8 882 → 4 272 ; `a53a7977fe762268` (144 → 256 VGPR) et `c1eee35dbc50a9ef` (176 → 239) **grossissent**. Sur la carte du propriétaire, le build mesuré (`bd18db8`) ne l'avait pas : `39f0e9aeb156a61c` y prend 1,03 ms par image, avec 256 VGPR et 4 304 octets de scratch (mesuré sur la carte du propriétaire). La comparaison `LARP_AMD_WIDEN=off` contre le défaut est la première A/B de [15-campagne-cache-chaud.md](15-campagne-cache-chaud.md), étape 3.
 
 ### Ce que ça change dans le module émis
 
@@ -50,7 +50,7 @@ Le branchement devient uniforme pour toute analyse de divergence (`waveAllTrue` 
 
 L'élargissement existant **vérifie** : étage de calcul ; wave console = wave hôte en taille (`WaveSize` déclaré) ; pour les waves coupées en deux, groupe d'une seule wave console. Il **suppose**, sans le vérifier :
 
-1. que la wave hôte **est** la wave console, lane pour lane. C'est mesuré vrai sur la RX 6700 XT pour les groupes à une dimension (64x1, 96x1) ; pour les groupes à deux dimensions l'hôte range les lanes par blocs 2x2 et la disposition console est inconnue. Sous cette hypothèse l'élargissement est le calcul de la console lui-même (niveau 3 de [10](10-invariance-par-partition.md)) : il est exact même si la région dépend de la composition de la wave, et il **corrige** au passage le cas W1 pour les scalaires de la région élargie (toutes les lanes de la wave tiennent la valeur de la wave) ;
+1. que la wave hôte **est** la wave console, lane pour lane. Mesuré sur la carte du propriétaire (`viper-probe wave-layout`, 40 variantes, `results/03-probes.md`) : vrai pour les groupes à une dimension (64x1, 96x1 ; waves de 32 et de 64 ; avec et sans branchement ; au repos et sous charge), soit 16 variantes sur 40 ; pour les groupes à deux dimensions (8x8, 16x16, 8x4) l'hôte range les lanes par blocs 2x2 (le thread 2 a la lane 4, le modèle linéaire lui donne 2), et la disposition console pour ces groupes est inconnue. Un pilote, une carte : rien ne dit que cela tient ailleurs. Sous cette hypothèse l'élargissement est le calcul de la console lui-même (niveau 3 de [10](10-invariance-par-partition.md)) : il est exact même si la région dépend de la composition de la wave, et il **corrige** au passage le cas W1 pour les scalaires de la région élargie (toutes les lanes de la wave tiennent la valeur de la wave) ;
 2. à défaut (groupes 2-D, pilote qui range autrement), que la région élargie est invariante par partition. Rien ne le vérifie. Des conditions de [10](10-invariance-par-partition.md), l'élargissement n'en garantit qu'une par construction : EXEC garde chaque instruction vectorielle de la région (les lanes emmenées n'écrivent rien). Il ne regarde ni les scalaires qui sortent de la région (une lane emmenée garde après la région ce qu'elle a calculé **avec ses propres scalaires**, ni la valeur de la wave ni celle qu'elle aurait seule), ni les masques que la région transmet. Seule la forme `with_made` refuse les programmes où un scalaire s'échappe (`lower::scalar_escapes`).
 
 L'analyse de 13.2 fournit exactement ce qui manque au point 2 : `Proof::wide` est l'ensemble des branchements dont l'élargissement est prouvé sans l'hypothèse 1.
@@ -180,7 +180,7 @@ Aucun programme prouvé invariant n'a varié dans le test métamorphique, à auc
 | `known` : dénormaux | 12 657 | 12 657 |
 | `refused` | 965 | 965 |
 
-**13 066 traductions changées par le commutateur, 0 constat ajouté.** Un premier passage, avant la correction de précision ci-dessus, changeait 12 449 traductions, 0 constat.
+**13 066 traductions changées par le commutateur, 0 constat ajouté.** Un premier passage, avant la correction de précision ci-dessus, changeait 12 449 traductions, 0 constat. Ces passages ont été faits sur la branche, avant l'intégration des corrections F1 à F3 : les deux désaccords F2 du tableau sont depuis des refus du traducteur ([03-traducteur.md](03-traducteur.md), 3.5 (F)). Aucun passage du portail sur l'état intégré (`523465e`) n'est consigné.
 
 Ce que le portail ne couvre pas : le générateur n'écrit que des masques bien emboîtés, il ne produit donc pas de lanes ranimées ni de masque transmis de travers ; ces refus de l'analyse ne sont exercés que par les tests de règles. Pas de LDS, d'images, de mémoire du titre, de 16 ou 64 bits, de pixel.
 
@@ -204,6 +204,18 @@ Lecture : la forme élargie supprime tous les branchements divergents et le phi 
 
 Avant le point 3 de 13.3, `loop` avait 112 instructions et **4** branchements divergents sous la forme élargie (les quatre écritures finales gardées), contre 2 par lane.
 
+**Effet sur la performance : inconnu.** Sur les quatre programmes où elle change quelque chose, la forme élargie a toujours **plus** d'instructions DXIL (80 → 83, 97 → 104, 97 → 111, 84 → 89) et ramène les branchements divergents à 0. Lequel des deux l'emporte dans le compilateur AMD ne se lit pas ici : il faut RGA, puis la carte ([15-campagne-cache-chaud.md](15-campagne-cache-chaud.md), étapes 4 et 3, dans cet ordre).
+
+### Ce que la carte a dit de la forme fidèle aux waves (preuve de concept, pas `LARP_WAVE_FLOW`)
+
+Les douze conteneurs de la preuve de concept de l'IR typée ([04-architectures-alternatives.md](04-architectures-alternatives.md), 4.9) ont été exécutés sur la carte du propriétaire (`viper-probe run-dxil`, `results/04-vir-emit.md`). Mesuré sur la carte du propriétaire :
+
+- le programme éligible reproduit les écritures de la console sous les deux formes, 14 cas sur 14 ;
+- pour les deux programmes dépendants du regroupement, la forme par lane obtient 0 sur 14 et 2 sur 14 (constat W1, confirmé sur matériel), la forme par wave **14 sur 14** pour chacun, aux tailles de wave demandées ;
+- **aucun gain de registres ni d'instructions** sur ces petits programmes : 119 → 120 instructions et 7 → 8 VGPR pour le programme éligible, 118 → 121 instructions et 6 → 7 VGPR pour `read_after_region`, 118 instructions et 7 VGPR des deux côtés pour `read_after_loop`, SGPR égaux (20).
+
+C'est une émission voisine (la preuve de concept, pas `emit_flowed`), sur trois programmes synthétiques de quelques dizaines d'instructions : l'exactitude se transpose, le coût ne se prédit pas.
+
 ## 13.5 Le cas W1
 
 Avec l'analyse, un programme de la forme W1 est `needs console waves`, raison `a scalar written under a lane mask and read outside it`. La traduction livrée le traduit par lane sans rien dire, sur tout hôte.
@@ -212,14 +224,16 @@ Compté sur les 12 000 programmes du test métamorphique : **865** tiennent au m
 
 Proposition (non implémentée) :
 
-1. **Là où la wave hôte est la wave console** (calcul, groupes 1-D sur RDNA 2 d'après la mesure ; à établir par la sonde `wave_layout` par forme de groupe et par pilote) : élargir les branchements des régions d'où le scalaire s'échappe, avec `WaveSize` déclaré. C'est le mécanisme `widen` existant avec un autre déclencheur : l'analyse nomme les régions (`fail[k] == ESCAPE`), là où aujourd'hui seul un descripteur joint les nomme. Toutes les lanes de la wave tiennent alors la valeur de la wave : c'est la sémantique console.
+1. **Là où la wave hôte est la wave console** (calcul, groupes 1-D sur la RX 6700 XT et le pilote du propriétaire d'après la sonde ; à établir par la sonde `wave_layout` pour toute autre carte ou pilote) : élargir les branchements des régions d'où le scalaire s'échappe, avec `WaveSize` déclaré. C'est le mécanisme `widen` existant avec un autre déclencheur : l'analyse nomme les régions (`fail[k] == ESCAPE`), là où aujourd'hui seul un descripteur joint les nomme. Toutes les lanes de la wave tiennent alors la valeur de la wave : c'est la sémantique console.
 2. **Ailleurs** (groupes 2-D tant que la disposition console est inconnue, hôtes dont les waves diffèrent, pixel) : il n'y a pas de traduction exacte sans reconstruire les waves console (échange par mémoire de groupe, comme `exchange` pour wave64 sur waves de 32 : coûteux, à réserver aux programmes qui comptent). À défaut, traduire comme aujourd'hui mais **le dire** : une ligne de journal par programme et le compteur du laboratoire, jamais en silence.
 3. **Avant tout cela, mesurer** : le laboratoire compte maintenant les programmes réels (`wave_scalars`, verdict). Si le titre n'en contient pas, ou seulement des faux positifs de vivacité, rien n'est à construire ; la précision de la détection (lecture sous un masque inclus) est alors le seul travail utile.
 
 ## 13.6 Ce que le propriétaire doit lancer
 
-1. Sur le dump : `viper-lab translate <dump> --out <dossier> --strategy base --strategy wave-flow-proven --strategy wave-flow-proven-no-widen --emit`, puis pour chaque stratégie `viper-lab report <dossier> <dossier>/<stratégie> --out <dossier>/<stratégie> --card-times play.log`. La section « Partition invariance » donne les programmes par verdict pondérés par le temps GPU, le nombre de régions élargissables, et les programmes W1 réels. Repère : sur la RX 6700 XT, les lignes de temps par programme de `results/05-cardtimes.json` listent 19 programmes de calcul pour environ 5,0 ms par image (dont `39f0e9aeb156a61c`, 1,04 ms), 46 pixel pour 8,4 ms, 6 mesh pour 1,0 ms : `LARP_WAVE_FLOW` ne peut toucher que la première part.
-2. Radeon GPU Analyzer (`gfx1031`) sur les conteneurs des deux stratégies, pour les programmes de calcul triés par temps GPU : VGPR, SGPR, instructions, `v_readfirstlane_b32`, scratch. C'est la seule mesure qui dise si une région élargie gagne ; comparer aussi à `amd-widen-all` sur les mêmes programmes.
+Les commandes exactes sont dans [15-campagne-cache-chaud.md](15-campagne-cache-chaud.md) ; en résumé :
+
+1. Sur le dump : `viper-lab translate` sous `base`, `wave-flow-proven` et `wave-flow-proven-no-widen` avec `--emit`, puis `viper-lab report` avec `--card-times`. La section « Partition invariance » donne les programmes par verdict avec la somme de leurs millisecondes de carte (colonne `GPU ms`), le nombre de régions élargissables, et les programmes W1 réels (colonne `wave scalars`). Repère, mesuré sur la carte du propriétaire (`results/05-cardtimes.json`, somme des médianes) : les programmes listés comptent 19 programmes de calcul pour environ 5,0 ms par image (dont `39f0e9aeb156a61c`, 1,03 ms), 46 pixel pour 8,3 ms, 6 mesh pour 1,0 ms : `LARP_WAVE_FLOW` ne peut toucher que la première part.
+2. Radeon GPU Analyzer (`gfx1031`) sur les conteneurs des deux stratégies, pour les programmes de calcul qui ont un temps de carte : VGPR, SGPR, instructions, lectures de lane, scratch, et tout refus du compilateur. C'est la seule mesure qui dise si une région élargie gagne ; un échec de compilation y bloque l'essai en jeu.
 3. Sur la carte, seulement après RGA : `LARP_WAVE_FLOW=proven`, temps par programme. Surveiller le temps de première traduction (l'analyse s'exécute pour chaque programme de calcul).
 
 ## 13.7 Non vérifié

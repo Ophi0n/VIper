@@ -1,12 +1,12 @@
 # 14. Les attentes de la carte et la soumission anticipée
 
-Notes techniques. Second front de VIper : le temps que la carte passe à attendre le CPU, la file de copie et la file graphique. Ce document dit ce que chaque catégorie « between lists » mesure dans le code, ce qui a été porté de la PR larp-amd 832, l'outil d'attribution ajouté, puis une architecture de soumission anticipée en étapes mesurables et réversibles.
+Second front de VIper : le temps que la carte passe à attendre le CPU, la file de copie et la file graphique. Ce document dit ce que chaque catégorie « between lists » mesure dans le code, ce qui a été porté de la PR larp-amd 832, l'outil d'attribution ajouté, puis une architecture de soumission anticipée en étapes mesurables et réversibles, dont **rien n'est implémenté** (14.6).
 
-**Rien ici n'a été exécuté.** La machine de travail n'a ni Windows, ni carte, ni titre : `larp-gpu` est seulement vérifié par le compilateur (cible `x86_64-pc-windows-msvc`), `viper-lab` est testé sur des lignes synthétiques écrites d'après les chaînes de format. Aucun gain n'est annoncé. Les `fichier:ligne` sont dans `crates/larp-gpu/src/`, à la pointe de la branche `viper/gpu-waits` ; ils bougeront.
+**Rien de ce qui est décrit ici n'a été exécuté.** Le travail a été fait sans Windows, sans carte et sans titre : `larp-gpu` est seulement vérifié par le compilateur (cible `x86_64-pc-windows-msvc`) et par la CI Windows sans carte, `viper-lab` est testé sur des lignes synthétiques écrites d'après les chaînes de format. Aucun gain n'est annoncé. Branche `viper/gpu-waits`, intégrée dans `dev` en `fae0f6b` ; le tas alimenté en mémoire de carte y est devenu opt-in ensuite (`1f079d6`, 14.4). Les `fichier:ligne` sont dans `crates/larp-gpu/src/`, à la pointe de `viper/gpu-waits` ; ils bougent, les noms de fonctions restent la référence stable. Les commandes de mesure sont dans [15-campagne-cache-chaud.md](15-campagne-cache-chaud.md).
 
 ## 14.1 Les faits mesurés, et ce qu'ils ne sont pas
 
-Mesure du propriétaire (RX 6700 XT 12 Go, Ryzen 5 5600G, profil Series S, 1080p, FSR Équilibré, plafond 60, build `bd18db8`, `LARP_CARD_TIMES=1`), médianes de 46 rapports (`viper/results/2026-12-09-rx6700xt`, `results/05-card-times.md`) :
+Mesuré sur la carte du propriétaire (RX 6700 XT 12 Go, Ryzen 5 5600G, profil Series S, 1080p, FSR Équilibré, plafond 60, build `bd18db8`, `LARP_CARD_TIMES=1`), médianes de 46 rapports (`viper/results/2026-12-09-rx6700xt`, `results/05-card-times.md`) :
 
 | | ms par image |
 |---|---:|
@@ -26,9 +26,9 @@ Trois réserves, à garder à côté de chaque chiffre :
 
 1. **Pas une référence.** 26 000 à 36 000 pipelines étaient en compilation sur trois workers pendant la mesure, sur un processeur à 6 cœurs. Le côté CPU était donc ralenti, et `a submission not yet sent` grossi d'autant.
 2. **Le build mesuré n'a pas le signal anticipé de la fence de copie.** `8565e48` n'est pas un ancêtre de `bd18db8` (`git merge-base --is-ancestor 8565e48 bd18db8` répond non). Les 4,39 ms sont donc ceux d'avant ce changement, et d'avant le tas alimenté en mémoire de carte.
-3. **`travail + between lists = image` est une identité, pas une preuve.** Les deux se mesurent sur l'horloge de la file : la somme des listes et des trous entre elles est le temps écoulé (ici 31,03 + 15,53 = 46,56 pour 45,55, l'écart venant de médianes prises séparément). Que la carte soit inactive un tiers de l'image ne dit pas que retirer cette inactivité raccourcit l'image : cela dépend de ce que le fil d'images du titre attend. C'est ce que la mesure suivante doit dire (14.3).
+3. **`travail + between lists = image` est une identité, pas une preuve.** Les deux se mesurent sur l'horloge de la file : la somme des listes et des trous entre elles est le temps écoulé (ici 31,03 + 15,53 = 46,56 pour 45,55, l'écart venant de médianes prises séparément). Que la carte soit inactive un tiers de l'image ne dit pas que retirer cette inactivité raccourcit l'image : cela dépend de ce que le fil d'images du titre attend. C'est ce que la mesure suivante doit dire (14.3). Une première lecture de ces chiffres (« la carte attend un tiers de l'image ») allait plus loin que l'identité ; elle est consignée comme sur-interprétation dans [09-journal-des-pistes.md](09-journal-des-pistes.md), 9.5.
 
-Mesuré par d'autres : PR larp-amd 832 sur RX 6700 XT, « attente de la file de copie » réduite des deux tiers et « preparing » d'un quart, FPS inchangés là où la carte limitait ; le fork `lisan` (`89c49bb91`) sur RX 7700 XT, scène dense d'environ 8 000 draws, attente de la file de copie de 4,8 à 1,9 ms par image, FPS +0,3 à +1,4, plus aucune copie du tas alimenté sur la file de copie.
+Mesuré par d'autres : PR larp-amd 832 sur RX 6700 XT, « attente de la file de copie » réduite des deux tiers et « preparing » d'un quart, FPS inchangés là où la carte limitait ; le fork `missionaryj/lisan-al-gaib` (« `lisan` » ci-dessous, commit `89c49bb91`), mesuré par son auteur sur RX 7700 XT, scène dense d'environ 8 000 draws : attente de la file de copie de 4,8 à 1,9 ms par image, FPS +0,3 à +1,4, plus aucune copie du tas alimenté sur la file de copie.
 
 ## 14.2 Ce que mesure chaque catégorie
 
@@ -67,7 +67,7 @@ Ce qui passe par la file de copie (`CopyClass`, la ligne « the copy queue per f
 
 | Classe | Destination | Après ce portage |
 |---|---|---|
-| tas graphique alimenté | le tampon de carte du tas du titre | **plus rien** là où le périphérique a des tas d'envoi GPU (`LARP_FED_GPU_UPLOAD`) ; inchangé sinon |
+| tas graphique alimenté | le tampon de carte du tas du titre | **plus rien** avec `LARP_FED_GPU_UPLOAD=1` là où le périphérique a des tas d'envoi GPU ; inchangé sinon, et par défaut |
 | objets tampons | copies hôte des objets que le CPU écrit | inchangé |
 | tampons pris | copies hôte de mémoire que le GPU possède | inchangé |
 | morceaux (géométrie diffusée) | tampons réservés, mappés tuile par tuile | inchangé sur une carte de moins de 16 Go |
@@ -115,7 +115,7 @@ Son premier commit (signal anticipé) était déjà dans `dev` (`8565e48`). Le r
 
 | Porté | Commutateur, défaut | Remarque |
 |---|---|---|
-| Le tas alimenté en mémoire de carte (`heapfeed.rs`, `Feed::write_mapped` ; `shadow.rs`, `fed_copy` ; `host.rs:14538`) | `LARP_FED_GPU_UPLOAD`, actif (celui de la PR) | le correctif `ad866dd` (modèle de `LARP_HEAP_CHECK` tenu à jour) est intégré : le modèle prend les octets une fois, la carte les reçoit du modèle |
+| Le tas alimenté en mémoire de carte (`heapfeed.rs`, `Feed::write_mapped` ; `shadow.rs`, `fed_copy` ; `host.rs:14538`) | `LARP_FED_GPU_UPLOAD` : actif dans la PR et au portage, **inactif par défaut depuis `1f079d6`** (`1` l'active), parce qu'il n'a jamais été exécuté | le correctif `ad866dd` (modèle de `LARP_HEAP_CHECK` tenu à jour) est intégré : le modèle prend les octets une fois, la carte les reçoit du modèle |
 | Tampons de géométrie entiers (`sparse.rs`, `geometry_whole`) | `LARP_GEOMETRY_WHOLE`, actif, **seulement à partir de 16 Gio** | ne s'applique donc pas à la RX 6700 XT ; dit une fois avec la raison |
 | Durée d'inactivité des morceaux réservés | `LARP_SPARSE_IDLE_MS`, **2000** | la PR la passait à 30 s sur toute carte et toute classe ; non lié aux deux fonctions, et 28 s de mémoire tenue en plus sur une carte de 12 Go pleine : l'ancienne valeur reste, 30000 est la valeur de la PR |
 | Listes en l'air au plus | `LARP_LATE_MOST`, **256** | la PR met 512 ; l'ancienne valeur reste |
@@ -142,7 +142,7 @@ Cinq étapes indépendantes, chacune derrière un commutateur inactif par défau
 - **Ce qui manque pour le prouver.** Les lectures par vues prises dans un tas par un indice calculé ne sont pas dans `Touch`. Une destination ne peut être exclue que si l'on prouve qu'aucune vue de tas ne la montre, ou que ces lectures sont couvertes autrement (la passe « heap buffer views picked by index », `host.rs:13534`, tient déjà une liste de copies vues par le tas ; à lire avant de conclure). Sans cela l'étape n'est pas prouvable.
 - **Étape 1.0, sans changement de comportement.** Compter, à chaque `behind_copies` de `submit`, les attentes où `Touch` ne nomme aucune destination : c'est la borne de l'étape avant de la construire.
 - **Vérification.** `LARP_HEAP_CHECK=1` (build de diagnostic) compare, à la soumission de chaque liste, la mémoire du titre et ce qui est monté, sur les plages que ses liaisons lisent (`heapfeed.rs`, `Reads::check`) : il couvre le tas alimenté seulement. Pour les autres classes il faut un compteur de même nature (attente sautée dont une liaison de la soumission, vue de tas comprise, nommait une destination : attendu 0).
-- **Effet, borne.** `behind a wait for the copy queue` : au plus 4,39 ms (41,16 ms, 24,3 FPS), et sans doute moins après le tas mappé (ordre de grandeur du reste : 1,9 ms sur la RX 7700 XT de `lisan`).
+- **Effet, borne.** `behind a wait for the copy queue` : au plus 4,39 ms (41,16 ms, 24,3 FPS), et sans doute moins avec le tas mappé (`LARP_FED_GPU_UPLOAD=1` ; ordre de grandeur du reste : 1,9 ms sur la RX 7700 XT de `lisan`, mesuré par son auteur).
 - **Risque.** Élevé : une lecture avant l'arrivée des octets est une image fausse ou une lecture de tuile non mappée.
 - **Commutateur proposé.** `LARP_OPT_COPY_WAITS_PRECISE`.
 - **À lire.** `cardtimes`, section « submissions sent and not begun » : `behind a wait for the copy queue: ms a frame` et `stretches a frame` ; section « the copy queue » : `host submissions put behind it a frame`, `of them, it had not reached`.
@@ -201,29 +201,25 @@ Aucune étape ne passe la barre « argument complet d'après le code, sans exéc
 - Étape 3, la part qui ressemble à un simple réordonnancement (envoyer les copies de la file de copie avant la préparation) n'en est pas un pour les objets tampons, dont les octets sont pris à la soumission ; et pour les morceaux elle déplace l'ordre avec les mappages de tuiles.
 - Les étapes 2, 4 et 5 changent quels octets sont lus ou quand le titre voit une valeur.
 
-Un changement non exécuté de l'ordre de soumission est la façon dont un périphérique est retiré. Le seul changement de comportement de cette branche est le portage de 14.4, mesuré par d'autres et réversible par ses commutateurs.
+Un changement non exécuté de l'ordre de soumission est la façon dont un périphérique est retiré. Le seul changement de comportement de cette branche est le portage de 14.4, mesuré par d'autres et réversible par ses commutateurs. Depuis `1f079d6`, sur une carte de moins de 16 Gio comme la RX 6700 XT, ce portage ne change rien par défaut : le tas mappé est opt-in, les tampons de géométrie entiers ne s'appliquent pas, `LARP_SPARSE_IDLE_MS` et `LARP_LATE_MOST` gardent les anciennes valeurs ; restent les lignes de journal sous `LARP_CARD_TIMES` et la marque du FSR.
 
 ## 14.7 La mesure à faire pour choisir
 
-Build release de `viper/gpu-waits`, cache de pipelines chaud (la ligne d'image doit montrer `0 being made`), même scène et même script de manette que la mesure du 9 décembre. Toutes les exécutions avec `LARP_CARD_TIMES = 1`, des deux côtés.
+Le texte exécutable est dans [15-campagne-cache-chaud.md](15-campagne-cache-chaud.md) (étapes 2 et 3) ; ce qui suit en est la lecture. Build release de la tête de `dev`, cache de pipelines chaud (la ligne d'image doit montrer `(0 being made)`), même trajet que la mesure du 9 décembre.
 
-1. Référence, chemins portés actifs :
-   `.\Run-Bench.ps1 -Package $W\pkg-waits -EnvA @{ LARP_CARD_TIMES = 1 } -EnvB @{ LARP_CARD_TIMES = 1; LARP_FED_GPU_UPLOAD = 0 } -Label fed-gpu-upload -OutDir $W\bench`
-   Lire dans `play.log` : `host submission paths` (une fois, `gpu_upload_heaps=true` attendu, sinon le chemin mappé ne tourne pas et la ligne `the fed graphics heap: … staged` dit pourquoi) ; `the title's graphics heap … written by the CPU where the shaders read it`.
-2. `viper-lab cardtimes $W\bench\fed-gpu-upload\A-1\play.log $W\bench\fed-gpu-upload\A-2\play.log $W\bench\fed-gpu-upload\A-3\play.log --out $W\cardtimes-A`, de même pour `B-*`. Lire : `copies of the fed graphics heap a frame` (0 attendu côté A) ; `behind a wait for the copy queue: ms a frame` et `stretches a frame` ; `ms preparing`.
-3. Dans la page du côté A, section « Critical path » : **W**. C'est la décision.
-   - W proche de 0 : la carte n'est pas attendue, son inactivité est du mou. Les étapes 1, 3 et 5 ne rendront pas de FPS ; regarder l'histogramme (milliseconde de la première soumission, part des draws avant) et `frame - the title's calls inside the layer` : étapes 4 puis 2.
-   - W de l'ordre de `behind a wait for the copy queue` ou plus : étape 1 (commencer par le compteur 1.0), puis 5.
-   - `ms a frame asleep in waits for a frame event` grand : la cadence (plafond, tic) limite, aucune étape ne s'applique.
-4. `LARP_LATE_MOST` : seulement si `settles for lists in the air` n'est pas 0 : `-EnvB @{ LARP_CARD_TIMES = 1; LARP_LATE_MOST = 512 } -Label late-most`. Lire `ms for lists in the air`.
-5. `LARP_SPARSE_IDLE_MS` : `-EnvB @{ LARP_CARD_TIMES = 1; LARP_SPARSE_IDLE_MS = 30000 } -Label sparse-idle`, en traversant la carte (diffusion de géométrie). Lire `behind a wait for the copy queue: ms a frame`, les plus longs trous (`present longest ms`), et la mémoire de carte (F9) : c'est elle que 30 s coûte.
-6. Si un doute sur le tas mappé (image fausse, scintillement) : build de diagnostic, `LARP_HEAP_CHECK=1`, lire les lignes `the fed graphics heap's check` ; et `LARP_FED_GPU_UPLOAD=0` rend l'ancien chemin.
+1. **Le chemin critique.** `viper-lab cardtimes` sur les exécutions avec `LARP_CARD_TIMES=1`, section « Critical path » : **W**. C'est la décision.
+   - W proche de 0 : la carte n'est pas attendue, son inactivité est du mou. Les étapes 1, 3 et 5 ne rendront pas de FPS ; regarder l'histogramme (milliseconde de la première soumission, part des draws avant) et `frame - the title's calls inside the layer` : côté CPU, étapes 4 puis 2.
+   - W de l'ordre de `behind a wait for the copy queue` ou plus : côté files, étape 1 (commencer par le compteur 1.0), puis 5.
+   - `asleep in waits for a frame event` grand : la cadence (plafond, tic) limite, aucune étape ne s'applique.
+2. **Le tas mappé, opt-in.** Lire d'abord dans `play.log` la ligne de démarrage `host submission paths` : `gpu_upload_heaps=true` est nécessaire, sinon le chemin mappé ne tourne pas et la ligne `the fed graphics heap: … staged` dit pourquoi. Puis l'A/B, défaut contre `LARP_FED_GPU_UPLOAD = 1`, avec `LARP_CARD_TIMES = 1` des deux côtés. Lire : `copies of the fed graphics heap a frame` (0 attendu du côté `1`) ; `behind a wait for the copy queue: ms a frame` et `stretches a frame` ; `ms preparing` ; et l'image (point de contrôle visuel). Une image fausse ou un scintillement : build de diagnostic, `LARP_HEAP_CHECK=1`, lignes `the fed graphics heap's check`.
+3. `LARP_LATE_MOST` : seulement si `settles for lists in the air` n'est pas 0 : `LARP_LATE_MOST = 512` contre le défaut. Lire `ms for lists in the air`.
+4. `LARP_SPARSE_IDLE_MS` : `30000` contre le défaut, en traversant la carte (diffusion de géométrie). Lire `behind a wait for the copy queue: ms a frame`, les plus longs trous (`present longest ms`), et la mémoire de carte (F9) : c'est elle que 30 s coûte.
 
 `LARP_CARD_TIMES` coûte lui-même du temps d'image (`the lists' read-backs of their timestamps`) : les FPS de ces exécutions ne se comparent qu'entre elles.
 
 ## 14.8 Non vérifié
 
-- Tout `larp-gpu` de cette branche : compilé pour Windows par vérification de types seulement (`cargo check`, avec et sans `diagnostics`, aucun nouvel avertissement) ; ni exécuté, ni testé sur une carte. La CI Windows ne l'exécute que sur l'adaptateur logiciel, qui n'a pas de tas d'envoi GPU : le chemin mappé n'y tourne pas.
+- Tout `larp-gpu` de cette branche : compilé pour Windows par vérification de types, puis par la CI Windows (builds et tests verts jusqu'à `1f079d6`) ; ni exécuté, ni testé sur une carte. La CI Windows ne l'exécute que sur l'adaptateur logiciel, qui n'a pas de tas d'envoi GPU : le chemin mappé n'y tourne pas.
 - Que la RX 6700 XT du propriétaire annonce `GPUUploadHeapSupported` (Resizable BAR activé, pilote et système récents) : la ligne de démarrage le dira.
 - L'outil `cardtimes` n'a jamais lu un vrai `play.log` avec ces lignes ; W suppose que tout site `Sleep(0)` est l'attente du fil de rendu à la fence, ce que `framewaits.rs` dit du titre et qu'aucune exécution n'a confirmé.
 - L'explication des 4,39 ms par la latence entre files est une lecture du code et des ordres de grandeur, pas une mesure.
