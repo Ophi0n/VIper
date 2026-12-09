@@ -1,0 +1,284 @@
+# 3. Le traducteur de shaders : où se perd l'efficacité de la console
+
+Ce document décrit la chaîne de traduction, cartographie les informations que la console possède et que la traduction perd, classe les causes de l'inflation et de la pression de registres, puis présente la direction retenue (préserver la classe scalaire) et ce qui en est implémenté.
+
+**Rien ici n'a tourné sur un GPU**, ni à travers un compilateur de pilote, ni à travers le validateur DXIL. Chaque affirmation sur un compilateur porte l'une de ces étiquettes :
+
+- **(a) mesuré par d'autres** : données citées ([01-etat-des-lieux.md](01-etat-des-lieux.md), mesures publiées pour `39f0e9aeb156a61c`, PR et issues upstream) ;
+- **(b) déduit des sources publiques de compilateurs** : lues via un outil qui relaie le texte des fichiers, donc noms de fonctions et conditions relayés, pas vérifiés à l'octet. LLVM = `llvm/llvm-project` main, LLPC = `GPUOpen-Drivers/llpc` dev, Mesa = main (miroir GitHub). L'annexe [research-architectures.md](research-architectures.md) (sections A3, B3, B4) contient une seconde lecture indépendante de certaines d'entre elles ;
+- **(c) hypothèse**.
+
+Le compilateur qu'utilise le pilote D3D12 Windows d'AMD (`amdxc64.dll`) pour le DXIL n'est pas public (rien trouvé). Toute phrase de la forme « le pilote Windows fait X » est donc (c), même quand LLVM, LLPC et ACO s'accordent.
+
+Références de code : base `dev` à `c974ca8` ; les numéros de ligne sont ceux de la branche `viper/translator-scalar` au moment de l'étude (`lower.rs` y avait 19 lignes de plus que sur `dev` : 4 avant la ligne 4600, le reste vers la ligne 4940). Ils ont bougé depuis ; les noms de fonctions restent la référence stable.
+
+## 3.1 La chaîne de traduction
+
+Un shader Xbox Series est un conteneur DXBC standard (`dxbc.rs`). Sa partie `DXIL` (`dxil.rs`) peut porter, autour du bitcode LLVM, une table `XDAT` qui indexe des blocs, dont `xbop` (options du compilateur) et le code machine GFX10 compressé par zlib. Le bitcode peut utiliser des intrinsèques propres à la console ; c'est pourquoi la couche traduit en général le **code machine**, pas le bitcode (`crates/larp-shader/src/lib.rs`). Pour ce titre, le bitcode est de toute façon absent : voir [04-architectures-alternatives.md](04-architectures-alternatives.md), section 4.8.
+
+Étapes, dans `crates/larp-shader/src/` :
+
+1. `native.rs` : lit l'enregistrement FSSM du programme (étage, taille de wave, nombre de VGPR, disposition des paramètres racine, table des ressources utilisées) et le code machine.
+2. `gfx10/` : décode les instructions RDNA 2.
+3. `ir.rs` : forme SSA (chaque valeur définie une fois) où chaque lecture, écriture et phi nomme son registre et sa classe console (`Reg::S`, `Reg::Scc`, `Reg::V`).
+4. `structure.rs` : structuration du flot de contrôle, gardes par instruction là où l'appartenance d'une lane au masque EXEC n'est pas prouvée.
+5. `resource.rs` : origine de chaque descripteur.
+6. `emit/lower.rs` : abaissement en DXIL (opérations `dx.op`), instruction par instruction.
+7. `emit/bitcode/opt.rs` : passes de nettoyage (fusion sous dominance `REUSE` et `FIXED`, sortie de boucle `hoist_loops`), réglables par `LARP_SHADER_OPT`.
+8. `emit/shader.rs`, `emit/container.rs` : conteneur DXIL hôte, `PSV0`, empreinte.
+9. Puis le compilateur du pilote hôte transforme ce DXIL en code machine RDNA 2. C'est lui qui doit **retrouver** ce que la console savait déjà.
+
+## 3.2 Carte des pertes d'information
+
+### 3.2.1 Classe de registre (scalaire : une valeur par wave ; vectorielle : une par lane)
+
+**Ce que porte le code console.** Le compilateur console a déjà fait son analyse de divergence. Un dword de SGPR, SCC et toute instruction SALU ou SMEM est uniforme par construction ; le calcul flottant sur données uniformes passe par des VGPR et revient avec `v_readfirstlane_b32`.
+
+**IR : conservée.** `Reg::S` / `Reg::Scc` / `Reg::V` nomment chaque lecture, écriture et phi (`ir.rs:25-30`, `93-108`). `unspill` rend même la classe scalaire aux SGPR que le compilateur console avait garés dans des lanes de VGPR (`ir.rs:249`).
+
+**Structuration : conservée en partie, et une chose changée exprès.** `Atom::Uniform` (un SCC, identique dans toutes les lanes) est distingué de `Atom::Lane` (`structure.rs:44-70`), et un branchement sur `Atom::Uniform` seul est un branchement uniforme (`structure.rs:801-811`). Mais un branchement sur un test à l'échelle de la wave d'un masque de lanes (`s_cbranch_execz`, `vccz`, SCC d'une opération sur masque) « devient un branchement sur le bit propre de la lane » (`structure.rs:4-12`). Sur la console ce branchement est uniforme (la wave part d'un côté et EXEC masque les lanes) ; dans la traduction il varie par lane. C'est **le plus grand changement de classe à lui seul** : c'est lui qui transforme le masquage EXEC en flot de contrôle, et il rend « par lane » au point de jonction tout scalaire que la région écrit.
+
+**Abaissement : perdue.** `Lower::vals: HashMap<Value, Val>` avec `Val::I32 | Bit | Missing` (`lower.rs:50-55`, `312`) : le registre d'une valeur n'est plus regardé. Chaque instruction SALU devient une ou quelques instructions `i32` dans le bloc courant (`sop`, `lower.rs:7972`). La classe n'est consultée qu'ici :
+
+- `joined_alike` / `whole_blocks` : si un handle de descripteur reçoit la marque non uniforme (`lower.rs:9574`, `9527`). Critère structurel (chaque prédécesseur est-il un bloc que toutes les lanes exécutent), pas de provenance.
+- `lane_uniform`, `scalar_made`, `emit/alike.rs`, `emit/made.rs` : valeurs de VGPR que toutes les lanes tiennent à l'identique, seulement pour un programme wave64 sur un hôte à waves de 32 (`lower.rs:1135`, `1231`, `3226-3229`). Inutilisé sur RDNA 2.
+- `heap_first_lane` : sur AMD, les pixel shaders lisent un index de tas non marqué avec `waveReadLaneFirst` (`shader.rs:729-737`, `lower.rs:2228`).
+
+**Ce que le DXIL dit au pilote : rien sur la classe.** Le pilote voit du SSA `i32` par invocation et doit prouver l'uniformité à nouveau. Ce que son analyse peut retrouver, construction par construction :
+
+| Construction émise | Où | Uniforme pour une analyse de divergence ? |
+|---|---|---|
+| constantes racine : `cbufferLoadLegacy` sur `b0, space0`, bloc d'entrée | `lower.rs:4461-4482`, `shader.rs:543` | oui (b) : en NIR, `load_ubo` est uniforme si ses opérandes le sont ; LLVM ne compte aucun chargement de tampon parmi les sources de divergence |
+| constantes entières, arithmétique sur valeurs uniformes | `sop` | oui (b) |
+| `waveReadLaneFirst` (le `v_readfirstlane_b32` console, index de tas des pixel shaders AMD) | `lower.rs:6913`, `shader.rs:737` | oui (b) : `readfirstlane` est `AlwaysUniform` dans LLVM. Mesuré plus lent quand ajouté autour des chargements sur RDNA 2 sous Windows (a : `LARP_UNIFORM_LOADS`, 533 k → 588 k) |
+| la même chose dans un pixel shader : `select(isHelperLane, own, first)` après chaque lecture de première lane | `helper_reads_own`, `lower.rs:6897`, appelé en `11408` | **non** (c) : `isHelperLane` varie par lane, donc la sélection est divergente, et tout scalaire que la console tirait d'une lecture de première lane redevient par lane |
+| `rawBufferLoad` via les SRV racine `t252`/`t253`/`t255` (listes, décalages, pas) à offset uniforme | `heap_slot` `10251`, `shift_at` `10060`, `slot_word` `9969` | valeur uniforme (b), mais un chargement de tampon brut atterrit dans un VGPR sauf si le compilateur choisit SMEM : LLPC exige un descripteur invariant et un pointeur non divergent (`LowerBufferOperations.cpp`, `replaceLoadStore`) ; ACO exige `!def.divergent` et un accès non inscriptible (`ac_nir_lower_mem_access_bit_sizes.c`, `set_smem_access_flags`). Avec LLVM, une valeur uniforme tenue dans un VGPR et utilisée dans plusieurs blocs coûte un `v_readfirstlane_b32` (`SIFixSGPRCopies.cpp`, `lowerVGPR2SGPRCopies`) |
+| `createHandleFromHeap(index, false, nonuniform=false)` | `shader.rs:770` | LLPC enveloppe un index non constant et non marqué dans `readfirstlane` (`DescBuilder.cpp`, `scalarizeIfUniform`) (b) |
+| `createHandleFromHeap(..., nonuniform=true)` : mémoire du titre (`memory`, `lower.rs:4663`), descripteurs joints sur AMD (`split_join` `9527`), requêtes de taille (`size_view_handle`), descripteurs par lane | | **non** : la marque dit que chaque lane peut nommer une autre vue. LLVM construit alors une boucle par lane autour de l'accès (`readfirstlane`, comparaison, `s_and_saveexec`) (de mémoire de `SIInstrInfo`, non relu : c) |
+| un phi à une jonction derrière un branchement par lane | tout scalaire qu'une région sautée écrit | **non** (b) : `GenericUniformityImpl.h`, `analyzeControlDivergence`, contamine les phis de la jonction ; seule exemption, un phi dont toutes les entrées sont la même valeur. NIR `visit_if_merge_phi` de même. Un phi de deux constantes différentes est divergent |
+| une valeur qui sort d'une boucle dont les lanes sortent une à une, et les valeurs portées par la boucle | tout compteur de boucle scalaire de la console, et les compteurs d'itérations du traducteur (`lower.rs:3889-3901`, `count_ahead` `15321`) | **non** pour ce qui est lu après la boucle (b) : divergence temporelle de LLVM (`propagateTemporalDivergence`), NIR `visit_loop_exit_phi` |
+| identifiants de thread, `waveGetLaneIndex` | entrées | non |
+
+**Instructions scalaires console et ce qu'elles deviennent.** Compté dans le code, avant les passes de nettoyage (qui replient les constantes et fusionnent sous dominance, section 3.2.4) :
+
+| Console (1 instruction) | DXIL hôte | Chargements |
+|---|---|---|
+| `s_load_dwordxN` d'un descripteur depuis une table | rien au chargement. Dans chaque bloc d'usage : `add`, `lshr 5`, `shl 2`, `rawBufferLoad(t252)`, `extractvalue`, `bitcast` (`heap_index` `10207`, `heap_slot` `10251`) ; pour une vue brute `lshr 31`, `icmp`, `select`, `shl 4` (`in_heap` `9669`) ; `UMin` avec la limite du tas, `createHandleFromHeap`, `annotateHandle` (`shader.rs:742-785`) | 1 par (bloc, descripteur, sorte de vue) |
+| `s_buffer_load_dword` via la vue de constantes d'une table | ce qui précède, puis `select`, `add`, `rawBufferLoad` de la ligne de 16 octets, `extractvalue`, `bitcast` (`table_constants` `9728`, `constants_row` `9773`, `smem` `8669-8703`) | 2 |
+| `s_buffer_load_dword` via une SRV de table | handle comme ci-dessus ; `UMin`, `shl`, `rawBufferLoad(t253)`, `extractvalue`, `bitcast`, `select` (`shift_at` `10060`, `listed_shift` `10044`) ; `add` et parfois `UMax` (`shifted` `10090`) ; `UMin` sur l'offset (`shader.rs:495-517`) ; `rawBufferLoad` (`smem` `8627-8658`) | 3 |
+| `s_buffer_load_dword` via une vue choisie dans le tas par un index | `slot_word` (`UMin`, `shl`, `rawBufferLoad(t255)`), puis **deux** losanges gardés, l'un lisant en brut et l'autre comme tampon de constantes : 4 nouveaux blocs et 2 phis par dword (`smem` `8570-8626`) | 2 + 1 |
+| `s_buffer_load_dword` via une CBV racine | `cbufferLoadLegacy` (`smem` `8704-8735`) | 1 |
+| `s_load_dword` de mémoire du titre par adresse | `lshr`, `and`, `shl`, `or`, `UMin`, `shl`, `rawBufferLoad(directory)`, 2 `extractvalue`, 2 `bitcast`, `icmp`, `urem`, `add`, `shl`, une écriture conditionnelle dans un bloc à elle (2 nouveaux blocs), `add`, `UMin`, `createHandleFromHeap` **non uniforme**, `annotateHandle`, `and`, `add`, `rawBufferLoad` ; tout cela à nouveau par groupe de 4 dwords supplémentaires (`memory` `4600`, `memory_smem` `4860`, boucle en `4897`) | 2 par 4 dwords |
+| SALU (`s_add_u32`, `s_lshl_b32`, …) | 1 à 3 opérations `i32` ; SCC est calculé aussi, et abandonné s'il est mort | 0 |
+
+Pourquoi des handles de tas : les vues d'une table ne sont pas à des emplacements hôte fixes. L'hôte écrit une liste d'emplacements par table et par liaison (`draw.rs:5012`, `stage_lists`), et la vue de constantes d'une table n'a « pas de descripteur à elle » (`emit/mod.rs:26-31`) : son mot de liste dit où se trouvent les octets dans une vue brute de la mémoire du titre fournie à la carte (`Constants::InHeap`, `draw.rs:1456-1463`, `1472`), à granularité de 16 octets et sans descripteur écrit par draw.
+
+### 3.2.2 Durée de vie, réutilisation des registres, phis
+
+- **IR.** `rename` place un phi pour chaque registre vivant à l'entrée de chaque bloc à deux prédécesseurs ou plus, puis retire les phis triviaux jusqu'au point fixe (`ir.rs:483-548`, `497-515`, `1609`). La vivacité est exacte par dword de registre (`ir.rs:1566`) mais insensible au chemin : un registre que la console réutilise pour des valeurs sans rapport sur deux chemins, lu après la jonction par les seules lanes d'un chemin, reçoit quand même un phi.
+- **Abaissement.** Un phi DXIL par phi d'IR, EXEC mis à part (`lower.rs:3939-3951`). S'y ajoutent : un phi `i1` par masque de lanes joint (`pending_masks`, `fill_round` `15504`), un phi compteur `i32` par en-tête de boucle qui ne compte pas jusqu'à un littéral (`3889-3901`) avec une variable globale par invocation `loop_stuck` sous `LARP_LOOP_EXIT` (`15293`), un phi par valeur qui sort d'un losange gardé (`end_guarded` `6398`), un phi par index de descripteur joint (`descriptor_phi`).
+- **Constantes sur les arêtes.** Une arête qui apporte un registre sans forme DXIL apporte `i32 0` (`fill_round`, `lower.rs:15504` ; les zéros en `15591-15660`). Les phis de constantes viennent donc du traducteur autant que des `s_mov_b32 sN, k` de la console.
+- **Combien.** Par jonction : les registres vivants à travers elle dont les définitions qui l'atteignent diffèrent. Pour un saut par lane, chaque SGPR, SCC et VGPR que la région écrit et qui est lu ensuite. Pour une boucle, chaque registre que le corps écrit et dont l'en-tête a besoin, plus le compteur. Non dénombrable ici sur des programmes réels (pas de fichiers du jeu) ; les compteurs de la section 3.5 (`scalar_joins`, `scalar_joins_split`) le rapportent par programme. Mesuré pour `39f0e9aeb156a61c` : 543 phis dans 1 744 blocs (a).
+- **Arêtes critiques.** Toute arête avant d'un branchement conditionnel vers une jonction reçoit un bloc vide (`edge`, `lower.rs:15370-15385`), « so loops have dedicated exits and preheaders as DXC emits them ». Les entrées d'un phi arrivent alors de blocs vides. LLVM copie une entrée SGPR d'un phi de classe vectorielle à la fin de son bloc d'arrivée (`SIFixSGPRCopies.cpp`, `processPHINode`) (b). C'est la forme que l'observateur décrit pour les scalaires garés (« `s_mov_b32` and constants just before a branch ») : constantes et scalaires copiés dans le VGPR d'un phi divergent (c pour le lien, a pour l'observation).
+- **`LARP_JOIN_EDGES`.** `skip_empty_edges` (`bitcode.rs:694`, appelé en `shader.rs:1175`) supprime un bloc vide à prédécesseur unique, sauf si ce prédécesseur atteint déjà la cible. Aucune instruction ne bouge. Les copies de phi appartiennent alors au bloc qui branche. Mesuré sur RX 7900 XT : 144 → 72 et 96 → 45 VGPR sur deux programmes (a, commentaire de `emit/mod.rs:234-241`).
+
+### 3.2.3 Masquage EXEC contre branchements
+
+- La console masque avec EXEC gratuitement. La structuration prouve, par instruction vectorielle, que toute lane qui l'atteint est dans EXEC ; ce qu'elle ne peut prouver reste comme garde de l'instruction (`Structured::guards`, `structure.rs:822-826`).
+- Une écriture de VGPR gardée est `select(guard, new, old)` (`write_placed` `lower.rs:6241`, sélection en `6249-6252` ; flottants en `6357`). L'ancienne valeur reste vivante. Un chargement ou une écriture gardé à effet est un losange de deux nouveaux blocs (`begin_guarded` `6388`).
+- Le booléen de la garde est reconstruit dans chaque bloc DXIL qui en a besoin (`bools`, indexé par bloc, `lower.rs:319`).
+- Compteurs de `apps/larp/src/translate.rs:805-832` : `guarded` compte les gardes `Some` ; `opaque` celles dont le support contient un `Atom::Opaque` (un masque où la passe ne voit pas, testé en extrayant le bit de la lane dans la paire de registres) ; `lane_branches` / `uniform_branches` séparent les branchements selon que la condition porte sur `Atom::Uniform` seul.
+- Code sous un branchement plutôt que sous une sélection : chaque fois que la console sautait la région avec `s_cbranch_execz`/`vccz`. Les instructions de la région n'ont alors pas besoin de garde, mais ses scalaires sont par lane à la jonction (3.2.1).
+
+### 3.2.4 Accès aux descripteurs, et ce qui est refait à chaque bloc
+
+Console : un seul `s_load_dwordx8` depuis le pointeur de table plus une constante, puis le descripteur reste dans des SGPR. Hôte : lecture de liste, bornage, `createHandleFromHeap`, `annotateHandle`, et pour les tampons une lecture de décalage.
+
+- Les caches sont indexés par bloc DXIL : `handles` (`lower.rs:9412`), `constants` (`9737`), `strides` (`9981`), `shifts` (`10022`). L'abaissement fabrique donc la chaîne entière une fois par bloc qui utilise le descripteur, pas au chargement console.
+- Le nettoyage fusionne sous dominance : `REUSE` pour les instructions pures, `FIXED` pour les lectures des tables propres de l'hôte et, dans un programme sans écriture de tampon, toute lecture de tampon (`bitcode/opt.rs:15-38`, `merge` `746`, test en `889-903`). `hoist_loops` les déplace en pré-en-tête, mais la création de handle et les chargements de tampon de constantes seulement depuis l'en-tête de boucle : la spéculation « can hold invalid/divergent descriptor indices (triggering OOB heap/descriptor faults on uniform handles) » (`opt.rs:1065-1075`).
+- Ce qui reste : une chaîne par descripteur dans chacune de deux branches sœurs, dans chaque bloc conditionnel d'une boucle, et partout où le premier usage ne domine pas les autres. Et la chaîne fusionnée est une seule valeur à longue durée de vie : la console recharge un descripteur près de ses usages (2 484 `s_load_dword*` dans `39f0e9aeb156a61c`), la traduction garde un handle vivant de son premier usage à son dernier (451 `s_load_dword*` sur l'hôte) (a pour les comptes, c pour la cause).
+- `heap_first_lane` : le `waveReadLaneFirst` est une opération de wave (`Effect::Lanes`, `opt.rs:223-227`), réutilisée seulement dans un même bloc (`906-916`). Un pixel shader AMD en a donc un par index distinct et par bloc.
+
+### 3.2.5 Largeur d'accès, regroupement, bornes
+
+- Le regroupement est conservé jusqu'aux 4 composantes que renvoie un `rawBufferLoad` : `s_buffer_load_dwordx8/x16` donne 2 ou 4 chargements via une SRV (`lower.rs:8628-8657`), un chargement par ligne de 16 octets via une vue de constantes (`8669-8686`), un `cbufferLoadLegacy` par ligne via une CBV racine (`8704-8735`). Un chargement de mémoire du titre répète toute la recherche de page par groupe (`4897`).
+- Bornes, chacune un `dx.op.binary` `UMin` (40) :
+  - chaque accès à un tampon brut ou typé dont l'offset n'est pas connu inférieur à 2 Gio (`Shader::op`, `shader.rs:495-517`, avec une recherche de borne supérieure sur 5 niveaux) ;
+  - chaque index de tas de vues contre l'emplacement nul du tas hôte, chaque index de sampler contre 2 047 (`heap_handle`, `shader.rs:742-758`) ;
+  - chaque index dans les tables de décalages et de pas (`lower.rs:10064`, `9989`), un index de tas de vues calculé contre la limite du titre (`10282`), la page d'une adresse de mémoire du titre (`4612`).
+- Un contrôle de dépassement, `UMax` (39) de l'offset et de l'offset décalé, sauf si l'offset est connu petit (`shifted` `10090`).
+- Mesuré : `s_min_u32`/`v_min_u32` de 22 à 19 360 sur les 18 programmes (a).
+
+### 3.2.6 Arithmétique que l'hôte n'a pas (opérations DXIL par instruction console)
+
+| Console | Séquence hôte | Opérations |
+|---|---|---|
+| `v_mul_legacy_f32` | `fmul`, `FAbs`, `FAbs`, `FMin`, `fcmp oeq`, `select` (`legacy_mul`) | 6 |
+| … un facteur est une constante finie non nulle | `fmul`, `fcmp`, `select` | 3 |
+| … les deux facteurs sont la même valeur | `fmul` | 1 |
+| … sur RDNA 4 | `fmul`, 2 `fcmp`, `or`, `select` | 5 |
+| f32 → bits f16, arrondi au plus proche pair (`f16_bits`) | séquence entière | 23 |
+| … vers zéro | séquence entière avec un `fmul` et un `fptoui` | 22 |
+| … avec conversion demi-flottant native prouvée au démarrage (`half_convert::native`) | | 1 |
+| `v_bfe_u32` à opérandes registres (`bfe`) | | 8 |
+| `v_bfe_i32` | | 15 |
+| `v_med3_f32` sur AMD (`med3`) | 2 `FMin`, 2 `FMax` | 4 |
+| `v_med3_f32` ailleurs | + `FMin`, 3 tests NaN (9), 2 `or`, `select` | 17 |
+| `v_max_f32` / `v_min_f32` (`max_min`) | 1 si la sonde de démarrage a trouvé −0 < +0, sinon 9 | 1 ou 9 |
+| `v_mul_hi_u32` (`mul_hi`) | 2 extensions, `mul i64`, `lshr`, `trunc` | 5 |
+| `v_fract_f32` | `Frc`, `fcmp`, `select` | 3 |
+| `v_rcp_f32` sur AMD | `fdiv 1.0, x` avec `arcp` (`lower.rs:10933`) | 1 |
+| résultats entiers avec saturation (additions saturantes) | non traduits (« integer output modifiers », `write_i`, `lower.rs:6376`) | — |
+
+L'audit initial parlait d'environ 40 opérations pour f16 : c'était avant que `dev` n'intègre la PR larp-amd 833. Avec des opérandes constants, l'essentiel de `bfe` se replie.
+
+Le raccourci « un facteur constant » de la deuxième ligne **ne se déclenchait jamais** avant le commit `c64c644` : la constante arrivait enveloppée dans un `bitcast` (l'abaissement passe un immédiat machine à une opération flottante sous forme d'`i32`), que `float_value` ne reconnaissait pas. Le banc différentiel l'a trouvé ; la correction est prouvée exacte par un test différentiel ([06-laboratoire.md](06-laboratoire.md), 6.3). Gain en temps : non mesuré.
+
+Produit legacy : environ 58 000 des comparaisons et sélections en trop (a). Quel idiome chaque compilateur replie en `v_mul_legacy_f32` (b, annexe B3) : NIR replie le `min(|a|,|b|) == 0 ? 0 : a*b` émis et `(b==0?0:a)*(a==0?0:b)` ; LLPC seulement le second ; LLVM amont depuis le 2026-11-25 seulement `select(x==0 || y==0, +0, x*y)`. Le pilote Windows : inconnu (c). Aucune forme n'est repliée par les trois. Le commutateur `LARP_LEGACY_MUL_FORM` (section 3.5) existe pour le mesurer.
+
+### 3.2.7 Taille de wave et opérations de wave
+
+- RDNA 2 exécute nativement le wave64 comme deux moitiés wave32 (b, annexe A3). La taille de wave console est dans l'enregistrement du programme (`NativeProgram::wave64`).
+- Le DXIL ne déclare `WaveSize` que si le code dépend de la disposition des lanes (lectures entre lanes, masques lus comme nombres, branchements à l'échelle de la wave) ou partage la LDS à l'intérieur d'une seule wave (`lower.rs`, `Lower::new`, `console_lanes` ; `shader.rs:1135-1138`). Tout autre programme tourne à la taille que choisit le pilote. « Compute and vertex shaders usually as Wave32, pixel shaders usually as Wave64 » (b, AMD via l'annexe A3). Un programme de calcul wave64 de la console tourne donc normalement en wave32 sur l'hôte, avec un budget de VGPR par wave doublé (1 024 contre 512 par SIMD).
+- Exactitude : les résultats de chaque lane ne dépendent jamais de la taille de wave, sauf si `WaveSize` est déclaré. Déclaré égal à celui de la console, la lane n d'un groupe de calcul est la lane console n (`console_lanes`, `lower.rs:387`). Les lanes de pixel ne correspondent qu'à l'intérieur d'un quad.
+- **Exception trouvée depuis** par le banc différentiel : `v_readfirstlane_b32` devient `WaveReadLaneFirst` **sans exigence de taille de wave**, ce qui n'est exact que si la valeur est la même dans toutes les lanes. Contre-exemple : sur des waves hôte de 64 lanes, le thread 32 écrit `0x007fffff` là où la console écrit `0x807fffff`. Conservé comme test ignoré (`a_first_lane_read_on_waves_that_are_not_the_consoles`), non corrigé.
+- Occupation (b, annexe A3) : W = min(16, ⌊R / arrondi(VGPR)⌋), R = 1 024 par SIMD en wave32 et 512 en wave64. 64 VGPR laissent 16 waves wave32, 256 en laissent 4 (2 en wave64). Le nombre de SGPR ne limite jamais l'occupation sur GFX10 et après.
+
+### 3.2.8 Fast-math et `precise`
+
+- Le seul drapeau émis est `arcp` sur le `fdiv` de `v_rcp_f32` / `v_rcp_f16`, sur hôte AMD (`FMF_ARCP`, `bitcode.rs:165` ; `lower.rs:10933`, `12008`). Il autorise le pilote à utiliser une instruction de réciproque pour `1.0 / x`.
+- Aucune autre instruction flottante ne porte de drapeau, et aucune métadonnée `dx.precise` n'existe. Selon les règles de LLVM, une instruction sans drapeau ne peut être ni réassociée, ni contractée en FMA, ni simplifiée sous hypothèse d'absence de NaN, d'infini ou de zéro signé. C'est ce qu'exige l'exactitude : `fmad` est émis là où la console en avait un (`dx.op` 46, `lower.rs:5195`), pas laissé à la contraction.
+- Conséquence (b) : le repli NIR de `(b==0?0:a)*(a==0?0:b)` exige que le produit ne préserve pas le signe de zéro, donc il ne s'appliquerait pas à du code sans `nsz` ; la règle `min(|a|,|b|)` n'a pas cette condition (annexe B3).
+- La garde legacy, `is_nan_f32` et `fract` sont écrits en arithmétique entière ou avec des seuils inhabituels, pour qu'un pilote qui supposerait le fast-math quand même ne puisse pas les replier (`lower.rs:5330`, `5368`).
+
+## 3.3 Causes classées
+
+Classe de preuve : (a) mesuré par d'autres, (b) déduit des sources de compilateurs, (c) hypothèse.
+
+### (i) Inflation d'instructions
+
+| # | Cause | Preuve | Correction générale |
+|---|---|---|---|
+| 1 | Garde du produit legacy : 3 à 6 opérations pour 1, sur 9,5 % des instructions console | (a) 58 000 comparaisons et sélections ; supprimer toutes les gardes donne −12,7 % d'instructions | Émettre l'idiome que le compilateur hôte replie. Une heure sous RGA dit lequel (annexe B3). Exact |
+| 2 | Branchements à l'échelle de la wave pris par lane : gardes devenues sélections, scalaires devenus par lane aux jonctions | (a) sélections ×9,8 ; (b) les phis de jonction sont divergents pour LLVM et NIR | Section 3.4, forme G : garder le branchement de la console comme celui de la wave là où une wave hôte est une wave console. Pas exact sur tout hôte ; un plantage du compilateur AMD est consigné |
+| 3 | Échafaudage de descripteur par bloc d'usage : lecture de liste, bornes, handle, décalage | (a) `min` 22 → 19 360, chargements ×2 ; code, 3.2.4 et 3.2.5 | Fabriquer la chaîne une fois au chargement console pour les emplacements de table fixes (forme D) ; retirer les bornes là où un intervalle est prouvé. À mesurer : allonge les durées de vie |
+| 4 | Chargements scalaires lus comme vectoriels | (a) 3 → 42 sur RADV, `s_load_dword*` 2 484 → 451 ; (b) sur ACO et LLPC le verrou est la divergence de l'adresse et la marque lecture seule, pas CBV contre SRV | Garder les chaînes d'adresse uniformes : pas de sélection de lane auxiliaire sur une valeur prouvée uniforme, handles uniformes là où c'est prouvé (fait pour la mémoire du titre), puis tester `cbufferLoadLegacy` contre `rawBufferLoad` sous RGA |
+| 5 | Chargements scalaires de mémoire du titre : répertoire de pages, losange de faute et handle non uniforme par 4 dwords | code 3.2.1 ; (c) pour le coût dans le pilote | `LARP_SCALAR_MEMORY` pour la marque ; une recherche de page par instruction là où les dwords partagent prouvablement une page |
+| 6 | Séquences f16, champs de bits, médiane | (a) PR upstream 3656 : −1,6 ms avec FP16 natif | Opérations natives là où la sonde de démarrage les prouve (déjà dans `dev`) |
+
+### (ii) Pression de registres
+
+| # | Cause | Preuve | Correction générale |
+|---|---|---|---|
+| 1 | Valeurs de classe scalaire jointes derrière des branchements par lane : phis divergents, chacun un VGPR, leurs entrées scalaires copiées en fin de bloc, leurs usages scalaires relus avec `v_readfirstlane_b32` | (a) 2 719 `v_mov_b32 vN, sM`, 25 352 `v_readfirstlane_b32` depuis 252 VGPR, 543 phis ; (b) `processPHINode`, `lowerVGPR2SGPRCopies` ; le lien est (c) | Moins de telles jonctions : forme G ; ou, là où c'est exact, une sélection uniforme sur la wave |
+| 2 | Une seconde sortie (un retour) à l'intérieur des boucles | (a) 256 → 144 VGPR, −1,3 ms (PR 911) | Fait : `LARP_LOOP_EXIT`, `LARP_JOIN_EDGES` |
+| 3 | Un handle ou une valeur d'emplacement gardé vivant du premier au dernier usage par `REUSE` / `FIXED` / `hoist_loops`, là où la console recharge | (a) 2 484 chargements console contre 451 ; (c) pour la cause | Testable aujourd'hui sans code : `LARP_SHADER_OPT=0x3b` (sans `REUSE`), `0x3f` (sans `FIXED`) sur `39f0e9aeb156a61c` sous RGA |
+| 4 | `select(guard, new, old)` garde vivante l'ancienne valeur de chaque écriture de VGPR gardée | code 3.2.3 ; (c) | La forme G supprime le branchement mais ajoute des sélections : l'échange inverse |
+| 5 | Phis `i1` de masques de lanes, chacun une paire de SGPR dans un backend de type LLVM | (c) | aucune proposée |
+| 6 | 256 VGPR laissent 4 waves wave32 par SIMD (2 en wave64) là où 64 en laissent 16 | (b) annexe A3 | Découle de 1 à 4. L'occupation ne se convertit pas mécaniquement en temps : mesurer avec RGP |
+
+## 3.4 Direction : préserver la classe scalaire
+
+**L'IR n'a pas besoin d'un nouveau champ.** `Reg` porte déjà la classe console. Il manque un fait dérivé par valeur et un endroit pour le garder. Le plus petit changement est un troisième résultat d'analyse à côté de `Structured` et `Resources`, remis à l'abaissement dans `Parts` :
+
+```
+Classes { uniform: HashSet<Value>, split: Vec<bool>, uniform_branch: Vec<bool> }
+```
+
+C'est implémenté dans `emit/scalar.rs` (section 3.5). Par valeur, trois états : *uniforme* (prouvée être un seul nombre pour toutes les invocations), *wave* (classe scalaire sur la console, non prouvée), *lane* (classe vectorielle). Seul le premier est sûr à exploiter sans savoir comment l'hôte forme ses waves. Le deuxième est ce que la console savait et que la traduction ne peut pas dire exactement, parce qu'une wave hôte n'est pas forcément une wave console.
+
+**Formes d'émission pour les données uniformes**
+
+| | Forme | Ce que disent les sources publiques | Exact ? |
+|---|---|---|---|
+| A | Vraies vues de tampon de constantes (`cbufferLoadLegacy`) pour les constantes de table | ACO et LLPC utilisent déjà des chargements scalaires pour un tampon brut en lecture seule à adresse uniforme (b, annexe B4) : aucun gain là. Windows : inconnu (c) | Exact. Coût côté GPU, ci-dessous |
+| B | Constantes racine | Uniformes pour toute analyse (b). Déjà utilisées pour les données utilisateur | Exact. La signature racine hôte a 64 dwords et est presque pleine (`lower.rs:4408-4420`) |
+| C | Handles à index statique (`createHandleFromBinding`) | L'index est une constante : rien à prouver | Seules les vues racine peuvent en avoir. Les emplacements d'une table sont choisis par l'hôte à chaque liaison |
+| D | Fabriquer la chaîne d'emplacement d'un descripteur au chargement console plutôt qu'à chaque usage, ou dans le bloc d'entrée | `LowerReadFirstLane` de LLPC s'arrête aux phis et aux opérandes inter-blocs (b) : une chaîne qui reste dans un bloc est ce qu'il sait remonter | Exact pour un emplacement de table fixe : l'adresse est constante racine plus littéral, la lecture est celle de la liste propre de l'hôte, valide tant que la table est liée. Pas pour des emplacements calculés : la remontée spéculative a provoqué des fautes (`opt.rs:1065-1075`). Allonge les durées de vie (cause de pression 3) |
+| E | Phi de constantes → `select` | Une sélection sur une condition divergente est aussi divergente que le phi (b). Elle déplace les copies de deux fins de bloc vers un seul `v_cndmask` | Exact quand les deux valeurs dominent la jonction. Pas un moyen de supprimer des arêtes « mortes » : `live_edges` (`lower.rs:15403`) décide seulement où une valeur *manquante* peut valoir zéro ; `kept` (`6262`) lit des jonctions qu'il ne marque pas comme lues |
+| F | Arêtes critiques coupées ou non | Coupées, elles donnent aux backends de type LLVM un bloc pour les copies de phi ; non coupées, les copies vont dans le bloc qui branche. `LARP_JOIN_EDGES` mesuré meilleur (a) | Exact dans les deux cas |
+| G | Le branchement à l'échelle de la wave de la console gardé comme celui de la wave : branchement sur `WaveActiveAnyTrue` du bit de la lane, région gardée | `ballot` est `AlwaysUniform` dans LLVM ; un branchement uniforme reste un branchement simple (`SIAnnotateControlFlow.cpp`) et ses jonctions restent uniformes (b) | Exact seulement là où une wave hôte est une wave console : programme de calcul wave64 exécuté avec `WaveSize(64)`, ou wave32 sur un hôte maintenu à 32. Pas les pixel shaders. `structure_wide` / `widen` existent pour d'autres raisons ; sur AMD la forme élargie de `c1eee35dbc50a9ef` a fait planter le compilateur (`lower.rs:9531-9536`) (a). Coûte une sélection par écriture vectorielle dans la région |
+| H | La marque non uniforme par preuve, dans les deux sens : retirée là où l'index est prouvé uniforme, posée là où un index non marqué ne l'est pas | D3D12 : un index non marqué doit être une seule valeur pour la wave. `heap_nonuniform_programs` consigne la faute quand ce n'est pas le cas (`lower.rs:2254-2270`) (a) | Exact. La moitié « retirée » est faite pour la mémoire du titre. La moitié « posée » a fait planter le compilateur AMD quand elle était appliquée à tous les index (même commentaire) ; par preuve, elle toucherait peu d'index |
+| I | Une lecture de première lane d'une valeur prouvée uniforme est la valeur | Supprime `waveReadLaneFirst` et, dans les pixel shaders, la sélection `isHelperLane` qui la rend divergente (3.2.1) | Exact (chaque lane tient le nombre). Supprime aussi l'ancre toujours uniforme, donc le pilote doit prouver la chaîne lui-même ; `LARP_UNIFORM_LOADS` allait dans l'autre sens et était plus lent. À mesurer |
+
+**Forme A : contraintes D3D12 et code de liaison.** Une CBV doit commencer sur 256 octets (`D3D12_CONSTANT_BUFFER_DATA_PLACEMENT_ALIGNMENT`), sa taille est un multiple de 256 et elle tient au plus 4 096 lignes de 16 octets, soit 64 Kio. Les constantes console n'exigent qu'un alignement de 16 octets. Dans `crates/larp-gpu/src/draw.rs` :
+
+- `table_constants` (`1472`) renvoie `Constants::InHeap(units)` quand le tas graphique du titre est fourni à la carte : le mot de liste est un offset en unités de 16 octets dans une vue brute de cette mémoire. Pas de copie, pas de descripteur écrit par draw. Ce cas ne peut pas devenir une CBV sans copier chaque vue qui n'est pas sur 256 octets (le compteur de diagnostic `CONSTANTS_OFF_256` les compte).
+- `Constants::At(buffer, offset)` est déjà sur 256 octets « with the room a constant buffer view of them had » (`5948-5950`) ; l'hôte y fait une vue brute (`raw_at`). Faire une CBV à la place est un seul appel changé, et le shader devrait savoir quelle sorte de vue l'emplacement contient (un troisième chemin gardé, comme le cas choisi dans le tas en a deux aujourd'hui).
+- Les CBV racine sont liées à l'adresse du titre quand elle est sur 256 octets, sinon copiées, et prises sur 64 Kio (`root_view`, `1863-1876` ; `SetGraphicsRootConstantBufferView`, `2039`). Les données utilisateur sont des constantes racine (`SetGraphicsRoot32BitConstants`, `2073`).
+
+Jugement : faisable pour le cas `At` seulement, au prix d'un test de sorte par emplacement dans le shader. Ça ne paie que si le compilateur Windows traite les chargements de CBV autrement que les chargements bruts en lecture seule, ce que les compilateurs ouverts ne font pas. Compiler d'abord les deux formes d'un programme avec RGA.
+
+## 3.5 Ce qui est implémenté, et derrière quel commutateur
+
+Tout ce qui suit est dans `dev`. « Vérifié ici » signifie : par des tests unitaires ou différentiels sans GPU, et par la vérification de types Windows ; **jamais sur une carte**.
+
+| Élément | Commutateur (défaut) | Exact ? | Statut de preuve |
+|---|---|---|---|
+| Analyse d'uniformité `emit/scalar.rs` et compteurs `scalar_class` | aucun (analyse seule, sans effet sur le code émis hors `LARP_SCALAR_MEMORY`) | — | tests unitaires ; **une revue adverse indépendante y a trouvé cinq règles non sûres**, corrections en cours (branche `viper/scalar-fixes`) |
+| Handles uniformes pour la mémoire du titre à adresse prouvée | `LARP_SCALAR_MEMORY` (`0`) | exact si l'analyse est correcte | tests ; jamais mesuré sur carte ; dépend des corrections ci-dessus |
+| Choix de l'idiome du produit legacy | `LARP_LEGACY_MUL_FORM` (non défini : `minabs`, `or` sur RDNA 4) | `or`, `minabs` : exacts ; `masked`, `fast` : non | formes exactes prouvées par test différentiel ; effet sur le compilateur Windows inconnu |
+| Produit legacy par une constante : une comparaison | aucun (toujours actif) | exact | prouvé par test différentiel (`c64c644`) |
+| Produit legacy en `fmul` simple | `LARP_FAST_LEGACY_MUL` (`0`) | non : `0 × inf` et `0 × NaN` donnent NaN au lieu de +0 | la suppression de toutes les gardes a été mesurée par d'autres : −12,7 % d'instructions, ~−10 % de temps sur les shaders concernés (PR upstream 1511) ; ce commutateur, venu de la PR larp-amd 833, n'a pas été mesuré en tant que tel |
+| Sortie de boucle propre et arêtes vides supprimées | `LARP_LOOP_EXIT`, `LARP_JOIN_EDGES` (`1` sous Windows, `0` sous Wine) | `LARP_JOIN_EDGES` exact ; `LARP_LOOP_EXIT` change le comportement d'une lane arrêtée par la limite d'itérations | mesuré par d'autres (PR larp-amd 911) |
+| Opérations demi-flottant natives | `LARP_NATIVE_HALF_OPS` (actif sur carte AMD qui déclare `Native16BitShaderOpsSupported` ; `0`/`1` force) | — | vient de la PR larp-amd 833, dont l'ensemble a été mesuré +17 à +27 % sur RDNA 3/4 par d'autres ; sur RDNA 2, seule la garde legacy à une comparaison de cette PR a été mesurée |
+
+Tous ces commutateurs font partie de la clé du cache de shaders : en changer un retraduit tout au premier lancement.
+
+### (A) L'analyse, `crates/larp-shader/src/emit/scalar.rs`
+
+`classes(p, st, res, layout)` prouve quelles valeurs sont un seul nombre pour toutes les invocations d'un draw ou d'un dispatch. Règles (documentées dans le module ; `emit/scalar_tests.rs` a un test par règle sauf la 9, mais pas un par exclusion listée dans les règles 2 et 5) :
+
+1. Les dwords de paramètre racine dans les SGPR utilisateur sont uniformes ; aucune autre entrée.
+2. Une instruction scalaire sur des lectures uniformes écrit des valeurs uniformes ; pas `s_getreg_b32`, ni les sources spéciales, ni les écritures d'EXEC.
+3. Les masques de lanes ne sont jamais uniformes.
+4. Un chargement scalaire est uniforme quand ses registres d'adresse le sont et que ses octets ne peuvent pas changer : la table propre du code ; tables de descripteurs et tas ; autre mémoire seulement dans un programme sans écriture de tampon ni atomique.
+5. Une instruction vectorielle est uniforme si elle n'est pas gardée, pas inter-lanes, et que ses opérandes le sont ; une écriture partielle lit aussi l'ancienne valeur. `v_readfirstlane_b32` d'une valeur uniforme est uniforme.
+6. Un phi est uniforme si ses arguments le sont, qu'aucune arête de prédécesseur n'est une arête arrière, et que son bloc n'est pas divisé.
+7. Un branchement est uniforme si sa condition porte sur des valeurs SCC prouvées uniformes et que la wave ne le prend pas ensemble. Pour tout autre branchement, les blocs atteignables avant ses post-dominateurs et les blocs où ils mènent sont divisés. Tous les blocs sont divisés si un bloc n'atteint aucune fin.
+8. Derrière un branchement qu'une forme dépouillée a laissé de côté, rien de ce que la région écrit n'est uniforme et tout bloc atteignable est divisé.
+9. Avec une sortie indirecte, rien n'est prouvé (non testé unitairement : aucun programme synthétique qui en a une et qui se structure n'a été trouvé).
+
+La preuve est un point fixe par le bas, donc chaque tour est sûr à lui seul. Elle est plus forte que la classe console (elle ne dépend pas de la formation des waves) et prouve donc moins.
+
+**Revue adverse.** Une revue indépendante de chaque changement non exécutable sur le Mac a trouvé **cinq règles non sûres** dans cette analyse. Les corrections sont en cours sur la branche `viper/scalar-fixes` ; leur résultat n'est pas encore connu. Tant qu'elles ne sont pas intégrées, `LARP_SCALAR_MEMORY=1` ne doit pas être considéré comme exact.
+
+`larp_shader::emit::scalar_class(container) -> Option<ScalarClass>` renvoie les compteurs : valeurs scalaires et combien sont prouvées ; jonctions scalaires et combien se trouvent là où des lanes se rejoignent (`scalar_joins_split` : le chiffre « classe scalaire perdue ») ; chargements scalaires, combien sont prouvés, combien passent par un handle de tas ; chargements de mémoire du titre et combien ont une adresse prouvée ; valeurs vectorielles prouvées uniformes ; branchements scalaires et combien sont prouvés ; branchements par lane.
+
+Sur les programmes synthétiques (chacun : constantes racine, un chargement de descripteur de table, une écriture à la fin) :
+
+| Programme | valeurs scalaires / prouvées | jonctions scalaires / divisées | chargements scalaires / prouvés | chargements mémoire / adresse prouvée | branchements |
+|---|---|---|---|---|---|
+| arithmétique sur constantes racine | 7 / 7 | 0 / 0 | 1 / 1 | 0 | aucun |
+| un saut par lane qui écrit un scalaire lu ensuite | 12 / 9 | 1 / 1 | 1 / 1 | 0 | 1 par lane |
+| une boucle de comptage scalaire | 10 / 6 | 1 / 0 | 1 / 1 | 0 | 1 scalaire, non prouvé |
+| deux chargements chaînés de mémoire du titre, le programme écrit | 8 / 5 | 0 / 0 | 3 / 1 | 2 / 1 | aucun |
+| la même chose sans l'écriture | 8 / 8 | 0 / 0 | 3 / 3 | 2 / 2 | aucun |
+
+Ces chiffres ont été obtenus avant les corrections de la revue ; ils peuvent changer.
+
+### (B) `LARP_SCALAR_MEMORY`, désactivé par défaut
+
+Un chargement scalaire de mémoire du titre par adresse (`memory_smem`) dont tous les registres d'adresse et d'offset sont prouvés uniformes est lu via un handle de tas de vues sans la marque non uniforme (`one_address`, `lower.rs:4924` ; `memory` prend le drapeau). Rien d'autre ne change : mêmes appels `dx.op` dans le même ordre, mêmes chargements.
+
+- Pourquoi c'est exact (sous réserve de l'analyse) : l'index du handle est `USER_MEMORY_BASE + directory[page(address)]`, fonction de l'adresse et de tables hôte qui ne changent pas pendant un draw. Une adresse prouvée est le même nombre dans toutes les invocations, l'index aussi, et la règle D3D12 d'un index non marqué est respectée. Les octets chargés sont les mêmes.
+- Pourquoi celui-là : parmi les causes de 3.3, c'est le seul endroit où le traducteur dit lui-même au pilote qu'un accès scalaire console est par lane, et la seule correction dont l'exactitude se prouve sans carte. Portée étroite : les programmes qui parcourent la mémoire du titre par adresse (parcours de structures de lancer de rayons et assimilés).
+- Effet attendu dans le pilote (c, à mesurer) : une lecture de descripteur uniforme et un seul chargement au lieu d'une boucle d'accès par lane ; moins de `v_readfirstlane_b32` et de comparaisons dans ces programmes.
+- Enregistré dans `larp_shader::SWITCHES`, dans les valeurs hôte du cache de shaders (`shader_cache.rs`) et dans `docs/environment-variables.md`.
+
+**Tests, au moment de l'implémentation.** `cargo test -p larp-shader` : 37 avant (35 unitaires, 2 de décodage), 51 après (49, 2). Les 14 nouveaux : 11 sur les règles, et
+
+- le premier de deux chargements chaînés perd la marque avec le commutateur actif, le second (adresse lue dans une mémoire que le programme écrit) la garde, et la séquence `dx.op` enregistrée est identique ;
+- une adresse tirée de l'identifiant de thread de la première lane, et une autre jointe derrière un saut par lane, gardent la marque et donnent des octets identiques avec et sans le commutateur ;
+- commutateur inactif, les conteneurs de quatre programmes ont les empreintes BLAKE3 prises avec l'abaissement de `c974ca8` ; actif, les trois sans chargement mémoire donnent les mêmes octets.
+
+La vérification de types Windows (`cargo check -p larp --tests --target x86_64-pc-windows-msvc`, compilateurs C factices) passe sans avertissement dans les fichiers touchés.
+
+**Non vérifié.** Rien n'a tourné sur un GPU, ni à travers un compilateur de pilote ou le validateur DXIL (`dxil.dll` est réservé à Windows ; les tests le sautent). Les tests GPU Windows de `larp-shader` et `larp-gpu` n'ont pas tourné sur le Mac (la CI Windows les ignore aussi, faute de carte : [06-laboratoire.md](06-laboratoire.md), 6.5). Les empreintes ont été prises sous macOS ; elles dépendent de `LARP_LOOP_EXIT` actif par défaut, ce qui est vrai sous Windows et pas sous Wine. L'analyse n'a été exercée que sur des programmes de calcul synthétiques, jamais sur un programme du titre. Modifier du code non-test de `larp-shader` change la clé du cache de shaders : tout est retraduit au premier lancement.
+
+## 3.6 Étapes suivantes, dans l'ordre
+
+1. **Mesurer avant de construire davantage.** Sous RGA (`gfx1031`, protocole de [07-protocole-de-mesure.md](07-protocole-de-mesure.md), étape 5), sur `39f0e9aeb156a61c` et deux programmes de collecte : `LARP_SHADER_OPT=0x3b` et `0x3f` contre le défaut (la fusion des handles cause-t-elle la pression SGPR ?), `LARP_SCALAR_MEMORY=1` (après les corrections de la revue), et les idiomes du produit legacy (`viper-lab`, stratégies `legacy-*`). Faire afficher `scalar_class` par le laboratoire à côté de chaque résultat : si `scalar_joins_split` suit le nombre de VGPR, la cause de pression 1 est confirmée.
+2. **Pixel shaders : forme I**, derrière un commutateur : une lecture de première lane d'une valeur prouvée uniforme, sans l'opération de wave ni la sélection de lane auxiliaire. Elle vise les 3 → 42 chargements vectoriels mesurés et elle est exacte ; RADV peut compter les chargements sans carte Windows.
+3. **Forme H, la moitié « posée », puis forme D pour les emplacements de table fixes.** Utiliser la preuve pour trouver les handles non marqués dont l'index n'est pas prouvé (la classe de bug derrière l'issue 13), et seulement ensuite déplacer les chaînes d'emplacement au site de chargement console, en mesurant les VGPR à chaque fois.
+4. **Corriger ou encadrer `v_readfirstlane_b32`** (3.2.7) : le test ignoré donne le contre-exemple ; une correction n'a pas encore été conçue.
