@@ -725,6 +725,7 @@ name = "viper-capture"
 version = "0.1.0"
 dependencies = [
  "blake3",
+ "larp-shader",
  "serde",
  "serde_json",
  "windows",
@@ -753,6 +754,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "larp-shader",
+ "viper-capture",
  "windows",
 ]
 

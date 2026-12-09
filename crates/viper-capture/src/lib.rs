@@ -10,6 +10,8 @@ pub mod check;
 pub mod d3d12;
 pub mod manifest;
 pub mod package;
+#[cfg(feature = "shader")]
+pub mod shader;
 pub mod synthetic;
 pub mod verdict;
 

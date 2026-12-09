@@ -11,6 +11,11 @@ publish.workspace = true
 blake3.workspace = true
 serde.workspace = true
 serde_json.workspace = true
+larp-shader = { workspace = true, optional = true }
+
+[features]
+# A translation's identity from `larp-shader` (`shader`): settings, interface, options.
+shader = ["dep:larp-shader"]
 
 # The D3D12 descriptions of the manifest's (`d3d12`), for the capture and the replay.
 [target.'cfg(windows)'.dependencies]

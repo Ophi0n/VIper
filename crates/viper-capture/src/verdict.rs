@@ -121,6 +121,25 @@ pub struct Replayed {
     pub outputs: Vec<OutputRuns>,
 }
 
+impl Replayed {
+    /// The record as one line of JSON.
+    pub fn json(&self) -> String {
+        serde_json::to_string(self).unwrap_or_default()
+    }
+
+    /// A record from its line, unknown fields and schemas refused.
+    pub fn parse(text: &str) -> Result<Replayed, String> {
+        let r: Replayed = serde_json::from_str(text).map_err(|e| e.to_string())?;
+        if r.schema != REPLAY_SCHEMA {
+            return Err(format!(
+                "schema {:?}: this reader knows {REPLAY_SCHEMA:?} only",
+                r.schema
+            ));
+        }
+        Ok(r)
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct OutputRuns {
