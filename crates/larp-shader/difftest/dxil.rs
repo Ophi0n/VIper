@@ -524,6 +524,12 @@ impl Run<'_> {
             }
             return;
         }
+        // A view-heap index without the non-uniform mark is one value for the lanes that
+        // make the handle together (D3D12 leaves anything else undefined).
+        if (class, opcode) == ("createHandleFromHeap", 218) && m.int_value(args[3]) == Some(0) {
+            let slots: Vec<Option<u64>> = set.iter().map(|&l| self.get(args[1], l)).collect();
+            assert!(slots.iter().all(|s| *s == slots[0]), "{name}: an index without the non-uniform mark differs between lanes: {slots:?}");
+        }
         let one = |x: Option<u64>| ([x, None, None, None, None], 1);
         for &l in set {
             let thread = u64::from(self.first) + l as u64;

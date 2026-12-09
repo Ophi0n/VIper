@@ -115,6 +115,11 @@ impl Asm {
         self.labels.insert(label, self.words.len());
         self
     }
+    /// `s_load_dword s<sdst>, s[sbase:sbase+1], offset`.
+    pub fn s_load_dword(&mut self, sdst: u32, sbase: u32, offset: u32) -> &mut Self {
+        self.words.extend([0x3D << 26 | sdst << 6 | sbase >> 1, 125 << 25 | offset]);
+        self
+    }
     /// `s_load_dwordx4 s[sdst:sdst+3], s[sbase:sbase+1], offset`.
     pub fn s_load_dwordx4(&mut self, sdst: u32, sbase: u32, offset: u32) -> &mut Self {
         self.words.extend([0x3D << 26 | 0x02 << 18 | sdst << 6 | sbase >> 1, 125 << 25 | offset]);

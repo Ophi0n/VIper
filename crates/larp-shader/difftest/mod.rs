@@ -69,6 +69,9 @@ const AT: u32 = 15;
 const TABLE: u32 = 0x0010_0000;
 const LIST_BYTE: u32 = 64;
 const SLOTS: [u32; 2] = [5, 9];
+/// The host's first heap slot of title memory's copies (`shader::USER_MEMORY_BASE`); copy 1
+/// holds the page of [`TABLE`], the title memory the console has.
+const MEMORY_BASE: u32 = 20;
 
 struct Fixture {
     name: &'static str,
@@ -212,6 +215,22 @@ fn long_loop() -> Fixture {
     }
 }
 
+/// A scalar load of title memory by address: `s0` is the address of dword 2 of the table's
+/// first descriptor (the output buffer's size), read into `v8`. The address is a copy of a
+/// root constant, proven uniform (`scalar.rs`), so with `LARP_SCALAR_MEMORY` its handle
+/// has no non-uniform mark.
+fn memory_load() -> Fixture {
+    Fixture {
+        name: "memory_load",
+        wave64: false,
+        s0: Some(TABLE + 8),
+        body: |a| {
+            a.sop1(S_MOV_B32, 16, 0).sop1(S_MOV_B32, 17, k(0));
+            a.s_load_dword(18, 16, 0).vop1(V_MOV_B32, 8, 18);
+        },
+    }
+}
+
 /// What one dispatch reads and writes.
 #[derive(Clone, PartialEq)]
 struct World {
@@ -281,12 +300,16 @@ fn run_host(module: &Module, shader: &HostShader, world: &World, wave: usize) ->
             RootType::Constants => world.constants[dword as usize],
             RootType::Table => 8 * LIST_BYTE,
             RootType::Other(super::shader::USER_GROUP_BASE) => 0,
+            RootType::Other(super::shader::USER_MEMORY_BASE) => MEMORY_BASE,
             other => panic!("the harness has no user data of kind {other:?}"),
         };
     }
     let mut list = vec![0; LIST_BYTE as usize / 4];
     list.extend(SLOTS);
     let shifts = vec![0; SLOTS[1] as usize + 1];
+    // The page directory: the page of the table is copy 1, from its first byte.
+    let mut directory = vec![0; 2 * (TABLE as usize >> 16)];
+    directory.extend([1, 0]);
     let space = u64::from(super::shader::ROOT_CBV_SPACE);
     let mut host = Host {
         wave,
@@ -296,9 +319,20 @@ fn run_host(module: &Module, shader: &HostShader, world: &World, wave: usize) ->
             ((2, u64::from(super::shader::USER_DATA_SPACE), 0), 0),
             ((0, space, u64::from(super::shader::SLOT_TABLES)), 1),
             ((0, space, u64::from(super::shader::SLOT_SHIFTS)), 2),
+            ((0, space, u64::from(super::shader::SLOT_MEMORY)), 3),
+            ((1, space, u64::from(super::shader::SLOT_FAULTS)), 4),
         ]),
-        heap: HashMap::from([(u64::from(SLOTS[0]), 3), (u64::from(SLOTS[1]), 4)]),
-        buffers: vec![bytes(&user), bytes(&list), bytes(&shifts), world.output.clone(), world.input.clone()],
+        heap: HashMap::from([(u64::from(MEMORY_BASE + 1), 5), (u64::from(SLOTS[0]), 6), (u64::from(SLOTS[1]), 7)]),
+        buffers: vec![
+            bytes(&user),
+            bytes(&list),
+            bytes(&shifts),
+            bytes(&directory),
+            vec![0; 4 * super::shader::MEMORY_FAULTS as usize],
+            bytes(&table(world)),
+            world.output.clone(),
+            world.input.clone(),
+        ],
     };
     module.run(&mut host);
     let input = host.buffers.pop().expect("the input");
@@ -306,10 +340,16 @@ fn run_host(module: &Module, shader: &HostShader, world: &World, wave: usize) ->
     World { input, output, ..world.clone() }
 }
 
+/// The console's descriptor table at [`TABLE`]: the output buffer's descriptor, then the
+/// input's.
+fn table(world: &World) -> Vec<u32> {
+    let descriptor = |k: u64, bytes: usize| [(k * console::BUFFER_SPACING) as u32, 0, bytes as u32, 0, 0, 0, 0, 0];
+    [descriptor(1, world.output.len()), descriptor(2, world.input.len())].concat()
+}
+
 /// Runs the fixture's console code on the console's waves.
 fn run_console(f: &Fixture, world: &World) -> World {
-    let descriptor = |k: u64, bytes: usize| [(k * console::BUFFER_SPACING) as u32, 0, bytes as u32, 0, 0, 0, 0, 0];
-    let table = [descriptor(1, world.output.len()), descriptor(2, world.input.len())].concat();
+    let table = table(world);
     let mut sgprs = world.constants.to_vec();
     sgprs.extend([TABLE, 0]);
     let mut c = console::Console {
@@ -440,6 +480,22 @@ fn matches_console(f: &Fixture) {
             let got = run_host(&module, &shader, world, lanes);
             same(&format!("{} (dispatch {round}, host waves of {lanes})", f.name), world, &got, &want);
         }
+    }
+}
+
+/// `LARP_SCALAR_MEMORY`: a scalar load of title memory at an address proven uniform stores
+/// what the console stores with its handle marked non-uniform and without the mark, and
+/// the unmarked index is one value for every wave (`dxil.rs` asserts that of every
+/// unmarked handle). The directory stands still here: what the switch needs of the host.
+#[test]
+fn a_scalar_load_of_title_memory_matches_with_and_without_the_mark() {
+    for on in [false, true] {
+        let was = super::TEST_SCALAR_MEMORY.replace(Some(on));
+        super::shader::HEAP_HANDLES.take();
+        matches_console(&memory_load());
+        let marked = super::shader::HEAP_HANDLES.take().iter().filter(|h| h.1).count();
+        super::TEST_SCALAR_MEMORY.set(was);
+        assert_eq!(marked, usize::from(!on));
     }
 }
 
