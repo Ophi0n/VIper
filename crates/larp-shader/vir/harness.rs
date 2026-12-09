@@ -220,6 +220,29 @@ pub fn run_console(body: &[u32], wave64: bool, world: &World) -> World {
     World { input, output, ..world.clone() }
 }
 
+/// The variable that names the test a process was started for ([`alone`]).
+const ALONE: &str = "LARP_VIR_ALONE";
+
+/// Whether this process was started for the test `name` alone. Where it was not, runs it
+/// in a process with `settings` in its environment, where it must pass: for what a
+/// process reads once for every translation (`difftest/mod.rs` `alone`).
+pub fn alone(name: &str, settings: &[(&str, &str)]) -> bool {
+    if std::env::var(ALONE).is_ok_and(|n| n == name) {
+        return true;
+    }
+    let exe = std::env::current_exe().expect("the test binary");
+    let out = std::process::Command::new(exe)
+        .args([name, "--exact", "--nocapture", "--include-ignored"])
+        .env(ALONE, name)
+        .envs(settings.iter().copied())
+        .output()
+        .expect("the test binary runs");
+    let text = [out.stdout, out.stderr].map(|o| String::from_utf8_lossy(&o).into_owned()).concat();
+    assert!(out.status.success() && text.contains("1 passed"), "{name} with {settings:?}:\n{text}");
+    print!("{text}");
+    false
+}
+
 /// A console program as the translator sees it.
 pub struct Built {
     pub native: NativeProgram,
@@ -263,6 +286,19 @@ impl Built {
 
 /// Runs a translated module as `larp-gpu` sets a dispatch up (`difftest/mod.rs` `run_host`).
 pub fn run_host(module: &Module, shader: &HostShader, world: &World, wave: usize) -> World {
+    let mut host = host(shader, world, wave);
+    module.run(&mut host);
+    let input = host.buffers.pop().expect("the input");
+    let output = host.buffers.pop().expect("the output");
+    World { input, output, ..world.clone() }
+}
+
+/// The buffers of [`run_host`]: the output is [`OUTPUT`], the input [`INPUT`].
+pub const OUTPUT: usize = 6;
+pub const INPUT: usize = 7;
+
+/// What [`run_host`] runs a module against.
+pub fn host(shader: &HostShader, world: &World, wave: usize) -> Host {
     let mut user = vec![0; shader.user_data_dwords() as usize];
     for &UserData { index, root, dword, .. } in &shader.user_data {
         user[index as usize] = match root {
@@ -279,7 +315,7 @@ pub fn run_host(module: &Module, shader: &HostShader, world: &World, wave: usize
     let mut directory = vec![0; 2 * (TABLE as usize >> 16)];
     directory.extend([1, 0]);
     let space = u64::from(shader::ROOT_CBV_SPACE);
-    let mut host = Host {
+    Host {
         wave,
         threads: THREADS,
         order: Vec::new(),
@@ -302,9 +338,5 @@ pub fn run_host(module: &Module, shader: &HostShader, world: &World, wave: usize
             world.output.clone(),
             world.input.clone(),
         ],
-    };
-    module.run(&mut host);
-    let input = host.buffers.pop().expect("the input");
-    let output = host.buffers.pop().expect("the output");
-    World { input, output, ..world.clone() }
+    }
 }

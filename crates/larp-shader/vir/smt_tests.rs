@@ -4,12 +4,14 @@
 
 use std::time::Duration;
 
-use super::harness::next;
+use super::enc::{self, k, v};
+use super::harness::{self, next};
 use super::interp::pure;
 use super::rules::{self, VALUES};
 use super::smt::{Solver, Value, Verdict, solver};
 use super::smt_expr::{Mode, decide, evaluate};
-use super::smt_fp::{self, Against, Case, Denormals, FORMS, FmaForm, Form, Fusion, MODES, PROFILES, Profile, fma_case, legacy_case, mac_legacy_case, product_case, square_case, tests, wrong_tests, decide_tests};
+use super::smt_fp::{self, Against, Case, Denormals, Host, FORMS, FmaForm, Form, Fusion, MODES, PROFILES, Profile, decide_tests, fma_case, legacy_case, mac_legacy_case, product_case, square_case, tests, wrong_tests};
+use super::smt_tv::{self, Program};
 use super::spec::{Bin, Cond, Expr, Num, Tri, Un};
 
 fn src(k: usize) -> Box<Expr> {
@@ -250,4 +252,171 @@ fn every_form_in_every_instantiation() {
             }
         }
     }
+}
+
+fn body(parts: &[(&str, u32, &[u32])]) -> Vec<u32> {
+    parts.iter().flat_map(|(name, dst, src)| enc::words(name, *dst, src, 0)).collect()
+}
+
+/// Validates `p` in `at` and says so; an unknown is never a pass.
+fn validated(z3: &Solver, p: &Program, at: (Mode, Profile)) -> Verdict {
+    let (v, took) = smt_tv::validate(z3, p, at.0, at.1);
+    println!("{} | {} | {} | {took:.0?} | {v}", p.name, at.0.name(), at.1.name());
+    assert!(!matches!(v, Verdict::Unknown(_) | Verdict::OutOfDomain(_)), "{} ({}, {}): {v}", p.name, at.0.name(), at.1.name());
+    v
+}
+
+/// Both sides of `p` on numbers against the interpreters of the tests.
+fn held_against_the_interpreters(z3: &Solver, p: &Program, console: bool) {
+    let n = smt_tv::against_the_interpreters(z3, p, &harness::worlds(4), console).unwrap_or_else(|why| panic!("{why}"));
+    println!("{}: {n} stored values as dxil.rs{} has them", p.name, if console { " and console.rs" } else { "" });
+}
+
+/// Column `column` of `p`'s module is, for every input, the form `written` of
+/// `smt_fp`, on hosts that keep and that flush denormals.
+fn as_written(z3: &Solver, p: &Program, column: usize, written: impl Fn(&mut Host, &[String]) -> String) {
+    for denormals in [Denormals::Preserve, Denormals::Flush] {
+        let profile = Profile::fixed(denormals);
+        let (v, took) = smt_tv::as_written(z3, p, column, profile, &written);
+        println!("{} v{} as written | {} | {took:.0?} | {v}", p.name, 8 + column, profile.name());
+        assert_eq!(v, Verdict::Proved, "{} v{} ({})", p.name, 8 + column, profile.name());
+    }
+}
+
+/// The legacy products the shipped translator makes, read from its module: the fixture
+/// of `difftest` (the minimum of magnitudes, a constant 2.0, a register by itself, and
+/// `v_mul_f32`), and with `LARP_LEGACY_MUL_PROOFS` the products by factors `proofs.rs`
+/// knows something of. Exact where the host treats denormals as the console's MODE
+/// does, not where each operation may decide. Each module's reading agrees with
+/// `dxil.rs`, and the console side with `console.rs`, on the special values and random
+/// ones.
+#[test]
+fn the_translated_legacy_products_are_validated() {
+    let Some(z3) = solver("vir::smt_tests::the_translated_legacy_products_are_validated") else { return };
+    let fixture = Program::new("legacy_mul fixture", harness::fixture("legacy_mul"));
+    let was = crate::emit::lower::TEST_LEGACY_MUL_PROOFS.replace(Some(true));
+    let never_zero = body(&[
+        ("v_max_f32", 4, &[244, v(1)]),
+        ("v_cvt_f32_u32", 5, &[v(3)]),
+        ("v_sub_f32", 6, &[245, v(5)]),
+        ("v_mul_legacy_f32", 8, &[v(4), v(2)]),
+        ("v_mul_legacy_f32", 9, &[v(5), v(4)]),
+        ("v_mul_legacy_f32", 10, &[v(6), v(1)]),
+        ("v_mul_legacy_f32", 11, &[v(6), v(5)]),
+    ]);
+    let proved = Program::new("legacy products by what is never zero, with LARP_LEGACY_MUL_PROOFS", never_zero);
+    crate::emit::lower::TEST_LEGACY_MUL_PROOFS.set(was);
+    assert_eq!(proved.module.legacy_proofs, [0, 4, 0, 0]);
+    for p in [&fixture, &proved] {
+        for at in [KEPT, FLUSHED] {
+            assert_eq!(validated(z3, p, at), Verdict::Proved, "{}", p.name);
+        }
+        assert!(matches!(validated(z3, p, (Mode::SPEC, Profile::d3d(Denormals::Any))), Verdict::Refuted(_)));
+        held_against_the_interpreters(z3, p, true);
+    }
+    as_written(z3, &fixture, 0, |h, x| smt_fp::legacy(h, Form::MinAbs, &x[0], &x[1]));
+    as_written(z3, &fixture, 1, |h, x| smt_fp::legacy(h, Form::ByConstant, "(f #x40000000)", &x[0]));
+    as_written(z3, &fixture, 2, |h, x| h.arith("fp.mul", &[&x[2], &x[2]], 0));
+    as_written(z3, &fixture, 3, |h, x| h.arith("fp.mul", &[&x[0], &x[1]], 0));
+}
+
+/// `v_mul_legacy_f32 v8, 1, v2`: the inline integer 1 is the denormal 2^-149, which
+/// `float_value` finds finite and not zero, so the translation tests `v2` alone. With
+/// denormals kept that is exact; with the title's MODE on a host that flushes, the
+/// console's product is +0 (the denormal is a zero once flushed) and the translation's is
+/// `+0 x v2`, -0 for a negative `v2` and NaN for an infinite one.
+#[test]
+fn a_legacy_product_by_a_denormal_constant_differs_with_the_titles_mode() {
+    let Some(z3) = solver("vir::smt_tests::a_legacy_product_by_a_denormal_constant_differs_with_the_titles_mode") else { return };
+    let p = Program::new("legacy product by the denormal 1", body(&[("v_mul_legacy_f32", 8, &[k(1), v(2)])]));
+    assert_eq!(validated(z3, &p, KEPT), Verdict::Proved);
+    let v = validated(z3, &p, FLUSHED);
+    assert_eq!(v.value("console8"), Some(Value::Float(0)), "{v}");
+    held_against_the_interpreters(z3, &p, true);
+    as_written(z3, &p, 0, |h, x| smt_fp::legacy(h, Form::ByConstant, "(f #x00000001)", &x[1]));
+}
+
+/// The same with the fix `float_value(..).is_normal()` would give: fails until the
+/// lowering takes the shortcut for normal constants only (or the console is found to
+/// test for zero before it flushes, `smt_expr::ZeroTest`).
+#[test]
+#[ignore = "VIper bug under the title's MODE (FLOAT_MODE 0xC0, f32 denormals flushed) on a flushing host, if the console tests for zero after the flush (rocjitsu): v_mul_legacy_f32 v8, 1, v2 with v2 = -1.0 gives -0, the console +0 (docs/viper/lab/preuves-smt.md)"]
+fn a_legacy_product_by_a_denormal_constant_is_exact_with_the_titles_mode() {
+    let Some(z3) = solver("vir::smt_tests::a_legacy_product_by_a_denormal_constant_is_exact_with_the_titles_mode") else { return };
+    let p = Program::new("legacy product by the denormal 1", body(&[("v_mul_legacy_f32", 8, &[k(1), v(2)])]));
+    assert_eq!(validated(z3, &p, FLUSHED), Verdict::Proved);
+}
+
+/// `v_fma_f32` and `v_fmac_f32` in each `LARP_FMA_FORM`, and `v_mac_legacy_f32`, read
+/// from the modules: `fmad` exact only where the host fuses FMad; `split` and `fast`
+/// never; `v_mac_legacy_f32` the table's (a product, then a sum).
+#[test]
+fn the_translated_multiply_adds_are_validated() {
+    use crate::emit::lower::{FmaForm as Lowered, TEST_FMA_FORM};
+    let Some(z3) = solver("vir::smt_tests::the_translated_multiply_adds_are_validated") else { return };
+    let fused = body(&[("v_fma_f32", 8, &[v(1), v(2), v(3)]), ("v_mov_b32", 9, &[v(3)]), ("v_fmac_f32", 9, &[v(1), v(2)])]);
+    for form in [Lowered::FMad, Lowered::Split, Lowered::Fast] {
+        let was = TEST_FMA_FORM.replace(Some(form));
+        let p = Program::new(&format!("v_fma_f32 and v_fmac_f32, {form:?}"), fused.clone());
+        TEST_FMA_FORM.set(was);
+        assert!(matches!(validated(z3, &p, KEPT), Verdict::Refuted(_)), "{form:?}");
+        held_against_the_interpreters(z3, &p, false);
+        let written = match form {
+            Lowered::FMad => FmaForm::FMad,
+            Lowered::Split => FmaForm::Split,
+            Lowered::Fast => FmaForm::Fast,
+        };
+        for column in [0, 1] {
+            as_written(z3, &p, column, |h, x| smt_fp::fma(h, written, &x[0], &x[1], &x[2]));
+        }
+        if form == Lowered::FMad {
+            for at in [KEPT, FLUSHED] {
+                assert_eq!(validated(z3, &p, (at.0, Profile { fmad: Fusion::Fused, ..at.1 })), Verdict::Proved);
+            }
+        }
+    }
+    let mac = Program::new("v_mac_legacy_f32", body(&[("v_mov_b32", 10, &[v(3)]), ("v_mac_legacy_f32", 10, &[v(1), v(2)])]));
+    for at in [KEPT, FLUSHED] {
+        assert_eq!(validated(z3, &mac, at), Verdict::Proved);
+    }
+    held_against_the_interpreters(z3, &mac, false);
+    as_written(z3, &mac, 2, |h, x| {
+        let m = smt_fp::legacy(h, Form::MinAbs, &x[0], &x[1]);
+        h.arith("fp.add", &[&m, &x[2]], 0)
+    });
+}
+
+const NAMED: &str = "emit::vir::smt_tests::the_forms_the_environment_names_are_validated";
+
+/// The forms `LARP_LEGACY_MUL_FORM` and `LARP_FAST_LEGACY_MUL` name, each translated in a
+/// process of its own (a process reads them once): `or` exact as `minabs` is; `masked`,
+/// `fast`, the plain product (`1`) and `guarded` not, even where the host treats
+/// denormals as the console's MODE does.
+#[test]
+fn the_forms_the_environment_names_are_validated() {
+    let Some(z3) = solver(NAMED) else { return };
+    let settings = [("LARP_LEGACY_MUL_FORM", "or"), ("LARP_LEGACY_MUL_FORM", "masked"), ("LARP_LEGACY_MUL_FORM", "fast"), ("LARP_FAST_LEGACY_MUL", "1"), ("LARP_FAST_LEGACY_MUL", "guarded")];
+    for setting in settings {
+        if harness::alone(NAMED, &[setting]) {
+            return validate_the_named_form(z3);
+        }
+    }
+}
+
+fn validate_the_named_form(z3: &Solver) {
+    let named = ["LARP_LEGACY_MUL_FORM", "LARP_FAST_LEGACY_MUL"].map(|k| std::env::var(k).map(|v| format!("{k}={v}")));
+    let setting = named.into_iter().flatten().next().expect("a form named");
+    let p = Program::new(&format!("legacy product of two registers, {setting}"), body(&[("v_mul_legacy_f32", 8, &[v(1), v(2)])]));
+    for at in [KEPT, FLUSHED] {
+        let v = validated(z3, &p, at);
+        assert_eq!(v == Verdict::Proved, setting == "LARP_LEGACY_MUL_FORM=or", "{setting}: {v}");
+    }
+    held_against_the_interpreters(z3, &p, true);
+    let form = match setting.as_str() {
+        "LARP_LEGACY_MUL_FORM=or" => Form::Or,
+        "LARP_LEGACY_MUL_FORM=masked" => Form::Masked,
+        "LARP_LEGACY_MUL_FORM=fast" => Form::Fast,
+        _ => Form::Plain,
+    };
+    as_written(z3, &p, 0, |h, x| smt_fp::legacy(h, form, &x[0], &x[1]));
 }

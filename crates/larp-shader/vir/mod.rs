@@ -34,6 +34,7 @@ pub(crate) mod smt;
 mod smt_expr;
 pub(crate) mod smt_fp;
 mod smt_tests;
+mod smt_tv;
 mod spec;
 mod table;
 mod tests;

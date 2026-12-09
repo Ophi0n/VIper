@@ -91,6 +91,11 @@ impl Profile {
         Profile { denormals, fmad: Fusion::Any, fast: FastMath::Poison }
     }
 
+    /// A host with `denormals` and every other choice fixed as `dxil.rs` makes it.
+    pub const fn fixed(denormals: Denormals) -> Profile {
+        Profile { denormals, ..Profile::INTERPRETER }
+    }
+
     pub fn name(self) -> String {
         let d = match self.denormals {
             Denormals::Preserve => "kept",
@@ -133,7 +138,8 @@ impl<'a> Host<'a> {
         Host { q, p, choices: Vec::new(), uniform: None }
     }
 
-    fn choose(&mut self, stem: &str, sort: &str) -> String {
+    /// A free choice of the host, of `sort`, which a counterexample shows.
+    pub fn choose(&mut self, stem: &str, sort: &str) -> String {
         let c = self.q.fresh(stem, sort);
         self.q.ask(&c);
         self.choices.push(c.clone());
@@ -160,7 +166,7 @@ impl<'a> Host<'a> {
         }
     }
 
-    fn bind(&mut self, term: &str) -> String {
+    pub fn bind(&mut self, term: &str) -> String {
         self.q.bind("h", "Float32", term)
     }
 
@@ -196,6 +202,14 @@ impl<'a> Host<'a> {
         }
         let any = self.choose("poison", "Float32");
         self.bind(&format!("(ite (or {}) {any} {r})", poison.join(" ")))
+    }
+
+    /// Whether a product and a sum with unsafe algebra are fused.
+    pub fn contracts(&mut self) -> String {
+        match self.p.fast {
+            FastMath::Plain => "false".into(),
+            FastMath::Poison => self.choose("contract", "Bool"),
+        }
     }
 
     /// `dx.op` FMad (46).
@@ -313,10 +327,7 @@ pub fn fma(h: &mut Host, form: FmaForm, a: &str, b: &str, c: &str) -> String {
             h.arith("fp.add", &[&m, c], 0)
         }
         FmaForm::Fast => {
-            let contract = match h.p.fast {
-                FastMath::Plain => "false".to_string(),
-                FastMath::Poison => h.choose("contract", "Bool"),
-            };
+            let contract = h.contracts();
             let one = h.arith("fp.fma", &[a, b, c], FAST);
             let m = h.arith("fp.mul", &[a, b], FAST);
             let two = h.arith("fp.add", &[&m, c], FAST);
@@ -350,13 +361,13 @@ pub struct Case {
     pub operands: usize,
     pub facts: String,
     pub host: Box<dyn Fn(&mut Host, &[String]) -> String>,
-    /// Try first a proof with every sum an unknown function (`Query::uninterpreted`).
-    pub sums_unknown: bool,
+    /// Try first a proof with sums and products unknown functions (`Query::uninterpreted`).
+    pub arith_unknown: bool,
 }
 
 impl Case {
     pub fn new(name: &str, console: Expr, operands: usize, host: impl Fn(&mut Host, &[String]) -> String + 'static) -> Case {
-        Case { name: name.to_string(), console, operands, facts: "true".into(), host: Box::new(host), sums_unknown: false }
+        Case { name: name.to_string(), console, operands, facts: "true".into(), host: Box::new(host), arith_unknown: false }
     }
 
     pub fn under(self, facts: &str) -> Case {
@@ -398,7 +409,7 @@ pub fn mac_legacy_case(fused: bool) -> Case {
         let m = legacy(h, Form::MinAbs, &x[0], &x[1]);
         h.arith("fp.add", &[&m, &x[2]], 0)
     });
-    Case { sums_unknown: true, ..case }
+    Case { arith_unknown: true, ..case }
 }
 
 /// Whether `case` holds under the console's `mode` and the host's `profile`.
@@ -421,14 +432,11 @@ pub fn decide(z3: &Solver, case: &Case, mode: Mode, profile: Profile) -> (Verdic
     q.ask("host");
     q.assert(&case.facts);
     let name = format!("{} ({}, {})", case.name, mode.name(), profile.name());
-    if case.sums_unknown {
-        let (v, took) = z3.prove(&format!("{name} (sums unknown)"), q.uninterpreted("fp.add"), "(= console host)");
-        if v == Verdict::Proved {
-            return (v, took);
-        }
-    }
     let operands: Vec<&str> = src.iter().map(String::as_str).collect();
-    z3.prove_staged(&name, q, "(= console host)", &operands, &VALUES)
+    match case.arith_unknown {
+        true => z3.prove_abstracted(&name, q, "(= console host)", &operands, &VALUES),
+        false => z3.prove_staged(&name, q, "(= console host)", &operands, &VALUES),
+    }
 }
 
 /// A `proofs.rs` `Fact` of a float as constants of a question: its bounds, whether it may

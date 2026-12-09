@@ -81,13 +81,18 @@ impl Query {
         self.line(&format!("(assert {term})"));
     }
 
-    /// `self` with `op` (`fp.add`) to nearest even read as an unknown function of two
-    /// floats: a claim proved so holds of every such function, `op` among them (it needs
-    /// equal sums only of equal terms); a counterexample proves nothing.
-    pub fn uninterpreted(&self, op: &str) -> Query {
-        let uf = format!("uf.{}", op.trim_start_matches("fp."));
-        let lines = self.lines.replace(&format!("({op} RNE "), &format!("({uf} "));
-        Query { logic: "ALL", lines: format!("(declare-fun {uf} (Float32 Float32) Float32)\n{lines}"), ..self.clone() }
+    /// `self` with `fp.add` and `fp.mul` to nearest even read as unknown functions of two
+    /// floats: a claim proved so holds of every such function, the operations among them
+    /// (it needs equal results only of equal operands, which spares the solver comparing
+    /// two multipliers bit by bit); a counterexample proves nothing.
+    pub fn uninterpreted(&self) -> Query {
+        let mut lines = self.lines.clone();
+        let mut declared = String::new();
+        for op in ["add", "mul"] {
+            lines = lines.replace(&format!("(fp.{op} RNE "), &format!("(uf.{op} "));
+            let _ = writeln!(declared, "(declare-fun uf.{op} (Float32 Float32) Float32)");
+        }
+        Query { logic: "ALL", lines: format!("{declared}{lines}"), ..self.clone() }
     }
 
     /// Asks for the value of `name` with a `sat` answer.
@@ -249,6 +254,17 @@ impl Solver {
             return (found, took);
         }
         let (verdict, rest) = self.prove(name, q, claim);
+        (verdict, took + rest)
+    }
+
+    /// [`Self::prove_staged`], after a proof with sums and products unknown functions
+    /// ([`Query::uninterpreted`]), which holds of the operations if it holds.
+    pub fn prove_abstracted(&self, name: &str, q: Query, claim: &str, operands: &[&str], values: &[u32]) -> (Verdict, Duration) {
+        let (proved, took) = self.prove(&format!("{name} (sums and products unknown)"), q.uninterpreted(), claim);
+        if proved == Verdict::Proved {
+            return (proved, took);
+        }
+        let (verdict, rest) = self.prove_staged(name, q, claim, operands, values);
         (verdict, took + rest)
     }
 
