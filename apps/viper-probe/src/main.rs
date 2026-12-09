@@ -18,6 +18,7 @@ mod fixtures;
 mod gpu;
 #[cfg(all(test, windows))]
 mod gpu_tests;
+mod lab;
 mod layout;
 mod semantic;
 mod text;
