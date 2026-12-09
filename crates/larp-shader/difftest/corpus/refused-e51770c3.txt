@@ -1,0 +1,11 @@
+# Found by the campaign: 46 statements, 64 threads. Reduced by reduce.rs to 3.
+seed 0x3f
+passes default
+verdict refused: the carry of a scalar operation
+wave 32
+threads 1
+constants 0 0 0 0
+lane 0 0 0
+s_sub_i32 s16, 0, 0
+s_cselect_b32 s19, 0, 0
+store s19, 11

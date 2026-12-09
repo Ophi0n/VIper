@@ -1,0 +1,46 @@
+# The program of seed 0x180, whole: one that agrees on every dispatch of its seed.
+seed 0x180
+passes default
+verdict agree
+wave 32
+threads 64
+s_cselect_b32 s18, s0, s0
+s_cmp_le_i32 s17, s16
+flip v_cmp_gt_u32 v6, v3 {
+  if v_cmp_ne_i32 v1, 63 {
+    v_xor3_b32 v7, 64, v4, 0x477ff000
+    v_cmp_nlg_f32 0x7f800001, 24
+    loop v4 & 3 {
+      load v1, v6, 1
+      v_sub_f32 v1, v1, v5
+      v_min3_i32 v1, 2, v7, 2
+      v_mac_f32 v8, s3, s3
+    }
+    v_bcnt_u32_b32 v2, s17, v8
+    branch s_cmp_lt_u32 s17, s2 {
+      s_mov_b32 s18, s19
+      reload v2
+      v_cmp_o_f32 v2, v2
+    }
+  } else {
+    v_cmp_u_f32 0x0000ffff, v1
+    v_cndmask_b32 v3, v7, v6
+  }
+  s_movk_i32 s17, 0x0000ffff
+  loop v2 & 7 {
+    if v_cmp_lg_f32 v6, v5 {
+      v_readfirstlane_b32 s18, v3
+      v_subrev_f32 v5, v6, 0x7fc00000
+    }
+  }
+}
+store v1, 0
+store v2, 1
+store v3, 2
+store v4, 3
+store v5, 4
+store v6, 5
+store v7, 6
+store v8, 7
+store s16, 8
+store s19, 11

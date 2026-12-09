@@ -1,0 +1,58 @@
+# The program of seed 0x93, whole: one that agrees on every dispatch of its seed.
+seed 0x93
+passes default
+verdict agree
+wave 32
+threads 64
+v_cmp_eq_u32 s2, v2
+v_mad_i32_i24 v3, v3, v2, v7
+v_add3_u32 v3, v4, v3, v3
+s_bfe_u32 s18, s0, s3
+v_subrev_nc_u32 v2, v2, v2
+load v2, v3, 0
+loop v2 & 3 {
+  s_abs_i32 s18, s18
+  v_lshlrev_b32 v3, v3, 0
+  v_ffbh_i32 v8, v2
+}
+v_cmp_ne_i32 v7, v8
+repeat 2 {
+  v_lshrrev_b32 v8, v7, 0x12345678
+  reload v1
+  v_or_b32 v7, v3, s16
+  v_readfirstlane_b32 s18, v4
+}
+branch s_cmp_lg_i32 s18, s18 {
+  loop v5 & 3 {
+    s_bitcmp0_b32 s2, s18
+    s_cselect_b32 s16, s1, s18
+    flip v_cmp_neq_f32 v7, 0xaaaaaaaa {
+      v_add_nc_u32 v5, 0x40000000, s1
+      s_mov_b32 s19, 0xbf800000
+      s_mulk_i32 s19, 5
+      v_sub_f32 v1, v6, v7
+      v_cmp_o_f32 s16, s16
+    }
+    store v1, 12
+    v_mad_f32 v7, v6, v7, v7
+    v_lshl_or_b32 v5, v2, v2, v4
+  }
+  v_readfirstlane_b32 s18, v5
+  v_lshrrev_b32 v3, v4, s17
+  while v3 & 7 {
+    branch s_cmp_eq_i32 0x7f7fffff, s0 {
+      v_cndmask_b32 v3, 32, s18
+    } else {
+      s_bcnt0_i32_b32 s18, s0
+    }
+  }
+}
+store v1, 0
+store v2, 1
+store v3, 2
+store v4, 3
+store v5, 4
+store v6, 5
+store v7, 6
+store v8, 7
+store s17, 9

@@ -1,0 +1,16 @@
+# Found by the campaign: 37 statements, 40 threads. Reduced by reduce.rs to 4.
+seed 0x27
+passes default
+verdict known: a scalar the wave writes under a branch each lane takes alone
+wave 32
+threads 2
+constants 0 0 0 0
+lane 0 0 0
+lane 0 0x80000001 0
+while v5 & 1 {
+  branch s_cmp_lt_u32 0, 0 {
+  } else {
+    s_cselect_b32 s18, 0, 1
+  }
+}
+store s18, 10

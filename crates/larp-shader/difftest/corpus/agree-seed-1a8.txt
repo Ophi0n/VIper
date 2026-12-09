@@ -1,0 +1,56 @@
+# The program of seed 0x1a8, whole: one that agrees on every dispatch of its seed.
+seed 0x1a8
+passes default
+verdict agree
+wave 32
+threads 1
+v_readfirstlane_b32 s16, v3
+if v_cmp_gt_u32 31, v4 {
+  while v4 & 7 {
+    loop v8 & 1 {
+      v_cmp_eq_i32 v4, s1
+    }
+    branch s_cmp_lt_u32 s1, s1 {
+      v_and_or_b32 v4, v5, v4, 0x7f7fffff
+      v_lshl_or_b32 v1, v1, 0, v4
+      s_lshl_b32 s19, s3, s16
+    }
+    s_mulk_i32 s17, 1
+  }
+  v_cndmask_b32 v1, 0x00080004, s2
+  v_lshl_add_u32 v1, v4, s18, 0x12345678
+  branch s_bitcmp0_b32 s2, s3 {
+    v_max3_u32 v6, s16, v5, v1
+  } else {
+    repeat 4 {
+      s_cselect_b32 s19, s1, s0
+      v_cmp_ge_f32 v1, s19
+    }
+  }
+  while v6 & 3 {
+    v_cmp_le_u32 v2, 24
+    v_cndmask_b32 v4, v8, s18
+    s_cmp_ge_i32 0x40000000, 7
+    s_subb_u32 s17, s1, s1
+    mask v_cmp_nlt_f32 v4, 0x00080004 {
+      v_cmp_ne_u32 s3, v5
+    }
+    flip v_cmp_le_f32 v4, v4 {
+      v_ffbh_i32 v3, v4
+    } else {
+      v_cndmask_b32 v7, v8, s18
+      v_max3_f32 v4, v7, v7, 0xfffffff0
+      v_or3_b32 v4, v4, v4, v5
+    }
+  }
+}
+store v1, 0
+store v2, 1
+store v3, 2
+store v4, 3
+store v5, 4
+store v6, 5
+store v7, 6
+store v8, 7
+store s16, 8
+store s18, 10
