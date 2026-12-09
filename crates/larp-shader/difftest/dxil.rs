@@ -55,12 +55,14 @@ impl Drop for Module {
 }
 
 /// Runs `f` and gives the last module it finished with its result: the
-/// module as `Shader::finish` wrote it, clean-up passes included.
-pub(crate) fn capture<T>(f: impl FnOnce() -> T) -> (T, Module) {
+/// module as `Shader::finish` wrote it, clean-up passes included (none
+/// where `f` made no module).
+pub(crate) fn capture<T>(f: impl FnOnce() -> T) -> (T, Option<Module>) {
+    CAPTURED.take();
     CAPTURING.set(true);
     let out = f();
     CAPTURING.set(false);
-    (out, CAPTURED.take().expect("a module was finished"))
+    (out, CAPTURED.take())
 }
 
 /// What a thread group runs against.
@@ -694,6 +696,13 @@ fn unary(name: &str, opcode: i64, float: bool, a: u64) -> u64 {
         (31, false) => u64::from(a32.count_ones()),
         // FirstbitLo: the lowest set bit's number, -1 of zero.
         (32, false) => u64::from(if a32 == 0 { u32::MAX } else { a32.trailing_zeros() }),
+        // FirstbitHi, FirstbitSHi: the place from the top of the highest set bit (of the
+        // highest bit that is not the sign), -1 for none.
+        (33, false) => u64::from(if a32 == 0 { u32::MAX } else { a32.leading_zeros() }),
+        (34, false) => match a32 ^ ((a32 as i32) >> 31) as u32 {
+            0 => u64::from(u32::MAX),
+            x => u64::from(x.leading_zeros()),
+        },
         _ => panic!("{name} (opcode {opcode}) is not supported"),
     }
 }

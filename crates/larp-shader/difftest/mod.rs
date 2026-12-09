@@ -221,6 +221,12 @@ struct World {
 }
 
 fn native(f: &Fixture) -> NativeProgram {
+    native_of(program(f), f.wave64, THREADS)
+}
+
+/// Console `code` as a compute program of `threads` threads, with the
+/// harness's root constants and its two buffers.
+fn native_of(code: Vec<u8>, wave64: bool, threads: u32) -> NativeProgram {
     let view = |table_offset_dwords| UsedResource {
         kind: ResourceType::Uav,
         root: RootType::Table,
@@ -234,13 +240,13 @@ fn native(f: &Fixture) -> NativeProgram {
     let param = |root, sgprs, user_data, slot| RootParam { root, table_offset_dwords: 0, sgprs, base_register: 0, user_data, slot };
     NativeProgram {
         stage: HwStage::Cs,
-        wave64: f.wave64,
-        vgprs: 16,
+        wave64,
+        vgprs: 32,
         layout: vec![param(RootType::Constants, 4, 0, 0), param(RootType::Table, 1, 4, 1)],
         used: vec![view(0), view(8)],
         // 5 user SGPRs (s0..s4), the group id in s5
-        io: StageIo::Cs(ComputeIo { rsrc2: 5 << 1 | 1 << 7, threads: [THREADS, 1, 1] }),
-        code: program(f),
+        io: StageIo::Cs(ComputeIo { rsrc2: 5 << 1 | 1 << 7, threads: [threads, 1, 1] }),
+        code,
     }
 }
 
@@ -248,14 +254,7 @@ fn native(f: &Fixture) -> NativeProgram {
 /// (`LARP_SHADER_OPT`): the module, what the host must know of it, and the
 /// wave size it requires.
 fn translate(f: &Fixture) -> (Module, HostShader, Option<u32>) {
-    let native = native(f);
-    let p = ir::build(&native.code, native.wave64, native.vgprs).expect("ir::build");
-    let st = structure::structure(&p).expect("structure");
-    let res = resource::track(&p, &native.layout, native.stage, Some(&st)).expect("resource::track");
-    let io = io::raise(&p, &native).expect("io::raise");
-    let c = crate::dxbc::Container { digest: [0; 16], version: (0, 0), size: 0, parts: Vec::new(), raw: &[] };
-    let (made, module) = capture(|| super::emit_program(&c, &native, &p, &st, &io, &res));
-    let (shader, wave) = made.unwrap_or_else(|e| panic!("{}: {e}", f.name));
+    let (module, shader, wave) = translate_native(&native(f)).unwrap_or_else(|e| panic!("{}: {e}", f.name));
     if std::env::var_os("LARP_DIFFTEST_DUMP").is_some() {
         eprintln!("{} (wave size {wave:?}):\n{}", f.name, module.text());
     }
@@ -270,18 +269,39 @@ fn dword(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(bytes[4 * at..4 * at + 4].try_into().expect("a dword"))
 }
 
-/// Runs the translated `module` on a host of `wave`-lane waves, set up as
-/// `larp-gpu` sets a dispatch up: the user data in `b0`, the table's list
-/// of heap slots in `t252`, no shift for them in `t253`, the views in the
-/// heap.
+/// The program translated as [`translate`] translates a fixture, or why the
+/// translator refuses it.
+fn translate_native(native: &NativeProgram) -> Result<(Module, HostShader, Option<u32>), crate::ShaderError> {
+    let p = ir::build(&native.code, native.wave64, native.vgprs)?;
+    let st = structure::structure(&p)?;
+    let res = resource::track(&p, &native.layout, native.stage, Some(&st))?;
+    let io = io::raise(&p, native)?;
+    let c = crate::dxbc::Container { digest: [0; 16], version: (0, 0), size: 0, parts: Vec::new(), raw: &[] };
+    let (made, module) = capture(|| super::emit_program(&c, native, &p, &st, &io, &res));
+    let (shader, wave) = made?;
+    Ok((module.expect("a module was finished"), shader, wave))
+}
+
 fn run_host(module: &Module, shader: &HostShader, world: &World, wave: usize) -> World {
+    host_run(module, shader, world, wave, THREADS)
+}
+
+/// Runs the translated `module` for `threads` threads on a host of
+/// `wave`-lane waves, set up as `larp-gpu` sets a dispatch up: the user data
+/// in `b0`, the table's list of heap slots in `t252`, no shift for them in
+/// `t253`, the views in the heap.
+fn host_run(module: &Module, shader: &HostShader, world: &World, wave: usize, threads: u32) -> World {
     let mut user = vec![0; shader.user_data_dwords() as usize];
     for &UserData { index, root, dword, .. } in &shader.user_data {
         user[index as usize] = match root {
             RootType::Constants => world.constants[dword as usize],
             RootType::Table => 8 * LIST_BYTE,
             RootType::Other(super::shader::USER_GROUP_BASE) => 0,
-            other => panic!("the harness has no user data of kind {other:?}"),
+            // The address in the descriptor at `dword` of the table, as the console's
+            // table has it (`console_run`): its low dword, then its high one.
+            RootType::Other(super::shader::USER_VIEW_ADDRESS) => ((u64::from(dword) / 8 + 1) * console::BUFFER_SPACING) as u32,
+            RootType::Other(high) if high == super::shader::USER_VIEW_ADDRESS + 1 => 0,
+            other => panic!("user data of kind {other:?} is not supported"),
         };
     }
     let mut list = vec![0; LIST_BYTE as usize / 4];
@@ -290,7 +310,7 @@ fn run_host(module: &Module, shader: &HostShader, world: &World, wave: usize) ->
     let space = u64::from(super::shader::ROOT_CBV_SPACE);
     let mut host = Host {
         wave,
-        threads: THREADS,
+        threads,
         group: 0,
         bound: HashMap::from([
             ((2, u64::from(super::shader::USER_DATA_SPACE), 0), 0),
@@ -308,21 +328,30 @@ fn run_host(module: &Module, shader: &HostShader, world: &World, wave: usize) ->
 
 /// Runs the fixture's console code on the console's waves.
 fn run_console(f: &Fixture, world: &World) -> World {
+    console_run(&program(f), f.wave64, THREADS, false, world).0
+}
+
+/// Runs console `code` for `threads` threads on the console's waves (or
+/// each thread `alone`, `console::Console::alone`): what it leaves, and
+/// whether its floats met a denormal.
+fn console_run(code: &[u8], wave64: bool, threads: u32, alone: bool, world: &World) -> (World, bool) {
     let descriptor = |k: u64, bytes: usize| [(k * console::BUFFER_SPACING) as u32, 0, bytes as u32, 0, 0, 0, 0, 0];
     let table = [descriptor(1, world.output.len()), descriptor(2, world.input.len())].concat();
     let mut sgprs = world.constants.to_vec();
     sgprs.extend([TABLE, 0]);
     let mut c = console::Console {
-        wave64: f.wave64,
-        threads: THREADS,
+        wave64,
+        threads,
         sgprs,
         memory: (TABLE.into(), bytes(&table)),
         buffers: vec![world.output.clone(), world.input.clone()],
+        alone,
+        denormals: false,
     };
-    c.run(&program(f));
+    c.run(code);
     let input = c.buffers.pop().expect("the input");
     let output = c.buffers.pop().expect("the output");
-    World { input, output, ..world.clone() }
+    (World { input, output, ..world.clone() }, c.denormals)
 }
 
 /// Dwords every operation is tried on: zeros, infinities, NaNs (quiet,
@@ -454,16 +483,24 @@ fn alone(name: &str, settings: &[(&str, &str)]) -> bool {
     if std::env::var(ALONE).is_ok_and(|n| n == name) {
         return true;
     }
-    let exe = std::env::current_exe().expect("the test binary");
-    let out = std::process::Command::new(exe)
-        .args([name, "--exact", "--nocapture"])
-        .env(ALONE, name)
-        .envs(settings.iter().copied())
-        .output()
-        .expect("the test binary runs");
+    let out = child(name, settings).wait_with_output().expect("the test binary runs");
     let text = [out.stdout, out.stderr].map(|o| String::from_utf8_lossy(&o).into_owned()).concat();
     assert!(out.status.success() && text.contains("1 passed"), "{name} with {settings:?}:\n{text}");
     false
+}
+
+/// A process started for the test `name` alone ([`alone`]), with `settings`
+/// in its environment.
+fn child(name: &str, settings: &[(&str, &str)]) -> std::process::Child {
+    let exe = std::env::current_exe().expect("the test binary");
+    std::process::Command::new(exe)
+        .args([name, "--exact", "--nocapture", "--include-ignored"])
+        .env(ALONE, name)
+        .envs(settings.iter().copied())
+        .stdout(std::process::Stdio::piped())
+        .stderr(std::process::Stdio::piped())
+        .spawn()
+        .expect("the test binary runs")
 }
 
 /// A process without clean-up passes.

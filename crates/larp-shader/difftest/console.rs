@@ -5,9 +5,10 @@
 //! lanes a vector instruction writes; compares write a lane mask (VCC, or
 //! EXEC for `v_cmpx`); scalar operations set SCC.
 //!
-//! Only what the fixtures use is known ([`Wave::step`]); anything else
-//! panics with the instruction's name, and so does an operand modifier
-//! (`neg`, `abs`, `clamp`, an output modifier, SDWA, DPP).
+//! Only what the fixtures and the generated programs (`gen.rs`) use is known
+//! ([`Wave::step`]); anything else panics with the instruction's name, and so
+//! does an operand modifier (`neg`, `abs`, `clamp`, an output modifier, SDWA,
+//! DPP).
 //!
 //! Semantics follow AMD's RDNA ISA reference, with these choices stated:
 //!
@@ -15,6 +16,12 @@
 //!   DXIL interpreter (`nan_of`); a console whose MODE flushes f32
 //!   denormals differs there;
 //! - `v_mul_legacy_f32` gives +0 when either source is a zero;
+//! - `v_min_f32`/`v_max_f32` give the other source where one is a NaN (MODE
+//!   without IEEE) and order -0 below +0; `v_min3_f32`/`v_max3_f32` are two
+//!   of them; `v_mad_f32`/`v_mac_f32` round the product before the sum;
+//! - a scalar shift or bit field takes the low five bits of its count; a
+//!   field of 32 bits or more (`s_bfe_*`, seven bits of width) is the whole
+//!   shifted source;
 //! - `v_bfe_u32`/`v_bfe_i32` take the low five bits of the offset and of
 //!   the width, as the reference writes them (`S2[4:0]`); a signed field
 //!   that runs past bit 31 extends from bit 31 (as LLVM folds the
@@ -23,6 +30,11 @@
 //!   hardware wraps it is not known here: such an access panics);
 //! - `v_cvt_f16_f32` rounds to nearest even and writes the low half of the
 //!   destination only (GFX10 writes 16-bit results partially);
+//! - an inline float constant (operand codes 240 to 247) read by a 16-bit
+//!   source (`v_cvt_f32_f16`) is the f16 of its value in the low half, not
+//!   the f32's low half (0): as `lower.rs` `f16_operand` has it from the
+//!   encodings, and as LLVM takes them (`isInlinableLiteral16`). The
+//!   random programs found the two interpreters apart on it;
 //! - `v_readfirstlane_b32` reads lane 0 when EXEC is empty;
 //! - a raw buffer access (stride 0, no index) outside `num_records` bytes
 //!   reads zero or is dropped.
@@ -49,6 +61,45 @@ pub(super) struct Console {
     /// Buffers by the address in their descriptors: buffer `k` is at
     /// `(k + 1) * BUFFER_SPACING`.
     pub buffers: Vec<Vec<u8>>,
+    /// Each thread is a wave of its own: the program as one lane runs it,
+    /// which is what the translator makes of it (`structure.rs`).
+    pub alone: bool,
+    /// Set where a float operation read or made a denormal in a lane of
+    /// EXEC: a console whose MODE flushes them stores something else.
+    pub denormals: bool,
+}
+
+fn denormal(bits: u32) -> bool {
+    bits & 0x7F80_0000 == 0 && bits & 0x007F_FFFF != 0
+}
+
+/// The hardware's maximum or minimum: the other source where one is a NaN,
+/// -0 below +0.
+fn min_max(max: bool, a: u32, b: u32) -> u32 {
+    let (x, y) = (f32::from_bits(a), f32::from_bits(b));
+    match (x.is_nan(), y.is_nan()) {
+        (true, true) => nan_of(f32::NAN, &[x, y]),
+        (true, false) => b,
+        (false, true) => a,
+        // (equal floats are the same bits, but the zeros)
+        _ if x == y => {
+            if max {
+                a & b
+            } else {
+                a | b
+            }
+        }
+        _ if (x > y) == max => a,
+        _ => b,
+    }
+}
+
+/// The place from the top of the first bit that differs from the sign; -1 for none.
+fn sign_bits(x: u32) -> u32 {
+    match x ^ ((x as i32) >> 31) as u32 {
+        0 => u32::MAX,
+        y => y.leading_zeros(),
+    }
 }
 
 /// Bytes between the addresses of two buffers of [`Console::buffers`].
@@ -143,7 +194,7 @@ impl Console {
     pub(super) fn run(&mut self, code: &[u8]) {
         let insts = gfx10::decode(code).expect("console code");
         let at: HashMap<usize, usize> = insts.iter().enumerate().map(|(n, i)| (i.offset, n)).collect();
-        let size = if self.wave64 { 64 } else { 32 };
+        let size = if self.alone { 1 } else if self.wave64 { 64 } else { 32 };
         for first in (0..self.threads).step_by(size) {
             let lanes = size.min((self.threads - first) as usize);
             let mut wave = Wave { lanes, v: vec![[0; 64]; 256], s: [0; 128], scc: false, world: self };
@@ -229,8 +280,8 @@ impl Wave<'_> {
                 };
                 if taken { Flow::Jump(target) } else { Flow::Next }
             }
-            Fields::Sop { dst, src, imm: None } => {
-                self.salu(name, dst, &src);
+            Fields::Sop { dst, src, imm } => {
+                self.salu(name, dst, &src, imm);
                 Flow::Next
             }
             Fields::Smem { data: Some(Operand::Scalar { code, dwords }), base, offset, soffset, .. } if name.starts_with("s_load_dword") => {
@@ -275,29 +326,117 @@ impl Wave<'_> {
         }
     }
 
-    /// SOP1 and SOP2.
-    fn salu(&mut self, name: &str, dst: Option<Operand>, src: &[Operand]) {
-        let Some(Operand::Scalar { code, dwords }) = dst else { panic!("{name} is not supported") };
+    /// SOP1, SOP2, SOPC and SOPK (whose first source is its destination,
+    /// and its second the immediate).
+    fn salu(&mut self, name: &str, dst: Option<Operand>, src: &[Operand], imm: Option<u16>) {
+        let (code, dwords) = match dst {
+            Some(Operand::Scalar { code, dwords }) => (usize::from(code), dwords),
+            None => (usize::from(NULL), 1),
+            _ => panic!("{name} is not supported"),
+        };
         let mask = if dwords == 2 { !0 } else { 0xFFFF_FFFF };
-        let a = self.scalar(src[0], dwords);
-        let b = src.get(1).map_or(0, |&b| self.scalar(b, dwords));
+        let unsigned = name.starts_with("s_cmpk_") && name.ends_with("_u32");
+        let k = imm.map(|k| if unsigned { u64::from(k) } else { u64::from(k as i16 as u32) });
+        let a = match (src.first(), imm) {
+            (Some(&a), _) => self.scalar(a, dwords),
+            (None, Some(_)) => self.s[code].into(),
+            (None, None) => panic!("{name} is not supported"),
+        };
+        let b = src.get(1).map(|&b| self.scalar(b, dwords)).or(k).unwrap_or(0);
         let exec = self.get64(EXEC) & mask;
+        let (x, y, old) = (a as u32, b as u32, self.scc);
+        let logic = |r: u64| (r & mask, r & mask != 0);
+        let keep = |r: u32| (u64::from(r), old);
+        let nz = |r: u32| (u64::from(r), r != 0);
         let (r, scc) = match name.rsplit_once('_').map_or(name, |n| n.0) {
-            "s_mov" => (a, self.scc),
-            "s_and" => (a & b, a & b != 0),
-            "s_or" => (a | b, a | b != 0),
-            "s_xor" => (a ^ b, a ^ b != 0),
-            "s_andn2" => (a & !b & mask, a & !b & mask != 0),
+            "s_mov" => (a, old),
+            "s_and" => logic(a & b),
+            "s_or" => logic(a | b),
+            "s_xor" => logic(a ^ b),
+            "s_andn2" => logic(a & !b),
+            "s_orn2" => logic(a | !b),
+            "s_nand" => logic(!(a & b)),
+            "s_nor" => logic(!(a | b)),
+            "s_xnor" => logic(!(a ^ b)),
+            "s_not" => logic(!a),
+            "s_cselect" => (if old { a } else { b }, old),
             "s_and_saveexec" | "s_or_saveexec" => {
                 let new = if name.starts_with("s_and") { a & exec } else { a | exec };
                 self.write_scalar(EXEC, dwords, new);
                 (exec, new != 0)
             }
-            _ => panic!("{name} is not supported"),
+            _ => match name {
+                "s_movk_i32" => keep(y),
+                "s_add_u32" => (u64::from(x.wrapping_add(y)), x.checked_add(y).is_none()),
+                "s_sub_u32" => (u64::from(x.wrapping_sub(y)), x < y),
+                "s_add_i32" | "s_addk_i32" => (u64::from(x.wrapping_add(y)), (x as i32).checked_add(y as i32).is_none()),
+                "s_sub_i32" => (u64::from(x.wrapping_sub(y)), (x as i32).checked_sub(y as i32).is_none()),
+                "s_addc_u32" => {
+                    let r = u64::from(x) + u64::from(y) + u64::from(old);
+                    (r & 0xFFFF_FFFF, r >> 32 != 0)
+                }
+                "s_subb_u32" => {
+                    let less = u64::from(y) + u64::from(old);
+                    (u64::from(x).wrapping_sub(less) & 0xFFFF_FFFF, less > u64::from(x))
+                }
+                "s_min_i32" => (u64::from(if (x as i32) < y as i32 { x } else { y }), (x as i32) < y as i32),
+                "s_max_i32" => (u64::from(if x as i32 > y as i32 { x } else { y }), x as i32 > y as i32),
+                "s_min_u32" => (u64::from(x.min(y)), x < y),
+                "s_max_u32" => (u64::from(x.max(y)), x > y),
+                "s_mul_i32" | "s_mulk_i32" => keep(x.wrapping_mul(y)),
+                "s_mul_hi_u32" => keep((u64::from(x) * u64::from(y) >> 32) as u32),
+                "s_mul_hi_i32" => keep((i64::from(x as i32) * i64::from(y as i32) >> 32) as u32),
+                "s_lshl_b32" => nz(x << (y & 31)),
+                "s_lshr_b32" => nz(x >> (y & 31)),
+                "s_ashr_i32" => nz((x as i32 >> (y & 31)) as u32),
+                "s_bfm_b32" => keep(((1u32 << (x & 31)) - 1) << (y & 31)),
+                // (the offset in bits 0-4 of the second source, the width in bits 16-22)
+                "s_bfe_u32" | "s_bfe_i32" => {
+                    let (signed, at, width) = (name == "s_bfe_i32", y & 31, y >> 16 & 0x7F);
+                    let shifted = if signed { (x as i32 >> at) as u32 } else { x >> at };
+                    nz(match width {
+                        0 => 0,
+                        32.. => shifted,
+                        _ if signed => ((shifted << (32 - width)) as i32 >> (32 - width)) as u32,
+                        _ => shifted & (u32::MAX >> (32 - width)),
+                    })
+                }
+                "s_abs_i32" => nz((x as i32).wrapping_abs() as u32),
+                "s_absdiff_i32" => nz((x as i32).wrapping_sub(y as i32).wrapping_abs() as u32),
+                "s_brev_b32" => keep(x.reverse_bits()),
+                "s_bcnt0_i32_b32" => nz(x.count_zeros()),
+                "s_bcnt1_i32_b32" => nz(x.count_ones()),
+                "s_ff1_i32_b32" => keep(if x == 0 { u32::MAX } else { x.trailing_zeros() }),
+                "s_flbit_i32_b32" => keep(if x == 0 { u32::MAX } else { x.leading_zeros() }),
+                "s_flbit_i32" => keep(sign_bits(x)),
+                "s_sext_i32_i8" => keep(x as i8 as u32),
+                "s_sext_i32_i16" => keep(x as i16 as u32),
+                "s_bitset0_b32" => keep(self.s[code] & !(1 << (x & 31))),
+                "s_bitset1_b32" => keep(self.s[code] | 1 << (x & 31)),
+                "s_lshl1_add_u32" | "s_lshl2_add_u32" | "s_lshl3_add_u32" | "s_lshl4_add_u32" => {
+                    let r = (u64::from(x) << (name.as_bytes()[6] - b'0')) + u64::from(y);
+                    (r & 0xFFFF_FFFF, r >> 32 != 0)
+                }
+                "s_bitcmp0_b32" => (0, x >> (y & 31) & 1 == 0),
+                "s_bitcmp1_b32" => (0, x >> (y & 31) & 1 == 1),
+                _ => {
+                    // `s_cmp_<cond>_<type>`, `s_cmpk_...` (`lg`: not equal).
+                    let rest = name.strip_prefix("s_cmpk_").or_else(|| name.strip_prefix("s_cmp_"));
+                    let holds = rest.and_then(|r| r.rsplit_once('_')).and_then(|(cond, ty)| {
+                        let cond = if cond == "lg" { "ne" } else { cond };
+                        match ty {
+                            "i32" => int_holds(cond, x as i32, y as i32),
+                            "u32" => int_holds(cond, x, y),
+                            _ => None,
+                        }
+                    });
+                    (0, holds.unwrap_or_else(|| panic!("{name} is not supported")))
+                }
+            },
         };
         self.scc = scc;
         // (the saved mask is written after EXEC: the destination may be EXEC's source)
-        self.write_scalar(code.into(), dwords, r);
+        self.write_scalar(code, dwords, r);
     }
 
     fn write_scalar(&mut self, code: usize, dwords: u8, v: u64) {
@@ -317,7 +456,11 @@ impl Wave<'_> {
         );
         let exec = self.exec();
         let active: Vec<usize> = (0..self.lanes).filter(|l| exec >> l & 1 != 0).collect();
-        let src = |w: &Self, k: usize, l: usize| w.vector(v.src[k], l);
+        let src = |w: &Self, k: usize, l: usize| match v.src[k] {
+            // An inline float read as an f16 is the f16 of its value.
+            Operand::Const(c @ 240..=247) if name == "v_cvt_f32_f16" => f32_to_half(inline(c)).into(),
+            op => w.vector(op, l),
+        };
         if name == "v_readfirstlane_b32" {
             let Some(Operand::Scalar { code, .. }) = v.dst else { panic!("{name}: a destination that is no SGPR") };
             self.s[usize::from(code)] = src(self, 0, active.first().copied().unwrap_or(0));
@@ -329,6 +472,7 @@ impl Wave<'_> {
             let mut bits = 0u64;
             for &l in &active {
                 let (a, b) = (src(self, 0, l), src(self, 1, l));
+                self.world.denormals |= ty == "f32" && (denormal(a) || denormal(b));
                 let holds = match ty {
                     "f32" => float_holds(cond, f32::from_bits(a), f32::from_bits(b)),
                     "i32" => int_holds(cond, a as i32, b as i32),
@@ -346,6 +490,19 @@ impl Wave<'_> {
             let (x, y) = (f32::from_bits(a), f32::from_bits(b));
             nan_of(f(x, y), &[x, y])
         };
+        let round = |f: fn(f32) -> f32, a: u32| {
+            let x = f32::from_bits(a);
+            nan_of(f(x), &[x])
+        };
+        let (mul, add): (fn(f32, f32) -> f32, fn(f32, f32) -> f32) = (|x, y| x * y, |x, y| x + y);
+        let pick = |cond: bool, x: u32, y: u32| if cond { x } else { y };
+        let low24 = |x: u32, signed: bool| if signed { ((x << 8) as i32 >> 8) as u32 } else { x & 0x00FF_FFFF };
+        // Whether the operation reads floats and whether it makes one.
+        let (takes, makes) = match name.split('_').collect::<Vec<_>>()[..] {
+            ["v", "cvt", to, from] => (from == "f32", to == "f32"),
+            [.., "f32"] => (true, true),
+            _ => (false, false),
+        };
         for l in active {
             let a = src(self, 0, l);
             let b = v.src.get(1).map_or(0, |_| src(self, 1, l));
@@ -356,8 +513,9 @@ impl Wave<'_> {
             });
             let old = self.v[usize::from(reg)][l];
             let low = |x: u32| x & 31;
+            let (ia, ib, ic) = (a as i32, b as i32, c as i32);
             let field = |x: u32| if low(c) == 0 { 0 } else { x >> low(b) & (u32::MAX >> (32 - low(c))) };
-            self.v[usize::from(reg)][l] = match name {
+            let r = match name {
                 "v_mov_b32" => a,
                 "v_add_f32" => float(|x, y| x + y, a, b),
                 "v_sub_f32" => float(|x, y| x - y, a, b),
@@ -393,8 +551,54 @@ impl Wave<'_> {
                 "v_cvt_f32_u32" => (a as f32).to_bits(),
                 "v_cvt_f16_f32" => old & 0xFFFF_0000 | u32::from(f32_to_half(a)),
                 "v_cvt_f32_f16" => half_to_f32(a as u16),
+                "v_subrev_f32" => float(|x, y| x - y, b, a),
+                "v_min_f32" | "v_max_f32" => min_max(name == "v_max_f32", a, b),
+                "v_min3_f32" | "v_max3_f32" => min_max(name == "v_max3_f32", min_max(name == "v_max3_f32", a, b), c),
+                "v_mad_f32" => float(add, float(mul, a, b), c),
+                "v_mac_f32" => float(add, float(mul, a, b), old),
+                "v_trunc_f32" => round(f32::trunc, a),
+                "v_ceil_f32" => round(f32::ceil, a),
+                "v_floor_f32" => round(f32::floor, a),
+                "v_rndne_f32" => round(f32::round_ties_even, a),
+                "v_cvt_f32_ubyte0" | "v_cvt_f32_ubyte1" | "v_cvt_f32_ubyte2" | "v_cvt_f32_ubyte3" => {
+                    ((a >> (8 * u32::from(name.as_bytes()[15] - b'0')) & 0xFF) as f32).to_bits()
+                }
+                "v_subrev_nc_u32" => b.wrapping_sub(a),
+                "v_xnor_b32" => !(a ^ b),
+                "v_not_b32" => !a,
+                "v_bfrev_b32" => a.reverse_bits(),
+                "v_max_u32" => a.max(b),
+                "v_min_i32" => ia.min(ib) as u32,
+                "v_mul_u32_u24" | "v_mul_i32_i24" => low24(a, name == "v_mul_i32_i24").wrapping_mul(low24(b, name == "v_mul_i32_i24")),
+                "v_mad_u32_u24" | "v_mad_i32_i24" => low24(a, name == "v_mad_i32_i24").wrapping_mul(low24(b, name == "v_mad_i32_i24")).wrapping_add(c),
+                "v_mul_hi_u32" => (u64::from(a) * u64::from(b) >> 32) as u32,
+                "v_mul_hi_i32" => (i64::from(ia) * i64::from(ib) >> 32) as u32,
+                "v_bfi_b32" => a & b | !a & c,
+                // (the low dword of {a, b} shifted right)
+                "v_alignbit_b32" => ((u64::from(a) << 32 | u64::from(b)) >> low(c)) as u32,
+                "v_lshl_add_u32" => (a << low(b)).wrapping_add(c),
+                "v_add_lshl_u32" => a.wrapping_add(b) << low(c),
+                "v_lshl_or_b32" => a << low(b) | c,
+                "v_and_or_b32" => a & b | c,
+                "v_or3_b32" => a | b | c,
+                "v_xor3_b32" => a ^ b ^ c,
+                "v_xad_u32" => (a ^ b).wrapping_add(c),
+                "v_add3_u32" => a.wrapping_add(b).wrapping_add(c),
+                "v_bcnt_u32_b32" => a.count_ones().wrapping_add(b),
+                "v_ffbh_u32" => pick(a == 0, u32::MAX, a.leading_zeros()),
+                "v_ffbl_b32" => pick(a == 0, u32::MAX, a.trailing_zeros()),
+                "v_ffbh_i32" => sign_bits(a),
+                "v_min3_i32" => ia.min(ib).min(ic) as u32,
+                "v_max3_i32" => ia.max(ib).max(ic) as u32,
+                "v_med3_i32" => ia.max(ib).min(ic).max(ia.min(ib)) as u32,
+                "v_min3_u32" => a.min(b).min(c),
+                "v_max3_u32" => a.max(b).max(c),
+                "v_med3_u32" => a.max(b).min(c).max(a.min(b)),
                 _ => panic!("{name} is not supported"),
             };
+            let read = [a, b, c].into_iter().take(v.src.len()).any(denormal) || name == "v_mac_f32" && denormal(old);
+            self.world.denormals |= takes && read || makes && denormal(r);
+            self.v[usize::from(reg)][l] = r;
         }
     }
 }
