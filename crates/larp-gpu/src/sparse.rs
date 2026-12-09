@@ -22,7 +22,8 @@
 //! the call, so that a want of heap memory is known where the work can still be refused. The
 //! span's drop counts the users down. A chunk is unmapped (no memory), taken (its piece, the
 //! mapping not yet on a queue) or mapped. A taken chunk whose users go to none gives its piece
-//! back at once: nothing on a queue maps it. A mapped chunk with no user for [`IDLE_US`] is
+//! back at once: nothing on a queue maps it. A mapped chunk with no user for [`crate::perf_flags::sparse_idle_us`] (2 s, or
+//! `LARP_SPARSE_IDLE_MS`) is
 //! unmapped: a structure freed and another built in its place a frame later costs no queue
 //! operation.
 //!
@@ -75,9 +76,6 @@ use windows::core::Interface;
 
 /// D3D12's tile.
 const TILE: u64 = D3D12_TILED_RESOURCE_TILE_SIZE_IN_BYTES as u64;
-
-/// How long a mapped chunk stands with no user before it is unmapped, in microseconds.
-const IDLE_US: u64 = 2_000_000;
 
 /// What a buffer is for, for the counts.
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -271,6 +269,25 @@ fn span_chunks(width: u64, chunk: u64, at: u64, len: u64) -> Option<(u32, u32)> 
     Some(((at / chunk) as u32, ((end - 1) / chunk) as u32))
 }
 
+/// Whether streamed geometry's buffers are made whole on this card
+/// ([`crate::perf_flags::geometry_whole`], and the card's memory): said once, with why.
+fn geometry_whole(host: &crate::host::Host) -> bool {
+    static WHOLE: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *WHOLE.get_or_init(|| {
+        let (on, card) = (crate::perf_flags::geometry_whole(), host.adapter_memory());
+        let whole = on && card >= crate::perf_flags::GEOMETRY_WHOLE_VRAM;
+        tracing::info!(
+            "streamed geometry: its buffers are {} (LARP_GEOMETRY_WHOLE is {}; the card has {} MB, whole buffers \
+             are for {} MB or more)",
+            if whole { "whole in the card's memory, not mapped tile by tile" } else { "mapped tile by tile where the card can" },
+            if on { "on" } else { "off" },
+            card >> 20,
+            crate::perf_flags::GEOMETRY_WHOLE_VRAM >> 20,
+        );
+        whole
+    })
+}
+
 impl Sparse {
     /// A reserved buffer of `size` bytes (on `chunk`, whole tiles) starting in `state`, with
     /// unordered access, nothing mapped. `None` below the tiled resources tier its class needs
@@ -278,6 +295,18 @@ impl Sparse {
     /// whole.
     pub(crate) fn new(size: u64, chunk: u64, state: D3D12_RESOURCE_STATES, class: Class) -> Option<Arc<Sparse>> {
         let host = crate::host::host()?;
+        // Streamed geometry on a card with room for it: whole, not mapped. A
+        // piece taken or given back is an `UpdateTileMappings` on the graphics
+        // queue that the copy queue then waits for
+        // (`Host::copies_behind_tiles`), so each one stalls both queues; the
+        // profile had 62.6 and 123.8 ms stretches of "a submission sent and
+        // not begun, behind a wait for the copy queue" at the moments the
+        // title streams a new part of the map in (larp-amd pull request 832).
+        // `pieces` makes the buffer whole when this answers `None`, which is
+        // the path a card without tiled resources already takes.
+        if class == Class::Geometry && geometry_whole(host) {
+            return None;
+        }
         if tier(&host.device) < class.tier() || chunk == 0 || !chunk.is_multiple_of(TILE) {
             return None;
         }
@@ -451,13 +480,13 @@ struct Op {
 
 /// The buffers' queue operations, ahead of the lists of the submission being prepared
 /// (`Host::submit`, under the submission lock): every taken chunk mapped; every chunk idle for
-/// [`IDLE_US`], and every mapped chunk of a buffer that ended, mapped to NULL, its piece going
+/// [`crate::perf_flags::sparse_idle_us`], and every mapped chunk of a buffer that ended, mapped to NULL, its piece going
 /// back once this submission has finished (and an ended buffer with it).
 pub(crate) fn send(host: &crate::host::Host) {
     if !PENDING.load(Ordering::Acquire) {
         return;
     }
-    let now = crate::host::now_us();
+    let (now, idle_us) = (crate::host::now_us(), crate::perf_flags::sparse_idle_us());
     let (mut maps, mut unmaps) = (Vec::new(), Vec::new());
     // Whether a chunk of the pieces' buffers is among those mapped (module comment).
     let mut geometry = false;
@@ -488,7 +517,7 @@ pub(crate) fn send(host: &crate::host::Host) {
             MAPS[e.class as usize].fetch_add(1, Ordering::Relaxed);
         }
         while let Some(&(at, id, c)) = idle.front() {
-            if at + IDLE_US > now {
+            if at + idle_us > now {
                 break;
             }
             idle.pop_front();
