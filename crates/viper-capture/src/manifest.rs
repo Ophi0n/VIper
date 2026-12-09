@@ -322,6 +322,85 @@ impl View {
     pub fn writes(&self) -> bool {
         matches!(self, View::UavBuffer { .. } | View::UavTexture { .. })
     }
+
+    /// A buffer view's bytes per element and first byte and length; none for other views
+    /// and for typed views of a format of no plain size.
+    pub fn buffer_bytes(&self) -> Option<(u64, u64, u64)> {
+        match *self {
+            View::Cbv { offset, bytes, .. } => Some((1, offset, u64::from(bytes))),
+            View::SrvBuffer {
+                format,
+                first,
+                elements,
+                stride,
+                raw,
+                ..
+            }
+            | View::UavBuffer {
+                format,
+                first,
+                elements,
+                stride,
+                raw,
+                ..
+            } => {
+                let element = match (raw, stride) {
+                    (true, _) => 4,
+                    (false, 0) => crate::check::format_bytes(format)?,
+                    (false, stride) => u64::from(stride),
+                };
+                Some((element, first * element, u64::from(elements) * element))
+            }
+            _ => None,
+        }
+    }
+
+    /// The same view of a buffer that begins `base` bytes later; none if `base` is not a
+    /// whole number of its elements, or lies past its first byte.
+    pub fn rebased(&self, base: u64) -> Option<View> {
+        let (element, start, _) = self.buffer_bytes()?;
+        if !base.is_multiple_of(element) || base > start {
+            return None;
+        }
+        let mut view = self.clone();
+        match &mut view {
+            View::Cbv { offset, .. } => *offset -= base,
+            View::SrvBuffer { first, .. } | View::UavBuffer { first, .. } => {
+                *first -= base / element
+            }
+            _ => return None,
+        }
+        Some(view)
+    }
+}
+
+fn gcd(a: u64, b: u64) -> u64 {
+    if b == 0 { a } else { gcd(b, a % b) }
+}
+
+/// Where a buffer's capture begins: the last 64 KiB boundary at or before `start` that is
+/// also a whole number of each of `elements` bytes, so that every view keeps whole
+/// elements and its alignment once its offsets are moved back by it.
+pub fn capture_base(start: u64, elements: &[u64]) -> u64 {
+    let step = elements
+        .iter()
+        .filter(|&&e| e > 0)
+        .fold(1u64 << 16, |l, &e| l / gcd(l, e) * e);
+    start - start % step
+}
+
+/// `extents` (first byte, length) as the fewest ranges in order that cover them.
+pub fn merge(mut extents: Vec<(u64, u64)>) -> Vec<(u64, u64)> {
+    extents.retain(|e| e.1 > 0);
+    extents.sort_unstable();
+    let mut all: Vec<(u64, u64)> = Vec::new();
+    for (start, len) in extents {
+        match all.last_mut() {
+            Some(last) if start <= last.0 + last.1 => last.1 = last.1.max(start + len - last.0),
+            _ => all.push((start, len)),
+        }
+    }
+    all
 }
 
 /// A root parameter's argument: constants, a root view (none: a null address), or a

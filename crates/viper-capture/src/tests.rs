@@ -236,6 +236,70 @@ fn bindings_are_held_against_the_root_signature() {
 }
 
 #[test]
+fn a_buffer_captured_from_further_on_keeps_whole_elements() {
+    assert_eq!(capture_base(0x3_2345, &[4, 16]), 0x3_0000);
+    assert_eq!(capture_base(0x3_2345, &[12]), 0x3_0000);
+    assert_eq!(capture_base(0x2_0000, &[12]), 0);
+    let structured = View::SrvBuffer {
+        resource: 0,
+        format: 0,
+        first: 0x3_0000 / 12 + 5,
+        elements: 2,
+        stride: 12,
+        raw: false,
+    };
+    let moved = structured.rebased(0x3_0000).expect("whole elements");
+    assert_eq!(moved.buffer_bytes(), Some((12, 60, 24)));
+    assert_eq!(
+        structured.rebased(0x1_0000),
+        None,
+        "not a whole number of 12 bytes"
+    );
+    let constants = View::Cbv {
+        resource: 0,
+        offset: 0x1_0100,
+        bytes: 256,
+    };
+    assert_eq!(
+        constants.rebased(0x1_0000),
+        Some(View::Cbv {
+            resource: 0,
+            offset: 0x100,
+            bytes: 256
+        })
+    );
+    assert_eq!(constants.rebased(0x2_0000), None, "past its first byte");
+    let typed = View::UavBuffer {
+        resource: 0,
+        format: 2,
+        first: 8,
+        elements: 4,
+        stride: 0,
+        raw: false,
+    };
+    assert_eq!(typed.buffer_bytes(), Some((16, 128, 64)));
+    let unknown = View::SrvBuffer {
+        resource: 0,
+        format: 200,
+        first: 8,
+        elements: 4,
+        stride: 0,
+        raw: false,
+    };
+    assert_eq!(unknown.buffer_bytes(), None);
+}
+
+#[test]
+fn extents_merge_into_the_fewest_ranges() {
+    assert_eq!(
+        merge(vec![(100, 10), (0, 16), (8, 8), (110, 5), (200, 0)]),
+        [(0, 16), (100, 15)]
+    );
+    assert_eq!(merge(vec![(0, 64), (16, 8)]), [(0, 64)]);
+    assert!(merge(Vec::new()).is_empty());
+}
+
+#[test]
 fn the_interface_digest_names_every_part() {
     let a = interface_digest(&[&[1u32, 2], &"x"]);
     assert_eq!(a, interface_digest(&[&[1u32, 2], &"x"]));

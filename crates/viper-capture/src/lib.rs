@@ -2,10 +2,12 @@
 //! one compute dispatch with everything it reads, as a directory holding a JSON manifest
 //! (`viper.dispatch/1`, [`manifest`]) and content-addressed blobs. The layer writes them
 //! on the owner's PC (`larp-gpu`'s pass recorder), `viper-probe replay` replays them under
-//! other translations. Portable: nothing here touches D3D12.
+//! other translations. Portable but for [`d3d12`], the conversions both sides share.
 
 pub mod bindings;
 pub mod check;
+#[cfg(windows)]
+pub mod d3d12;
 pub mod manifest;
 pub mod package;
 pub mod synthetic;
