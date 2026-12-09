@@ -4,6 +4,8 @@ Ce protocole est écrit pour la machine du propriétaire (Windows, RX 6700 XT, 1
 
 **Avertissement.** Rien de ce protocole n'a encore été exécuté. Les scripts `scripts/bench/Run-Bench.ps1` et `Summarize-Bench.ps1` n'ont **jamais tourné** (écrits sur un Mac sans PowerShell) ; `viper-lab backend rga` n'a **jamais rencontré** une vraie sortie de RGA ; `viper-census` n'a **jamais lu** un conteneur console. Une première exécution peut révéler des erreurs de ces outils : les signaler plutôt que d'interpréter un résultat étrange.
 
+La campagne de [11-campagne-de-mesure.md](11-campagne-de-mesure.md) reprend ces étapes sous la forme d'un texte pour l'agent de code du propriétaire, avec les tests sur carte, les sondes et la calibration du modèle de divergence ; le présent document reste la référence pour la lecture de chaque mesure.
+
 Les dossiers `C:\larp-dev`, `C:\larp-branch`, `D:\lab\dump`, `D:\lab\run` sont des exemples. Les commandes PowerShell supposent qu'on est dans le dossier indiqué.
 
 ## Ce qu'il faut garder pour chaque mesure
@@ -197,7 +199,7 @@ Vérifier les options avec `rga -s dx12 -h` ; elles n'ont pas été essayées ic
 
 - Comparer à la console : le facteur d'instructions situe `k` pour ces programmes ([02-modele-de-performance.md](02-modele-de-performance.md)).
 - `no-reuse` ou `no-fixed` font-ils baisser VGPR et SGPR de `39f0e9aeb156a61c` ? Si oui, la fusion des handles est une cause de la pression de registres.
-- `scalar-memory` : n'a d'effet que sur les programmes qui lisent la mémoire du titre par adresse ; ne l'interpréter qu'une fois les corrections de la revue intégrées ([03-traducteur.md](03-traducteur.md), 3.5).
+- `scalar-memory` : n'a d'effet que sur les programmes qui lisent la mémoire du titre par adresse. Les corrections de la revue sont intégrées, mais le commutateur n'est pas exact en l'état de l'hôte ([03-traducteur.md](03-traducteur.md), 3.5) : le résultat dit ce que le pilote fait de la forme, pas qu'elle peut servir en jeu.
 - RGA embarque son propre `amdxc64.dll`, qui peut différer de celui du pilote installé (branche de pilote séparée pour RDNA 1/2 depuis fin 2025). Pour un résultat qui décide d'un défaut, refaire le programme concerné à la main avec `--amdxc <dll du pilote installé>`.
 - Un nombre d'instructions n'est pas un temps : une stratégie qui gagne ici se confirme à l'étape 4.
 
