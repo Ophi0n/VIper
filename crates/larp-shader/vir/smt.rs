@@ -33,6 +33,7 @@ const PRELUDE: &str = "\
 
 /// A question: declarations, definitions and assertions, then the terms whose values a
 /// `sat` answer gives.
+#[derive(Clone)]
 pub struct Query {
     logic: &'static str,
     lines: String,
@@ -43,16 +44,7 @@ pub struct Query {
 impl Query {
     /// A question over bit-vectors and floats, with the prelude.
     pub fn new() -> Self {
-        Self::of("QF_BVFP", PRELUDE)
-    }
-
-    /// A question in `logic` (uninterpreted functions: `QF_UFBV`), without floats.
-    pub fn bits(logic: &'static str) -> Self {
-        Self::of(logic, "")
-    }
-
-    fn of(logic: &'static str, prelude: &str) -> Self {
-        Query { logic, lines: prelude.to_string(), fresh: 0, asks: Vec::new() }
+        Query { logic: "QF_BVFP", lines: PRELUDE.to_string(), fresh: 0, asks: Vec::new() }
     }
 
     pub fn line(&mut self, text: &str) {
@@ -78,8 +70,24 @@ impl Query {
         name.to_string()
     }
 
+    /// A new name for `term`, so that a term used twice is written once.
+    pub fn bind(&mut self, stem: &str, sort: &str, term: &str) -> String {
+        self.fresh += 1;
+        let name = format!("{stem}!{}", self.fresh);
+        self.define(&name, sort, term)
+    }
+
     pub fn assert(&mut self, term: &str) {
         self.line(&format!("(assert {term})"));
+    }
+
+    /// `self` with `op` (`fp.add`) to nearest even read as an unknown function of two
+    /// floats: a claim proved so holds of every such function, `op` among them (it needs
+    /// equal sums only of equal terms); a counterexample proves nothing.
+    pub fn uninterpreted(&self, op: &str) -> Query {
+        let uf = format!("uf.{}", op.trim_start_matches("fp."));
+        let lines = self.lines.replace(&format!("({op} RNE "), &format!("({uf} "));
+        Query { logic: "ALL", lines: format!("(declare-fun {uf} (Float32 Float32) Float32)\n{lines}"), ..self.clone() }
     }
 
     /// Asks for the value of `name` with a `sat` answer.
@@ -153,15 +161,6 @@ pub enum Verdict {
 }
 
 impl Verdict {
-    pub fn name(&self) -> &'static str {
-        match self {
-            Verdict::Proved => "proved",
-            Verdict::Refuted(_) => "refuted",
-            Verdict::Unknown(_) => "unknown",
-            Verdict::OutOfDomain(_) => "out of domain",
-        }
-    }
-
     pub fn value(&self, name: &str) -> Option<Value> {
         let Verdict::Refuted(values) = self else { return None };
         values.iter().find(|(n, _)| n == name).map(|&(_, v)| v)
@@ -235,6 +234,22 @@ impl Solver {
         q.assert(&format!("(not {claim})"));
         let (answer, took) = self.check(name, &q);
         (verdict(answer), took)
+    }
+
+    /// [`Self::prove`], after looking for a counterexample among `values` of the
+    /// `operands` first: a bit-blasted product can keep the solver from an easy one (a
+    /// zero of the other sign) for longer than the limit.
+    pub fn prove_staged(&self, name: &str, q: Query, claim: &str, operands: &[&str], values: &[u32]) -> (Verdict, Duration) {
+        let mut first = q.clone();
+        for x in operands {
+            first.assert(&format!("(or {})", values.iter().map(|&v| format!("(= {x} {})", hex(v))).collect::<Vec<_>>().join(" ")));
+        }
+        let (found, took) = self.prove(&format!("{name} (special values)"), first, claim);
+        if let Verdict::Refuted(_) = found {
+            return (found, took);
+        }
+        let (verdict, rest) = self.prove(name, q, claim);
+        (verdict, took + rest)
     }
 
     fn run(&self, script: &str) -> Result<Answer, String> {

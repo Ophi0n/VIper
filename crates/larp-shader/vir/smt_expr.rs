@@ -93,6 +93,16 @@ impl Words<'_> {
                 let a = self.word(a)?;
                 self.un(*op, &a)
             }
+            Expr::Bin(Bin::FAdd | Bin::FSub | Bin::FMul | Bin::LegacyMul, a, b) => {
+                let r = self.float(e)?;
+                let (a, b) = (self.word(a)?, self.word(b)?);
+                self.bits(&r, &nan_rule(&[&a, &b]))
+            }
+            Expr::Tri(Tri::Fma, a, b, c) => {
+                let r = self.float(e)?;
+                let (a, b, c) = (self.word(a)?, self.word(b)?, self.word(c)?);
+                self.bits(&r, &nan_rule(&[&a, &b, &c]))
+            }
             Expr::Bin(op, a, b) => {
                 let (a, b) = (self.word(a)?, self.word(b)?);
                 self.bin(*op, &a, &b)
@@ -111,6 +121,44 @@ impl Words<'_> {
             }
             other => return Err(format!("{} is not a pure expression", node(other))),
         })
+    }
+
+    /// The float `e` is. Of arithmetic, its result before it is made bits: the same float
+    /// as `(f word)`, the theory having one NaN, and a chain of operations stays a chain
+    /// of floats the solver can match against another.
+    pub fn float(&mut self, e: &Expr) -> Result<String, String> {
+        let rm = self.mode.rm;
+        let term = match e {
+            Expr::Bin(op @ (Bin::FAdd | Bin::FSub | Bin::FMul), a, b) => {
+                let name = match op {
+                    Bin::FAdd => "fp.add",
+                    Bin::FSub => "fp.sub",
+                    _ => "fp.mul",
+                };
+                let (x, y) = (self.read(a)?, self.read(b)?);
+                self.output(format!("({name} {rm} {x} {y})"))
+            }
+            Expr::Bin(Bin::LegacyMul, a, b) => {
+                let (x, y) = (self.read(a)?, self.read(b)?);
+                let zero = match self.mode.zero_test {
+                    ZeroTest::AfterFlush => format!("(or (fp.isZero {x}) (fp.isZero {y}))"),
+                    ZeroTest::BeforeFlush => format!("(or (fp.isZero {}) (fp.isZero {}))", self.float(a)?, self.float(b)?),
+                };
+                format!("(ite {zero} pz {})", self.output(format!("(fp.mul {rm} {x} {y})")))
+            }
+            Expr::Tri(Tri::Fma, a, b, c) => {
+                let (x, y, z) = (self.read(a)?, self.read(b)?, self.read(c)?);
+                self.output(format!("(fp.fma {rm} {x} {y} {z})"))
+            }
+            _ => return Ok(format!("(f {})", self.word(e)?)),
+        };
+        Ok(self.q.bind("r", "Float32", &term))
+    }
+
+    /// The float `e` is as an operation reads it under MODE.
+    fn read(&mut self, e: &Expr) -> Result<String, String> {
+        let x = self.float(e)?;
+        Ok(if self.mode.daz { format!("(flush {x})") } else { x })
     }
 
     /// The bits of float `r`, or `nan` where it is a NaN: a fresh word the float of which
@@ -167,12 +215,6 @@ impl Words<'_> {
         }
     }
 
-    fn arith(&mut self, op: &str, operands: &[&str]) -> String {
-        let read: Vec<String> = operands.iter().map(|x| self.input(x)).collect();
-        let r = self.output(format!("({op} {} {})", self.mode.rm, read.join(" ")));
-        self.bits(&r, &nan_rule(operands))
-    }
-
     fn bin(&mut self, op: Bin, a: &str, b: &str) -> String {
         let int = |name: &str| format!("({name} {a} {b})");
         let shift = |name: &str| format!("({name} {a} (bvand {b} #x0000001f))");
@@ -191,19 +233,7 @@ impl Words<'_> {
             Bin::MaxI => format!("(ite (bvsgt {a} {b}) {a} {b})"),
             Bin::MinU => format!("(ite (bvult {a} {b}) {a} {b})"),
             Bin::MaxU => format!("(ite (bvugt {a} {b}) {a} {b})"),
-            Bin::FAdd => self.arith("fp.add", &[a, b]),
-            Bin::FSub => self.arith("fp.sub", &[a, b]),
-            Bin::FMul => self.arith("fp.mul", &[a, b]),
-            Bin::LegacyMul => {
-                let (x, y) = (self.input(a), self.input(b));
-                let zero = match self.mode.zero_test {
-                    ZeroTest::AfterFlush => format!("(or (fp.isZero {x}) (fp.isZero {y}))"),
-                    ZeroTest::BeforeFlush => format!("(or (fp.isZero (f {a})) (fp.isZero (f {b})))"),
-                };
-                let r = self.output(format!("(fp.mul {} {x} {y})", self.mode.rm));
-                let product = self.bits(&r, &nan_rule(&[a, b]));
-                format!("(ite {zero} #x00000000 {product})")
-            }
+            Bin::FAdd | Bin::FSub | Bin::FMul | Bin::LegacyMul => unreachable!("`word` encodes arithmetic through `float`"),
             Bin::FMin | Bin::FMax => {
                 let (a, b) = (self.input_bits(a), self.input_bits(b));
                 let (x, y) = (format!("(f {a})"), format!("(f {b})"));
@@ -222,7 +252,7 @@ impl Words<'_> {
         let (offset, width) = (format!("(bvand {b} #x0000001f)"), format!("(bvand {c} #x0000001f)"));
         let field = format!("(ite (= {width} #x00000000) #x00000000 (bvand (bvlshr {a} {offset}) (bvlshr #xffffffff (bvsub #x00000020 {width}))))");
         match op {
-            Tri::Fma => self.arith("fp.fma", &[a, b, c]),
+            Tri::Fma => unreachable!("`word` encodes arithmetic through `float`"),
             Tri::BfeU => field,
             Tri::BfeI => {
                 let up = format!("(bvsub #x00000020 {width})");
@@ -280,6 +310,22 @@ fn node(e: &Expr) -> &'static str {
         Expr::Both(..) => "a mask intersection (Both)",
         Expr::Load(..) => "a load",
         _ => "a pure node",
+    }
+}
+
+/// What `e` gives in one lane EXEC holds: a write under EXEC is its value, and the old
+/// destination is operand `old`.
+pub fn in_lane(e: &Expr, old: usize) -> Expr {
+    let g = |x: &Expr| Box::new(in_lane(x, old));
+    match e {
+        Expr::Masked(x) => in_lane(x, old),
+        Expr::Old => Expr::Src(old),
+        Expr::Un(op, a) => Expr::Un(*op, g(a)),
+        Expr::Bin(op, a, b) => Expr::Bin(*op, g(a), g(b)),
+        Expr::Tri(op, a, b, c) => Expr::Tri(*op, g(a), g(b), g(c)),
+        Expr::Cmp(c, n, a, b) => Expr::Cmp(*c, *n, g(a), g(b)),
+        Expr::Select(c, t, f) => Expr::Select(g(c), g(t), g(f)),
+        other => other.clone(),
     }
 }
 
@@ -346,7 +392,9 @@ pub fn decide_under(z3: &Solver, rule: &Rule, facts: &str) -> Decided {
     q.ask("lhs");
     q.ask("rhs");
     q.assert(facts);
-    let (verdict, second) = z3.prove(rule.name, q, "(= lhs rhs)");
+    let names = operands(rule.operands);
+    let names: Vec<&str> = names.iter().map(String::as_str).collect();
+    let (verdict, second) = z3.prove_staged(rule.name, q, "(= lhs rhs)", &names, &super::rules::VALUES);
     decided(Some(witness), verdict, first + second)
 }
 
