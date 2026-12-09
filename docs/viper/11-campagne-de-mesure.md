@@ -4,9 +4,9 @@ Ce document prépare la première campagne de mesure de VIper sur le PC du propr
 
 Le protocole humain, plus détaillé sur la lecture de chaque mesure, reste [07-protocole-de-mesure.md](07-protocole-de-mesure.md) ; la campagne en reprend les étapes et y ajoute les tests sur carte, les sondes et la calibration.
 
-**Code mesuré : `dev` au commit `53f93235197b03c8a125751d121f512940516a46`** (tête de `dev` au moment de la rédaction ; CI Windows de ce commit en cours à cette date). Les changements de documentation ultérieurs ne touchent pas au code.
+**Code mesuré : `dev` au commit `bd18db888eb6f3e540e8f312fcf02bfe577a11cf`** (tête de `dev` au moment de cette révision, après l'intégration de `viper/probes` et des nouveaux outils du laboratoire ; l'état de sa CI n'était pas connu à la rédaction). Si le passage de CI de ce commit n'est pas vert, l'agent s'arrête et le signale. Les changements de documentation ultérieurs ne touchent pas au code.
 
-**Rien de ce qui suit n'a encore été exécuté.** Les scripts de banc n'ont jamais tourné, `viper-lab backend rga` n'a jamais rencontré une vraie sortie de RGA, `viper-census` n'a jamais lu un conteneur console, et les sondes n'ont jamais été compilées ni lancées. La première exécution de chaque outil est elle-même un test : une erreur d'outil est un résultat à consigner, pas un obstacle à contourner.
+**Rien de ce qui suit n'a encore été exécuté sur la carte.** Les scripts de banc n'ont jamais tourné ; `viper-lab backend rga` n'a jamais rencontré une vraie sortie de RGA ; `viper-census` n'a jamais lu un conteneur console. **Aucune partie du code Direct3D de `viper-probe` n'avait jamais été exécutée quand il a été écrit** : sa première exécution est la CI du dépôt, sur l'adaptateur logiciel (WARP), qui ne dit rien des waves de RDNA 2, du registre MODE ni du comportement des NaN ; sa deuxième est la carte. Les conteneurs de la preuve de concept passent le test de partition dans l'interpréteur, mais aucun validateur DXIL ni aucun pilote ne les a vus en dehors de ce passage de CI. **Tous les lecteurs du laboratoire, de la sortie de Radeon GPU Analyzer comme de `play.log`, n'ont jamais été confrontés à une sortie réelle** : le premier passage de la campagne est aussi leur premier test, et une erreur de lecture se signale avec la *forme* de la ligne fautive (pas son contenu si elle contient des chemins). La première exécution de chaque outil est elle-même un test : une erreur d'outil est un résultat à consigner, pas un obstacle à contourner.
 
 ## 11.1 Avant de commencer : ce que le propriétaire fournit ou décide
 
@@ -15,7 +15,8 @@ Le protocole humain, plus détaillé sur la lecture de chaque mesure, reste [07-
 | Le chemin du paquet installé (le dossier qui contient `launcher.cmd`, `series-s.cmd`, `bin\`, `logs\`) | l'agent y place les builds et y lit `logs\play.log` | `PKG` |
 | Le chemin des fichiers du jeu (le dossier choisi dans l'onglet Start du lanceur) | recensement des conteneurs (étape 2) | `GAME` |
 | Un dossier de travail **hors du dépôt et hors du paquet**, avec quelques dizaines de Go libres (dumps, copies de paquets, sorties de RGA) | tout ce qui touche aux fichiers du jeu y reste | `WORK` |
-| Radeon GPU Analyzer : déjà installé (donner le chemin de `rga.exe`) ou non | étapes 3, 4 et 6. S'il n'est pas installé, **le propriétaire donne ou refuse explicitement son accord** pour que l'agent le télécharge depuis la page de publication officielle de GPUOpen (`https://github.com/GPUOpen-Tools/radeon_gpu_analyzer/releases`). Sans accord, les étapes 3a, 4 et 6 sont sautées | `RGA` ou « consentement : oui/non » |
+| Radeon GPU Analyzer : déjà installé (donner le chemin de `rga.exe`) ou non | contrôle des listings de l'étape 3, étapes 4 et 6. S'il n'est pas installé, **le propriétaire donne ou refuse explicitement son accord** pour que l'agent le télécharge depuis la page de publication officielle de GPUOpen (`https://github.com/GPUOpen-Tools/radeon_gpu_analyzer/releases`). Sans accord, les contrôles de listings et la partie RGA des étapes 4 et 6 sont sautés ; les sondes de l'étape 3 tournent quand même, mais leurs verdicts sémantiques restent sans valeur pour la table (voir 11.3) | `RGA` ou « consentement : oui/non » |
+| Le chemin du `amdxc64.dll` du pilote installé, s'il le connaît (le README du laboratoire indique sans l'avoir vérifié qu'il se trouve d'ordinaire sous `C:\Windows\System32\DriverStore\FileRepository\`) | pour que RGA compile avec le compilateur du pilote installé (étapes 4 et 6) | `AMDXC` ou « inconnu » |
 | Un trajet de test, joué par lui-même, toujours le même : une sauvegarde à charger et un parcours d'au moins 3 minutes en ville, à chaud | étapes 5 et 7 | une phrase qui décrit le trajet, pour le rapport |
 | Les réglages de mesure, à faire lui-même avant l'étape 5 : plafond d'images à 60 (`frame_rate = 60`), génération d'images **coupée** dans l'onglet Graphics, `directional_shadow_quality` laissée à sa valeur habituelle et notée, « Record & Stream » d'Adrenalin coupé | sans cela les temps ne disent rien de la capacité de la carte ([07-protocole-de-mesure.md](07-protocole-de-mesure.md), étape 1) | confirmation |
 | Le temps qu'il accepte de jouer | l'étape 7 demande 6 sessions de 3 minutes par comparaison, plus les chargements et un premier lancement long par build | un nombre de comparaisons |
@@ -26,7 +27,7 @@ Le protocole humain, plus détaillé sur la lecture de chaque mesure, reste [07-
 
 ## 11.2 Le texte pour Codex
 
-À coller tel quel, après avoir remplacé les cinq valeurs de la section « Inputs » ; il est en anglais à dessein.
+À coller tel quel, après avoir remplacé les valeurs de la section « INPUTS » ; il est en anglais à dessein.
 
 ````text
 You are running a measurement campaign for VIper, a private research fork of the larp-amd
@@ -40,18 +41,31 @@ INPUTS (given by the owner)
   WORK = <a work folder outside the repository and outside PKG>
   RGA  = <path of rga.exe, or "not installed">
   RGA_DOWNLOAD_CONSENT = <yes | no>   (only relevant if RGA is not installed)
+  AMDXC = <path of the installed driver's amdxc64.dll, or "unknown">
   ROUTE = <one sentence describing the owner's test route>
 
 REPOSITORY
   GitHub: Ophi0n/VIper (private). Branch dev, pinned commit:
-  53f93235197b03c8a125751d121f512940516a46
+  bd18db888eb6f3e540e8f312fcf02bfe577a11cf
+  If the CI run of this commit is not green, stop and report.
   Clone it into a folder of its own (not inside PKG, GAME or WORK):
     gh repo clone Ophi0n/VIper $REPO
-    git -C $REPO checkout 53f93235197b03c8a125751d121f512940516a46
+    git -C $REPO checkout bd18db888eb6f3e540e8f312fcf02bfe577a11cf
   Build and run everything from that commit. Read these files before starting, they are the
   reference for every command below: docs/viper/07-protocole-de-mesure.md (French),
-  apps/viper-lab/README.md, crates/larp-shader/difftest/README.md, scripts/bench/README.md,
-  crates/larp-shader/vir/probes/wave_layout.hlsl and semantic_probe.hlsl (their header comments).
+  apps/viper-lab/README.md, apps/viper-probe/README.md, crates/larp-shader/difftest/README.md,
+  scripts/bench/README.md, crates/larp-shader/vir/probes/wave_layout.hlsl and semantic_probe.hlsl
+  (their header comments).
+
+FIRST RUNS OF THE TOOLS
+  None of the Direct3D code of viper-probe had ever been executed when it was written; its only
+  run before yours is the repository's CI on the software adapter (WARP), which says nothing about
+  RDNA 2 waves, MODE or NaN behaviour. The proof-of-concept containers of step 4 pass the partition
+  test in an interpreter; no DXIL validator or driver has seen them outside that CI run. Every lab
+  parser of Radeon GPU Analyzer output and of play.log is untested against real output. So this
+  campaign is also their first test: when a tool fails to read something, report the command, the
+  error, and the SHAPE of the offending line (its structure, field by field, with digits, names and
+  paths replaced by placeholders) - never its content if it holds a path or a user name.
 
 GOAL
   Measure, on this RX 6700 XT, what the project has so far only estimated or tested without a GPU:
@@ -121,8 +135,10 @@ STEP 0. Environment record
     git -C $REPO rev-parse HEAD
   Ask the owner for the AMD Software (Adrenalin) version shown in its own window.
   How larp.exe is obtained, in this order of preference:
+    First check the CI run of the pinned commit (gh run list below): if it is not "success",
+    stop the campaign here and report.
     a) CI artefacts of the pinned commit (kept 14 days after the run):
-         gh run list -R Ophi0n/VIper --workflow CI --commit 53f93235197b03c8a125751d121f512940516a46
+         gh run list -R Ophi0n/VIper --workflow CI --commit bd18db888eb6f3e540e8f312fcf02bfe577a11cf
          gh run download <run id> -R Ophi0n/VIper -n larp-release -D $W\ci\larp-release
          gh run download <run id> -R Ophi0n/VIper -n larp-diag -D $W\ci\larp-diag
        Use only a run whose conclusion is success. Each artefact is laid out as the bin\ folder of a
@@ -146,6 +162,10 @@ STEP 1. Tests on the real card
       crates/larp-shader/src/emit/buffer_tests.rs also run on the hardware adapter, which CI
       cannot do):
         cargo test --locked --workspace --no-fail-fast *> $W\logs\01-workspace.txt
+      This includes viper-probe's own tests, which on this PC run on the hardware adapter and on
+      WARP (adapter list, the three bindings, wave_layout.hlsl on the smallest wave, a few semantic
+      rows, the eligible program's two containers); they print "viper-probe: .." lines to standard
+      error. Record those lines (scrubbed) in results/01-tests.md.
   1b. The ignored tests that need a real card (run each, one by one):
         cargo test --locked -p larp-shader --lib loop_exit_tests -- --ignored --nocapture
         cargo test --locked -p larp-gpu --lib half_probe -- --ignored --nocapture
@@ -190,66 +210,104 @@ STEP 2. Container census (does the game carry the original DXIL?)
   if the three programs have no bitcode. Report which.
   Stop condition: none.
 
-STEP 3. Hardware probes
-  3a. Compile and list the semantic probes (no game needed; synthetic, may be committed whole).
-      The probe numbers are those of crates/larp-shader/vir/probes.rs (PROBES): 0 to
-      36, 40 to 47, 50 to 52. For each n, as the file header says:
-        & $dxc -T cs_6_6 -E main -D PROBE=n "$REPO\crates\larp-shader\vir\probes\semantic_probe.hlsl" -Fo $W\probes\probe_n.dxil
-        & $RGA -s dx12 -c gfx1031 --cs-blob $W\probes\probe_n.dxil --isa $W\probes\probe_n.isa -a $W\probes\probe_n.csv
-      First run "& $RGA -s dx12 -h" and record RGA's version line; if an option above does not
-      exist in this RGA, record the error and stop step 3a. RGA may prefix its output file names:
-      look at what it wrote.
-      For each probe record: does the listing contain the instruction named beside "PROBE == n" in
-      the .hlsl (yes/no; if no, which instruction(s) the driver chose instead), and the instruction
-      count. Pay attention to: 3 and 34 (is mad fused: v_fma_f32 / v_fmac_f32, or v_mad / v_mul +
-      v_add?), 4 and 5 (v_min_f32 / v_max_f32), 36 (v_div_fmas_f32 inside the division sequence),
-      50, 51, 52 (does the driver fold each legacy-product idiom into v_mul_legacy_f32?).
-      Also save the table's expected answers (synthetic, may be committed):
+STEP 3. Hardware probes (no game needed; everything here is synthetic and may be committed whole,
+        except the adapter's identifiers if the owner does not want them published)
+  Build the runner and follow apps/viper-probe/README.md, section "The commands":
+    cargo build --locked --release -p viper-probe
+    $P = "$REPO\target\release\viper-probe.exe"
+  3a. What there is:
+        & $P adapters
+      Expect the RX 6700 XT first, shader model 6.6 or more, waves of 32 to 64 lanes. If the first
+      adapter is not the card, give --adapter <n> (its number in this list) to every later
+      viper-probe command and record it.
+  3b. Are host waves console waves?
+        & $P wave-layout --out $W\wave-layout
+      40 variants (waves of 32 and 64; groups 64x1, 8x8, 16x16, 8x4, 96x1; with and without the
+      branch; idle and under load). Record the per-variant lines and the last lines: "host waves
+      coincide with console waves: yes | no | inconclusive" and why.
+  3c. Does the card compute what the table says?
+        New-Item -ItemType Directory -Force $W\probes | Out-Null
         $env:VIR_PROBES_DUMP = "1"
         cargo test --locked -p larp-shader --lib the_probes_cover_the_table -- --nocapture > $W\probes\expected.txt
         Remove-Item Env:VIR_PROBES_DUMP
-  3b. Running the probes on the card (wave_layout.hlsl and the semantic probes): the repository has
-      no program that dispatches a compiled probe, feeds it its input rows and reads its results
-      back. Do not write one. Record "not run: no probe runner in the repository".
-  Artefacts: results/03-probes.md (table: probe, instruction expected, found yes/no, instead,
-  instruction count) and results/03-probes/ (the .isa and .csv files of the probes, and
-  expected.txt; these are synthetic).
-  Stop condition: if RGA is unavailable, record step 3a as not run.
+        & $P semantic --rows $W\probes\expected.txt --out $W\semantic
+      Record, per table entry, the line the runner prints (agree on n rows / DISAGREE on k of n rows
+      with the first row / not compared / not run / not reachable and why), and the N2 lines at the
+      end. Keep semantic-results.txt and semantic.json.
+  3d. The listing check (needs RGA). The runner cannot see which instruction the driver emitted; a
+      semantic verdict says something about a table entry only if the variant compiled to the
+      instruction named beside its "PROBE == n" in semantic_probe.hlsl. For each blob the runner
+      left in $W\semantic (probe_<n>.dxil with probe_<n>.rootsig beside it):
+        & $RGA -s dx12 -h      (record the version line once)
+        & $RGA -s dx12 -c gfx1031 --cs-blob $W\semantic\probe_<n>.dxil --rs-bin $W\semantic\probe_<n>.rootsig --isa $W\semantic\probe_<n>.isa -a $W\semantic\probe_<n>.csv
+      If AMDXC is known, compile probes 3, 4, 5, 34, 36, 50, 51 and 52 a second time with
+      "--offline --amdxc $AMDXC" added (the two options RGA's help asks for together, as
+      viper-lab does) into probe_<n>-amdxc.isa. RGA may prefix its output names: look at what it
+      wrote. Per probe record: named instruction present (yes/no), which instruction instead,
+      instruction count, and whether the two compilers agree. Pay attention to 3 and 34 (is mad
+      fused?), 4 and 5 (v_min_f32 / v_max_f32: needed for N2), 36 (v_div_fmas_f32), 50 to 52
+      (does the driver fold each legacy-product idiom into v_mul_legacy_f32?). The same check may
+      be made on wave-layout's blobs in $W\wave-layout; it is optional.
+  Artefacts: results/03-probes.md (adapter line; the wave-layout verdict and its per-variant
+  lines; the semantic lines and the N2 lines; the listing table), results/03-probes/ (the runner's
+  .json and .txt outputs, expected.txt, the .isa and .csv listings of the probes).
+  Stop condition: if viper-probe adapters finds no D3D12 adapter of shader model 6.6, record it
+  and skip 3b to 3d. Without RGA, 3b and 3c still run; 3d is "not run".
 
-STEP 4. Radeon GPU Analyzer on the lab's synthetic programs (no game needed; synthetic outputs may
-        be committed whole)
-  4a. Write the lab's six synthetic programs as a dump, translate them under the strategies, compile
-      with RGA, report:
+STEP 4. The lab's synthetic programs and the proof of concept's two emissions (no game needed;
+        synthetic outputs may be committed whole)
+  4a. The four legacy-product forms on the lab's six synthetic programs:
         $env:VIPER_LAB_DUMP = "$W\synthetic"
         cargo test --locked -p viper-lab the_synthetic_programs_as_a_dump -- --ignored --nocapture
         Remove-Item Env:VIPER_LAB_DUMP
         Set-Content $W\strategies.txt "ro-divergent: LAB_UNIFORM_READONLY_LOADS=0"
         & $lab console $W\synthetic --out $W\synth
         & $lab translate $W\synthetic --out $W\synth --strategy base --strategy no-loop-exit --strategy legacy-or --strategy legacy-minabs --strategy legacy-masked --strategy legacy-fast --strategies-file $W\strategies.txt --strategy ro-divergent --emit
-        foreach ($s in 'base','no-loop-exit','legacy-or','legacy-minabs','legacy-masked','legacy-fast','ro-divergent') {
+        foreach ($s in 'base','no-loop-exit','legacy-or','legacy-minabs','legacy-masked','legacy-fast') {
           & $lab backend rga $W\synth\$s --rga $RGA --jobs 4
           & $lab report $W\synth $W\synth\$s --out $W\synth\report-$s
-        }
-        foreach ($s in 'base','legacy-or','legacy-minabs','legacy-masked','legacy-fast') {
           (Get-ChildItem $W\synth\$s\isa -Recurse -Filter *.txt | Select-String v_mul_legacy_f32 | Measure-Object).Count
         }
-      The test prints one "key name" line per program: keep that mapping. Only the programs named
-      scale_8 and scale_9 contain a console v_mul_legacy_f32.
-      Record per strategy: the Totals table of report.md (console vs host instructions, VGPRs,
-      SGPRs, instruction classes), per program the host instruction count, VGPRs, SGPRs, and the
-      number of v_mul_legacy_f32 in the host listing of scale_8 and scale_9.
-  4b. The per-lane and wave-faithful emissions of the typed-IR proof of concept: the repository
-      builds them as modules inside a test but does not write them out as containers RGA can read.
-      Record "not run: no writer for the proof of concept's modules".
-  4c. Calibration data for the divergence model: from report-base and report-ro-divergent, per
-      program: the "live vector" column (predicted vector values alive at once) and the host VGPR
-      count from RGA. Write them as results/04-calibration-synthetic.csv
-      (program name, key, live_vector_base, live_vector_ro_divergent, host_vgprs).
-  Artefacts: results/04-rga-synthetic.md, results/04-calibration-synthetic.csv, and
-  results/04-rga-synthetic/ with the report.md files and the RGA listings of these synthetic
-  programs.
-  Stop condition: if RGA is unavailable, record step 4 as not run, except the dump and translate
-  lines (their dxil.json summaries may still be reported).
+      If AMDXC is known, compile base and the four legacy-* strategies a second time with the
+      installed driver's compiler, on copies (backend rga writes isa.json in the folder it is
+      given):
+        Copy-Item -Recurse $W\synth\$s $W\synth-amdxc\$s
+        & $lab backend rga $W\synth-amdxc\$s --rga $RGA --amdxc $AMDXC --jobs 4
+        & $lab report $W\synth $W\synth-amdxc\$s --out $W\synth-amdxc\report-$s
+      and record both.
+      The dump test prints one "key name" line per program: keep that mapping. Only scale_8 and
+      scale_9 contain a console v_mul_legacy_f32. Record per strategy: the Totals table of
+      report.md, per program the host instruction count, VGPRs and SGPRs, and the number of
+      v_mul_legacy_f32 in the host listings (also visible as the "legacy" class row of the Totals,
+      which counts every *_legacy_* host instruction).
+  4b. The proof of concept's per-lane and wave-faithful emissions (12 containers: 3 programs x 2
+      forms x "any" or "wave32"):
+        $env:VIR_EMIT_DUMP = "$W\vir-emit"
+        cargo test --locked -p larp-shader --lib vir::tests::dump_the_emissions -- --ignored
+        Remove-Item Env:VIR_EMIT_DUMP
+      On the card, against the console interpreter's stores (apps/viper-probe/README.md, step 5):
+        Get-ChildItem $W\vir-emit\*.compute.dxil | ForEach-Object {
+          $cases = $_.FullName -replace '-(per_lane|wave)-(any|wave32)\.compute\.dxil$', '.cases.txt'
+          & $P run-dxil $_.FullName --cases $cases --out "$($_.FullName).stores.txt"
+        }
+      Expected (README, "What each verdict means"): the eligible program equal in both forms on
+      every case; the two grouping-dependent programs differ per lane (finding W1); wave-faithful
+      with wave32 equal only if step 3b said yes. Record per container and case: equal / differs.
+      With RGA (run-dxil wrote a .rootsig beside each output):
+        & $lab backend rga $W\vir-emit --rga $RGA --rs-bin <one of the .rootsig files run-dxil wrote> --jobs 4
+      and record per container, from isa.json: host instructions, VGPRs, SGPRs and the lane_read
+      class (v_readfirstlane_b32 and other lane reads), next to the module statistics of
+      vir-<p>.stats.txt.
+  4c. Calibration of the divergence model on the synthetic programs:
+        & $lab calibrate $W\synth --isa-from $W\synth\base --out $W\synth\calibration
+      ro-divergent changes the model, not the DXIL, which is why --isa-from may stand in for its
+      own isa.json. Six programs are fewer than the ten calibrate needs for a verdict: record
+      calibration.md as it is; the real calibration is in step 6.
+  Artefacts: results/04-synthetic.md, results/04-vir-emit.md, results/04-synthetic/ (report.md
+  files, calibration.md, RGA listings of these synthetic programs, the run-dxil outputs and the
+  vir-<p>.stats.txt files).
+  Stop condition: without RGA, 4a and 4c stop after translate (report the DXIL-only columns) and
+  4b runs on the card without the RGA part.
 
 STEP 5. In game (the owner plays): configuration check and the card's time per program
   Ask the owner to confirm the settings of docs/viper/07-protocole-de-mesure.md, step 1 (frame
@@ -265,62 +323,72 @@ STEP 5. In game (the owner plays): configuration check and the card's time per p
   Then:
     Remove-Item Env:LARP_CARD_TIMES ; Remove-Item Env:LARP_SHADER_SAVE
     Copy-Item "$W\pkg-dev\logs\play.log" "$W\dump\play.log"
-    & $lab console $W\dump --out $W\run
-    & $lab report $W\run --card-times $W\dump\play.log --out $W\run\card-times
-  Configuration check, from play.log (record values only, never the lines with paths): the
-  "frame rate" line, directional_shadow_quality, the lines "host device: wave lanes",
-  "host shader probes", "host view heaps".
-  Card times: report.json in $W\run\card-times gives each program's gpu_ms (ms per frame). Record
-  gpu_ms for 7a071f906f98311b, 39f0e9aeb156a61c and 6697dff15287e544 (whatever their stage) and
-  the ten heaviest programs by gpu_ms. From play.log, over the lines
-    "the card's time by what ran (LARP_CARD_TIMES), per frame over N frames: graphics queue X ms ..."
-  record the graphics queue and compute queue ms (median over the lines). From the 5-second frame
-  lines "N fps, X ms/frame (Y ms preparing: ...), D draws/frame" with at least 2000 draws/frame,
-  record the median fps, ms/frame, ms preparing and draws/frame. LARP_CARD_TIMES costs frame time
-  itself: say so next to the fps; these fps are not comparable with step 7.
+    & $lab cardtimes $W\dump\play.log --out $W\cardtimes
+  cardtimes needs no dump; it writes only numbers, program hashes and the layer's own names of its
+  work (cardtimes.md, cardtimes.json): per log and together, samples, median, mean, 5th and 95th
+  percentile of fps, ms/frame, ms preparing, copies, draws/frame, times between presents and the
+  two queue sums; then the card's ms per frame of 7a071f906f98311b, 39f0e9aeb156a61c and
+  6697dff15287e544 (its default --programs), the --top 10 heaviest others, the layer's own work,
+  and the time between lists with its parts. Reports under 2000 draws/frame are left out.
+  LARP_CARD_TIMES costs frame time itself: say so next to the fps; they are not comparable with
+  step 7.
+  Configuration check, read by hand in play.log (no lab tool reads these lines): the "frame rate"
+  line, directional_shadow_quality, and "host device: wave lanes", "host shader probes", "host view
+  heaps". Record values only, never a line with a path.
   Also record the number of .cdxil and .dxil files in $W\dump.
-  Artefact: results/05-card-times.md and results/05-card-times.csv (hash, stage, gpu_ms).
+  Artefact: results/05-card-times.md (cardtimes.md copied, after checking it holds no path) and
+  results/05-cardtimes.json.
   Stop condition: if the owner is not available, stop here and do steps 6 and 7 another day.
 
 STEP 6. Offline comparison console vs host on the owner's dump (no listing leaves the machine)
-  Write the strategies file (two more for the handle-merging question of
-  docs/viper/03-traducteur.md, cause (ii) 3):
+  Opcode counts of the console code, for finding T3 (VOP2 0x06 / VOP3 0x140, possibly misnamed by
+  the decoder) and L1 (fused multiply-add) of docs/viper/vir-design.md, section 8:
+    & $lab console $W\dump --opcodes --mnemonics v_mac_legacy_f32,v_mad_legacy_f32,v_mul_legacy_f32,v_fma_f32,v_fmac_f32,v_div_fmas_f32,v_min_f32,v_max_f32 --out $W\opcodes
+  It prints one row per opcode with the decoder's mnemonic, encoding class and opcode number (the
+  class and number stand whatever the right name is; v_mac_legacy_f32 is VOP2 0x6 and VOP3 0x106,
+  v_mad_legacy_f32 VOP3 0x140), zero where absent. Also run it once without --mnemonics and keep
+  the top 30 rows (counts only).
+  Console statistics and translation:
     Add-Content $W\strategies.txt "no-reuse: LARP_SHADER_OPT=0x3b"
     Add-Content $W\strategies.txt "no-fixed: LARP_SHADER_OPT=0x3f"
-  Translate (record the summary line: how many base translations are byte for byte the dump's own
-  .dxil; if base does not match, compare the host model of apps/viper-lab/README.md with the
-  play.log lines of step 5, record the difference, set what differs as LAB_*/LARP_* variables as
-  that README says, and translate again):
+    & $lab console $W\dump --out $W\run
     & $lab translate $W\dump --out $W\run --strategy base --strategy no-loop-exit --strategy legacy-or --strategy legacy-minabs --strategy legacy-masked --strategy legacy-fast --strategy scalar-memory --strategies-file $W\strategies.txt --strategy no-reuse --strategy no-fixed --strategy ro-divergent --emit
+  Record the summary line: how many base translations are byte for byte the dump's own .dxil; if
+  base does not match, compare the host model of apps/viper-lab/README.md with the play.log lines
+  of step 5, record the difference, set what differs as LAB_*/LARP_* variables as that README
+  says, and translate again.
   Optional, as in apps/viper-lab/README.md step 4 (root signatures for RGA; never tried): run it
   from $W\pkg-dev and record whether it worked.
-  RGA, base first, then the others as time allows:
-    foreach ($s in 'base','legacy-or','legacy-minabs','legacy-masked','legacy-fast','no-loop-exit','no-reuse','no-fixed','scalar-memory','ro-divergent') {
+  RGA, base first, then the others as time allows (ro-divergent needs no RGA run: see calibrate):
+    foreach ($s in 'base','legacy-or','legacy-minabs','legacy-masked','legacy-fast','no-loop-exit','no-reuse','no-fixed','scalar-memory') {
       & $lab backend rga $W\run\$s --rga $RGA --jobs 4
       & $lab report $W\run $W\run\$s --card-times $W\dump\play.log --top 50 --out $W\run\report-$s
+      (Get-ChildItem $W\run\$s\isa -Recurse -Filter *.txt | Select-String v_mul_legacy_f32 | Measure-Object).Count
     }
-  Opcode counts over the title's console code, for the decoder question T3 and the fused
-  multiply-add question L1 of docs/viper/vir-design.md, section 8 (counts only; the listings stay
-  local):
-    Get-ChildItem $W\dump\*.cdxil | ForEach-Object { & "$W\pkg-dev\bin\larp.exe" shader-info --disasm $_.FullName } > $W\logs\06-console-disasm.txt
-    foreach ($op in 'v_mac_legacy_f32','v_mad_legacy_f32','v_mul_legacy_f32','v_fma_f32','v_fmac_f32','v_div_fmas_f32','v_min_f32','v_max_f32') {
-      "$op " + (Select-String -Path $W\logs\06-console-disasm.txt -Pattern "\b$op\b" | Measure-Object).Count
-    }
-  Legacy forms: per strategy, the count of v_mul_legacy_f32 in the host listings
-    (Get-ChildItem $W\run\<strategy>\isa -Recurse -Filter *.txt | Select-String v_mul_legacy_f32 | Measure-Object).Count
+  --amdxc, and when to use it: by default RGA compiles with a compiler of its own choosing (which
+  one has not been observed); a result that decides a default (the legacy form, step 4a and here)
+  must come from the installed driver's compiler. If AMDXC is known, rerun base and the legacy-*
+  strategies on copies of their folders with "--amdxc $AMDXC", record both, and say which one each
+  conclusion rests on. isa.json then records the mode (rga-default or amdxc) and a digest of the
+  DLL, not its path.
+  Calibration:
+    & $lab calibrate $W\run\base $W\run\ro-divergent --isa-from $W\run\base --out $W\calibration
+  Record calibration.md: per strategy, programs compared, Pearson and Spearman correlations of
+  predicted vector values alive at once against host VGPRs (and scalar against SGPRs), mean and
+  median ratio, the verdict ("usable as an ordering", "not predictive", "inconclusive"; its
+  thresholds are provisional constants set before any real data) and the ten programs furthest
+  over and under, by hash.
   Record (numbers and hashes only): per strategy, the Totals table of report.md (console vs host:
-  instructions, VGPRs, SGPRs, instruction classes including lane reads, and factors), the DXIL
-  line and the divergence-model line; the ranking table of report-base (top 50, by hash); the rows
-  of 7a071f906f98311b, 39f0e9aeb156a61c and 6697dff15287e544 in every strategy; the opcode counts;
-  the v_mul_legacy_f32 counts per strategy; how many programs RGA refused, per strategy (the
-  error kinds, without paths).
-  Calibration: results/06-calibration.csv with, per program hash: live vector (base), live vector
-  (ro-divergent), host VGPRs (base). Do not compute anything else from it; the engineering side
-  will.
-  Artefacts: results/06-offline.md, results/06-ranking-base.csv, results/06-calibration.csv.
+  instructions, VGPRs, SGPRs, instruction classes including lane reads and legacy, and factors),
+  the DXIL line and the divergence-model line; the ranking table of report-base (top 50, by hash);
+  the rows of 7a071f906f98311b, 39f0e9aeb156a61c and 6697dff15287e544 in every strategy; the
+  opcode counts; the v_mul_legacy_f32 counts per strategy; how many programs RGA refused, per
+  strategy (the error kinds, without paths).
+  Artefacts: results/06-offline.md, results/06-opcodes.md, results/06-ranking-base.csv,
+  results/06-calibration.md.
   Never commit: anything in $W\dump or $W\run except numbers copied into results/.
-  Stop condition: if RGA is unavailable, report the console and DXIL-only columns and mark the
-  host columns not run.
+  Stop condition: if RGA is unavailable, report the console, opcode and DXIL-only columns and mark
+  the host columns and the calibration not run.
 
 STEP 7. A/B in game with the benchmark scripts (the owner plays)
   These scripts have never been executed; their first run is itself a test: record every script
@@ -378,12 +446,13 @@ L'ingénierie lit la branche `results/<date>-rx6700xt` (fichiers `results/`, jam
 |---|---|---|
 | 1. Tests sur carte | si les tests GPU (sortie de boucle, sondes f16 et min/max, relectures, tables de pas) passent sur RDNA 2 réel ; un échec y est un défaut à corriger avant toute mesure de performance | — |
 | 2. Recensement | la piste du DXIL d'origine reste close ou se rouvre | [04-architectures-alternatives.md](04-architectures-alternatives.md), 4.8.3 : close si moins de 10 % des octets de code machine ont du bitcode, ou si les trois programmes lourds n'en ont pas |
-| 3a. Listings des sondes | quelles opérations de la table sont atteintes telles quelles par le compilateur AMD ; si `mad` est fusionné (L1) ; si le pilote replie les idiomes du produit legacy écrits en HLSL | [12-ir-typee.md](12-ir-typee.md), 12.3 |
-| 3b. Exécution des sondes (pas avant l'outillage) | `wave_layout.hlsl` : si une wave hôte de calcul `[WaveSize(64)]` est exactement une wave console, le **niveau matériel** (niveau 3) du backend fidèle aux waves devient disponible sur cette carte ; sondes sémantiques : N2 (NaN de `v_min_f32` / `v_max_f32`), T6, T7 et les autres entrées atteignables | [10-invariance-par-partition.md](10-invariance-par-partition.md), section 5 ; [04-architectures-alternatives.md](04-architectures-alternatives.md), 4.9.4 |
+| 3b. `viper-probe wave-layout` | `yes` : sur cette carte et ce pilote, un programme de calcul déclaré avec le `WaveSize` de la console tourne sur des waves console ; le **niveau matériel** (niveau 3) du backend fidèle aux waves devient disponible, y compris pour les programmes que le prédicat refuse (W1) ; c'est une preuve par les formes et dispatchs essayés, pas une démonstration, et rien pour les pixel shaders. `no` : un contre-exemple suffit ; le backend fidèle aux waves reste limité aux programmes éligibles. `inconclusive` : une variante n'a pas tourné ou a rendu une relecture mal formée, ou l'adaptateur est logiciel ; rien ne change | `apps/viper-probe/README.md` ; [10-invariance-par-partition.md](10-invariance-par-partition.md), section 5 ; [04-architectures-alternatives.md](04-architectures-alternatives.md), 4.9.4 |
+| 3c et 3d. `viper-probe semantic` et listings | `agree` **avec** un listing qui montre l'instruction nommée : la provenance de l'entrée peut dire « vérifiée sur matériel » pour les lignes essayées, sous le mode flottant de ce pilote. `agree` sans ce listing : rien n'est su de l'entrée. `DISAGREE` : un constat contre l'entrée ou contre la lecture du listing ; la valeur attendue ne se corrige jamais sans source. N2 : tranché pour la console seulement si les listings des sondes 4 et 5 montrent `v_min_f32` / `v_max_f32`, et seulement dans la mesure où le MODE du pilote PC est celui de la console. Sondes 35 et 36 (T6, T7) : comparées à la main. Listings des sondes 3 et 34 : `mad` fusionné ou non (L1) ; 50 à 52 : idiomes du produit legacy repliés ou non | `apps/viper-probe/README.md`, « What each verdict means » ; [12-ir-typee.md](12-ir-typee.md), 12.3 |
+| 4b. `viper-probe run-dxil` sur les deux formes, et RGA | attendu : le programme éligible égal dans les deux formes ; les deux programmes dépendants du regroupement différents en forme par lane (W1) ; la forme fidèle aux waves `wave32` égale seulement si 3b a dit `yes`. Un écart à cet attendu est un constat contre la preuve de concept, ou contre l'interpréteur. Les compteurs de RGA des deux formes sont la première mesure du coût du backend fidèle aux waves | [04-architectures-alternatives.md](04-architectures-alternatives.md), 4.9.4, expérience 1 |
 | 4a et 6. Formes du produit legacy | la **forme par défaut** sur RDNA 2 : une forme exacte (`or`, `minabs`) repliée en `v_mul_legacy_f32` devient candidate au défaut, à confirmer en jeu ; seule une forme inexacte repliée : pas de défaut ; aucune : garder `minabs` | [07-protocole-de-mesure.md](07-protocole-de-mesure.md), étape 6 |
 | 5. Temps de la carte par programme | si les deux programmes d'ombres (`7a071f906f98311b`, `39f0e9aeb156a61c`) **dominent sur cette carte** comme sur la RX 6650 XT (environ 30 ms à eux deux, mesuré par d'autres) : remplacement HLSL en premier ; sinon, viser l'inflation générale | [07-protocole-de-mesure.md](07-protocole-de-mesure.md), étape 3 ; [08-feuille-de-route.md](08-feuille-de-route.md), X2 |
-| 4c et 6. Calibration | si la colonne `live vector` du modèle de divergence suit les VGPR de RGA, et sous quelle valeur de `LAB_UNIFORM_READONLY_LOADS` : alors seulement elle **peut servir de fonction objectif** au choix du niveau par région ; sinon ses colonnes ne servent qu'à comparer des stratégies entre elles | `apps/viper-lab/README.md`, « Calibration still owed » ; [10-invariance-par-partition.md](10-invariance-par-partition.md), section 8 |
-| 6. Comptes d'opcodes | si le titre contient les opcodes VOP2 `0x06` / VOP3 `0x140` (T3) et combien de `v_fma_f32` / `v_fmac_f32` (L1) : priorité de ces corrections | [12-ir-typee.md](12-ir-typee.md), 12.3 |
+| 4c et 6. `viper-lab calibrate` | verdict par stratégie : « usable as an ordering » (Spearman d'au moins 0,8), « not predictive » (sous 0,5), « inconclusive » entre les deux, aucun sous dix programmes ; seuils provisoires fixés avant toute donnée réelle. Le modèle **ne peut servir de fonction objectif** au choix du niveau par région que sous le premier verdict, et sous la valeur de `LAB_UNIFORM_READONLY_LOADS` qui suit le mieux l'hôte ; sinon ses colonnes ne servent qu'à comparer des stratégies entre elles | `apps/viper-lab/README.md`, « Calibration still owed » ; [10-invariance-par-partition.md](10-invariance-par-partition.md), section 8 |
+| 6. `console --opcodes` | si le titre contient VOP2 `0x6` / VOP3 `0x106` (`v_mac_legacy_f32` selon le décodeur) et VOP3 `0x140` (`v_mad_legacy_f32`), possiblement les formes fusionnées sur GFX10.3 (T3), et combien de `v_fma_f32` / `v_fmac_f32` (L1) : priorité de ces corrections ; zéro occurrence ferme T3 pour ce titre | [12-ir-typee.md](12-ir-typee.md), 12.3 |
 | 6. `no-reuse`, `no-fixed` | si la fusion des handles cause la pression de registres de `39f0e9aeb156a61c` | [03-traducteur.md](03-traducteur.md), 3.3 (ii) 3 |
 | 7. A/B | l'effet en jeu de `dev` contre `main`, de la sortie de boucle et des commutateurs du chemin CPU ; un écart dans la dispersion n'est pas un résultat | [07-protocole-de-mesure.md](07-protocole-de-mesure.md), étape 4 |
 
@@ -391,13 +460,23 @@ Une fois lus, les résultats sont consignés dans [09-journal-des-pistes.md](09-
 
 ## 11.4 Outillage manquant
 
-Chaque étape, ou partie d'étape, qui ne peut pas s'exécuter aujourd'hui avec ce que fournit le dépôt, et exactement ce qui manque. Le texte pour Codex lui interdit d'improviser ces outils.
+### Résolu depuis la première version de ce document (intégré à `dev` en `bd18db8`)
 
-1. **Programme d'exécution des sondes (étape 3b).** Rien dans le dépôt ne lance un shader de calcul compilé arbitraire sur la carte. Il faut un programme Windows (test ignoré de `larp-gpu`, à côté de `half_probe.rs`, comme le proposent les en-têtes des sondes) qui : (a) charge un DXIL compilé par `dxc` ; (b) crée la signature racine qu'attendent les sondes : un tampon de constantes en `b0` (`groups_x` pour `wave_layout.hlsl` ; `ka`, `kb`, `kc` pour les sondes scalaires 40 à 47), un `ByteAddressBuffer` en `t0` (les lignes d'entrée `a, b, c`, 12 octets par thread) et un `RWByteAddressBuffer` en `u0` (les résultats) ; (c) pour les sondes sémantiques, construit les lignes d'entrée à partir de la sortie `probe n a b c attendu` de `VIR_PROBES_DUMP=1 … the_probes_cover_the_table`, 64 lignes par groupe, lance, relit et écrit pour chaque ligne la valeur obtenue et l'écart à l'attendu ; pour les sondes scalaires, une exécution par triple, puisque les opérandes viennent du tampon de constantes ; (d) pour `wave_layout.hlsl`, compile les variantes (`WAVE` 32 et 64, plusieurs `THREADS_X`/`THREADS_Y`, avec et sans `DIVERGE`), lance de nombreux dispatchs de plusieurs groupes, au repos et sous charge, et vérifie pour chaque thread le prédicat écrit en tête du fichier (indice de lane = indice de groupe modulo `WAVE`, nombre de lanes = `WAVE`, première lane, compte, écart, reconvergence après le branchement), en rapportant le nombre de contre-exemples par variante.
-2. **Écriture des deux formes de la preuve de concept en conteneurs (étape 4b).** Les modules par lane et fidèles aux waves de `vir/lower.rs` ne sont construits que dans un test ; il faut un test ignoré qui les écrive en conteneurs DXIL (avec `PSV0` et empreinte, comme `emit/container.rs` le fait pour les traductions) dans un dossier donné, nommés comme un dump (`<clé>.compute.dxil`), pour que `viper-lab backend rga` les lise. [vir-design.md](vir-design.md), 3.6, le dit non fait.
-3. **Compilateur du pilote installé dans `viper-lab backend rga`.** L'outil n'a pas d'option pour passer `--amdxc` à RGA : il compile avec le `amdxc64.dll` embarqué dans RGA, qui peut différer de celui du pilote du propriétaire (branche de pilote séparée pour RDNA 1/2 depuis fin 2025). Pour un résultat qui décide d'un défaut, il faut refaire le programme concerné à la main avec `--amdxc`, ou ajouter l'option à l'outil.
-4. **Résumé d'un seul `play.log` (étape 5).** `viper-lab report` exige au moins un `console.json`, `dxil.json` ou `isa.json` (d'où le dump fait dans la même session) et ne relève pas le total de la file graphique ; `Summarize-Bench.ps1` sait lire les lignes d'image et de temps de carte mais exige la disposition A/B de `Run-Bench.ps1`. Les médianes de l'étape 5 se lisent donc à la main dans le journal. Un mode « un journal » de `Summarize-Bench.ps1`, ou un `viper-lab card-times <play.log>`, manque.
-5. **Build de `main` (étape 7.1).** La CI ne tourne que pour `dev` (poussées et pull requests vers `dev`, ou lancement manuel) : il n'existe pas d'artefact de `main`. Build local obligatoire, avec les outils C++ de Visual Studio et `dxc`.
-6. **Conteneurs dans des archives empaquetées (étape 2a).** `viper-census` ne voit pas les conteneurs à l'intérieur d'enregistrements d'archive empaquetés ni chiffrés, et saute les fichiers de plus de 2 Gio ; le dépôt ne fournit pas d'outil de dépaquetage pour cet usage. Si les fichiers du jeu sont empaquetés, le recensement se fait sur le dump de l'étape 5, qui ne contient que les programmes utilisés pendant la session.
-7. **Calcul de la calibration (étapes 4c et 6).** Aucun outil ne calcule l'écart ou la corrélation entre `live vector` et les VGPR de RGA : l'agent n'en extrait que les colonnes, le calcul est fait à la relecture.
-8. **Comptage d'opcodes du code console (étape 6).** `viper-lab console` compte des classes d'instructions, pas chaque opcode ; le comptage de `v_mac_legacy_f32`, `v_mad_legacy_f32`, `v_fma_f32`, etc. passe par `larp shader-info --disasm` et une recherche de texte, sur des listings qui ne doivent pas quitter la machine.
+| Manque | Ce qui le résout |
+|---|---|
+| Programme d'exécution des sondes | `apps/viper-probe` : `adapters`, `run`, `run-dxil`, `wave-layout`, `semantic`, chacun avec `--adapter` ; écrit un `.rootsig` à côté de chaque blob compilé pour RGA. Le contrôle du listing reste une étape séparée, faite avec RGA |
+| Écriture des deux formes de la preuve de concept en conteneurs | `VIR_EMIT_DUMP=<dossier> cargo test -p larp-shader vir::tests::dump_the_emissions -- --ignored` : 12 conteneurs, avec les écritures attendues (`vir-<p>.cases.txt`) et les statistiques (`vir-<p>.stats.txt`). `VIR_PROBES_DUMP` liste en plus les entrées qu'aucune sonde n'atteint |
+| Compilateur du pilote installé dans `viper-lab backend rga` | `--amdxc <amdxc64.dll>` (passé à RGA comme `--offline --amdxc`) et `--rga-arg <ARG>` |
+| Résumé d'un seul `play.log` | `viper-lab cardtimes <play.log>...` ; et une erreur de lecture corrigée : le temps entre les listes était attribué au programme qui le précédait (`85fcbbf`) |
+| Calcul de la calibration | `viper-lab calibrate <dossiers>... [--isa-from <dossier>]` |
+| Comptage d'opcodes du code console | `viper-lab console <chemins> --opcodes [--mnemonics a,b]` |
+
+Ces outils ont été écrits sans Windows ni carte ; voir l'avertissement en tête de ce document.
+
+### Ce qui reste
+
+1. **Pas d'artefact de CI pour `main` (étape 7.1).** `.github/workflows/ci.yml` ne se déclenche que sur les poussées et pull requests vers `dev` et à la main : build local obligatoire, avec les outils C++ de Visual Studio et `dxc`.
+2. **Archives empaquetées (étape 2a).** `viper-census` ne voit pas les conteneurs à l'intérieur d'enregistrements d'archive empaquetés et saute les fichiers de plus de 2 Gio (`MAX_FILE` dans `apps/viper-census/src/main.rs`) ; le recensement se fait alors sur le dump de l'étape 5, qui ne contient que les programmes utilisés pendant la session.
+3. **Lignes de configuration lues à la main (étape 5).** Aucun outil du laboratoire ne lit les lignes `frame rate`, `directional_shadow_quality`, `host device: wave lanes`, `host shader probes`, `host view heaps` de `play.log` : `cardtimes` ne lit que les lignes d'image et de temps de carte.
+4. **Comptes de `v_mul_legacy_f32` dans les listings hôte (étapes 4a et 6).** Les statistiques de listings classent les instructions par classe, pas par opcode : la ligne `legacy` des totaux compte toute instruction hôte `*_legacy_*`, et le compte exact de `v_mul_legacy_f32` par stratégie passe par une recherche de texte dans les listings (qui ne quittent pas la machine). `console --opcodes` ne lit que le code console.
+5. **Le contrôle de listing des sondes reste manuel (étape 3d).** `viper-probe` ne voit pas l'instruction émise ; chaque blob passe par RGA à la main.
