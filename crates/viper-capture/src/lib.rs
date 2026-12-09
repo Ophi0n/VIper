@@ -1,0 +1,27 @@
+//! Dispatch packages for VIper's level-A replay (`docs/viper/lab/capture-niveau-a.md`):
+//! one compute dispatch with everything it reads, as a directory holding a JSON manifest
+//! (`viper.dispatch/1`, [`manifest`]) and content-addressed blobs. The layer writes them
+//! on the owner's PC (`larp-gpu`'s pass recorder), `viper-probe replay` replays them under
+//! other translations. Portable: nothing here touches D3D12.
+
+pub mod bindings;
+pub mod check;
+pub mod manifest;
+pub mod package;
+pub mod synthetic;
+pub mod verdict;
+
+pub use manifest::*;
+pub use package::{Package, Writer, hash, parse};
+pub use verdict::{OutputRuns, REPLAY_SCHEMA, Replayed, Verdict, judge, output_hash, regions};
+
+/// The digest of a translation's host interface: what it declares of user data, root
+/// views and samplers, each part as its `Debug` text. Capture and replay compute it from
+/// the same `larp_shader::emit::HostShader` fields.
+pub fn interface_digest(parts: &[&dyn std::fmt::Debug]) -> String {
+    let text: Vec<String> = parts.iter().map(|p| format!("{p:?}")).collect();
+    hash(text.join("\n").as_bytes())
+}
+
+#[cfg(test)]
+mod tests;

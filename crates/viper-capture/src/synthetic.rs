@@ -1,0 +1,220 @@
+//! Packages made from synthetic programs, for tests: a DXIL container (an HLSL shader
+//! compiled by dxc, or a synthetic console program the translator translated), raw input
+//! and output buffers, root constants, and the outputs a reference (the console
+//! interpreter, or Rust) says the dispatch writes. Nothing of the title's.
+
+use std::collections::BTreeMap;
+use std::path::Path;
+
+use crate::manifest::*;
+use crate::package::Writer;
+use crate::verdict::output_hash;
+
+/// Where the buffers are bound. Constants, if any, are root constants at `b0 space0`.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Layout {
+    /// Root SRVs `t0..` and root UAVs `u0..` in `space`, a root parameter each.
+    RootViews { space: u32 },
+    /// One table in `space0`: raw views `t0..` of the inputs then `u0..` of the outputs,
+    /// at heap slots 0 on.
+    Table,
+}
+
+/// An output buffer: its bytes before the dispatch and after it.
+pub struct Written {
+    pub initial: Vec<u8>,
+    pub expected: Vec<u8>,
+}
+
+pub struct Synthetic<'a> {
+    pub program: &'a str,
+    pub dxil: &'a [u8],
+    pub layout: Layout,
+    pub constants: Vec<u32>,
+    pub inputs: Vec<Vec<u8>>,
+    pub outputs: Vec<Written>,
+    pub dispatch: [u32; 3],
+}
+
+fn buffer(w: &mut Writer, bytes: &[u8], uav: bool) -> Result<Resource, String> {
+    if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
+        return Err(format!(
+            "a buffer of {} bytes: raw views need a whole number of dwords",
+            bytes.len()
+        ));
+    }
+    let blob = if bytes.iter().all(|&b| b == 0) {
+        None
+    } else {
+        Some(w.blob(bytes)?)
+    };
+    let bytes = bytes.len() as u64;
+    Ok(Resource::Buffer {
+        bytes,
+        uav,
+        ranges: vec![Span {
+            offset: 0,
+            bytes,
+            blob,
+        }],
+    })
+}
+
+fn raw(resource: usize, bytes: usize, uav: bool) -> View {
+    let (resource, elements) = (resource as u32, (bytes / 4) as u32);
+    if uav {
+        View::UavBuffer {
+            resource,
+            format: 0,
+            first: 0,
+            elements,
+            stride: 0,
+            raw: true,
+        }
+    } else {
+        View::SrvBuffer {
+            resource,
+            format: 0,
+            first: 0,
+            elements,
+            stride: 0,
+            raw: true,
+        }
+    }
+}
+
+/// Writes `s` as a package at `dir`.
+pub fn write(dir: &Path, s: &Synthetic) -> Result<Manifest, String> {
+    let mut w = Writer::create(dir)?;
+    let dxil = w.blob(s.dxil)?;
+    let mut resources = Vec::new();
+    for input in &s.inputs {
+        resources.push(buffer(&mut w, input, false)?);
+    }
+    for output in &s.outputs {
+        if output.initial.len() != output.expected.len() {
+            return Err("an output whose bytes before and after differ in length".to_owned());
+        }
+        resources.push(buffer(&mut w, &output.initial, true)?);
+    }
+    let (mut parameters, mut arguments) = (Vec::new(), Vec::new());
+    if !s.constants.is_empty() {
+        parameters.push(Parameter::Constants {
+            register: 0,
+            space: 0,
+            count: s.constants.len() as u32,
+        });
+        arguments.push(Argument::Constants(s.constants.clone()));
+    }
+    let n = s.inputs.len();
+    let mut heap = ViewHeap {
+        size: 0,
+        views: Vec::new(),
+    };
+    match s.layout {
+        Layout::RootViews { space } => {
+            for (i, _) in s.inputs.iter().enumerate() {
+                parameters.push(Parameter::Srv {
+                    register: i as u32,
+                    space,
+                    flags: 0,
+                });
+                arguments.push(Argument::View {
+                    resource: Some(i as u32),
+                    offset: 0,
+                });
+            }
+            for (j, _) in s.outputs.iter().enumerate() {
+                parameters.push(Parameter::Uav {
+                    register: j as u32,
+                    space,
+                    flags: 0,
+                });
+                arguments.push(Argument::View {
+                    resource: Some((n + j) as u32),
+                    offset: 0,
+                });
+            }
+        }
+        Layout::Table => {
+            let mut ranges = Vec::new();
+            if n > 0 {
+                ranges.push(Range {
+                    kind: RangeKind::Srv,
+                    register: 0,
+                    space: 0,
+                    count: n as u32,
+                    offset: 0,
+                    flags: 0,
+                });
+            }
+            if !s.outputs.is_empty() {
+                let count = s.outputs.len() as u32;
+                ranges.push(Range {
+                    kind: RangeKind::Uav,
+                    register: 0,
+                    space: 0,
+                    count,
+                    offset: n as u32,
+                    flags: 0,
+                });
+            }
+            heap.views = s
+                .inputs
+                .iter()
+                .map(Vec::len)
+                .chain(s.outputs.iter().map(|o| o.initial.len()))
+                .enumerate()
+                .map(|(i, bytes)| HeapView {
+                    slot: i as u32,
+                    view: raw(i, bytes, i >= n),
+                })
+                .collect();
+            heap.size = heap.views.len() as u32;
+            parameters.push(Parameter::Table { ranges });
+            arguments.push(Argument::Table(0));
+        }
+    }
+    let outputs = s
+        .outputs
+        .iter()
+        .enumerate()
+        .map(|(j, o)| Output {
+            resource: (n + j) as u32,
+            hash: output_hash([&o.expected[..]]),
+        })
+        .collect();
+    let manifest = Manifest {
+        schema: SCHEMA.to_owned(),
+        program: Program {
+            hash: s.program.to_owned(),
+            stage: "compute".to_owned(),
+        },
+        translation: Translation {
+            settings: BTreeMap::new(),
+            settings_digest: String::new(),
+            translator: "synthetic".to_owned(),
+            diagnostics: false,
+            interface: None,
+            dxil,
+            console: None,
+        },
+        root: RootLayout {
+            flags: 0,
+            parameters,
+            static_samplers: Vec::new(),
+        },
+        resources,
+        heap,
+        samplers: SamplerHeap {
+            size: 0,
+            samplers: Vec::new(),
+        },
+        arguments,
+        dispatch: s.dispatch,
+        outputs,
+        capture: BTreeMap::from([("source".to_owned(), "synthetic".to_owned())]),
+    };
+    w.finish(&manifest)?;
+    Ok(manifest)
+}
