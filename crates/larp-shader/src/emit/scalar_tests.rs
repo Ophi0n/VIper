@@ -216,21 +216,23 @@ fn lane_masks_are_not_uniform() {
     assert!(!b.uniform("s_add_u32", 0, Reg::S(13)));
 }
 
-/// Rule 4: a descriptor load from a table is uniform whatever the program stores; a load
-/// of title memory at a uniform address is uniform only in a program that stores to no
-/// buffer.
+/// Rule 4: a descriptor load from a table is uniform whatever the program stores; a buffer
+/// read through that descriptor only in a program that stores to no buffer; a load of
+/// title memory never, though its address may be proven.
 #[test]
 fn scalar_loads_are_uniform_where_their_bytes_cannot_change() {
-    let body: Vec<u32> = smem(1, 12, 0, 16).into_iter().chain(smem(0, 14, 12, 0)).collect();
+    // s_buffer_load_dword s16, s[8:11], 0; then the chased loads of title memory
+    let body: Vec<u32> = [smem(8, 16, 8, 0), smem(1, 12, 0, 16), smem(0, 14, 12, 0)].concat();
     for store in [false, true] {
         let b = Built::new(&body, store);
         assert!(b.uniform("s_load_dwordx4", 0, Reg::S(8)), "store {store}");
-        assert_eq!(b.uniform("s_load_dwordx2", 0, Reg::S(12)), !store);
-        assert_eq!(b.uniform("s_load_dword", 0, Reg::S(14)), !store);
+        assert_eq!(b.uniform("s_buffer_load_dword", 0, Reg::S(16)), !store);
+        assert!(!b.uniform("s_load_dwordx2", 0, Reg::S(12)), "store {store}");
+        assert!(!b.uniform("s_load_dword", 0, Reg::S(14)), "store {store}");
         let c = b.counts();
-        assert_eq!((c.scalar_loads, c.memory_loads), (3, 2));
-        // (with the store the first load's address is still the root constants')
-        assert_eq!((c.scalar_loads_uniform, c.memory_loads_uniform), if store { (1, 1) } else { (3, 2) });
+        assert_eq!((c.scalar_loads, c.memory_loads), (4, 2));
+        // (the first memory load's address is the root constants', the second's was loaded)
+        assert_eq!((c.scalar_loads_uniform, c.memory_loads_uniform), (if store { 1 } else { 2 }, 1));
     }
 }
 

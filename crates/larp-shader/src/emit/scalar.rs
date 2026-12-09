@@ -22,10 +22,13 @@
 //! 4. **Scalar loads** (`s_load_dword*`, `s_buffer_load_dword*`). Uniform when every register
 //!    read (address, offset, descriptor) holds a uniform value and the bytes cannot change
 //!    while the program runs: the program's own table ([`CODE`]); a descriptor table or heap
-//!    (root types `Table`, `ResourceHeap`, `SamplerHeap`), which no shader writes; any other
-//!    memory (title memory by address, a buffer through a descriptor) only in a program
-//!    that holds no buffer store and no atomic ([`stores`]). As `bitcode::opt`'s `FIXED`
-//!    takes it, a texture store changes no buffer.
+//!    (root types `Table`, `ResourceHeap`, `SamplerHeap`), which no shader writes; a buffer
+//!    through a descriptor, or at a root descriptor's address, only in a program that holds
+//!    no buffer store and no atomic ([`stores`]). As `bitcode::opt`'s `FIXED` takes it, a
+//!    texture store changes no buffer. Title memory by address ([`MEMORY`]) never: the
+//!    translation reads it through the host's page directory, whose entries the host fills
+//!    and empties while lists that read them run (`larp-gpu` `memory.rs` `fill`, `empty`),
+//!    so two lanes at one address can read the page's copy and the null view.
 //! 5. **Vector instructions** (VALU without DPP that write VGPRs only, and
 //!    `buffer_load_*`). Uniform when unguarded ([`Structured::guards`]: every lane that
 //!    arrives writes), every operand holds a uniform value (the EXEC it runs under aside;
@@ -306,7 +309,8 @@ impl Facts<'_> {
         let Some(a) = self.scalar.get(&site) else { return false };
         match a.param {
             CODE => true,
-            MEMORY => !self.stores,
+            // (read through the host's page directory, which the host fills while lists run)
+            MEMORY => false,
             param => match self.layout.get(param).map(|r| r.root) {
                 Some(RootType::Table | RootType::ResourceHeap | RootType::SamplerHeap) => true,
                 Some(_) => !self.stores,
