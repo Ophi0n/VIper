@@ -420,3 +420,50 @@ fn validate_the_named_form(z3: &Solver) {
     };
     as_written(z3, &p, 0, |h, x| smt_fp::legacy(h, form, &x[0], &x[1]));
 }
+
+/// Whether the value of an entry is a float (compared as one).
+fn float_result(e: &Expr) -> bool {
+    match e {
+        Expr::Masked(x) => float_result(x),
+        Expr::Bin(Bin::FAdd | Bin::FSub | Bin::FMul | Bin::LegacyMul | Bin::FMin | Bin::FMax, ..) | Expr::Tri(Tri::Fma, ..) => true,
+        Expr::Un(Un::FromI32 | Un::FromU32 | Un::F16ToF32, _) => true,
+        _ => false,
+    }
+}
+
+/// The entries whose translation alone is refuted, denormals kept: through the host's
+/// freedom only (FMad not fused; a float out of an integer's range converted as the host
+/// likes, which D3D saturates and LLVM's `fptoui` leaves undefined).
+const REFUTED: [&str; 4] = ["v_fma_f32", "v_fmac_f32", "v_cvt_u32_f32", "v_cvt_i32_f32"];
+/// Not translated alone (it reads VCC, which nothing before it writes).
+const REFUSED: [&str; 1] = ["v_div_fmas_f32"];
+
+/// Every entry of the table that writes one lane's VGPR from values alone, translated as
+/// `name v8, v1, v2, v3` and validated against the entry, denormals kept on both sides
+/// (`spec.rs`'s and `dxil.rs`'s): proved but for [`REFUTED`] and [`REFUSED`].
+#[test]
+fn every_lane_entry_is_validated() {
+    let Some(z3) = solver("vir::smt_tests::every_lane_entry_is_validated") else { return };
+    let (mut proved, mut took) = (0, Duration::ZERO);
+    for e in super::table::entries() {
+        let lane = matches!(&e.writes[..], [w] if w.class == super::types::Class::Lane && w.dst == super::spec::Dst::Operand(0));
+        if !lane || e.roles.iter().any(|r| *r != super::spec::Role::Value) {
+            continue;
+        }
+        let src: Vec<u32> = (1..=e.roles.len() as u32).map(v).collect();
+        let Ok(p) = std::panic::catch_unwind(|| Program::new(e.name, enc::words(e.name, 8, &src, 0))) else {
+            assert!(REFUSED.contains(&e.name), "{}: the translator refuses it", e.name);
+            continue;
+        };
+        let p = Program { floats: float_result(&e.writes[0].value), ..p };
+        let (verdict, t) = smt_tv::validate(z3, &p, KEPT.0, KEPT.1);
+        took += t;
+        println!("{} | {t:.0?} | {verdict}", e.name);
+        match verdict {
+            Verdict::Proved => proved += 1,
+            Verdict::Refuted(_) => assert!(REFUTED.contains(&e.name), "{}: {verdict}", e.name),
+            other => panic!("{}: {other}", e.name),
+        }
+    }
+    println!("{proved} entries proved, {} refuted, {} not translated alone, in {took:.1?}", REFUTED.len(), REFUSED.len());
+}

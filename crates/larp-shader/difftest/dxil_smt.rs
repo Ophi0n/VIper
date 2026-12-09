@@ -188,17 +188,18 @@ impl Reader<'_, '_> {
             Bin::And => "bvand",
             Bin::Or => "bvor",
             Bin::Xor => "bvxor",
-            Bin::Shl | Bin::LShr | Bin::AShr => match y {
-                Val::Known(k) if k < u64::from(n) => match op {
-                    Bin::Shl => "bvshl",
-                    Bin::LShr => "bvlshr",
-                    _ => "bvashr",
-                },
-                _ => return Err(format!("{op:?} by a free amount")),
-            },
+            Bin::Shl => "bvshl",
+            Bin::LShr => "bvlshr",
+            Bin::AShr => "bvashr",
             _ => return Err(format!("{op:?} of a free value")),
         };
-        Ok(Val::Term(format!("({name} {p} {q})")))
+        let r = format!("({name} {p} {q})");
+        if !matches!(op, Bin::Shl | Bin::LShr | Bin::AShr) {
+            return Ok(Val::Term(r));
+        }
+        // (a shift by the width or more: the host's choice)
+        let any = self.h.choose("shift", &format!("(_ BitVec {n})"));
+        Ok(Val::Term(format!("(ite (bvult {q} (_ bv{n} {n})) {r} {any})")))
     }
 
     /// A float operation; a sum of a product, both with unsafe algebra (`fast`), may be
@@ -406,6 +407,10 @@ impl Reader<'_, '_> {
                 let (p, q) = (self.int(&x, 32)?, self.int(&y, 32)?);
                 let test = ["bvsgt", "bvslt", "bvugt", "bvult"][opcode as usize - 37];
                 one(Val::Term(format!("(ite ({test} {p} {q}) {p} {q})")))
+            }
+            ("legacyF16ToF32", 131) => {
+                let h = self.int(&arg(self, 1)?, 32)?;
+                one(Val::Float(format!("((_ to_fp 8 24) RNE ((_ to_fp 5 11) ((_ extract 15 0) {h})))"), None))
             }
             ("tertiary", 46) if float => {
                 let (x, y, z) = (self.float(&arg(self, 1)?)?, self.float(&arg(self, 2)?)?, self.float(&arg(self, 3)?)?);

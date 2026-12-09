@@ -38,9 +38,9 @@ fn decode(body: &[u32]) -> Vec<crate::gfx10::Instruction> {
 }
 
 /// What the console's straight-line `body` leaves in `v8` to `v11` of a lane whose `v1`
-/// to `v3` are `inputs`, as floats (each the float of the word): every instruction is
-/// its table entry in one lane, under `mode`.
-pub fn console(q: &mut Query, mode: Mode, body: &[u32], inputs: &[String; 3]) -> Result<[String; 4], String> {
+/// to `v3` are `inputs`, each as a word and as a float: every instruction is its table
+/// entry in one lane, under `mode`.
+pub fn console(q: &mut Query, mode: Mode, body: &[u32], inputs: &[String; 3]) -> Result<[(String, String); 4], String> {
     let mut regs: HashMap<u8, (String, String)> = HashMap::new();
     for (k, x) in inputs.iter().enumerate() {
         regs.insert(1 + k as u8, (x.clone(), format!("(f {x})")));
@@ -69,15 +69,15 @@ pub fn console(q: &mut Query, mode: Mode, body: &[u32], inputs: &[String; 3]) ->
         let w = q.bind("v", "(_ BitVec 32)", &w);
         regs.insert(reg, (w, x));
     }
-    Ok(std::array::from_fn(|k| regs[&(8 + k as u8)].1.clone()))
+    Ok(std::array::from_fn(|k| regs[&(8 + k as u8)].clone()))
 }
 
-/// The four dwords thread `lane` of `module` stores as `v8` to `v11`, as floats, run
+/// The four dwords thread `lane` of `module` stores as `v8` to `v11`, run
 /// `against` the host of the harness but for the thread's input dwords, `inputs`.
 pub fn host(module: &Module, against: &crate::emit::bitcode::interp::Host, h: &mut Host, lane: u32, inputs: &[String; 3]) -> Result<[String; 4], String> {
     let word = |k: usize| (0..3).find(|&c| input(lane, c) == k).map(|c| inputs[c].clone());
     let stored = stores(module, against, lane, INPUT, &word, h)?;
-    let column = |c: usize| stored.iter().rev().find(|(b, k, _)| *b == OUTPUT && *k == input(lane, c)).map(|(_, _, t)| format!("(f {t})"));
+    let column = |c: usize| stored.iter().rev().find(|(b, k, _)| *b == OUTPUT && *k == input(lane, c)).map(|(_, _, t)| t.clone());
     let out: Vec<String> = (0..4).map(column).collect::<Option<_>>().ok_or("a column is not stored")?;
     Ok(out.try_into().expect("four columns"))
 }
@@ -88,13 +88,25 @@ pub struct Program {
     pub body: Vec<u32>,
     pub module: Module,
     pub shader: HostShader,
+    /// Its results are floats, compared as floats (a NaN for a NaN, its payload the
+    /// host's); else words, compared bit for bit.
+    pub floats: bool,
 }
 
 impl Program {
-    /// `body` translated as this thread's settings have it.
+    /// `body` translated as this thread's settings have it, its results floats.
     pub fn new(name: &str, body: Vec<u32>) -> Program {
         let (module, shader, _) = Built::new(&body, false).translate();
-        Program { name: name.to_string(), body, module, shader }
+        Program { name: name.to_string(), body, module, shader, floats: true }
+    }
+
+    /// The claim that the console's `(word, float)` is the host's `bits`, and the sort
+    /// and terms of both sides.
+    fn same(&self, console: &(String, String), bits: &str) -> (&'static str, String, String) {
+        match self.floats {
+            true => ("Float32", console.1.clone(), format!("(f {bits})")),
+            false => ("(_ BitVec 32)", console.0.clone(), bits.to_string()),
+        }
     }
 }
 
@@ -130,7 +142,8 @@ fn validate_column(z3: &Solver, p: &Program, mode: Mode, profile: Profile, colum
         Err(why) => return (Verdict::OutOfDomain(format!("the module: {why}")), Duration::ZERO),
     };
     let r = 8 + column;
-    let (c, h) = (q.define(&format!("console{r}"), "Float32", &console[column]), q.define(&format!("host{r}"), "Float32", &host[column]));
+    let (sort, c, h) = p.same(&console[column], &host[column]);
+    let (c, h) = (q.define(&format!("console{r}"), sort, &c), q.define(&format!("host{r}"), sort, &h));
     q.ask(&c);
     q.ask(&h);
     let claim = format!("(= {c} {h})");
@@ -156,16 +169,16 @@ pub fn as_written(z3: &Solver, p: &Program, column: usize, profile: Profile, wri
     };
     let floats = inputs.map(|x| format!("(f {x})"));
     let written = written(&mut Host::new(&mut q, profile), &floats);
-    let (r, w) = (q.define("read", "Float32", &read[column]), q.define("written", "Float32", &written));
+    let (r, w) = (q.define("read", "Float32", &format!("(f {})", read[column])), q.define("written", "Float32", &written));
     q.ask(&r);
     q.ask(&w);
     z3.prove_abstracted(&format!("{} v{} as written ({})", p.name, 8 + column, profile.name()), q, "(= read written)", &["v1", "v2", "v3"], &super::rules::VALUES)
 }
 
-/// The words of `terms` (floats) by the solver, in order.
+/// The words `terms` are, by the solver, in order.
 fn values(z3: &Solver, name: &str, mut q: Query, terms: &[String]) -> Result<Vec<u32>, String> {
     for (i, t) in terms.iter().enumerate() {
-        let r = q.define(&format!("r{i}"), "Float32", t);
+        let r = q.define(&format!("r{i}"), "(_ BitVec 32)", t);
         q.ask(&r);
     }
     let Answer::Sat(values) = z3.check(name, &q).0 else { return Err(format!("{name}: no values")) };
@@ -176,8 +189,9 @@ fn values(z3: &Solver, name: &str, mut q: Query, terms: &[String]) -> Result<Vec
 /// Of each of `worlds`, what every thread stores by `difftest/dxil.rs` and by the reading
 /// of the module on numbers (host profile [`Profile::INTERPRETER`]), and what the
 /// console leaves by `difftest/console.rs` (where `console` holds) and by the table's
-/// entries: the same floats (a NaN for a NaN), or the first thread and column that
-/// differ. Gives the number of values held against each other.
+/// entries: the same words (of floats, a NaN for a NaN where a host's NaN is read), or
+/// the first thread and column that differ. Gives the number of values held against each
+/// other.
 pub fn against_the_interpreters(z3: &Solver, p: &Program, worlds: &[World], with_console: bool) -> Result<usize, String> {
     let mut compared = 0;
     for (round, world) in worlds.iter().enumerate() {
@@ -190,7 +204,7 @@ pub fn against_the_interpreters(z3: &Solver, p: &Program, worlds: &[World], with
             let inputs = [0, 1, 2].map(|c| hex(harness::dword(&world.input, input(lane, c))));
             read.extend(host(&p.module, &against, &mut Host::new(&mut q, Profile::INTERPRETER), lane, &inputs)?);
             if with_console {
-                derived.extend(console(&mut q, Mode::SPEC, &p.body, &inputs)?);
+                derived.extend(console(&mut q, Mode::SPEC, &p.body, &inputs)?.map(|(word, _)| word));
             }
         }
         let both = values(z3, &format!("{} dispatch {round}", p.name), q, &[read, derived].concat())?;
@@ -200,11 +214,11 @@ pub fn against_the_interpreters(z3: &Solver, p: &Program, worlds: &[World], with
             for c in 0..4 {
                 let at = (4 * lane) as usize + c;
                 let want = harness::dword(&run.output, input(lane, c));
-                same(want, read[at]).map_err(|_| format!("{} dispatch {round} thread {lane} v{}: dxil.rs {want:#010x}, the reading {:#010x}", p.name, 8 + c, read[at]))?;
+                same(want, read[at], p.floats).map_err(|_| format!("{} dispatch {round} thread {lane} v{}: dxil.rs {want:#010x}, the reading {:#010x}", p.name, 8 + c, read[at]))?;
                 compared += 1;
                 let Some(console) = &console else { continue };
                 let want = harness::dword(&console.output, input(lane, c));
-                same(want, derived[at]).map_err(|_| format!("{} dispatch {round} thread {lane} v{}: console.rs {want:#010x}, the table {:#010x}", p.name, 8 + c, derived[at]))?;
+                same(want, derived[at], false).map_err(|_| format!("{} dispatch {round} thread {lane} v{}: console.rs {want:#010x}, the table {:#010x}", p.name, 8 + c, derived[at]))?;
                 compared += 1;
             }
         }
@@ -212,7 +226,7 @@ pub fn against_the_interpreters(z3: &Solver, p: &Program, worlds: &[World], with
     Ok(compared)
 }
 
-fn same(want: u32, got: u32) -> Result<(), ()> {
+fn same(want: u32, got: u32, floats: bool) -> Result<(), ()> {
     let nan = |x: u32| f32::from_bits(x).is_nan();
-    if want == got || nan(want) && nan(got) { Ok(()) } else { Err(()) }
+    if want == got || floats && nan(want) && nan(got) { Ok(()) } else { Err(()) }
 }
