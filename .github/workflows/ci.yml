@@ -226,9 +226,14 @@ jobs:
         with:
           save-if: ${{ github.event_name != 'pull_request' }}
 
+      - name: Install z3 for the SMT proofs
+        run: sudo apt-get update && sudo apt-get install -y z3 && z3 --version
+
       - name: Test the crates that need no Windows
+        env:
+          LARP_SMT_REQUIRED: '1'
         run: |
-          packages=(-p larp-shader -p larp-formats -p larp-pipeline -p larp-core -p larp-pe -p viper-capture)
+          packages=(-p larp-shader -p larp-formats -p larp-pipeline -p larp-core -p larp-pe -p viper-capture -p viper-record -p viper-trace -p viper-bench)
           for app in viper-lab viper-probe viper-census; do
             if [ -f "apps/$app/Cargo.toml" ]; then
               packages+=(-p "$app")
