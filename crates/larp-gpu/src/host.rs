@@ -1403,6 +1403,23 @@ fn stood(since: std::time::Instant) {
     CARD_CLOCK_US[2].fetch_add(since.elapsed().as_micros() as u64, Ordering::Relaxed);
 }
 
+/// Whether the card's clock runs: something reads it
+/// ([`card_clock_wanted`]). Read at every send to a host queue, written at
+/// the frame line ([`Host::card_clock_read`]). While it stands a send
+/// signals no fence of the clock's and wakes none of its threads.
+static CARD_CLOCK_RUNS: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Whether something reads the card's clock: the performance panel shows
+/// (its busy figure), the frame line's debug lines are written
+/// ([`card_clock_line`]), or the card's time is summed (`LARP_CARD_TIMES`).
+/// `LARP_OPT_CARD_CLOCK=0`: read or not, it runs.
+fn card_clock_wanted() -> bool {
+    !crate::perf_flags::opt_card_clock()
+        || crate::overlay::perf::shows()
+        || crate::cardzones::times()
+        || tracing::enabled!(tracing::Level::DEBUG)
+}
+
 /// What [`CARD_CLOCK_US`] is measured with.
 struct CardClock {
     /// A fence per host queue.
@@ -1437,6 +1454,25 @@ struct ClockState {
     /// While both have something sent and not run and neither stands at a
     /// wait for the other: since when.
     both: Option<std::time::Instant>,
+}
+
+impl ClockState {
+    /// The clock runs again after it stood: the signals to send, one for
+    /// each queue's fence. No send was signalled while it stood, so the
+    /// stretches noted before say nothing of the card now: they are
+    /// dropped uncounted (the first send after would have counted the
+    /// whole stand as idle time), and each queue counts as running until
+    /// the card reaches its new signal, which goes behind whatever was
+    /// sent to it meanwhile. A wait for the other queue stays as it is:
+    /// its thread reads the host's own fences.
+    fn restart(&mut self) -> [u64; 2] {
+        self.idle = [None; 2];
+        self.none = None;
+        self.both = None;
+        self.sent = self.sent.map(|sent| sent + 1);
+        clock_both(self);
+        self.sent
+    }
 }
 
 /// After a change of a queue's idle or held time: starts or ends the
@@ -3742,6 +3778,16 @@ impl Deferred {
         ALIVE[7].fetch_add(size, Ordering::Relaxed);
         self.upload_bytes += size;
         self.uploads.push(buffer);
+    }
+
+    /// Keeps `object` alive until the list is reset, once however often
+    /// the list's commands name it. Whether this was the first time.
+    fn keep(&mut self, object: &impl Interface) -> bool {
+        let first = self.kept_ids.insert(object.as_raw() as usize);
+        if first && let Ok(object) = object.cast::<windows::core::IUnknown>() {
+            self.kept.push(object);
+        }
+        first
     }
 }
 
@@ -6630,7 +6676,7 @@ impl Host {
         }
     }
 
-    /// The card's clock ([`CARD_CLOCK_US`]), made at the first send.
+    /// The card's clock ([`CARD_CLOCK_US`]), made when it first runs.
     fn card_clock(&self) -> Option<&'static CardClock> {
         static CLOCK: OnceLock<Option<CardClock>> = OnceLock::new();
         static WATCH: std::sync::Once = std::sync::Once::new();
@@ -7606,6 +7652,9 @@ impl Host {
     /// way, ends here, with the card's if the other queue was idle too
     /// ([`CARD_CLOCK_US`]).
     fn card_sent(&self, queue: usize) {
+        if !CARD_CLOCK_RUNS.load(Ordering::SeqCst) {
+            return;
+        }
         let Some(clock) = self.card_clock() else {
             return;
         };
@@ -7623,6 +7672,46 @@ impl Host {
         }
         drop(state);
         clock.sent[queue].notify_one();
+    }
+
+    /// For the frame line: whether the card's clock ran through the time
+    /// the line is of. From here on it runs if something reads it
+    /// ([`card_clock_wanted`]) and stands if nothing does, so a figure is
+    /// of a whole stretch between two lines or there is none.
+    fn card_clock_read(&self) -> bool {
+        let wanted = card_clock_wanted();
+        let ran = CARD_CLOCK_RUNS.load(Ordering::SeqCst);
+        if wanted && !ran {
+            self.card_clock_start();
+        }
+        if !wanted && ran {
+            CARD_CLOCK_RUNS.store(false, Ordering::SeqCst);
+        }
+        ran
+    }
+
+    /// The card's clock runs from now ([`ClockState::restart`]), its counts
+    /// from 0.
+    fn card_clock_start(&self) {
+        let Some(clock) = self.card_clock() else {
+            return;
+        };
+        let mut state = clock.state.lock().unwrap_or_else(|e| e.into_inner());
+        // Before the signals, under the lock: a send that found the clock
+        // standing was made before them, so they are behind it; one that
+        // finds it running signals after them ([`Host::card_sent`]).
+        CARD_CLOCK_RUNS.store(true, Ordering::SeqCst);
+        for (queue, value) in state.restart().into_iter().enumerate() {
+            // SAFETY: our queue and the clock's fence.
+            let _ = unsafe { self.queues[queue].Signal(&clock.fences[queue], value) };
+        }
+        for count in &CARD_CLOCK_US {
+            count.store(0, Ordering::Relaxed);
+        }
+        drop(state);
+        for sent in &clock.sent {
+            sent.notify_one();
+        }
     }
 
     /// Whether the host has what copies in the card's memory need (three
@@ -8934,7 +9023,9 @@ impl Host {
         crate::cardzones::behind(queue, crate::cardzones::WAIT_OTHER);
         // For the card's clock: the queue stands at this wait once what
         // was sent to it so far has run, until the other reaches `value`.
-        if let Some(clock) = self.card_clock() {
+        if CARD_CLOCK_RUNS.load(Ordering::SeqCst)
+            && let Some(clock) = self.card_clock()
+        {
             let mut state = clock.state.lock().unwrap_or_else(|e| e.into_inner());
             let before = state.sent[queue];
             state.waits[queue].push_back((before, value));
@@ -11049,6 +11140,27 @@ impl HostList {
         self.named.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
     }
 
+    /// The list binds host pipeline `pso` of root signature `root`, whose
+    /// shaders are `name`: both are kept until the list is reset (the
+    /// title may release the pipeline before it submits the list) and the
+    /// name is noted for the reports ([`HostList::used_pipeline`]), under
+    /// one lock where it is not the list's first bind of the pipeline. The
+    /// note of the name rests on the hold: only this keeps a pipeline, the
+    /// holds and the names are emptied together ([`HostList::clear`]), so
+    /// a pipeline held is a pipeline named; and one host pipeline is one
+    /// set of shaders, so one name. A change of pipeline took three locks
+    /// and looked the name up by its text (`LARP_OPT_PIPELINE_KEEP=0`).
+    pub(crate) fn bound_pipeline(&self, pso: &impl Interface, root: &impl Interface, name: &str) {
+        let first = {
+            let mut deferred = self.deferred();
+            deferred.keep(root);
+            deferred.keep(pso)
+        };
+        if first {
+            self.used_pipeline(name);
+        }
+    }
+
     /// Notes a pipeline the list binds.
     pub(crate) fn used_pipeline(&self, name: &str) {
         let mut pipelines = self.pipelines.lock().unwrap_or_else(|e| e.into_inner());
@@ -11733,14 +11845,7 @@ impl HostList {
 
     /// Keeps `object` alive until the list is reset.
     pub(crate) fn keep(&self, object: &impl Interface) {
-        let mut deferred = self.deferred();
-        // Once per list: a pipeline and its root signature are named at
-        // every change of pipeline, and one hold keeps them.
-        if deferred.kept_ids.insert(object.as_raw() as usize)
-            && let Ok(object) = object.cast::<windows::core::IUnknown>()
-        {
-            deferred.kept.push(object);
-        }
+        self.deferred().keep(object);
     }
 
     #[cfg(test)]
@@ -13215,7 +13320,9 @@ impl Meter {
         crate::skinstat::line(frames);
         #[cfg(feature = "diagnostics")]
         crate::nullviews::line(frames);
-        crate::overlay::perf::second(card_clock_line(frames, ms), copy_mb);
+        // (No figure of a second the clock did not run through.)
+        let clocked = host().is_some_and(Host::card_clock_read);
+        crate::overlay::perf::second(if clocked { card_clock_line(frames, ms) } else { f64::NAN }, copy_mb);
         crate::hostmem::second();
         crate::heapfeed::line(frames);
         copy_line(frames);
@@ -14524,6 +14631,58 @@ fn in_flight(history: &[D3D12_AUTO_BREADCRUMB_OP], markers: &[(u32, String)], do
 /// The pixel programs of the commands lists stopped at, gathered by [`in_flight`] while a
 /// device removal is reported.
 static STOPPED_PIXEL_PROGRAMS: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+
+/// A clock that runs again counts nothing from before: no idle stretch is
+/// left for the next send to end, each queue has a new signal to reach, and
+/// a wait for the other queue is kept.
+#[cfg(test)]
+#[test]
+fn a_restarted_card_clock_drops_the_stretches_from_before() {
+    let long_ago = std::time::Instant::now();
+    let mut state = ClockState {
+        sent: [7, 3],
+        idle: [Some(long_ago), None],
+        none: Some((long_ago, 5)),
+        waits: [[(7, 40)].into(), Default::default()],
+        held: [None; 2],
+        both: None,
+    };
+    assert_eq!(state.restart(), [8, 4]);
+    assert_eq!(state.sent, [8, 4]);
+    assert_eq!(state.idle, [None; 2]);
+    assert_eq!(state.none, None);
+    assert!(state.both.is_some_and(|since| since >= long_ago), "both run until each reaches its signal");
+    assert_eq!(state.waits[0], [(7, 40)]);
+    // A queue standing at a wait for the other does not run.
+    state.held[1] = Some(long_ago);
+    state.both = Some(long_ago);
+    assert_eq!(state.restart(), [9, 5]);
+    assert_eq!((state.both, state.held[1]), (None, Some(long_ago)));
+}
+
+/// A pipeline a list binds again is held once and named once, and after
+/// the list's reset it is held and named anew ([`HostList::bound_pipeline`]).
+#[cfg(test)]
+#[test]
+#[ignore = "requires D3D12; two host heaps stand for a pipeline and its root signature"]
+fn a_pipeline_bound_again_is_held_and_named_once() {
+    let list = host().unwrap().new_list().unwrap();
+    let heaps = [crate::descriptor::test_view_heap(), crate::descriptor::test_view_heap()];
+    let [pso, root] = heaps.each_ref().map(|heap| &heap.host().unwrap().heap);
+    let names = || list.pipelines.lock().unwrap().iter().cloned().collect::<Vec<_>>();
+    for _ in 0..3 {
+        list.bound_pipeline(pso, root, "[vertex 1, pixel 2]");
+    }
+    assert!(list.kept_for_test(pso) && list.kept_for_test(root));
+    assert_eq!(list.deferred().kept.len(), 2);
+    assert_eq!(names(), ["[vertex 1, pixel 2]"]);
+    list.close();
+    list.release();
+    assert!(!list.kept_for_test(pso) && !list.kept_for_test(root) && names().is_empty());
+    list.bound_pipeline(pso, root, "[vertex 1, pixel 2]");
+    assert!(list.kept_for_test(pso) && list.kept_for_test(root));
+    assert_eq!(names(), ["[vertex 1, pixel 2]"]);
+}
 
 #[cfg(test)]
 mod in_flight_tests {

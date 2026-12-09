@@ -554,6 +554,15 @@ fn pipeline<'a>(this: This) -> &'a Pipeline {
     unsafe { &*this.cast::<Pipeline>() }
 }
 
+/// Raises `flag`; whether this call raised it (one caller of any number at
+/// once). A raised flag is only read: a swap at every call wrote the line
+/// of the pipeline that every bind and draw of it reads on the other
+/// recording threads ([`Pipeline::host`], [`Pipeline::quad`]).
+fn first_raise(flag: &std::sync::atomic::AtomicBool) -> bool {
+    use std::sync::atomic::Ordering::Relaxed;
+    !flag.load(Relaxed) && !flag.swap(true, Relaxed)
+}
+
 /// List method: logs each pipeline's shaders the first time a list binds
 /// it, so a run lists the shaders its frames need first.
 pub(crate) fn bound(this: This) {
@@ -561,7 +570,7 @@ pub(crate) fn bound(this: This) {
         return;
     }
     let p = pipeline(this);
-    if p.bound.swap(true, std::sync::atomic::Ordering::Relaxed) {
+    if !first_raise(&p.bound) {
         return;
     }
     let frame = crate::frame::current();
@@ -1078,7 +1087,19 @@ pub(crate) fn live_quads_report() {
 
 #[cfg(test)]
 mod stream_tests {
-    use super::{subobject_data_size, subobject_end};
+    use super::{first_raise, subobject_data_size, subobject_end};
+
+    #[test]
+    fn a_flag_is_raised_by_one_caller_only() {
+        let flag = std::sync::atomic::AtomicBool::new(false);
+        let firsts = std::thread::scope(|s| {
+            let threads: Vec<_> = (0..8).map(|_| s.spawn(|| (0..1000).filter(|_| first_raise(&flag)).count())).collect();
+            threads.into_iter().map(|t| t.join().unwrap()).sum::<usize>()
+        });
+        assert_eq!(firsts, 1);
+        assert!(flag.load(std::sync::atomic::Ordering::Relaxed));
+        assert!(!first_raise(&flag));
+    }
 
     #[test]
     fn stream_subobject_bounds_allow_only_missing_final_padding() {

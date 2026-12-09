@@ -39,7 +39,7 @@ enum Root {
 }
 
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct VertexView {
     address: u64,
     size: u32,
@@ -47,11 +47,25 @@ pub(crate) struct VertexView {
 }
 
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct IndexView {
     address: u64,
     size: u32,
     format: u32,
+}
+
+/// Stores each of `views` in its slot (those past the last are dropped, as
+/// the title's are); whether a slot changed. A set that changes none leaves
+/// the host list's recording of them standing ([`InputKey`]): the recording
+/// was made from these very views, and what else it rests on is in its key.
+/// `LARP_OPT_INPUT_SAME=0`: every set empties the recording, as before.
+fn store_views<T: Copy + PartialEq>(slots: &mut [T], views: impl IntoIterator<Item = T>) -> bool {
+    let mut changed = false;
+    for (slot, view) in slots.iter_mut().zip(views) {
+        changed |= *slot != view;
+        *slot = view;
+    }
+    changed
 }
 
 /// What a depth view does with its texture ([`depth_state`]): writes it
@@ -499,6 +513,8 @@ pub(crate) struct State {
     /// the copy, the address and bytes asked): a draw that records nothing
     /// again still notes its use of each ([`crate::shadow::Shadow::used_by`]).
     input_copies: Vec<(bool, std::sync::Arc<crate::shadow::Shadow>, u64, u64)>,
+    /// The draws counted and not yet added to the totals.
+    tally: Tally,
 }
 
 /// What a recording of the vertex buffers or the index buffer on a host list
@@ -599,9 +615,15 @@ impl Memo {
     }
 
     /// The copy `crate::shadow::find(address, len)` gives now: kept, or
-    /// found and kept.
+    /// found and kept. Lent, not counted: the fed heap's copy lives for the
+    /// run (`crate::heapfeed::copy_holding`) and any other is held by its
+    /// slot, which nothing empties while the loan is out (the memo is
+    /// borrowed). A copy handed out counted wrote the copy's count twice at
+    /// every root view, table constant view and vertex or index buffer, on
+    /// every recording thread and, for the fed heap, on one copy: one line
+    /// of memory for all of them. What keeps the copy takes its own count.
     #[track_caller]
-    fn find(&mut self, address: u64, len: u64, asker: Asker) -> Option<std::sync::Arc<crate::shadow::Shadow>> {
+    fn find(&mut self, address: u64, len: u64, asker: Asker) -> Option<&std::sync::Arc<crate::shadow::Shadow>> {
         #[cfg(feature = "diagnostics")]
         use crate::descriptor::host::drawstat;
         #[cfg(not(feature = "diagnostics"))]
@@ -626,7 +648,7 @@ impl Memo {
                     fresh.as_ref().map(|f| (f, address, len)),
                 );
             }
-            return Some(fed.clone());
+            return Some(fed);
         }
         // Before the find: a change it does not see moves the count after.
         let seq = crate::descriptor::stage::seq();
@@ -641,10 +663,26 @@ impl Memo {
         }
         let h = (address ^ address >> 17 ^ len.rotate_left(29)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let i = (h >> 58) as usize % MEMO_SLOTS;
-        if let Some((a, l, shadow)) = &self.slots[i]
-            && *a == address
-            && *l == len
-        {
+        // (Asked before the slot is lent: a loan taken in the test would
+        // stand in the way of filling the slot.)
+        let kept = matches!(&self.slots[i], Some((a, l, _)) if *a == address && *l == len);
+        if !kept {
+            #[cfg(feature = "diagnostics")]
+            drawstat::add(
+                match asker {
+                    Asker::RootSrv => drawstat::FIND_ROOT_SRV,
+                    asker => drawstat::FINDS + asker as usize,
+                },
+                1,
+            );
+            let found = crate::shadow::find(address, len)?;
+            if self.slots[i].is_none() {
+                self.filled += 1;
+            }
+            self.slots[i] = Some((address, len, found));
+        }
+        let (_, _, shadow) = self.slots[i].as_ref()?;
+        if kept {
             #[cfg(feature = "diagnostics")]
             {
                 drawstat::add(drawstat::RESOLVED_MEMO, 1);
@@ -661,24 +699,8 @@ impl Memo {
                 );
             }
             shadow.used_again();
-            return Some(shadow.clone());
         }
-        #[cfg(feature = "diagnostics")]
-        drawstat::add(
-            match asker {
-                Asker::RootSrv => drawstat::FIND_ROOT_SRV,
-                asker => drawstat::FINDS + asker as usize,
-            },
-            1,
-        );
-        let found = crate::shadow::find(address, len);
-        if let Some(shadow) = &found {
-            if self.slots[i].is_none() {
-                self.filled += 1;
-            }
-            self.slots[i] = Some((address, len, shadow.clone()));
-        }
-        found
+        Some(shadow)
     }
 }
 
@@ -1489,7 +1511,6 @@ fn table_constants(
     {
         if let Some(units) = host.heap_view(address, size) {
             shadow.refresh(list, address, u64::from(size), Ask::sized(Who::TableCbv, u64::from(size)));
-            crate::host::CONSTANTS_IN_PLACE.fetch_add(1, Ordering::Relaxed);
             #[cfg(feature = "diagnostics")]
             drawstat::add(drawstat::CONSTANTS_OFF_256, u64::from(!address.is_multiple_of(256)));
             return Some(Constants::InHeap(units));
@@ -1562,15 +1583,15 @@ fn table_constants(
         && crate::host::flights_write(address as usize, address as usize + size as usize)
         && let Some(shadow) = memo.find(address, u64::from(size), Asker::Constants)
         && !shadow.writes_stay()
-        && crate::host::flights_write_only(&shadow, address as usize, address as usize + size as usize)
-        && let Some(at) = on_card(&shadow, 0)
+        && crate::host::flights_write_only(shadow, address as usize, address as usize + size as usize)
+        && let Some(at) = on_card(shadow, 0)
     {
         return Some(at);
     }
     if (crate::regions::owned(address as usize, size as usize) || crate::pieces::holds(address, u64::from(size)))
         && let Some(shadow) = memo.find(address, u64::from(size), Asker::Constants)
         && shadow.owned()
-        && let Some(at) = on_card(&shadow, 3)
+        && let Some(at) = on_card(shadow, 3)
     {
         return Some(at);
     }
@@ -1595,9 +1616,54 @@ fn program_of(pipeline: usize, t: &crate::pipeline::Translated) -> String {
 /// Draws recorded on the host GPU since the last frame line.
 static DRAWN: AtomicU64 = AtomicU64::new(0);
 
-/// Draws run on the host so far.
+/// Draws run on the host so far: every draw of the lists the title closed,
+/// and of a list still being recorded all but its last few ([`Tally`]).
 pub(crate) fn drawn() -> u64 {
     DRAWN.load(Ordering::Relaxed)
+}
+
+/// The draws a list counts for itself before it adds them to [`DRAWN`].
+const TALLY_MOST: u32 = 256;
+
+/// What a list's recording counted and has not added to the totals yet:
+/// its draws ([`DRAWN`]) and its tables' constant views read in the heap
+/// view (`crate::host::CONSTANTS_IN_PLACE`). Every recording thread added
+/// to the two totals at each draw and view: one line of memory written by
+/// all of them. A list's state is its own, so it counts here and adds at
+/// [`TALLY_MOST`] draws, when the title closes the list and at its reset.
+/// The totals then hold every draw of every closed list, which is what a
+/// present reads (`crate::capture::frame_drew`: a submitted list is
+/// closed), and are short by under [`TALLY_MOST`] draws for each list
+/// still being recorded. `LARP_OPT_DRAW_TALLY=0`: added at every draw.
+#[derive(Default)]
+struct Tally {
+    drawn: u32,
+    in_place: u32,
+}
+
+impl Tally {
+    /// One more draw; whether the counts are due.
+    fn drew(&mut self) -> bool {
+        self.drawn += 1;
+        self.drawn >= TALLY_MOST
+    }
+
+    /// The draws and the views counted, and none left.
+    fn take(&mut self) -> [u64; 2] {
+        let Tally { drawn, in_place } = std::mem::take(self);
+        [drawn.into(), in_place.into()]
+    }
+
+    /// The counts added to the totals.
+    fn tell(&mut self) {
+        let [drawn, in_place] = self.take();
+        if drawn > 0 {
+            DRAWN.fetch_add(drawn, Ordering::Relaxed);
+        }
+        if in_place > 0 {
+            crate::host::CONSTANTS_IN_PLACE.fetch_add(in_place, Ordering::Relaxed);
+        }
+    }
 }
 
 /// The draws traced since the last present (diagnostics builds, with
@@ -1879,7 +1945,7 @@ fn root_view(list: &HostList, memo: &mut Memo, address: u64, size: u64) -> Optio
     // stands.
     if shadow.owned() {
         shadow.refresh(list, address, len, ask);
-        if let Some(gpu) = list.card_constants(&shadow, address, len) {
+        if let Some(gpu) = list.card_constants(shadow, address, len) {
             crate::host::CARD_CONSTANTS[6].fetch_add(1, Ordering::Relaxed);
             return Some(gpu);
         }
@@ -2160,6 +2226,7 @@ impl State {
             input_vertex,
             input_index,
             input_copies,
+            tally,
         } = self;
         for &(heap, first, n) in dynamic.iter() {
             crate::descriptor::release_dynamic(heap, first, n);
@@ -2228,6 +2295,19 @@ impl State {
         *input_vertex = None;
         *input_index = None;
         input_copies.reuse();
+        tally.tell();
+    }
+
+    /// A draw was recorded on the host list.
+    fn drew(&mut self) {
+        if self.tally.drew() || !crate::perf_flags::opt_draw_tally() {
+            self.tally.tell();
+        }
+    }
+
+    /// The title closed the list: its draws are all in the totals.
+    pub(crate) fn closed(&mut self) {
+        self.tally.tell();
     }
 
     /// The list handed `[at, at + len)` out to the title (`list.rs`,
@@ -2475,24 +2555,27 @@ impl State {
     }
 
     pub(crate) fn set_vertex_buffers(&mut self, start: u32, views: &[VertexView]) {
-        self.input_vertex = None;
-        for (i, v) in views.iter().enumerate() {
-            if let Some(slot) = self.vertex.get_mut(start as usize + i) {
-                *slot = *v;
-            }
+        let slots = self.vertex.get_mut(start as usize..).unwrap_or_default();
+        if store_views(slots, views.iter().copied()) || !crate::perf_flags::opt_input_same() {
+            self.input_vertex = None;
         }
     }
 
     pub(crate) fn clear_vertex_buffers(&mut self, start: u32, count: u32) {
-        self.input_vertex = None;
-        for slot in self.vertex.iter_mut().skip(start as usize).take(count as usize) {
-            *slot = VertexView::default();
+        let slots = self.vertex.get_mut(start as usize..).unwrap_or_default();
+        if store_views(slots, std::iter::repeat_n(VertexView::default(), count as usize))
+            || !crate::perf_flags::opt_input_same()
+        {
+            self.input_vertex = None;
         }
     }
 
     pub(crate) fn set_index_buffer(&mut self, view: Option<&IndexView>) {
-        self.input_index = None;
-        self.index = view.copied().unwrap_or_default();
+        if store_views(std::slice::from_mut(&mut self.index), [view.copied().unwrap_or_default()])
+            || !crate::perf_flags::opt_input_same()
+        {
+            self.input_index = None;
+        }
     }
 
     /// Render targets and depth, set on the host list at once.
@@ -2925,7 +3008,7 @@ impl State {
                     SizeInBytes: v.size,
                     StrideInBytes: v.stride,
                 };
-                self.input_copies.push((false, shadow, v.address, u64::from(v.size)));
+                self.input_copies.push((false, shadow.clone(), v.address, u64::from(v.size)));
             }
             // SAFETY: an open list; the views name live host buffers.
             unsafe {
@@ -2952,7 +3035,7 @@ impl State {
             };
             // SAFETY: an open list; the view names a live host buffer.
             unsafe { l.IASetIndexBuffer(Some(&view)) };
-            self.input_copies.push((true, shadow, v.address, u64::from(v.size)));
+            self.input_copies.push((true, shadow.clone(), v.address, u64::from(v.size)));
             self.input_index = Some(index_key);
         }
         true
@@ -3083,10 +3166,14 @@ impl State {
             // SAFETY: an open list and a live pipeline.
             unsafe { l.SetPipelineState(&p.pso) };
             self.host_pipeline = p.pso.as_raw() as usize;
-            list.used_pipeline(&p.name);
             // The title may release the pipeline before it submits the list.
-            list.keep(&p.pso);
-            list.keep(&p.root);
+            if crate::perf_flags::opt_pipeline_keep() {
+                list.bound_pipeline(&p.pso, &p.root, &p.name);
+            } else {
+                list.used_pipeline(&p.name);
+                list.keep(&p.pso);
+                list.keep(&p.root);
+            }
         }
         for stage in &p.stages {
             let t = stage.translated();
@@ -3171,7 +3258,7 @@ impl State {
                     if u.root == RootType::Other(larp_shader::emit::USER_VIEW_BIAS) {
                         let roots = if compute { &self.compute } else { &self.graphics };
                         values[u.index as usize] = view_bias(roots, &self.upload_blocks, u.slot, |a| {
-                            self.memo.find(a, 1, Asker::ViewBias)
+                            self.memo.find(a, 1, Asker::ViewBias).cloned()
                         });
                         continue;
                     }
@@ -3468,7 +3555,7 @@ impl State {
                 null(buffer_null::NO_COPY);
                 return None;
             };
-            refresh_root_srv(list, &s, address, size, s.left(address));
+            refresh_root_srv(list, s, address, size, s.left(address));
             // SAFETY: a live buffer.
             let base = unsafe { s.buffer.GetGPUVirtualAddress() };
             (s.gpu(address), s.gpu(address) - base)
@@ -4862,7 +4949,7 @@ impl State {
                     self.cells_after(list, cells);
                     #[cfg(feature = "diagnostics")]
                     self.note_views(list, false, None);
-                    DRAWN.fetch_add(1, Ordering::Relaxed);
+                    self.drew();
                     true
                 }
                 Err(_) => false,
@@ -5931,6 +6018,7 @@ impl State {
             // raw loads (`larp_shader::emit::SLOT_TABLES`).
             Some(View::Constant(address, size)) => match table_constants(list, host, &mut self.memo, address, size) {
                 Some(Constants::InHeap(units)) => {
+                    self.tally.in_place += 1;
                     count(constant_kind);
                     // Diagnostics: the bytes kept for the compare once the
                     // list has run (`crate::constcheck`); and an entry the
@@ -6240,7 +6328,7 @@ impl State {
             self.cells_after(list, cells);
             #[cfg(feature = "diagnostics")]
             self.note_views(list, false, None);
-            DRAWN.fetch_add(1, Ordering::Relaxed);
+            self.drew();
         }
         self.queried(list, ran);
         if !ran {
@@ -6414,7 +6502,7 @@ impl State {
             self.cells_after(list, cells);
             #[cfg(feature = "diagnostics")]
             self.note_views(list, false, None);
-            DRAWN.fetch_add(1, Ordering::Relaxed);
+            self.drew();
         }
         self.queried(list, ran);
         if !ran {
@@ -6496,12 +6584,12 @@ impl State {
             return false;
         }
         let len = u64::from(stride) * u64::from(max.max(1));
-        let Some(args) = self.memo.find(arguments, len, Asker::Indirect) else {
+        let Some(args) = self.memo.find(arguments, len, Asker::Indirect).cloned() else {
             why("arguments outside title buffers");
             return false;
         };
         let counter = match count {
-            Some(at) => match self.memo.find(at, 4, Asker::Indirect) {
+            Some(at) => match self.memo.find(at, 4, Asker::Indirect).cloned() {
                 Some(s) => Some((s, at)),
                 None => {
                     why("count outside title buffers");
@@ -6648,7 +6736,7 @@ impl State {
         if kind == DISPATCH {
             DISPATCHED.fetch_add(1, Ordering::Relaxed);
         } else {
-            DRAWN.fetch_add(1, Ordering::Relaxed);
+            self.drew();
         }
         true
     }
@@ -7339,5 +7427,109 @@ mod tests {
         assert!(picks.contains_key(&kept), "another heap's picks must stay");
         drop(guard);
         forget_heap_at(kept);
+    }
+
+    /// The title's set of the views a slot has changes nothing, so the host
+    /// list's recording of them stands; any other set, and a clear of a set
+    /// slot, is a change. Views past the last slot are dropped.
+    #[test]
+    fn a_set_of_the_same_views_changes_nothing() {
+        let view = |address| VertexView { address, size: 0x100, stride: 16 };
+        let mut slots = [VertexView::default(); 4];
+        assert!(store_views(&mut slots[1..], [view(0x1000), view(0x2000)]));
+        assert_eq!(slots, [VertexView::default(), view(0x1000), view(0x2000), VertexView::default()]);
+        assert!(!store_views(&mut slots[1..], [view(0x1000), view(0x2000)]), "the same views");
+        assert!(!store_views(&mut slots[2..], [view(0x2000)]), "one of them");
+        assert!(!store_views(&mut slots[3..], [VertexView::default(); 8]), "a clear of unset slots, some past the last");
+        assert!(store_views(&mut slots[1..], [view(0x1000), VertexView { stride: 20, ..view(0x2000) }]), "a stride");
+        assert!(store_views(&mut slots[1..], [VertexView { size: 0x80, ..view(0x1000) }]), "a size");
+        assert!(store_views(&mut slots[1..], std::iter::repeat_n(VertexView::default(), 1)), "a clear of a set slot");
+        assert!(!store_views(&mut slots[4..], [view(0x3000)]), "past the last slot");
+        assert_eq!(slots[1], VertexView::default());
+        assert_eq!(slots[2], VertexView { stride: 20, ..view(0x2000) });
+
+        let mut index = IndexView { address: 0x4000, size: 0x60, format: 57 };
+        assert!(!store_views(std::slice::from_mut(&mut index), [IndexView { address: 0x4000, size: 0x60, format: 57 }]));
+        assert!(store_views(std::slice::from_mut(&mut index), [IndexView { address: 0x4000, size: 0x60, format: 42 }]));
+        assert!(store_views(std::slice::from_mut(&mut index), [IndexView::default()]), "no index buffer");
+    }
+
+    /// A list's counts are due at [`TALLY_MOST`] draws and not before, and a
+    /// take leaves none: no draw is added to the totals twice, none is lost.
+    #[test]
+    fn a_tally_is_due_at_its_most_and_taken_whole() {
+        let mut tally = Tally::default();
+        assert_eq!(tally.take(), [0, 0]);
+        tally.in_place += 3;
+        assert!((1..TALLY_MOST).all(|_| !tally.drew()));
+        assert!(tally.drew());
+        assert_eq!(tally.take(), [u64::from(TALLY_MOST), 3]);
+        assert_eq!(tally.take(), [0, 0]);
+        assert!(!tally.drew());
+        assert_eq!(tally.take(), [1, 0]);
+    }
+
+    /// The memory all recording threads share that a draw wrote, on 8
+    /// threads as they record, against what it does now: the count of one
+    /// copy taken and let go ([`Memo::find`] gave the fed heap's copy
+    /// counted) against the copy lent; one total added to at every draw
+    /// against a list's own count ([`Tally`]); a flag raised again at every
+    /// bind against a flag read (`crate::pipeline::bound`).
+    /// `cargo test -p larp-gpu --release benchmark_shared_writes -- --ignored --nocapture`
+    #[test]
+    #[ignore = "benchmark"]
+    fn benchmark_shared_writes_of_a_draw() {
+        use std::hint::black_box;
+        use std::sync::atomic::AtomicBool;
+        const THREADS: usize = 8;
+        const DRAWS: usize = 1_000_000;
+        let run = |draw: &(dyn Fn(&mut Tally) + Sync)| {
+            let begun = std::time::Instant::now();
+            std::thread::scope(|s| {
+                for _ in 0..THREADS {
+                    s.spawn(move || {
+                        let mut tally = Tally::default();
+                        (0..DRAWS).for_each(|_| draw(&mut tally));
+                    });
+                }
+            });
+            begun.elapsed().as_nanos() as f64 / (THREADS * DRAWS) as f64
+        };
+        let copy = std::sync::Arc::new(7u64);
+        let total = AtomicU64::new(0);
+        let flag = AtomicBool::new(true);
+        let said = |what: &str, before: f64, now: f64| {
+            println!("{what}, {THREADS} threads: {before:.1} ns before, {now:.1} ns now ({:.0}x)", before / now);
+        };
+        said(
+            "a host copy found for a view",
+            run(&|_| {
+                black_box(copy.clone());
+            }),
+            run(&|_| {
+                black_box(**black_box(&copy));
+            }),
+        );
+        said(
+            "a draw counted",
+            run(&|_| {
+                total.fetch_add(1, Ordering::Relaxed);
+            }),
+            run(&|tally| {
+                if tally.drew() {
+                    total.fetch_add(tally.take()[0], Ordering::Relaxed);
+                }
+            }),
+        );
+        said(
+            "a pipeline's first-bind flag at a bind",
+            run(&|_| {
+                black_box(flag.swap(true, Ordering::Relaxed));
+            }),
+            run(&|_| {
+                black_box(flag.load(Ordering::Relaxed));
+            }),
+        );
+        assert_eq!(total.load(Ordering::Relaxed) as usize, 2 * THREADS * DRAWS - THREADS * (DRAWS % TALLY_MOST as usize));
     }
 }

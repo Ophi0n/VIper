@@ -53,3 +53,27 @@ pub(crate) fn opt_sampler_stands() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     env_bool(&ON, "LARP_OPT_SAMPLER_STANDS", "lock-free check of sampler table entries at a draw")
 }
+
+#[inline]
+pub(crate) fn opt_input_same() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool(&ON, "LARP_OPT_INPUT_SAME", "vertex and index buffers set again with the same views kept as recorded")
+}
+
+#[inline]
+pub(crate) fn opt_draw_tally() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool(&ON, "LARP_OPT_DRAW_TALLY", "draws counted per list and added to the total in batches")
+}
+
+#[inline]
+pub(crate) fn opt_pipeline_keep() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool(&ON, "LARP_OPT_PIPELINE_KEEP", "one lock per change of pipeline for its hold and its name")
+}
+
+#[inline]
+pub(crate) fn opt_card_clock() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool(&ON, "LARP_OPT_CARD_CLOCK", "the card's clock stands while nothing reads it")
+}
