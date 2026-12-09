@@ -12,22 +12,30 @@
 
 use super::harness::next;
 use super::interp::pure;
-use super::spec::{Bin, Cond, Expr, Num, Un};
+use super::spec::{Bin, Cond, Expr, Num, Tri, Un};
 
 /// What a rule requires of an operand.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fact {
     /// Operand `k` is a float constant that is finite and not zero.
     FiniteNonZero(usize),
+    /// Operand `k` is never a zero nor a denormal (which a host may read as a zero); an
+    /// infinity or a NaN it may be.
+    NeverTiny(usize),
+    /// Operand `k` has its sign bit clear wherever it is a number: +0 and +inf are.
+    Clean(usize),
+    /// Operand `k` is a number, and not an infinite one.
+    Finite(usize),
 }
 
 impl Fact {
     fn holds(self, env: &[u32]) -> bool {
+        let x = |k: usize| f32::from_bits(env[k]);
         match self {
-            Fact::FiniteNonZero(k) => {
-                let x = f32::from_bits(env[k]);
-                x.is_finite() && x != 0.0
-            }
+            Fact::FiniteNonZero(k) => x(k).is_finite() && x(k) != 0.0,
+            Fact::NeverTiny(k) => x(k).is_nan() || x(k).abs() >= f32::MIN_POSITIVE,
+            Fact::Clean(k) => x(k).is_nan() || x(k).is_sign_positive(),
+            Fact::Finite(k) => x(k).is_finite(),
         }
     }
 }
@@ -123,13 +131,35 @@ fn abs(x: E) -> E {
 }
 
 /// The rules of this proof of concept, each with whether it must hold: the four forms of
-/// `LARP_LEGACY_MUL_FORM` (`lower.rs` `legacy_mul`), its two shortcuts, and two rules
-/// that are wrong on purpose.
+/// `LARP_LEGACY_MUL_FORM` (`lower.rs` `legacy_mul`), its two shortcuts, two rules that
+/// are wrong on purpose, the zero tests `LARP_LEGACY_MUL_PROOFS` leaves out
+/// (`bitcode/proofs.rs` `tests`) with the weaker rules it must not take, and the forms
+/// of `LARP_FMA_FORM` against the console's fused multiply-add.
 pub fn rules() -> Vec<(Rule, bool)> {
+    use Fact::{Clean, Finite, NeverTiny};
     let legacy = || *bin(Bin::LegacyMul, a(), b());
     let product = || bin(Bin::FMul, a(), b());
+    let one_compare = |of: E| select(is_zero(of), zero(), product());
     let rule = |name, operands, lhs, rhs: E, facts| Rule { name, operands, lhs, rhs: *rhs, facts };
-    vec![
+    let c = || Box::new(Expr::Src(2));
+    let fused = || Expr::Tri(Tri::Fma, a(), b(), c());
+    let mut proofs = vec![
+        (rule("legacy product of factors that are never zero: no test", 2, legacy(), product(), vec![NeverTiny(0), NeverTiny(1)]), true),
+        (rule("legacy product by a factor that is never zero: the other's test", 2, legacy(), one_compare(b()), vec![NeverTiny(0)]), true),
+        (rule("legacy product of non-negative finite factors: no test", 2, legacy(), product(), vec![Clean(0), Finite(0), Clean(1), Finite(1)]), true),
+        (rule("legacy product of a non-negative finite factor by a non-negative one: the first's test", 2, legacy(), one_compare(a()), vec![Clean(0), Finite(0), Clean(1)]), true),
+        (rule("legacy product of a positive finite factor never zero by a non-negative one: no test", 2, legacy(), product(), vec![NeverTiny(0), Clean(0), Finite(0), Clean(1)]), true),
+        (rule("wrong: finite factors of any sign need no test", 2, legacy(), product(), vec![Finite(0), Finite(1)]), false),
+        (rule("wrong: non-negative factors need no test, infinite or not", 2, legacy(), product(), vec![Clean(0), Clean(1)]), false),
+        (rule("wrong: a factor that is never zero leaves no test at all", 2, legacy(), product(), vec![NeverTiny(0)]), false),
+        (rule("wrong: a non-negative factor by a finite one needs the first's test only", 2, legacy(), one_compare(a()), vec![Clean(0), Finite(1)]), false),
+        (rule("wrong: a positive factor never zero by a non-negative one needs no test, infinite or not", 2, legacy(), product(), vec![NeverTiny(0), Clean(0), Clean(1)]), false),
+        // `LARP_FMA_FORM`: a product then a sum (`split`, and what a driver that does not
+        // fuse makes of `fmad`) is not the console's fused multiply-add.
+        (rule("wrong: a fused multiply-add is a product then a sum", 3, fused(), bin(Bin::FAdd, product(), c()), vec![]), false),
+        (rule("wrong: a fused multiply-add of finite numbers is a product then a sum", 3, fused(), bin(Bin::FAdd, product(), c()), vec![Finite(0), Finite(1), Finite(2)]), false),
+    ];
+    let mut rules = vec![
         (rule("legacy product, form `or`", 2, legacy(), select(bin(Bin::Or, is_zero(a()), is_zero(b())), zero(), product()), vec![]), true),
         (rule("legacy product, form `minabs`", 2, legacy(), select(is_zero(bin(Bin::FMin, abs(a()), abs(b()))), zero(), product()), vec![]), true),
         (rule("legacy product, form `masked`", 2, legacy(), bin(Bin::FMul, select(is_zero(b()), zero(), a()), select(is_zero(a()), zero(), b())), vec![]), false),
@@ -139,5 +169,7 @@ pub fn rules() -> Vec<(Rule, bool)> {
         (rule("legacy product of a value by itself", 1, *bin(Bin::LegacyMul, a(), a()), bin(Bin::FMul, a(), a()), vec![]), true),
         (rule("wrong: the constant shortcut without its fact", 2, legacy(), select(is_zero(b()), zero(), product()), vec![]), false),
         (rule("wrong: a minimum as a compare and a select", 2, *bin(Bin::FMin, a(), b()), select(Box::new(Expr::Cmp(Cond::Lt, Num::F32, a(), b())), a(), b()), vec![]), false),
-    ]
+    ];
+    rules.append(&mut proofs);
+    rules
 }
