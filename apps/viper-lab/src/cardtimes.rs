@@ -297,7 +297,7 @@ impl Samples {
 
 /// Of samples: their median, mean, 5th and 95th percentile, a percentile
 /// between the two samples nearest to it as `Summarize-Bench.ps1` takes it.
-fn stats(values: &[f64]) -> [f64; 4] {
+pub fn stats(values: &[f64]) -> [f64; 4] {
     let mut sorted = values.to_vec();
     sorted.sort_by(f64::total_cmp);
     let percentile = |share: f64| {

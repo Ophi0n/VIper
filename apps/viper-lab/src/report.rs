@@ -400,7 +400,7 @@ pub fn compare(baseline: &Json, current: &Json, limits: &Thresholds) -> Comparis
     out
 }
 
-fn cell(value: &Json) -> String {
+pub fn cell(value: &Json) -> String {
     match value {
         Json::Null => "-".to_owned(),
         Json::Int(n) => n.to_string(),
@@ -654,7 +654,7 @@ pub fn markdown(report: &Json, top: usize, comparison: Option<&Comparison>) -> S
     md
 }
 
-fn read(path: &Path) -> Result<Json> {
+pub fn read(path: &Path) -> Result<Json> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
     Json::parse(&text).with_context(|| format!("in {}", path.display()))

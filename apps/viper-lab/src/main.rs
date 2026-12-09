@@ -4,6 +4,7 @@
 //! writes statistics where the user says: nothing of a title enters the
 //! repository.
 
+mod calibrate;
 mod cardtimes;
 mod classify;
 mod console;
@@ -103,8 +104,8 @@ enum Command {
         #[arg(long, default_value_t = 2.0)]
         max_dxil_pct: f64,
     },
-    /// Summarise `play.log` files of runs with `LARP_CARD_TIMES=1`: the
-    /// card's time by program and the frame lines, as numbers only.
+    /// Summarise `play.log` files: the frame lines, and of runs with
+    /// `LARP_CARD_TIMES=1` the card's time by program. Numbers only.
     Cardtimes {
         #[arg(required = true)]
         logs: Vec<PathBuf>,
@@ -123,6 +124,21 @@ enum Command {
         #[arg(long, default_value_t = 10)]
         top: usize,
         /// Folder to write `cardtimes.md` and `cardtimes.json` in.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
+    /// The divergence model's predictions against the host compiler's
+    /// registers: correlations and a verdict for each strategy.
+    Calibrate {
+        /// Strategy folders (`dxil.json` and `isa.json`), or a run's folder
+        /// holding them.
+        #[arg(required = true)]
+        dirs: Vec<PathBuf>,
+        /// The folder whose `isa.json` a strategy without its own is joined
+        /// with: for a strategy that changes the model and not the DXIL.
+        #[arg(long, value_name = "DIR")]
+        isa_from: Option<PathBuf>,
+        /// Folder to write `calibration.md` and `calibration.json` in.
         #[arg(long)]
         out: Option<PathBuf>,
     },
@@ -285,6 +301,11 @@ fn main() -> Result<()> {
             };
             cardtimes::run(&logs, &shown, out.as_deref())
         }
+        Command::Calibrate {
+            dirs,
+            isa_from,
+            out,
+        } => calibrate::run(&dirs, isa_from.as_deref(), out.as_deref()),
         Command::Worker {
             paths,
             out,
