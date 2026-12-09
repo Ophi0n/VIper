@@ -28,9 +28,10 @@
 //!    arrives writes), every operand (EXEC aside) holds a uniform value, and for a load the
 //!    program holds no store (rule 4). Not the cross-lane ones (`v_writelane_b32`,
 //!    `v_readlane_b32`, `v_mbcnt_*`, the M0-relative moves). `v_readfirstlane_b32` of a
-//!    uniform value is uniform, guarded or not: every lane holds the number it reads. A
-//!    write of part of a register (a 16-bit result, SDWA's preserve) also reads the
-//!    register's old value.
+//!    uniform value is uniform, guarded or not: every lane holds the number it reads. An
+//!    accumulator (`v_fmac_f32`, `v_mac_*`, `v_dot*c`) and a write of part of a register (a
+//!    16-bit result, SDWA's preserve, a `_d16` load) also read the register's old value
+//!    (`sites::reads_of`, as the lowering reads it).
 //! 6. **Joins.** A phi is uniform when every value it joins is, no edge into its block is a
 //!    back edge (loop-carried values never count, though a loop the whole dispatch leaves
 //!    together would keep them), and its block is not one where lanes that went different
@@ -308,16 +309,8 @@ impl Facts<'_> {
         if inst.writes.is_empty() || inst.writes.iter().any(|&(r, v)| is_exec(r) || self.mask(v)) {
             return false;
         }
-        // A write of part of a register (a 16-bit result, SDWA's preserve) keeps the rest of
-        // its old value: that is an operand too.
-        let partial = match &inst.fields {
-            Fields::Valu(v) => name.contains("16") || v.sdwa.is_some_and(|s| s.dst_unused == 2),
-            _ => name.contains("d16"),
-        };
-        let reads = match partial {
-            true => inst.reads.iter().map(|r| r.0).collect(),
-            false => crate::ir::operand_reads(self.p, inst),
-        };
+        // (with the old value of a destination the instruction adds into or writes part of)
+        let reads = super::sites::reads_of(self.p, inst);
         let all = |but_exec: bool| {
             reads.iter().all(|&r| (but_exec && is_exec(r)) || inst.read(r).is_some_and(|v| uniform.contains(&v)))
         };

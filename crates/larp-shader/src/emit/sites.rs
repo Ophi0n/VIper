@@ -1341,7 +1341,7 @@ fn old_reads(inst: &Inst) -> Vec<Reg> {
 }
 
 /// The registers `inst` reads as operands, with the old values of [`old_reads`].
-fn reads_of(p: &Program, inst: &Inst) -> Vec<Reg> {
+pub(super) fn reads_of(p: &Program, inst: &Inst) -> Vec<Reg> {
     let mut regs = crate::ir::operand_reads(p, inst);
     for r in old_reads(inst) {
         if !regs.contains(&r) {

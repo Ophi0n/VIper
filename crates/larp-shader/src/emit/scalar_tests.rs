@@ -52,6 +52,14 @@ const fn sopp(op: u32, offset: i16) -> u32 {
 const fn v_mov(vdst: u32, src0: u32) -> u32 {
     0x7E00_0200 | vdst << 17 | src0
 }
+/// VOP1 `op v<vdst>, src0`: 6 `v_cvt_f32_u32`, 7 `v_cvt_u32_f32`.
+const fn vop1(op: u32, vdst: u32, src0: u32) -> u32 {
+    0x7E00_0000 | vdst << 17 | op << 9 | src0
+}
+/// VOP2 `op v<vdst>, src0, v<vsrc1>`: 0x2b `v_fmac_f32`.
+const fn vop2(op: u32, vdst: u32, src0: u32, vsrc1: u32) -> u32 {
+    op << 25 | vdst << 17 | vsrc1 << 9 | src0
+}
 /// VOP1 `v_readfirstlane_b32 s<sdst>, v<v>`.
 const fn v_readfirstlane(sdst: u32, v: u32) -> u32 {
     0x7E00_0400 | sdst << 17 | (V + v)
@@ -326,6 +334,29 @@ fn the_translators_own_instructions_prove_nothing() {
     });
     let b = Built::of(native(&body, true), p.expect("ir::rebuilt"));
     assert!(sites::Synthetic::of(&b.p.blocks[0].insts[0].machine).is_some());
+    assert!(!b.uniform("v_readfirstlane_b32", 0, Reg::S(12)));
+    assert_eq!(b.counts().memory_loads_uniform, 0);
+}
+
+/// The body's `v5`, read by its first lane into the address of a scalar load of title
+/// memory, whose result `v0` takes.
+fn addressed_by_v5(body: &[u32]) -> Built {
+    let mut body = body.to_vec();
+    body.extend([v_readfirstlane(12, 5), s_mov(13, k(0))]);
+    body.extend(smem(0, 14, 12, 0));
+    body.push(v_mov(0, 14));
+    Built::new(&body, true)
+}
+
+/// Rule 5: an accumulator reads its destination. `v_fmac_f32 v5, v6, v7` with uniform
+/// factors adds into a `v5` that holds each lane's thread id: not uniform, nor the address
+/// read from it.
+#[test]
+fn an_accumulator_reads_its_destination() {
+    let b = addressed_by_v5(&[v_mov(6, 0), v_mov(7, 1), vop1(6, 5, V), vop2(0x2b, 5, V + 6, 7), vop1(7, 5, V + 5)]);
+    assert!(b.uniform("v_mov_b32", 1, Reg::V(7)));
+    assert!(!b.uniform("v_cvt_f32_u32", 0, Reg::V(5)));
+    assert!(!b.uniform("v_fmac_f32", 0, Reg::V(5)));
     assert!(!b.uniform("v_readfirstlane_b32", 0, Reg::S(12)));
     assert_eq!(b.counts().memory_loads_uniform, 0);
 }
