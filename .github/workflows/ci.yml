@@ -228,7 +228,7 @@ jobs:
 
       - name: Test the crates that need no Windows
         run: |
-          packages=(-p larp-shader -p larp-formats -p larp-pipeline -p larp-core -p larp-pe)
+          packages=(-p larp-shader -p larp-formats -p larp-pipeline -p larp-core -p larp-pe -p viper-capture)
           for app in viper-lab viper-probe viper-census; do
             if [ -f "apps/$app/Cargo.toml" ]; then
               packages+=(-p "$app")
