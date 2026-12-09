@@ -65,16 +65,16 @@ pub fn space(space: &Space, digests: &[String]) -> String {
     text
 }
 
-fn spread(values: &mut [f64]) -> String {
+/// The least, the median and the most of `values`, with `decimals`.
+fn spread(values: &mut [f64], decimals: usize) -> String {
     if values.is_empty() {
         return "-".to_owned();
     }
     values.sort_by(f64::total_cmp);
+    let (least, most) = (values[0], values[values.len() - 1]);
     format!(
-        "{} / {} / {}",
-        values[0],
-        median(values),
-        values[values.len() - 1]
+        "{least:.decimals$} / {:.decimals$} / {most:.decimals$}",
+        median(values)
     )
 }
 
@@ -112,9 +112,9 @@ pub fn run_summary(
         all.len() - new,
         count("refused"),
         count("failed"),
-        spread(&mut distinct),
+        spread(&mut distinct, 0),
         all.len() as f64 / total.max(1.0),
-        spread(&mut ms)
+        spread(&mut ms, 3)
     )
 }
 
