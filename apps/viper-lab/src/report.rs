@@ -114,6 +114,7 @@ pub fn build(
     let mut totals: BTreeMap<String, [f64; 2]> = BTreeMap::new();
     let mut dxil_totals = [0.0; 3];
     let mut divergence = Json::Null;
+    let mut escaping = 0u64;
     let mut calls: BTreeMap<&str, u64> = BTreeMap::new();
     let mut counted = [0u64; 5];
     for &key in &keys {
@@ -163,6 +164,7 @@ pub fn build(
         }
         if let Some(d) = d {
             add(&mut divergence, d.get("divergence"));
+            escaping += u64::from(d.get("scalar_escapes").num() > Some(0.0));
         }
         if let (Some(d), Some(n)) = (d, console_instructions) {
             dxil_totals[0] += n;
@@ -259,6 +261,8 @@ pub fn build(
                     Json::obj(calls.into_iter().map(|(callee, n)| (callee, Json::from(n)))),
                 ),
                 ("divergence", divergence),
+                // (programs with a scalar read outside the lanes that wrote it: finding W1)
+                ("scalar_escapes", Json::from(escaping)),
             ]),
         ),
     ]);

@@ -35,6 +35,10 @@ const fn s_add(sdst: u32, src0: u32, src1: u32) -> u32 {
 const fn s_or_exec(s: u32) -> u32 {
     0x8000_0000 | 0x10 << 23 | EXEC_LO << 16 | s << 8 | EXEC_LO
 }
+/// SOP2 `s_andn2_b32 exec_lo, exec_lo, vcc_lo`.
+const fn s_andn2_exec_vcc() -> u32 {
+    0x8000_0000 | 0x13 << 23 | EXEC_LO << 16 | VCC_LO << 8 | EXEC_LO
+}
 /// SOP1 `s_and_saveexec_b32 s<sdst>, vcc_lo`.
 const fn s_and_saveexec_vcc(sdst: u32) -> u32 {
     0xBE80_0000 | sdst << 16 | 0x3C << 8 | VCC_LO
@@ -279,6 +283,27 @@ fn a_join_after_a_per_lane_skip_is_split() {
     assert!(b.uniform("s_add_u32", 0, Reg::S(13)));
     let c = b.counts();
     assert_eq!((c.lane_branches, c.scalar_joins, c.scalar_joins_split), (1, 1, 1));
+}
+
+/// Finding W1: a scalar a region lanes skip on their own writes, read behind the region, is
+/// counted ([`ScalarClass::scalar_escapes`]); one read in the region alone is not, nor one
+/// written behind a branch on a scalar test, which the wave takes together.
+#[test]
+fn scalars_read_outside_the_lanes_that_wrote_them_are_counted() {
+    let escapes = |body: &[u32]| Built::new(body, true).counts().scalar_escapes;
+    let behind = [vec![s_mov(12, k(1))], skip(&[s_mov(12, k(5)), s_add(13, 0, 1)]), vec![v_mov(0, 12)]].concat();
+    assert_eq!(escapes(&behind), 1);
+    let both = [vec![s_mov(12, k(1))], skip(&[s_mov(12, k(5)), s_add(13, 12, 1)]), vec![v_mov(0, 12), v_mov(1, 13)]].concat();
+    assert_eq!(escapes(&both), 2);
+    let inside = [vec![s_mov(12, k(1))], skip(&[s_mov(12, k(5)), v_mov(1, 12)]), vec![s_mov(12, k(2)), v_mov(0, 12)]].concat();
+    assert_eq!(escapes(&inside), 0);
+    let together = [s_mov(12, k(1)), s_cmp(6, 0, k(0)), sopp(4, 1), s_mov(12, k(5)), v_mov(0, 12)];
+    assert_eq!(escapes(&together), 0);
+    // a loop lanes leave one by one (`s_cbranch_execnz` back while a lane's id is not 0),
+    // whose one block counts its rounds in s12: read behind it, and in it
+    let rounds = |behind: u32| [s_mov(12, k(0)), s_add(12, 12, k(1)), v_mov(1, 12), v_cmp_eq_v0(0), s_andn2_exec_vcc(), sopp(9, -5), v_mov(0, behind)];
+    assert_eq!(escapes(&rounds(12)), 1);
+    assert_eq!(escapes(&rounds(0)), 0);
 }
 
 /// Rule 6: a loop-carried scalar is not uniform, nor the test made of it; what the loop

@@ -674,6 +674,25 @@ mod tests {
         }
     }
 
+    /// The static count of finding W1 (`scalar.rs` `escapes`) on the corpus: one scalar in
+    /// each program that stores a scalar the wave wrote where only some lanes ran, none in
+    /// any other. VCC behind a loop lanes leave (`known-a3883824.txt`) is a lane mask, which
+    /// the count leaves out.
+    #[test]
+    fn the_scalars_read_outside_their_lanes_are_counted() {
+        for (name, file) in corpus() {
+            let case = &file.case;
+            let native = native_of(assemble(case), case.wave64, case.threads);
+            let p = crate::ir::build(&native.code, native.wave64, native.vgprs).expect("a program");
+            let st = crate::structure::structure(&p).expect("its structure");
+            let res = crate::resource::track(&p, &native.layout, native.stage, Some(&st)).expect("its resources");
+            let classes = super::super::super::scalar::classes(&p, &st, &res, &native.layout);
+            let counted = super::super::super::scalar::counts(&p, &st, &res, &classes).scalar_escapes;
+            let wave = ["known-6ea0914c.txt", "known-dd3d91df.txt"].contains(&name.as_str());
+            assert_eq!(counted, u32::from(wave), "corpus/{name}");
+        }
+    }
+
     /// The comparison does see a difference: of a console run on other
     /// constants than the translation's.
     #[test]
