@@ -10,6 +10,9 @@ use std::collections::HashMap;
 pub mod opt;
 mod pairs;
 pub mod stats;
+#[cfg(test)]
+#[path = "../../difftest/dxil.rs"]
+pub(crate) mod interp;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
 pub(crate) struct Ty(u32);
