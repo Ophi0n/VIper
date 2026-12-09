@@ -147,8 +147,11 @@ pub fn record(
     if let Some(drift) = drift_ppm(&o.calibrations, clock.0, clock.1) {
         counters.insert("calibration.drift_ppm".to_owned(), drift);
     }
-    let (status, reason) = match (o.status, kept.is_empty()) {
-        (Status::Ok | Status::Timeout, true) => (
+    let (status, reason) = match (o.status, o.samples.is_empty(), kept.is_empty()) {
+        (Status::Ok | Status::Timeout, true, _) => {
+            (Status::Skipped, Some("nothing was timed".to_owned()))
+        }
+        (Status::Ok | Status::Timeout, false, true) => (
             Status::Invalidated,
             Some("every sample was left out by its round's reference".to_owned()),
         ),
@@ -395,5 +398,13 @@ mod tests {
         let d = BTreeMap::from([(7, 0.5)]);
         let run = record(&s, &lost, &d, 0, 0, (1, 1));
         assert_eq!(run.status, Status::Invalidated);
+        let mut untimed = outcome(1, 100.0, 1.0);
+        untimed.samples.clear();
+        untimed.rounds.clear();
+        let run = record(&s, &untimed, &BTreeMap::new(), 0, 0, (1, 1));
+        assert_eq!(
+            (run.status, run.reason.as_deref()),
+            (Status::Skipped, Some("nothing was timed"))
+        );
     }
 }

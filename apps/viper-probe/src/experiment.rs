@@ -149,7 +149,7 @@ impl Lab {
     ) -> Result<(), String> {
         let spec = &design.spec;
         self.built = (design.kernels.iter().enumerate())
-            .map(|(n, k)| self.build(k, &kernel_name(n)))
+            .map(|(n, k)| self.build(k, &kernel_name(n), true))
             .collect();
         let (reference, reference_ready) = self.reference(spec, args.smoke)?;
         let mut outcomes = Vec::new();
@@ -209,8 +209,8 @@ impl Lab {
     }
 
     /// The kernel's HLSL compiled as `kernels/<name>.dxil` with its root signature beside
-    /// it, its pipeline, and its listing where RGA is given.
-    fn build(&self, kernel: &Kernel, name: &str) -> Result<Built, String> {
+    /// it, its pipeline, and its listing where RGA is given and `checked`.
+    fn build(&self, kernel: &Kernel, name: &str, checked: bool) -> Result<Built, String> {
         let dir = self.out.join("kernels");
         std::fs::create_dir_all(&dir).map_err(|e| format!("{}: {e}", dir.display()))?;
         let source = dir.join(format!("{name}.hlsl"));
@@ -221,7 +221,7 @@ impl Lab {
         let pipeline = Pipeline::new(&self.bench.host, &dxil, 0)?;
         let rootsig = blob.with_extension("rootsig");
         write(&rootsig, &pipeline.root_bytes)?;
-        let Some(rga) = &self.rga else {
+        let Some(rga) = self.rga.as_ref().filter(|_| checked) else {
             return Ok(Built {
                 pipeline,
                 listing: None,
@@ -242,7 +242,7 @@ impl Lab {
     fn reference(&mut self, spec: &Spec, smoke: bool) -> Result<(Outcome, Ready), String> {
         let params = kernels::reference();
         let w = kernels::workload("valu", &params)?;
-        let built = self.build(&w.kernel(), "reference")?;
+        let built = self.build(&w.kernel(), "reference", false)?;
         self.built.push(Ok(built));
         let (groups, iterations) = if smoke { REFERENCE_SMOKE } else { REFERENCE };
         let mut o = Outcome::new("reference", "reference", &params, None);
