@@ -1,5 +1,26 @@
 # larp-amd
 
+## About this fork: VIper
+
+VIper is an independent performance and correctness research fork of [larp-amd](https://github.com/iceboerg00/larp-amd). It works on the shader translator (Xbox Series GPU machine code to DXIL) and on the CPU submission path, with the long-term goal of 60 FPS natively on an RX 6700 XT at 1080p: no frame generation, no quality loss. Everything below the VIper section is larp-amd's own user guide and still applies.
+
+**Status, plainly.** All VIper engineering so far was done on a Mac with no Windows, no AMD GPU and no game files. Almost every performance figure in its documentation is either measured by other people (cited from upstream issues and pull requests) or an estimate. What this project has verified itself: type-checks, unit and differential tests, and one green GitHub Actions run on Windows (release and diagnostics builds, full workspace test suite) for commit `e01f4d3`. No VIper change has been measured in the game yet.
+
+What a tester can try on the `dev` branch (build it, or take the `larp-release` artifact of a CI run, and unzip it over a package's `bin\`). Each switch is an environment variable; translator switches are part of the shader cache key, so the first start after changing one rebuilds the shaders. The branches `viper/scalar-fixes` and `viper/fuzz` are work in progress and not meant for testing.
+
+| Switch | Default | What it does | Evidence |
+|---|---|---|---|
+| `LARP_LOOP_EXIT`, `LARP_JOIN_EDGES` | `1` on Windows | Loops leave through their own exit; fewer registers on AMD (larp-amd PR 911) | measured by others: -1.3 ms per frame on an RX 6700 XT |
+| `LARP_OPT_SAMPLER_STANDS` | on | Lock-free check of sampler slots per draw | microbenchmark only; not measured in game |
+| `LARP_OPT_INPUT_SAME`, `LARP_OPT_DRAW_TALLY`, `LARP_OPT_PIPELINE_KEEP`, `LARP_OPT_CARD_CLOCK` | on | Less work and fewer shared writes per draw and per submission | reviewed; not measured in game |
+| `LARP_LEGACY_MUL_FORM` | unset | Experiment: which form of the console's `0 x anything = 0` multiply the driver folds (`or`, `minabs` exact; `masked`, `fast` not exact) | exact forms proven by differential tests; driver effect unknown |
+| `LARP_FAST_LEGACY_MUL` | `0` | Plain multiply instead of the guarded one; not exact | upstream measurement of removing every guard: about -10% GPU time on the affected shaders |
+| `LARP_SCALAR_MEMORY` | `0` | Uniform handles for scalar loads at proven addresses | **do not use yet**: a review found unsound rules in the analysis it relies on; fixes in progress |
+
+Every `LARP_*` switch is described in [docs/environment-variables.md](docs/environment-variables.md). The VIper documentation, in French, is in [docs/viper/](docs/viper/README.md): where the frame time goes, the performance model, the translator's information loss, alternative architectures (including a documented negative result), the CPU path, the lab tools, the measurement protocol, the roadmap and a log of every lead tried. Offline tools: [apps/viper-lab](apps/viper-lab/README.md) (shader statistics, Radeon GPU Analyzer backend), `apps/viper-census` (shader container census), [scripts/bench](scripts/bench/README.md) (A/B benchmark scripts, not yet run on Windows).
+
+---
+
 larp is a compatibility layer that runs Xbox Series titles natively on Windows, from files you supply. **larp-amd** is a fork of it that runs well on **AMD Radeon** cards (RX 6000, RX 7000, RX 9000), and it works on NVIDIA and Intel too.
 
 **This repository contains no game files, code or assets.** You supply your own. larp-amd is not affiliated with or endorsed by any game developer or publisher.
