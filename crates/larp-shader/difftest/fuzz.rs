@@ -30,8 +30,8 @@ use std::time::{Duration, Instant};
 
 use super::super::HostShader;
 use super::super::bitcode::{Module, opt};
-use super::r#gen::{COLUMNS, Case, FULL, FUSED, Input, Rng, SGPRS, SWARM, Stmt, VGPRS, alike, assemble, generate, has, hollow, reference};
-use super::reduce::reduce;
+use super::r#gen::{COLUMNS, Case, FEATURES, FULL, FUSED, Input, Rng, SGPRS, SWARM, Stmt, VGPRS, alike, assemble, generate, has, hollow, reference};
+use super::reduce::{fewer_features, reduce};
 use super::text::{File, program};
 use super::{ALONE, PLAIN, SPECIAL, THREADS, World, alone, bytes, child, console_run, dword, host_run, host_run_in, native_of, translate_native, translate_plain};
 use census::{Account, Json, Metamorphic, Record, Variant};
@@ -863,6 +863,35 @@ fn campaign() {
     let Some((gate, fired, new, programs)) = gate else { return };
     assert!(new.is_empty(), "{gate} is rejected: seeds {new:?} disagree with it and not without it");
     assert!(fired > 0, "{gate} changed no translation of {programs} programs: nothing was tested");
+}
+
+/// Reduces `LARP_FUZZ_SEEDS` (8) programs of the generator `LARP_FUZZ_GEN`
+/// from `LARP_FUZZ_START` whose verdict begins with `LARP_FUZZ_KEEP` (the
+/// sign of a negated NaN), by the tree alone, then by the features first
+/// (`reduce.rs` `fewer_features`): the statements left and the tests taken.
+#[test]
+#[ignore = "a measure: LARP_FUZZ_GEN, LARP_FUZZ_START, LARP_FUZZ_SEEDS, LARP_FUZZ_KEEP (difftest/README.md)"]
+fn reductions_with_and_without_features() {
+    let want = std::env::var("LARP_FUZZ_KEEP").unwrap_or(format!("known: {NEGATED_NAN}"));
+    let count = variable("LARP_FUZZ_SEEDS").unwrap_or(8) as usize;
+    let mut sums = [0; 5];
+    for seed in (first_seed()..).filter(|&s| judge(&generate(s)).outcome.to_string().starts_with(&want)).take(count) {
+        let case = generate(seed);
+        let class = judge(&case).outcome.class();
+        let tests = Cell::new(0);
+        let mut fails = |c: &Case| {
+            tests.set(tests.get() + 1);
+            judge(c).outcome.class() == class
+        };
+        let tree = statements(&reduce(&case, TESTS, &mut fails).expect("it fails").body).len();
+        let tree_tests = tests.replace(0);
+        let (kept, made) = fewer_features(seed, FEATURES.len(), &mut fails);
+        let both = statements(&reduce(&made, TESTS, &mut fails).expect("it fails").body).len();
+        let row = [statements(&case.body).len(), tree, tree_tests, both, tests.get()];
+        println!("seed {seed:#x}: {} statements; the tree alone leaves {tree} in {tree_tests} tests; {} features of {} then the tree leave {both} in {} tests", row[0], kept.names().len(), super::r#gen::features(seed).names().len(), row[4]);
+        sums.iter_mut().zip(row).for_each(|(s, r)| *s += r);
+    }
+    println!("in all: {} statements; the tree alone {} in {} tests; the features then the tree {} in {} tests", sums[0], sums[1], sums[2], sums[3], sums[4]);
 }
 
 /// Prints the program of seed `LARP_FUZZ_START` (or of the file

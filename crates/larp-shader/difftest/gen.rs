@@ -505,11 +505,16 @@ impl Features {
     /// Each feature on or off by a toss, with a vector class at least.
     fn swarm(seed: u64) -> Features {
         let mut rng = Rng::new(seed ^ 0x5357_4152_4D00_0000);
-        let drawn = rng.next() & Self::ALL.0;
-        match VECTOR.iter().any(|&c| drawn & c != 0) {
-            true => Features(drawn),
-            false => Features(drawn | rng.pick(&VECTOR)),
+        let drawn = Features(rng.next() & Self::ALL.0);
+        match drawn.makes_instructions() {
+            true => drawn,
+            false => Features(drawn.0 | rng.pick(&VECTOR)),
         }
+    }
+
+    /// Whether a vector class is on: what [`Gen::any`] needs.
+    pub(super) fn makes_instructions(self) -> bool {
+        VECTOR.iter().any(|&c| self.on(c))
     }
 
     pub(super) fn on(self, f: u64) -> bool {

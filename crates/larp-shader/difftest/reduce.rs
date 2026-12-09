@@ -18,7 +18,7 @@
 //! fails. It is a local least, not the least: no single step of these
 //! makes it smaller.
 
-use super::r#gen::{Case, Input, Inst, Shape, Src, Stmt, valid};
+use super::r#gen::{Case, FEATURES, Features, Input, Inst, Shape, Src, Stmt, features, generate_with, valid};
 
 struct Reducer<'a> {
     best: Case,
@@ -200,6 +200,28 @@ impl Reducer<'_> {
     }
 }
 
+/// The features of `seed`'s program a failure needs: each feature on, in
+/// turn, off where the program the seed then makes still fails, by at most
+/// `tests` calls of `fails`; the features left and their program. The
+/// generator's coarsest choices reduced, as Hypothesis reduces the choices
+/// a test made: every program on the way is one the generator makes.
+pub(super) fn fewer_features(seed: u64, tests: usize, fails: &mut dyn FnMut(&Case) -> bool) -> (Features, Case) {
+    let mut kept = features(seed);
+    let mut best = generate_with(seed, kept);
+    let on: Vec<u64> = FEATURES.iter().map(|(_, f)| *f).filter(|f| kept.on(*f)).take(tests).collect();
+    for feature in on {
+        let fewer = Features(kept.0 & !feature);
+        if !fewer.makes_instructions() {
+            continue;
+        }
+        let candidate = generate_with(seed, fewer);
+        if valid(&candidate.body) && fails(&candidate) {
+            (kept, best) = (fewer, candidate);
+        }
+    }
+    (kept, best)
+}
+
 /// The least of `case` that `fails` still holds of, by at most `tests`
 /// calls of it; none where it does not hold of `case` itself.
 pub(super) fn reduce(case: &Case, tests: usize, fails: &mut dyn FnMut(&Case) -> bool) -> Option<Case> {
@@ -331,6 +353,25 @@ mod tests {
             let least = reduce(&case, 300, &mut fails).expect("it fails");
             assert!(fails(&least), "seed {seed}");
         }
+    }
+
+    /// The features left are those the failure needs, and their program fails.
+    #[test]
+    fn a_failure_keeps_the_features_it_needs() {
+        use crate::emit::difftest::r#gen::{FUSED, SWARM, has};
+        let fused = |c: &Case| has(&c.body, |o| o.class() == FUSED);
+        let mut fewer = 0;
+        for seed in (SWARM..SWARM + 200).filter(|&s| fused(&generate(s))).take(20) {
+            let mut tests = 0;
+            let (kept, made) = fewer_features(seed, FEATURES.len(), &mut |c| {
+                tests += 1;
+                fused(c)
+            });
+            assert!(fused(&made) && kept.on(FUSED) && made == generate_with(seed, kept), "seed {seed:#x}");
+            assert!(tests <= FEATURES.len(), "seed {seed:#x}: {tests} tests");
+            fewer += usize::from(kept != features(seed));
+        }
+        assert!(fewer >= 15, "{fewer} of 20 lost a feature");
     }
 
     #[test]
