@@ -1255,7 +1255,9 @@ impl Shader {
             parts.push((b"PSG1", &psg1));
         }
         parts.extend([(b"PSV0", &psv0[..]), (b"HASH", &hash), (b"DXIL", &dxil)]);
-        container::build(&parts)
+        let made = container::build(&parts);
+        super::bitcode::stats::note(&self.m, &made);
+        made
     }
 
     /// The user-data buffer's annotation carries its size, known only now.
