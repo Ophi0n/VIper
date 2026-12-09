@@ -4,6 +4,7 @@
 
 pub mod isa;
 pub mod json;
+pub mod kernels;
 pub mod plan;
 pub mod rga;
 pub mod spec;
