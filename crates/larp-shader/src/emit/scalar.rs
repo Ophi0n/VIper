@@ -93,7 +93,8 @@ pub struct ScalarClass {
     /// Scalar loads of title memory by address ([`MEMORY`]), which the emitter reads
     /// through a handle marked non-uniform.
     pub memory_loads: u32,
-    /// Of them: proven uniform (what `LARP_SCALAR_MEMORY` reads through a uniform handle).
+    /// Of them: at an address proven uniform, whatever is proven of the bytes (what
+    /// `LARP_SCALAR_MEMORY` reads through a uniform handle).
     pub memory_loads_uniform: u32,
     /// Values of vector class (VGPR dwords).
     pub vector_values: u32,
@@ -382,7 +383,7 @@ pub(crate) fn counts(p: &Program, st: &Structured, res: &Resources, c: &Classes)
             out.scalar_loads_heap += u32::from(name.starts_with("s_buffer") && heap.contains(&(b, i)));
             if memory.contains(&(b, i)) {
                 out.memory_loads += 1;
-                out.memory_loads_uniform += proven;
+                out.memory_loads_uniform += u32::from(inst.reads.iter().all(|r| c.uniform.contains(&r.1)));
             }
         }
         if let LaneExit::Branch { when, .. } = st.exits[b] {

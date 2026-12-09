@@ -221,7 +221,8 @@ fn scalar_loads_are_uniform_where_their_bytes_cannot_change() {
         assert_eq!(b.uniform("s_load_dword", 0, Reg::S(14)), !store);
         let c = b.counts();
         assert_eq!((c.scalar_loads, c.memory_loads), (3, 2));
-        assert_eq!((c.scalar_loads_uniform, c.memory_loads_uniform), if store { (1, 0) } else { (3, 2) });
+        // (with the store the first load's address is still the root constants')
+        assert_eq!((c.scalar_loads_uniform, c.memory_loads_uniform), if store { (1, 1) } else { (3, 2) });
     }
 }
 
