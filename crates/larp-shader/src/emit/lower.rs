@@ -170,6 +170,9 @@ const GS_ALLOC_REQ: u16 = 9;
 /// (a page fault in the driver's memory); exact counts got past it. Device losses with a page
 /// fault outside every resource in indirect mesh draws look the same on AMD RDNA 2.
 pub(super) fn mesh_counts_exact() -> bool {
+    if let Some(on) = super::options::scoped(|o| o.mesh_counts_exact) {
+        return on;
+    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
         std::env::var("LARP_MESH_COUNTS").is_ok_and(|v| v.trim().eq_ignore_ascii_case("exact"))
@@ -2194,8 +2197,8 @@ fn lane_constant_masks(st: &Structured) -> bool {
 
 /// The widest wave the host GPU runs (0: not known – no host-specific forms); see
 /// [`set_host_max_wave`].
-static HOST_MAX_WAVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-static HOST_IS_AMD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(super) static HOST_MAX_WAVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub(super) static HOST_IS_AMD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Tells the translator whether the host GPU is AMD (`VendorId == 0x1002`),
 /// enabling AMD-only workarounds (such as BVH builder atomic UAV fences)
@@ -2216,6 +2219,9 @@ pub(super) fn host_is_amd() -> bool {
     if let Some(amd) = TEST_HOST_AMD.get() {
         return amd;
     }
+    if let Some(amd) = super::options::scoped(|o| o.host.amd) {
+        return amd;
+    }
     HOST_IS_AMD.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -2224,6 +2230,9 @@ pub(super) fn host_is_amd() -> bool {
 /// guard: off by default (opt-in via `LARP_FAST_LEGACY_MUL=1`), since plain
 /// `fmul` turns `0 * inf` and `0 * NaN` into `NaN` rather than `+0`.
 pub(super) fn fast_legacy_mul() -> bool {
+    if let Some(on) = super::options::scoped(|o| o.fast_legacy_mul) {
+        return on;
+    }
     match std::env::var("LARP_FAST_LEGACY_MUL").ok().as_deref().map(str::trim) {
         Some("1") => true,
         _ => false,
@@ -2238,6 +2247,9 @@ pub(super) fn fast_legacy_mul() -> bool {
 /// where the infinity or the NaN is a load's or an overflow's, and a zero factor by a
 /// factor of the other sign gives -0. Opt-in; measured by others on an RX 7700 XT.
 pub(super) fn guarded_legacy_mul() -> bool {
+    if let Some(on) = super::options::scoped(|o| o.guarded_legacy_mul) {
+        return on;
+    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("LARP_FAST_LEGACY_MUL").is_ok_and(|v| v.trim() == "guarded"))
 }
@@ -2277,6 +2289,9 @@ pub(super) fn parse_legacy_mul_form(value: Option<&str>) -> Option<LegacyMul> {
 /// `LARP_LEGACY_MUL_FORM` ([`LegacyMul`]); unset or unknown: the form this
 /// host takes without it.
 pub(super) fn legacy_mul_form() -> Option<LegacyMul> {
+    if let Some(form) = super::options::scoped(|o| o.legacy_mul_form) {
+        return form;
+    }
     static FORM: std::sync::OnceLock<Option<LegacyMul>> = std::sync::OnceLock::new();
     *FORM.get_or_init(|| parse_legacy_mul_form(std::env::var("LARP_LEGACY_MUL_FORM").ok().as_deref()))
 }
@@ -2293,6 +2308,9 @@ thread_local! {
 pub(super) fn legacy_mul_proofs() -> bool {
     #[cfg(test)]
     if let Some(on) = TEST_LEGACY_MUL_PROOFS.get() {
+        return on;
+    }
+    if let Some(on) = super::options::scoped(|o| o.legacy_mul_proofs) {
         return on;
     }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
@@ -2339,6 +2357,9 @@ pub(super) fn fma_form() -> FmaForm {
     if let Some(form) = TEST_FMA_FORM.get() {
         return form;
     }
+    if let Some(form) = super::options::scoped(|o| o.fma_form) {
+        return form;
+    }
     static FORM: std::sync::OnceLock<FmaForm> = std::sync::OnceLock::new();
     *FORM.get_or_init(|| parse_fma_form(std::env::var("LARP_FMA_FORM").ok().as_deref()))
 }
@@ -2374,6 +2395,9 @@ fn a_legacy_product_form_is_named_exactly_or_not_at_all() {
 /// VIctory-Belobug-AMD `72e748ea` / Darner `builder_fences`), off by default
 /// on NVIDIA, and overrideable via `LARP_BVH_FENCES=0|1`.
 pub fn bvh_fences_enabled() -> bool {
+    if let Some(on) = super::options::scoped(super::Options::bvh_fences) {
+        return on;
+    }
     match std::env::var("LARP_BVH_FENCES").ok().as_deref().map(str::trim) {
         Some("1") => true,
         Some("0") => false,
@@ -2381,7 +2405,7 @@ pub fn bvh_fences_enabled() -> bool {
     }
 }
 
-static HOST_RDNA2: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(super) static HOST_RDNA2: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Tells the translator whether the host GPU is AMD RDNA 2 under Windows: an RX 6000 card by its
 /// PCI device id, or an AMD card the host's table does not know whose driver reports no byte
@@ -2391,7 +2415,7 @@ pub fn set_host_rdna2(on: bool) {
     HOST_RDNA2.store(on, std::sync::atomic::Ordering::Relaxed);
 }
 
-static HOST_RDNA4: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(super) static HOST_RDNA4: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Tells the translator whether the host GPU is AMD RDNA 4 (RX 9000, `gfx12xx`), by its PCI
 /// device id (`AmdGen::Rdna4`).
@@ -2400,6 +2424,9 @@ pub fn set_host_rdna4(on: bool) {
 }
 
 pub fn host_is_rdna4() -> bool {
+    if let Some(rdna4) = super::options::scoped(|o| o.host.rdna4) {
+        return rdna4;
+    }
     HOST_RDNA4.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -2416,6 +2443,9 @@ pub fn host_is_rdna4() -> bool {
 /// An index without the non-uniform mark is the same in every lane by D3D12's rules, so this
 /// changes no result where the rules hold.
 pub fn heap_first_lane() -> bool {
+    if let Some(on) = super::options::scoped(super::Options::heap_first_lane) {
+        return on;
+    }
     match std::env::var("LARP_HEAP_FIRST_LANE").ok().as_deref().map(str::trim) {
         Some("1") => true,
         Some("0") => false,
@@ -2435,6 +2465,9 @@ pub fn heap_first_lane() -> bool {
 /// more than one discard exit ahead of whole-quad sampling. An alternative to
 /// `LARP_NO_LIVE_QUADS`, whose form makes the driver's compiler very slow on AMD.
 pub fn defer_pixel_discards() -> bool {
+    if let Some(on) = super::options::scoped(|o| o.defer_discards) {
+        return on;
+    }
     matches!(std::env::var("LARP_DEFER_DISCARDS").ok().as_deref().map(str::trim), Some("1"))
 }
 
@@ -2458,18 +2491,23 @@ pub fn defer_pixel_discards() -> bool {
 /// none of these keeps the default. Marking every index of non-pixel programs made amdxc64 crash
 /// on an RX 7800 XT, so it stays a short list.
 pub fn heap_nonuniform_programs() -> Vec<u64> {
-    const RDNA2: &[u64] = &[0x3e28_ebd6_128b_d351];
-    let host = || {
-        if HOST_IS_AMD.load(std::sync::atomic::Ordering::Relaxed)
-            && HOST_RDNA2.load(std::sync::atomic::Ordering::Relaxed)
-        {
-            RDNA2.to_vec()
-        } else {
-            Vec::new()
-        }
-    };
+    if let Some(programs) = super::options::scoped(super::Options::heap_nonuniform_programs) {
+        return programs;
+    }
     let value = std::env::var("LARP_HEAP_NONUNIFORM").unwrap_or_default();
-    parse_heap_nonuniform(&value, host(), RDNA2)
+    heap_nonuniform_of(
+        &value,
+        HOST_IS_AMD.load(std::sync::atomic::Ordering::Relaxed),
+        HOST_RDNA2.load(std::sync::atomic::Ordering::Relaxed),
+    )
+}
+
+/// [`heap_nonuniform_programs`] of the value `value` on a host that is AMD (`amd`) and RDNA 2
+/// (`rdna2`) or not.
+pub(super) fn heap_nonuniform_of(value: &str, amd: bool, rdna2: bool) -> Vec<u64> {
+    const RDNA2: &[u64] = &[0x3e28_ebd6_128b_d351];
+    let host = if amd && rdna2 { RDNA2.to_vec() } else { Vec::new() };
+    parse_heap_nonuniform(value, host, RDNA2)
 }
 
 /// [`heap_nonuniform_programs`] of the value `value`, with `host` the host's default list and
@@ -2569,6 +2607,9 @@ pub(super) fn amd_widen_here() -> bool {
 
 /// Whether `hash` is a program [`amd_widen_here`] takes (on any host: the caller checks for AMD).
 pub(super) fn amd_widens(hash: u64) -> bool {
+    if let Some(widens) = super::options::scoped(|o| o.amd_widens(hash)) {
+        return widens;
+    }
     static LIST: std::sync::OnceLock<Option<Vec<u64>>> = std::sync::OnceLock::new();
     let list = LIST.get_or_init(|| parse_amd_widen(&std::env::var("LARP_AMD_WIDEN").unwrap_or_default()));
     match list {
@@ -2578,7 +2619,7 @@ pub(super) fn amd_widens(hash: u64) -> bool {
 }
 
 /// [`amd_widens`]'s programs for the value `value`: `None` every program.
-fn parse_amd_widen(value: &str) -> Option<Vec<u64>> {
+pub(super) fn parse_amd_widen(value: &str) -> Option<Vec<u64>> {
     let value = value.trim().to_ascii_lowercase();
     match value.as_str() {
         "" | "default" => Some(AMD_WIDEN_DEFAULT.to_vec()),
@@ -2855,7 +2896,7 @@ pub fn host_uses_wave32() -> bool {
     if let Some(wave32) = TEST_HOST_WAVE32.get() {
         return wave32;
     }
-    FORCED_WAVE32.get() || HOST_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed) == 32
+    FORCED_WAVE32.get() || host_max_wave() == 32
 }
 
 thread_local! {
@@ -2867,12 +2908,15 @@ thread_local! {
 /// too: a program may then also be translated with the forms for 32 lanes
 /// ([`with_forced_wave32`]).
 pub(super) fn host_runs_wave64() -> bool {
-    HOST_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed) == 64
+    host_max_wave() == 64
 }
 
 /// The widest waves the host runs, as [`set_host_max_wave`] was told (0: not told): part of
 /// what a translation was made with (the shader cache keys on it).
 pub fn host_max_wave() -> u32 {
+    if let Some(lanes) = super::options::scoped(|o| o.host.max_wave) {
+        return lanes;
+    }
     HOST_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed)
 }
 

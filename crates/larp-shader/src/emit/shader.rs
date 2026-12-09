@@ -268,7 +268,7 @@ pub(crate) struct Geometry {
 /// undefined: a host that caps its heap (NVIDIA at 1 000 000 views; a retail game's heap is
 /// larger) hung its GPU (GPU-based validation: "descriptor heap index out of bounds"), and AMD
 /// RDNA3 took a page fault and removed the device.
-static VIEW_LIMIT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub(super) static VIEW_LIMIT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// See [`VIEW_LIMIT`]: `null_slot` is the last slot of the host's view heap, kept null.
 pub fn set_view_heap_limit(null_slot: u32) {
@@ -277,6 +277,9 @@ pub fn set_view_heap_limit(null_slot: u32) {
 
 /// See [`VIEW_LIMIT`]: the null slot shaders translated now clamp view indices to (0: none).
 pub fn view_heap_limit() -> u32 {
+    if let Some(limit) = super::options::scoped(|o| o.host.view_heap_limit) {
+        return limit;
+    }
     VIEW_LIMIT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -284,7 +287,7 @@ pub fn view_heap_limit() -> u32 {
 /// slot (0: none). The host's own regions lie past it,
 /// so an index a program computes into the heap (root type `ResourceHeap`)
 /// is clamped to it; indices read from a table's list are not.
-static TITLE_LIMIT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub(super) static TITLE_LIMIT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// See [`TITLE_LIMIT`].
 pub fn set_view_title_limit(null_slot: u32) {
@@ -293,6 +296,9 @@ pub fn set_view_title_limit(null_slot: u32) {
 
 /// See [`TITLE_LIMIT`].
 pub fn view_title_limit() -> u32 {
+    if let Some(limit) = super::options::scoped(|o| o.host.view_title_limit) {
+        return limit;
+    }
     TITLE_LIMIT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -739,7 +745,7 @@ impl Shader {
             index
         };
         // a view index past the host heap (`set_view_heap_limit`) reads its null slot instead
-        let limit = VIEW_LIMIT.load(std::sync::atomic::Ordering::Relaxed);
+        let limit = view_heap_limit();
         // (as `dx.op.binary` UMin: a compare and select emitted here made the bitcode invalid)
         let index = if !sampler && limit != 0 {
             let null = self.m.i32(limit);

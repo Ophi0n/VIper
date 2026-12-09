@@ -3,3 +3,9 @@
 # layer asks for none, and on Windows their set-up loads every module's
 # symbols through DbgHelp and changes `_NT_SYMBOL_PATH`.
 TRACY_CLIENT_SYS_CXXFLAGS = "-DTRACY_NO_CALLSTACK"
+
+# `cargo tfast`: the translator's tests but the groups that take seconds (the
+# fuzz, the proofs, the partition search, `passes_keep_every_result`, the VIR
+# checks); `cargo test -p larp-shader` runs all of them, and so does the CI.
+[alias]
+tfast = "test -p larp-shader --lib -- --skip difftest::partition --skip difftest::fuzz --skip bitcode::proofs --skip difftest::passes_keep_every_result --skip vir::tests"
