@@ -9,6 +9,7 @@ mod console;
 mod dump;
 mod isa;
 mod json;
+mod rga;
 mod strategy;
 #[cfg(test)]
 mod tests;
@@ -68,6 +69,11 @@ enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Compile translations with an outside compiler (experimental).
+    Backend {
+        #[command(subcommand)]
+        backend: Backend,
+    },
     /// One strategy of `translate`, in this process's environment.
     #[command(hide = true)]
     Worker {
@@ -77,6 +83,30 @@ enum Command {
         #[arg(long)]
         emit: bool,
         #[arg(long)]
+        jobs: usize,
+    },
+}
+
+#[derive(Subcommand)]
+enum Backend {
+    /// Each `<hash>.<stage>.dxil` of a folder through Radeon GPU Analyzer;
+    /// writes `isa.json` there. Not tested against a real RGA.
+    Rga {
+        dir: PathBuf,
+        /// RGA's executable (default: `RGA` of the environment, else `rga` on PATH).
+        #[arg(long)]
+        rga: Option<PathBuf>,
+        /// The target; gfx1031 is the RX 6700 XT.
+        #[arg(long, default_value = "gfx1031")]
+        asic: String,
+        /// The root signature of a program without a `<hash>.<stage>.rootsig` beside it.
+        #[arg(long, value_name = "FILE")]
+        rs_bin: Option<PathBuf>,
+        /// Folder for RGA's own files (default: `<dir>/isa`).
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// Compiles at once.
+        #[arg(long, default_value_t = 1)]
         jobs: usize,
     },
 }
@@ -132,6 +162,24 @@ fn main() -> Result<()> {
             )
         }
         Command::Isa { files, out } => isa::run(&files, out.as_deref()),
+        Command::Backend {
+            backend:
+                Backend::Rga {
+                    dir,
+                    rga,
+                    asic,
+                    rs_bin,
+                    out,
+                    jobs,
+                },
+        } => rga::run(
+            &dir,
+            rga.as_deref(),
+            &asic,
+            rs_bin.as_deref(),
+            out.as_deref(),
+            jobs,
+        ),
         Command::Worker {
             paths,
             out,
