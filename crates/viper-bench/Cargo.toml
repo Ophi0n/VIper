@@ -11,6 +11,10 @@ publish.workspace = true
 # The benches (`benches/`), with the `lab` feature only.
 criterion = { workspace = true, optional = true }
 
+[dev-dependencies]
+# The catalogues' check (`tests/catalogue.rs`); criterion depends on it too.
+serde_json = "1"
+
 [features]
 # The benches: `cargo bench -p viper-bench --features lab`.
 lab = ["dep:criterion"]
