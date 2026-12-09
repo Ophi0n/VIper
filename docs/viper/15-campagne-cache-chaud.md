@@ -51,8 +51,11 @@ REPOSITORY
   Clone it into a folder of its own (not inside PKG, GAME or WORK):
     gh repo clone Ophi0n/VIper $REPO
     git -C $REPO checkout 1c02f5ad1e6994b5c85e06efbcd028d3edd8b2cc
-  Build and run everything from that commit. Read before starting, they are the reference for
-  every command below: docs/viper/15-campagne-cache-chaud.md and docs/viper/14-soumission-anticipee.md
+  Build and run everything from that commit. The two documentation files below were edited
+  after it (documentation only, no code): read them from the tip of dev, without leaving the
+  pinned commit, with `git -C $REPO show origin/dev:docs/viper/15-campagne-cache-chaud.md` and
+  `git -C $REPO show origin/dev:docs/viper/14-soumission-anticipee.md`. Read before starting,
+  they are the reference for every command below: those two files
   (French), apps/viper-lab/README.md, apps/viper-probe/README.md, scripts/bench/README.md,
   crates/larp-shader/difftest/README.md, and the rows of docs/environment-variables.md for
   LARP_AMD_WIDEN, LARP_FED_GPU_UPLOAD, LARP_LEGACY_MUL_PROOFS, LARP_FAST_LEGACY_MUL,
