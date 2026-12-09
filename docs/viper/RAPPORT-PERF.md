@@ -16,7 +16,7 @@ Vos ~30 FPS ne sont donc pas le plafond du jeu : avec `frame_rate = 60`, les RX 
 
 ## 2. Pourquoi une RX 6700 XT fait à peine mieux qu'une Series S
 
-Matériel : Series S = 20 CU à 1,565 GHz (4,0 TFLOPS) ; RX 6700 XT = 40 CU à ~2,4–2,58 GHz (13,2 TFLOPS). Rapport brut ×3,3, même architecture (RDNA 2). À qualité comparable, la carte devrait tenir ~10 ms par image là où la console tient 33 ms. Elle en met 28–36. L'écart (×3 environ) est le surcoût de la traduction, qui se décompose ainsi :
+Matériel : Series S = 20 CU à 1,565 GHz, 224 Go/s de bande passante mémoire ; RX 6700 XT = 40 CU à 2,42–2,58 GHz, 384 Go/s, même architecture (RDNA 2). Le rapport est ×3,1 à ×3,3 en débit de calcul mais seulement ×1,71 en bande passante mémoire (sources dans `research-architectures.md`). À travail égal, si la console utilise ses 33,3 ms, la carte devrait tenir entre 10,7 ms (travail limité par le calcul) et 19,4 ms (limité par la mémoire) ; elle en met 28–36. L'écart est le surcoût de la traduction et de la couche, qui se décompose ainsi :
 
 **a. Le code traduit exécute 1,7 à 2,7 fois plus d'instructions que le code console.**
 Mesuré sur RDNA 2 avec le compilateur AMD Windows (Radeon GPU Analyzer, `gfx1030`, RX 6950 XT, commentaire de BiggestLarper187 sur la PR upstream 1396), sur les 18 shaders de calcul les plus lourds d'une scène :
@@ -42,7 +42,7 @@ D'où viennent les instructions en trop (code : `crates/larp-shader/src/emit/low
 - **f16** : chaque conversion f32 → f16 coûte ~40 opérations entières (`f16_bits`, `lower.rs:5133`).
 
 **b. Sur quelques shaders, l'allocation de registres du compilateur AMD s'effondre.**
-Mesuré (RGA, RDNA 2) : `39f0e9aeb156a61c` passe de 64 VGPR sur console à 256/256 sur l'hôte, 104 SGPR sur 106, 2 784 octets de mémoire de débordement, 25 352 `v_readfirstlane` contre 1 989. Le compilateur n'a plus de registres scalaires, gare les valeurs scalaires dans des registres vectoriels et les relit à chaque bloc. `6697dff15287e544` : 112 → 256 VGPR et 3,6 Ko de débordement par lane (PR larp-amd 911). 256 VGPR signifie une seule wave résidente par SIMD : plus aucune latence mémoire n'est masquée.
+Mesuré (RGA, RDNA 2) : `39f0e9aeb156a61c` passe de 64 VGPR sur console à 256/256 sur l'hôte, 104 SGPR sur 106, 2 784 octets de mémoire de débordement, 25 352 `v_readfirstlane` contre 1 989. Le compilateur n'a plus de registres scalaires, gare les valeurs scalaires dans des registres vectoriels et les relit à chaque bloc. `6697dff15287e544` : 112 → 256 VGPR et 3,6 Ko de débordement par lane (PR larp-amd 911). À 256 VGPR il ne reste que 2 waves de 64 lanes résidentes par SIMD, contre 8 à 64 VGPR (formule publiée par AMD : W = min(16, ⌊R / VGPR⌋), R = 512 en wave64) : le masquage de la latence mémoire est divisé par quatre.
 
 **c. Deux shaders d'ombres concentrent le coût en profil Series S.**
 Mesuré sur RX 6650 XT, Series S, 1080p (issue larp-amd 717) : avec `directional_shadow_quality` à sa valeur par défaut, `7a071f906f98311b` passe de 1,6 à 20,7 ms et `39f0e9aeb156a61c` de 2,0 à 13,7 ms par image, soit ~30 ms à eux deux. Le second est le shader du point b. Non mesuré sur 6700 XT ; c'est la première chose à vérifier chez vous.
@@ -53,8 +53,8 @@ Mesuré sur RX 6650 XT, Series S, 1080p (issue larp-amd 717) : avec `directional
 
 | Poste | ms par image sur RX 6700 XT |
 |---|---:|
-| Travail GPU du moteur, s'il tournait en natif sur cette carte | ~10–13 |
-| Inflation du code traduit (×2,3) | ~13–17 |
+| Travail GPU du moteur, s'il tournait en natif sur cette carte | 10,7–19,4 |
+| Inflation du code traduit (×2,3), dans les passes limitées par le calcul | jusqu'à ~14 |
 | Passes ajoutées, trous de file, pression VRAM | ~3–6 |
 | **Total observé** | **28–36** |
 
