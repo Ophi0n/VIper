@@ -49,21 +49,18 @@ pub struct Series {
     pub note: Option<String>,
 }
 
+/// The first `n` characters of `text`.
+fn head(text: &str, n: usize) -> String {
+    text.chars().take(n).collect()
+}
+
 fn label(run: &Run) -> String {
-    let commit = run
-        .provenance
-        .commit
-        .as_deref()
-        .map(|c| &c[..c.len().min(8)]);
-    let started = run
-        .provenance
-        .started
-        .as_deref()
-        .map(|s| &s[..s.len().min(10)]);
+    let commit = run.provenance.commit.as_deref().map(|c| head(c, 8));
+    let started = run.provenance.started.as_deref().map(|s| head(s, 10));
     match (commit, started) {
         (Some(commit), Some(day)) => format!("{commit} {day}"),
-        (Some(text), None) | (None, Some(text)) => text.to_owned(),
-        (None, None) => run.run_id[..8].to_owned(),
+        (Some(text), None) | (None, Some(text)) => text,
+        (None, None) => head(&run.run_id, 8),
     }
 }
 
