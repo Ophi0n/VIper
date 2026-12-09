@@ -20,6 +20,7 @@ Conventions :
 | B6 | Super-optimisation hors ligne (choix de variante par temps mesuré) | faisable ; gain borné par la qualité des variantes | 3 à 6 ps | d'abord avoir des variantes qui gagnent (B3, `LARP_SCALAR_MEMORY`, etc.) |
 | B7 | Spécialisation par famille de GPU | faisable | 1 à 2 ps, puis coût récurrent de validation | découle de B3 |
 | E | Recibler le DXIL d'origine | **résultat négatif pour ce titre**, à confirmer par le recensement | — | `cargo run --release -p viper-census -- <dossier>` |
+| W | Backend fidèle aux waves (la structure par wave de la console gardée là où c'est exact) | preuve de concept exacte sur programmes synthétiques, interprètes seulement ; gain : hypothèse | non estimé | RGA sur les deux formes émises (outil d'écriture manquant) ; sonde `wave_layout.hlsl` pour le niveau matériel |
 
 ## 4.2 B1. Backend Vulkan sous Windows avec le pilote AMD
 
@@ -279,3 +280,53 @@ Absents de cette liste parce que ce sont des propriétés du code machine, pas d
 - Les tables `PSV0` après les éléments de signature ne sont pas lues ; les tailles d'info `PSV0` au-delà de 52 octets ne sont lues que pour leurs 52 premiers octets.
 - Aucun D3D12, aucun pilote, aucun `dxc`, aucun RGA n'a tourné. Le coût de copie par descripteur, le bénéfice des CBV et tout élément marqué [H] sont des estimations.
 - Les mesures communautaires [C] n'ont pas été reproduites.
+
+## 4.9 W. Backend fidèle aux waves
+
+Preuve de concept de la branche `viper/vir` (intégrée à `dev` en `0fe51a6`), en tests seulement ; analyse de fond dans [10-invariance-par-partition.md](10-invariance-par-partition.md), détail technique dans [vir-design.md](vir-design.md), section 3. **Programmes synthétiques, interprètes seulement : ni GPU, ni compilateur de pilote, ni RGA.**
+
+### 4.9.1 L'idée
+
+Le code console est un programme par wave : un registre scalaire tient une valeur par wave, une région masquée est entrée par la wave dès qu'une lane y est active, une boucle de wave tourne tant qu'une lane reste. L'abaissement actuel le réexprime par invocation (`structure.rs` : un test d'un masque à l'échelle de la wave devient un branchement sur le bit de la lane). Chaque scalaire joint derrière un tel branchement devient un phi par lane : c'est la cause de pression 1 et la cause d'inflation 2 de [03-traducteur.md](03-traducteur.md), 3.3, et la forme G de 3.4 en était la première esquisse.
+
+- **Backend par lane** : le repli universel, ce que fait l'abaissement d'aujourd'hui.
+- **Backend fidèle aux waves** : garde la structure console. Une région masquée est un branchement uniforme sur `WaveActiveAnyTrue` du bit de la lane ; les instructions scalaires y sont émises sans garde ; une écriture vectorielle y est une sélection sur le bit de la lane ; une boucle de wave est une boucle uniforme sur « une lane encore active », avec un drapeau actif par lane.
+
+Le choix se fait par programme, selon un **prédicat d'éligibilité** (P1 à P7 de [vir-design.md](vir-design.md), 3.3 : aucune information ne passe d'une lane à ce qu'une autre stocke), et par hôte, selon un profil de capacités (largeur de wave, opérations de wave incluant les lanes auxiliaires en modèle de shader 6.7, verdict de la sonde de disposition des waves, plantages connus du compilateur).
+
+### 4.9.2 Ce que la preuve de concept montre (vérifié ici)
+
+Test `a_wave_faithful_emission_is_exact_where_grouping_does_not_matter`. Une région masquée et une boucle de wave, chacune écrivant un registre scalaire. Côté console : `difftest/console.rs` (wave32, deux waves de 32). Côté hôte : l'interpréteur DXIL sous **dix partitions** (waves de 64, 32, 16, 7 et 1 lanes, invocations dans l'ordre et mélangées), dont un dispatch où une wave console n'a aucune lane active.
+
+| Programme | Prédicat | Forme par lane | Forme fidèle aux waves |
+|---|---|---|---|
+| scalaires lus seulement dans leur région | éligible | exacte dans les 10 partitions | exacte dans les 10 partitions |
+| scalaire lu après la région masquée | refusé (P5) | fausse dans les 10 | exacte seulement sur des waves de 32 dans l'ordre (celles de la console) |
+| scalaire lu après la boucle de wave | refusé (P5) | fausse dans les 10 | exacte seulement sur des waves de 32 dans l'ordre |
+
+Sur le programme éligible : 2 jonctions scalaires dans les deux formes, **0 sur 2 uniformes par construction dans la forme par lane, 2 sur 2 dans la forme fidèle aux waves** ; 4 jonctions vectorielles dans les deux ; **52 instructions par lane contre 60** fidèle aux waves (les sélections, deux `waveAnyTrue`, un phi de drapeau actif).
+
+Les deux programmes dépendants du regroupement sont ceux du constat W1 : la traduction livrée n'exige aucune taille de wave et ne stocke pas ce que stocke la console ([12-ir-typee.md](12-ir-typee.md), 12.3).
+
+### 4.9.3 Limites de l'argument d'exactitude
+
+1. « Compilé depuis une source qui ne regarde pas la wave » est une hypothèse, pas un fait du code : des titres utilisent des intrinsèques de wave. Le prédicat ne repose pas sur elle.
+2. Le backend par lane repose sur la même hypothèse et ne dit rien quand elle tombe (W1).
+3. Lanes auxiliaires : les opérations de wave du DXIL les excluent sauf l'attribut du modèle de shader 6.7 ; EXEC console les inclut. Les pixel shaders restent par lane sans cet attribut.
+4. Les opérations de wave doivent s'évaluer là où toute la wave hôte est réunie ; l'émission le garantit (seuls des branchements uniformes les entourent), un hôte qui scinderait une wave en cours de programme le casserait (variante `DIVERGE` de la sonde).
+5. La limite d'itérations du traducteur compte par lane ; une boucle de wave compte la lane la plus longue.
+6. Un chargement scalaire dans une région est fait par toutes les lanes de la wave hôte, à une adresse uniforme pour la wave.
+
+Implémenté du prédicat : P5 et la partie « première lane » de P4 (`lower::grouping_free`), pour les seuls programmes de la preuve de concept ; les autres conditions ne peuvent pas être violées dans leur forme.
+
+### 4.9.4 Contre-indice, et ce qui déciderait
+
+La PR amont 1001 enveloppait des chargements prouvés uniformes dans `WaveReadLaneFirst` et a mesuré plus d'instructions sur RDNA 2 avec le compilateur Windows d'AMD (533 k → 588 k sur 20 programmes ; mesuré par d'autres). Elle ne teste pas cette conception : elle ajoutait une lecture de lane par valeur et laissait chaque branchement aussi variable qu'avant. Celle-ci n'ajoute aucune opération par valeur, une `WaveActiveAnyTrue` par région, et change quels branchements et jonctions sont uniformes. Elle coûte en revanche une sélection par écriture vectorielle dans une région, et un plantage du compilateur AMD est consigné pour une forme voisine (`c1eee35dbc50a9ef`, forme élargie). **Hypothèse** tant que rien n'a été compilé.
+
+Expériences qui décident, dans l'ordre :
+
+1. Radeon GPU Analyzer (`gfx1031`) sur les deux formes émises des mêmes programmes synthétiques, puis de programmes réels : VGPR, SGPR, `v_readfirstlane_b32`, octets de débordement, instructions. **Aujourd'hui impossible** : la preuve de concept construit des modules mais ne les écrit pas en conteneurs ([11-campagne-de-mesure.md](11-campagne-de-mesure.md), « Outillage manquant »).
+2. La sonde `crates/larp-shader/vir/probes/wave_layout.hlsl` sur la RX 6700 XT : si une wave hôte de calcul déclarée `[WaveSize(64)]` est exactement une wave console, le niveau 3 de [10-invariance-par-partition.md](10-invariance-par-partition.md) (émission par wave de tout programme de calcul, sans condition d'invariance) devient disponible sur cette carte. Aucun programme ne l'exécute encore.
+3. La question ouverte 3 de [10-invariance-par-partition.md](10-invariance-par-partition.md) : le compilateur AMD Windows fait-il d'un saut sur `WaveActiveAnyTrue` un saut scalaire ? Lisible dans le listing RGA de l'expérience 1.
+
+**Verdict.** Piste ouverte, la plus directement liée à la cause principale de la pression de registres ; exactitude vérifiée seulement sur trois programmes synthétiques, par les interprètes ; aucun gain mesuré ni estimé. Coût : non estimé (étapes 4 et 5 de la migration de [12-ir-typee.md](12-ir-typee.md), 12.5).

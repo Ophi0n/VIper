@@ -1,6 +1,6 @@
 # Invariance par partitionnement des waves
 
-Statut : conception. Rien de ce document n'est implémenté ni mesuré. Il fixe les définitions, l'analyse statique visée, ses limites et la façon de la mettre à l'épreuve.
+Statut : conception. L'analyse de ce document n'est ni implémentée ni mesurée. Il fixe les définitions, l'analyse statique visée, ses limites et la façon de la mettre à l'épreuve. Une preuve de concept voisine, plus étroite, existe dans l'IR typée (section 10 ci-dessous) ; le backend fidèle aux waves qu'elle émet est décrit dans [04-architectures-alternatives.md](04-architectures-alternatives.md), 4.9.
 
 ## 1. Le problème
 
@@ -65,7 +65,7 @@ Tout autre saut contrôlé par une valeur `Coll` (par exemple choisir un algorit
 |---|---|---|---|
 | 1. Universel | aucune | par lane, comme aujourd'hui | simulation lane par lane ; les opérations collectives exigent déjà une largeur de wave fixée |
 | 2. Par wave, indépendant de la partition | invariance prouvée (section 3) | sauts uniformes sur « une lane active », scalaires émis une fois par wave | le théorème |
-| 3. Matériel | waves hôtes identiques à celles de la console (largeur, correspondance lane ↔ invocation, quads, lanes auxiliaires) : résultat de la sonde, par étage et par famille de GPU | identique au niveau 2 | identité des waves, sans besoin d'invariance |
+| 3. Matériel | waves hôtes identiques à celles de la console (largeur, correspondance lane ↔ invocation, quads, lanes auxiliaires) : résultat de la sonde (`crates/larp-shader/vir/probes/wave_layout.hlsl`, écrite, jamais exécutée), par étage et par famille de GPU | identique au niveau 2 | identité des waves, sans besoin d'invariance |
 
 Le niveau 3 est le plus général là où la sonde réussit : tout programme, même non invariant, peut y être émis par wave. Le niveau 2 étend le bénéfice aux hôtes et aux étages où la correspondance échoue.
 
@@ -97,3 +97,12 @@ Le choix du niveau, région par région, est un problème d'optimisation sous co
 2. La proportion des programmes du titre qui passent l'analyse. Inconnue sans les fichiers du jeu ; le laboratoire devra la compter.
 3. Le comportement du compilateur AMD Windows face à un saut sur `WaveActiveAnyTrue` : hypothèse d'un saut scalaire, à vérifier sous Radeon GPU Analyzer.
 4. L'analyse doit lire la sémantique des instructions dans la table de l'IR typée, pas la redécrire : c'est l'enseignement des cinq règles fausses.
+
+## 10. Rapport avec la preuve de concept de l'IR typée
+
+Ajouté pour situer ce document par rapport au code ; rien de ce qui précède n'est modifié sur le fond.
+
+- **Ce qui existe.** La preuve de concept de [12-ir-typee.md](12-ir-typee.md) émet un programme sous les niveaux 1 et 2 pour une région masquée et une boucle de wave, et les confronte à l'interpréteur console sous dix partitions (waves de 64, 32, 16, 7 et 1 lanes, dans l'ordre et mélangées). C'est une forme réduite du « contrôle du backend » de la section 7 : programme éligible exact partout dans les deux formes ; programmes dépendants du regroupement exacts seulement sur la partition de la console sous la forme par wave, et jamais sous la forme par lane ([04-architectures-alternatives.md](04-architectures-alternatives.md), 4.9.2). Interprètes seulement, programmes synthétiques.
+- **Ce qui n'existe pas.** L'analyse de la section 3 (classes `Own`, `OwnMask`, `Cons(m, v)`, `Coll`, déclassifications, effets mémoire) n'est pas implémentée. La preuve de concept utilise à la place un prédicat d'éligibilité suffisant (P1 à P7 de [vir-design.md](vir-design.md), 3.3), dont seuls P5 et la partie « première lane » de P4 sont écrits (`lower::grouping_free`). Ce prédicat est plus restrictif que le théorème visé : P4 exige que la valeur lue par une lecture de première lane soit prouvée identique dans toutes les lanes actives, ce qui refuse la boucle en cascade que la section 3 déclassifie.
+- **Question ouverte 4.** La preuve de concept lit déjà les effets dans la table de l'IR typée (P5 est dérivé des ensembles lus et écrits de la table), ce qui répond en partie à la question 4 pour ce qu'elle implémente.
+- **Mise à l'épreuve de la section 7.** Le générateur du fuzzer ([06-laboratoire.md](06-laboratoire.md), 6.4) produit déjà des programmes console aléatoires avec régions masquées et boucles, et la preuve de concept sait exécuter un module sous plusieurs partitions. Le test métamorphique de la section 7 n'est pas encore écrit ; il fait partie de l'analyse prévue à la feuille de route ([08-feuille-de-route.md](08-feuille-de-route.md)).
