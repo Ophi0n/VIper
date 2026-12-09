@@ -1,6 +1,6 @@
 # Invariance par partitionnement des waves
 
-Statut : conception. L'analyse de ce document n'est ni implémentée ni mesurée. Il fixe les définitions, l'analyse statique visée, ses limites et la façon de la mettre à l'épreuve. Une preuve de concept voisine, plus étroite, existe dans l'IR typée (section 10 ci-dessous) ; le backend fidèle aux waves qu'elle émet est décrit dans [04-architectures-alternatives.md](04-architectures-alternatives.md), 4.9.
+Statut : conception. L'analyse de ce document est depuis implémentée, sous une forme plus conservatrice, dans `emit/partition.rs` : voir [13-flot-par-wave.md](13-flot-par-wave.md) ; ce qui suit reste la note de conception d'origine (au moment où elle a été écrite, l'analyse n'était ni implémentée ni mesurée). Il fixe les définitions, l'analyse statique visée, ses limites et la façon de la mettre à l'épreuve. Une preuve de concept voisine, plus étroite, existe dans l'IR typée (section 10 ci-dessous) ; le backend fidèle aux waves qu'elle émet est décrit dans [04-architectures-alternatives.md](04-architectures-alternatives.md), 4.9.
 
 ## 1. Le problème
 

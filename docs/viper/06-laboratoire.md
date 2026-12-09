@@ -44,6 +44,9 @@ Sous-commandes (le déroulé complet sous Windows est dans `apps/viper-lab/READM
 | `fast-legacy-mul` | `LARP_FAST_LEGACY_MUL=1` (inexact) |
 | `legacy-or`, `legacy-minabs`, `legacy-masked`, `legacy-fast` | `LARP_LEGACY_MUL_FORM=or`, `minabs`, `masked`, `fast` |
 | `scalar-memory` | `LARP_SCALAR_MEMORY=1` |
+| `amd-widen-off`, `amd-widen-all` | `LARP_AMD_WIDEN=off`, `all` |
+| `wave-flow-proven` | `LARP_WAVE_FLOW=proven` ([13-flot-par-wave.md](13-flot-par-wave.md)) |
+| `wave-flow-proven-no-widen` | `LARP_WAVE_FLOW=proven LARP_AMD_WIDEN=off` |
 | `wave32` | `LARP_HOST_MAX_WAVE=32` |
 
 Le README de l'outil ne liste toujours pas les stratégies `legacy-*` et `scalar-memory` ; le code fait foi. `scalar-memory` active un commutateur qui n'est pas exact en l'état de l'hôte ([03-traducteur.md](03-traducteur.md), 3.5) : il ne sert qu'à lire le code du pilote. Stratégies personnelles : un fichier de lignes `nom: CLÉ=VALEUR CLÉ=VALEUR` passé par `--strategies-file`. Un worker hérite de l'environnement du shell et les variables de la stratégie s'y ajoutent : désactiver les commutateurs `LARP_*` du traducteur avant une exécution à comparer avec une autre.
