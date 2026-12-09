@@ -24,7 +24,9 @@
 
 use std::collections::HashMap;
 
-use crate::emit::bitcode::{Bin as B, Cast, Module, Term, Ty, V, pred};
+use crate::emit::bitcode::interp::capture;
+use crate::emit::bitcode::{Attr, Bin as B, Cast, Module, Term, Ty, V, pred};
+use crate::emit::shader::{Shader, flags};
 use crate::gfx10::{Instruction, Operand};
 use crate::ir::Reg;
 
@@ -66,14 +68,30 @@ impl Emit<'_> {
         self.m.cast(self.block, Cast::Bitcast, x, i32t)
     }
 
-    /// `dx.op.<name>(opcode, args..)`.
+    /// `dx.op.<name>(opcode, args..)`, declared as the shipped lowering declares it: a
+    /// written module needs the declaration's pointer type, and carries its attribute.
     pub fn op(&mut self, name: &str, ret: Ty, opcode: u32, args: &[V]) -> V {
         let mut all = vec![self.m.i32(opcode)];
         all.extend_from_slice(args);
         let params = all.iter().map(|&a| self.m.type_of(a)).collect();
         let ty = self.m.func_ty(ret, params);
-        let f = self.m.function(&format!("dx.op.{name}"), ty, None, false);
+        self.m.ptr(ty);
+        let attr = match name {
+            n if n.starts_with("rawBufferLoad") => Attr::ReadOnly,
+            n if n.starts_with("rawBufferStore") || n.starts_with("wave") => Attr::NoUnwind,
+            _ => Attr::ReadNone,
+        };
+        let f = self.m.function(&format!("dx.op.{name}"), ty, Some(attr), false);
         self.m.call(self.block, f, all)
+    }
+
+    /// The dword at byte `offset` of the raw buffer `from`.
+    fn load(&mut self, from: V, offset: V) -> V {
+        let i32t = self.m.int(32);
+        let loaded_ty = self.m.named_struct("dx.types.ResRet.i32", vec![i32t; 5]);
+        let (undef, one8, align) = (self.m.undef(i32t), self.m.i8(1), self.m.i32(4));
+        let loaded = self.op("rawBufferLoad.i32", loaded_ty, 139, &[from, offset, undef, one8, align]);
+        self.m.extract(self.block, loaded, 0)
     }
 
     fn float_bin(&mut self, op: B, a: V, b: V) -> V {
@@ -587,35 +605,67 @@ impl Lower {
 /// buffer at heap slot 1 and the four root constants from slot 2, and stores `v8` to `v11`
 /// to slot 0, as the harness's console programs do.
 pub fn module(nodes: &[Node], backend: Backend) -> Result<(Module, Joins), &'static str> {
-    let mut l = Lower { m: Module::default(), block: 0, regs: HashMap::new(), backend, joins: Joins::default() };
-    l.block = l.m.new_block();
-    let (i32t, i1, i8t, void) = (l.m.int(32), l.m.int(1), l.m.int(8), l.m.void());
-    let pointer = l.m.ptr(i8t);
-    let handle_ty = l.m.named_struct("dx.types.Handle", vec![pointer]);
-    let loaded_ty = l.m.named_struct("dx.types.ResRet.i32", vec![i32t; 5]);
-    let (zero, no, undef) = (l.m.i32(0), l.m.int_const(i1, 0), l.m.undef(i32t));
+    let mut m = Module::default();
+    let block = m.new_block();
+    let (i1, i8t) = (m.int(1), m.int(8));
+    let pointer = m.ptr(i8t);
+    let handle_ty = m.named_struct("dx.types.Handle", vec![pointer]);
+    let no = m.int_const(i1, 0);
+    let mut e = Emit { m: &mut m, block };
+    let [output, input, constants] = [0, 1, 2].map(|slot| {
+        let slot = e.m.i32(slot);
+        e.op("createHandleFromHeap", handle_ty, 218, &[slot, no, no])
+    });
+    let constants = [0, 4, 8, 12].map(|offset| {
+        let offset = e.m.i32(offset);
+        e.load(constants, offset)
+    });
+    lowered(m, block, [output, input], constants, nodes, backend)
+}
+
+/// A finished container of `nodes` in `backend`, and its module as written. What a
+/// container needs and [`module`] leaves out comes from the translator's own [`Shader`]:
+/// `main`, the metadata, the parts, the hash, and views a root signature can bind. The
+/// four root constants are the constant buffer `b0` (space 0), read with
+/// `cbufferLoadLegacy`; a thread's input dwords come from the raw buffer `t0` and its
+/// results go to the raw buffer `u0`, both root views in `emit::ROOT_CBV_SPACE`. A group
+/// is 64 threads. A module with a wave operation declares the wave-operations feature;
+/// `wave` is the `WaveSize` the program requires of the host (`None`: any).
+pub fn container(nodes: &[Node], backend: Backend, wave: Option<u32>) -> Result<(Vec<u8>, Module, Joins), &'static str> {
+    let mut s = Shader::new(false);
+    s.threads = Some([THREADS, 1, 1]);
+    s.wave_size = wave;
+    s.user_data = 4;
+    let (cbuffer, output, input) = (s.user_data_handle(), s.root_uav_handle(0), s.root_srv_handle(0));
+    let row = s.m.i32(0);
+    let loaded = s.op(s.entry, "cbufferLoadLegacy.i32", Attr::ReadOnly, s.t.cbuf_ret, 59, &[cbuffer, row]);
+    let constants = [0, 1, 2, 3].map(|n| s.m.extract(s.entry, loaded, n));
+    let (m, joins) = lowered(std::mem::take(&mut s.m), s.entry, [output, input], constants, nodes, backend)?;
+    s.m = m;
+    if s.m.usage().wave_ops {
+        s.flags |= flags::WAVE_OPS;
+    }
+    let (bytes, written) = capture(|| s.finish());
+    Ok((bytes, written.ok_or("the finished module was not captured")?, joins))
+}
+
+/// `nodes` lowered into `m` from `block` on: a thread's three input dwords read from
+/// `input`, `s0` to `s3` being `constants`, and `v8` to `v11` stored to `output`.
+fn lowered(m: Module, block: usize, [output, input]: [V; 2], constants: [V; 4], nodes: &[Node], backend: Backend) -> Result<(Module, Joins), &'static str> {
+    let mut l = Lower { m, block, regs: HashMap::new(), backend, joins: Joins::default() };
+    let (i32t, void) = (l.m.int(32), l.m.void());
+    let (zero, undef) = (l.m.i32(0), l.m.undef(i32t));
     let (one8, align, two) = (l.m.i8(1), l.m.i32(4), l.m.i32(2));
     let thread = l.emit().op("threadIdInGroup.i32", i32t, 95, &[zero]);
     let at = l.m.bin(l.block, B::Shl, thread, two);
-    let handle = |l: &mut Lower, slot: u32| {
-        let slot = l.m.i32(slot);
-        l.emit().op("createHandleFromHeap", handle_ty, 218, &[slot, no, no])
-    };
-    let (output, input, constants) = (handle(&mut l, 0), handle(&mut l, 1), handle(&mut l, 2));
-    let load = |l: &mut Lower, from: V, offset: V| {
-        let loaded = l.emit().op("rawBufferLoad.i32", loaded_ty, 139, &[from, offset, undef, one8, align]);
-        l.m.extract(l.block, loaded, 0)
-    };
     l.regs.insert(Reg::V(0), thread);
     for n in 0..3 {
         let column = l.m.i32(4 * THREADS * n);
         let offset = l.m.bin(l.block, B::Add, at, column);
-        let x = load(&mut l, input, offset);
+        let x = l.emit().load(input, offset);
         l.regs.insert(Reg::V(1 + n as u8), x);
     }
-    for n in 0..4 {
-        let offset = l.m.i32(4 * n);
-        let x = load(&mut l, constants, offset);
+    for (n, x) in constants.into_iter().enumerate() {
         l.regs.insert(Reg::S(n as u8), x);
     }
     for node in nodes {

@@ -405,11 +405,14 @@ fn the_derived_classes_agree_with_scalar_rs_on_the_fixtures() {
 fn run_derived(module: &Module, world: &World, wave: usize, order: &[usize]) -> Vec<u8> {
     let n = THREADS as usize;
     let rows = |bytes: &[u8], columns: usize| -> Vec<u32> { (0..columns).flat_map(|c| order.iter().map(move |&t| harness::dword(bytes, c * n + t))).collect() };
+    // (the same buffers where `lower::module` looks for them, in the view heap, and where
+    // `lower::container` does: `u0` and `t0` of the root views' space, and `b0`)
+    let views = u64::from(crate::emit::ROOT_CBV_SPACE);
     let mut host = Host {
         wave,
         threads: THREADS,
         group: 0,
-        bound: HashMap::new(),
+        bound: HashMap::from([((1, views, 0), 0), ((0, views, 0), 1), ((2, u64::from(crate::emit::USER_DATA_SPACE), 0), 2)]),
         heap: HashMap::from([(0, 0), (1, 1), (2, 2)]),
         buffers: vec![enc::bytes(&vec![0xDEAD_BEEF; harness::OUTPUTS * n]), enc::bytes(&rows(&world.input, harness::INPUTS)), enc::bytes(&world.constants)],
     };
@@ -594,4 +597,105 @@ fn a_wave_faithful_emission_is_exact_where_grouping_does_not_matter() {
         // console stores (`structure.rs` takes each lane to decide alone).
         assert_eq!((required, shipped_exact), (None, false), "the shipped translation of a scalar read after the {}", if after_loop { "loop" } else { "region" });
     }
+}
+
+/// The proof of concept's programs, by the name their dumped files carry.
+fn programs() -> [(&'static str, Vec<Node>); 3] {
+    [("eligible", eligible()), ("read_after_region", grouping_dependent(false)), ("read_after_loop", grouping_dependent(true))]
+}
+
+const FORMS: [(&str, Backend); 2] = [("per_lane", Backend::PerLane), ("wave", Backend::Wave)];
+
+/// The wave sizes a container of the proof of concept is written with: none required, and
+/// the console's own (these programs are wave32 console code: the wave-faithful form of a
+/// grouping-dependent one is the console's computation only on waves of 32).
+const WAVES: [Option<u32>; 2] = [None, Some(32)];
+
+/// Both forms as finished containers (`lower::container`: the translator's own `Shader`
+/// gives `main`, the metadata, the parts and the hash). Each has the parts and the hash
+/// D3D12 checks and passes the validator where `dxil.dll` is, and the module it holds, as
+/// written after the clean-up passes, stores what the console stores exactly where the
+/// proof of concept's own modules do.
+#[test]
+fn the_containers_hold_what_the_proof_of_concept_runs() {
+    use crate::dxbc::{Container, FourCC};
+    let identity: Vec<usize> = (0..THREADS as usize).collect();
+    let partitions: Vec<(usize, Vec<usize>)> = [64, 32, 16, 7, 1].into_iter().flat_map(|wave| [(wave, identity.clone()), (wave, shuffled())]).collect();
+    for (name, nodes) in programs() {
+        let free = lower::grouping_free(&nodes).is_ok();
+        for (form, backend) in FORMS {
+            for wave in WAVES {
+                let (bytes, written, _) = lower::container(&nodes, backend, wave).unwrap_or_else(|why| panic!("{name}, {form}: {why}"));
+                let c = Container::parse(&bytes).unwrap_or_else(|e| panic!("{name}, {form}: {e}"));
+                assert!([FourCC::SFI0, FourCC::PSV0, FourCC::HASH, FourCC::DXIL].into_iter().all(|part| c.part(part).is_some()), "{name}, {form}: a part is missing");
+                assert_eq!(bytes[4..20], crate::emit::container_digest(&bytes), "{name}, {form}: the hash");
+                // (the wave-operations feature bit, declared exactly where the module has one)
+                let features = u64::from_le_bytes(c.part(FourCC::SFI0).expect("SFI0").data.try_into().expect("eight bytes"));
+                assert_eq!(features & 0x4000 != 0, backend == Backend::Wave, "{name}, {form}: the wave-operations feature");
+                #[cfg(windows)]
+                match crate::emit::validator::Validator::load(crate::emit::validator::Validator::default_path().as_deref()) {
+                    Ok(mut v) => v.validate(&mut bytes.clone()).unwrap_or_else(|e| panic!("{name}, {form}, wave size {wave:?}: the validator refuses the container: {e}")),
+                    Err(e) => println!("{name}, {form}: not validated ({e})"),
+                }
+                if wave.is_some() {
+                    continue;
+                }
+                let exact: Vec<(usize, bool)> = partitions.iter().filter(|(lanes, order)| matches_console(&nodes, &written, *lanes, order)).map(|(lanes, order)| (*lanes, *order == identity)).collect();
+                let expected: Vec<(usize, bool)> = match (free, backend) {
+                    (true, _) => partitions.iter().map(|(lanes, order)| (*lanes, *order == identity)).collect(),
+                    (false, Backend::Wave) => vec![(32, true)],
+                    (false, Backend::PerLane) => Vec::new(),
+                };
+                assert_eq!(exact, expected, "{name}, {form}: the partitions under which the written module stores what the console stores");
+            }
+        }
+    }
+}
+
+fn hex(dwords: impl Iterator<Item = u32>) -> String {
+    dwords.map(|d| format!("{d:08x}")).collect::<Vec<_>>().join(" ")
+}
+
+/// `VIR_EMIT_DUMP=<folder> cargo test -p larp-shader vir::tests::dump_the_emissions -- --ignored`
+/// writes the proof of concept for the card (nothing here ran on one), per program `<p>`
+/// of [`programs`]:
+///
+/// - `vir-<p>-<form>-<any|wave32>.compute.dxil`: the per-lane and the wave-faithful form
+///   as containers (`lower::container` has their bindings), with no wave size required
+///   and with the console's (`WaveSize` 32); named as `viper-lab backend rga` reads a
+///   folder, and run by `viper-probe run-dxil`;
+/// - `vir-<p>.cases.txt`: the dispatches to run them on (`case`, `constants`: the four
+///   dwords of `b0`, `input`: the dwords of `t0`, `expect`: the dwords of `u0` as the
+///   hand-written console interpreter stores them), in hexadecimal;
+/// - `vir-<p>.stats.txt`: the joins and the module statistics of both forms.
+#[test]
+#[ignore = "writes files: name a folder in VIR_EMIT_DUMP"]
+fn dump_the_emissions() {
+    let Some(dir) = std::env::var_os("VIR_EMIT_DUMP").map(std::path::PathBuf::from) else {
+        println!("VIR_EMIT_DUMP names no folder: nothing written");
+        return;
+    };
+    let write = |name: String, bytes: &[u8]| std::fs::write(dir.join(&name), bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+    std::fs::create_dir_all(&dir).unwrap_or_else(|e| panic!("{}: {e}", dir.display()));
+    for (name, nodes) in programs() {
+        let verdict = lower::grouping_free(&nodes).map_or_else(|why| format!("refused: {why}"), |()| "eligible".to_owned());
+        let mut stats = format!("{name}: the eligibility predicate says: {verdict}\n");
+        for (form, backend) in FORMS {
+            for wave in WAVES {
+                let (bytes, written, joins) = lower::container(&nodes, backend, wave).unwrap_or_else(|why| panic!("{name}, {form}: {why}"));
+                write(format!("vir-{name}-{form}-{}.compute.dxil", wave.map_or("any".to_owned(), |n| format!("wave{n}"))), &bytes);
+                if wave.is_none() {
+                    stats += &format!("\n{form}: {joins:?}; {} instructions\n{:#?}\n", written.size(), written.stats(crate::emit::stats::Assumptions::default()));
+                }
+            }
+        }
+        write(format!("vir-{name}.stats.txt"), stats.as_bytes());
+        let code = lower::console_words(&nodes);
+        let dwords = |bytes: &[u8]| hex(bytes.chunks_exact(4).map(|d| u32::from_le_bytes(d.try_into().expect("a dword"))));
+        let cases: String = (grouped_worlds().iter().enumerate())
+            .map(|(n, world)| format!("case {n}\nconstants {}\ninput {}\nexpect {}\n", hex(world.constants.into_iter()), dwords(&world.input), dwords(stored(&harness::run_console(&code, false, world)))))
+            .collect();
+        write(format!("vir-{name}.cases.txt"), cases.as_bytes());
+    }
+    println!("written to {}", dir.display());
 }
