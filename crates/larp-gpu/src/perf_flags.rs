@@ -65,3 +65,9 @@ pub(crate) fn opt_draw_tally() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     env_bool(&ON, "LARP_OPT_DRAW_TALLY", "draws counted per list and added to the total in batches")
 }
+
+#[inline]
+pub(crate) fn opt_pipeline_keep() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool(&ON, "LARP_OPT_PIPELINE_KEEP", "one lock per change of pipeline for its hold and its name")
+}

@@ -3743,6 +3743,16 @@ impl Deferred {
         self.upload_bytes += size;
         self.uploads.push(buffer);
     }
+
+    /// Keeps `object` alive until the list is reset, once however often
+    /// the list's commands name it. Whether this was the first time.
+    fn keep(&mut self, object: &impl Interface) -> bool {
+        let first = self.kept_ids.insert(object.as_raw() as usize);
+        if first && let Ok(object) = object.cast::<windows::core::IUnknown>() {
+            self.kept.push(object);
+        }
+        first
+    }
 }
 
 impl Deferred {
@@ -11049,6 +11059,27 @@ impl HostList {
         self.named.lock().unwrap_or_else(|e| e.into_inner()).is_empty()
     }
 
+    /// The list binds host pipeline `pso` of root signature `root`, whose
+    /// shaders are `name`: both are kept until the list is reset (the
+    /// title may release the pipeline before it submits the list) and the
+    /// name is noted for the reports ([`HostList::used_pipeline`]), under
+    /// one lock where it is not the list's first bind of the pipeline. The
+    /// note of the name rests on the hold: only this keeps a pipeline, the
+    /// holds and the names are emptied together ([`HostList::clear`]), so
+    /// a pipeline held is a pipeline named; and one host pipeline is one
+    /// set of shaders, so one name. A change of pipeline took three locks
+    /// and looked the name up by its text (`LARP_OPT_PIPELINE_KEEP=0`).
+    pub(crate) fn bound_pipeline(&self, pso: &impl Interface, root: &impl Interface, name: &str) {
+        let first = {
+            let mut deferred = self.deferred();
+            deferred.keep(root);
+            deferred.keep(pso)
+        };
+        if first {
+            self.used_pipeline(name);
+        }
+    }
+
     /// Notes a pipeline the list binds.
     pub(crate) fn used_pipeline(&self, name: &str) {
         let mut pipelines = self.pipelines.lock().unwrap_or_else(|e| e.into_inner());
@@ -11733,14 +11764,7 @@ impl HostList {
 
     /// Keeps `object` alive until the list is reset.
     pub(crate) fn keep(&self, object: &impl Interface) {
-        let mut deferred = self.deferred();
-        // Once per list: a pipeline and its root signature are named at
-        // every change of pipeline, and one hold keeps them.
-        if deferred.kept_ids.insert(object.as_raw() as usize)
-            && let Ok(object) = object.cast::<windows::core::IUnknown>()
-        {
-            deferred.kept.push(object);
-        }
+        self.deferred().keep(object);
     }
 
     #[cfg(test)]
@@ -14524,6 +14548,30 @@ fn in_flight(history: &[D3D12_AUTO_BREADCRUMB_OP], markers: &[(u32, String)], do
 /// The pixel programs of the commands lists stopped at, gathered by [`in_flight`] while a
 /// device removal is reported.
 static STOPPED_PIXEL_PROGRAMS: std::sync::Mutex<Vec<u64>> = std::sync::Mutex::new(Vec::new());
+
+/// A pipeline a list binds again is held once and named once, and after
+/// the list's reset it is held and named anew ([`HostList::bound_pipeline`]).
+#[cfg(test)]
+#[test]
+#[ignore = "requires D3D12; two host heaps stand for a pipeline and its root signature"]
+fn a_pipeline_bound_again_is_held_and_named_once() {
+    let list = host().unwrap().new_list().unwrap();
+    let heaps = [crate::descriptor::test_view_heap(), crate::descriptor::test_view_heap()];
+    let [pso, root] = heaps.each_ref().map(|heap| &heap.host().unwrap().heap);
+    let names = || list.pipelines.lock().unwrap().iter().cloned().collect::<Vec<_>>();
+    for _ in 0..3 {
+        list.bound_pipeline(pso, root, "[vertex 1, pixel 2]");
+    }
+    assert!(list.kept_for_test(pso) && list.kept_for_test(root));
+    assert_eq!(list.deferred().kept.len(), 2);
+    assert_eq!(names(), ["[vertex 1, pixel 2]"]);
+    list.close();
+    list.release();
+    assert!(!list.kept_for_test(pso) && !list.kept_for_test(root) && names().is_empty());
+    list.bound_pipeline(pso, root, "[vertex 1, pixel 2]");
+    assert!(list.kept_for_test(pso) && list.kept_for_test(root));
+    assert_eq!(names(), ["[vertex 1, pixel 2]"]);
+}
 
 #[cfg(test)]
 mod in_flight_tests {
