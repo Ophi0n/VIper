@@ -60,7 +60,9 @@ fn set_host() -> Json {
 /// One program's translation as the worker records it.
 fn translate(p: &Program, emit_to: Option<&Path>) -> Json {
     let error = |text: String| Json::obj([("error", Json::Str(text))]);
-    let (shader, stats) = match catch_unwind(AssertUnwindSafe(|| stats::translate(&p.container))) {
+    let assumed = stats::Assumptions::default();
+    let translated = catch_unwind(AssertUnwindSafe(|| stats::translate(&p.container, assumed)));
+    let (shader, stats) = match translated {
         Ok(Ok(made)) => made,
         Ok(Err(e)) => return error(e.to_string()),
         Err(panic) => {
