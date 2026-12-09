@@ -14,7 +14,7 @@
     },
     "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
     "threshold_pct": 2.0,
-    "floor": 100,
+    "floor": 400,
     "deterministic": false,
     "asm_hash": null,
     "platforms": ["mac-indicative", "owner-pc"]
@@ -34,7 +34,7 @@
     },
     "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
     "threshold_pct": 2.0,
-    "floor": 500,
+    "floor": 2000,
     "deterministic": false,
     "asm_hash": null,
     "platforms": ["mac-indicative", "owner-pc"]
@@ -54,7 +54,7 @@
     },
     "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
     "threshold_pct": 2.0,
-    "floor": 500,
+    "floor": 200,
     "deterministic": false,
     "asm_hash": null,
     "platforms": ["mac-indicative", "owner-pc"]
@@ -74,7 +74,7 @@
     },
     "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
     "threshold_pct": 2.0,
-    "floor": 500,
+    "floor": 1500,
     "deterministic": false,
     "asm_hash": null,
     "platforms": ["mac-indicative", "owner-pc"]
@@ -94,7 +94,7 @@
     },
     "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
     "threshold_pct": 2.0,
-    "floor": 500,
+    "floor": 8000,
     "deterministic": false,
     "asm_hash": null,
     "platforms": ["mac-indicative", "owner-pc"]
@@ -114,7 +114,7 @@
     },
     "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
     "threshold_pct": 2.0,
-    "floor": 500,
+    "floor": 200,
     "deterministic": false,
     "asm_hash": null,
     "platforms": ["mac-indicative", "owner-pc"]
@@ -176,7 +176,7 @@
     "env": { "LARP_SHADER_OPT": "0" },
     "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
     "threshold_pct": 2.0,
-    "floor": 500,
+    "floor": 100,
     "deterministic": false,
     "asm_hash": null,
     "platforms": ["mac-indicative", "owner-pc"]
@@ -240,7 +240,7 @@
     },
     "protocol": { "warmup_s": 0.0, "processes": 2, "samples_per_process": 1, "order": "fixed" },
     "threshold_pct": 0.5,
-    "floor": 1000,
+    "floor": 10000,
     "deterministic": false,
     "asm_hash": null,
     "platforms": ["ci-ubuntu"]
@@ -260,7 +260,7 @@
     },
     "protocol": { "warmup_s": 0.0, "processes": 2, "samples_per_process": 1, "order": "fixed" },
     "threshold_pct": 0.5,
-    "floor": 1000,
+    "floor": 10000,
     "deterministic": false,
     "asm_hash": null,
     "platforms": ["ci-ubuntu"]
