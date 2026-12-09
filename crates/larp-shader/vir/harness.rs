@@ -209,6 +209,8 @@ pub fn run_console(body: &[u32], wave64: bool, world: &World) -> World {
         memory: (TABLE.into(), enc::bytes(&table(world))),
         buffers: vec![world.output.clone(), world.input.clone()],
         alone: false,
+        width: 0,
+        order: Vec::new(),
         denormals: false,
         no_first_lane: false,
     };
@@ -280,6 +282,7 @@ pub fn run_host(module: &Module, shader: &HostShader, world: &World, wave: usize
     let mut host = Host {
         wave,
         threads: THREADS,
+        order: Vec::new(),
         group: 0,
         bound: HashMap::from([
             ((2, u64::from(shader::USER_DATA_SPACE), 0), 0),

@@ -73,6 +73,7 @@ pub const SWITCHES: &[&str] = &[
     "LARP_SCALAR_MEMORY",
     "LARP_SHADER_LOOP_LIMIT",
     "LARP_SHADER_OPT",
+    "LARP_WAVE_FLOW",
 ];
 
 #[cfg(test)]

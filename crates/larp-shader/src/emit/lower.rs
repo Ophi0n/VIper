@@ -2795,9 +2795,24 @@ pub(super) fn with_lane_pairs<R>(f: impl FnOnce() -> R) -> R {
     r
 }
 
+thread_local! {
+    /// See [`with_wave_flow`].
+    static WAVE_FLOW: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+/// Runs `f` with the branches a host wave takes together ([`Structured::wide`]) being those
+/// proven to store the same whatever lanes the wave holds ([`super::partition`]): the wave
+/// that answers is the host's own, of any size, and no wave size is declared for them.
+pub(super) fn with_wave_flow<R>(f: impl FnOnce() -> R) -> R {
+    let was = WAVE_FLOW.replace(true);
+    let r = f();
+    WAVE_FLOW.set(was);
+    r
+}
+
 /// Whether an instruction of this name samples with implicit derivatives, which the console
 /// takes from the lanes of a quad (in a compute program: [`Lower::quad_lanes`]).
-fn implicit_derivatives(name: &str) -> bool {
+pub(super) fn implicit_derivatives(name: &str) -> bool {
     matches!(name, "image_sample" | "image_sample_o" | "image_sample_cl" | "image_sample_b" | "image_sample_b_cl")
 }
 
@@ -3172,8 +3187,8 @@ impl<'a> Lower<'a> {
                     || matches!(&i.fields, Fields::Valu(v) if v.dpp.is_some())
                     || reads_mask_as_data(x.st, i)
             }) || lane_constant_masks(x.st)
-                // (a branch the wave takes together asks the wave)
-                || !x.st.wide.is_empty();
+                // (a branch the wave takes together asks the wave; any wave where it is proven)
+                || !x.st.wide.is_empty() && !WAVE_FLOW.get();
             let mut wave = if x.native.wave64 { 64 } else { 32 };
             let group = cs.threads.iter().product::<u32>();
             let one_wave = group <= wave;
@@ -3194,7 +3209,7 @@ impl<'a> Lower<'a> {
                         || n.starts_with("ds_permute")
                         || reads_mask_as_data(x.st, i)
                 }) || lane_constant_masks(x.st)
-                    || !x.st.wide.is_empty();
+                    || !x.st.wide.is_empty() && !WAVE_FLOW.get();
                 if !crosses && (s.lds_dwords == 0 || group <= 32) {
                     wave = 32;
                 } else {
@@ -6244,10 +6259,12 @@ impl<'a> Lower<'a> {
     fn wave_wide(&mut self, b: usize, when: Bool) -> Result<V, Why> {
         const WHY: Why = "a wave-wide branch where not every lane runs";
         let any = self.x.st.wave_any.get(b).copied().flatten().ok_or("a wave-wide branch on a scalar condition")?;
-        if self.exchange.is_none() && self.halves.is_none() && self.console_lanes && self.mask_data == MaskData::Console {
+        let consoles = self.exchange.is_none() && self.halves.is_none() && self.console_lanes && self.mask_data == MaskData::Console;
+        if consoles || WAVE_FLOW.get() {
             // The host's waves are the console's: the wave's own answer. The lanes that are
             // elsewhere have no bit set, as on the console, so "some lane" needs no one but
             // the lanes here, and "every lane's bit is clear" is true of the others anyway.
+            // Or the branch is proven not to show which lanes the wave holds ([`with_wave_flow`]).
             let c = self.cur;
             let mine = self.boolean(when, c)?;
             let i1t = self.s.t.i1;

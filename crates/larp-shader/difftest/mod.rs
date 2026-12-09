@@ -46,6 +46,7 @@ mod asm;
 mod console;
 mod fuzz;
 mod r#gen;
+mod partition;
 mod reduce;
 mod synthetic;
 mod text;
@@ -383,15 +384,26 @@ fn dword(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(bytes[4 * at..4 * at + 4].try_into().expect("a dword"))
 }
 
-/// The program translated as [`translate`] translates a fixture, or why the
-/// translator refuses it.
+/// The program translated as [`translate`] translates a fixture (with `LARP_WAVE_FLOW`,
+/// as that makes it: `emit_flowed`), or why the translator refuses it.
 fn translate_native(native: &NativeProgram) -> Result<(Module, HostShader, Option<u32>), crate::ShaderError> {
+    translate_as(native, super::emit_flowed)
+}
+
+/// The program in its per-lane form, whatever `LARP_WAVE_FLOW` says.
+fn translate_plain(native: &NativeProgram) -> Result<(Module, HostShader, Option<u32>), crate::ShaderError> {
+    translate_as(native, super::emit_program)
+}
+
+type Emit = fn(&crate::dxbc::Container, &NativeProgram, &ir::Program, &structure::Structured, &io::Io, &resource::Resources) -> Result<(HostShader, Option<u32>), crate::ShaderError>;
+
+fn translate_as(native: &NativeProgram, emit: Emit) -> Result<(Module, HostShader, Option<u32>), crate::ShaderError> {
     let p = ir::build(&native.code, native.wave64, native.vgprs)?;
     let st = structure::structure(&p)?;
     let res = resource::track(&p, &native.layout, native.stage, Some(&st))?;
     let io = io::raise(&p, native)?;
     let c = crate::dxbc::Container { digest: [0; 16], version: (0, 0), size: 0, parts: Vec::new(), raw: &[] };
-    let (made, module) = capture(|| super::emit_program(&c, native, &p, &st, &io, &res));
+    let (made, module) = capture(|| emit(&c, native, &p, &st, &io, &res));
     let (shader, wave) = made?;
     Ok((module.expect("a module was finished"), shader, wave))
 }
@@ -405,6 +417,11 @@ fn run_host(module: &Module, shader: &HostShader, world: &World, wave: usize) ->
 /// in `b0`, the table's list of heap slots in `t252`, no shift for them in
 /// `t253`, the views in the heap.
 fn host_run(module: &Module, shader: &HostShader, world: &World, wave: usize, threads: u32) -> World {
+    host_run_in(module, shader, world, wave, threads, &[])
+}
+
+/// [`host_run`] with the threads at the places `order` gives them (`Host::order`).
+fn host_run_in(module: &Module, shader: &HostShader, world: &World, wave: usize, threads: u32, order: &[u32]) -> World {
     let mut user = vec![0; shader.user_data_dwords() as usize];
     for &UserData { index, root, dword, .. } in &shader.user_data {
         user[index as usize] = match root {
@@ -429,6 +446,7 @@ fn host_run(module: &Module, shader: &HostShader, world: &World, wave: usize, th
     let mut host = Host {
         wave,
         threads,
+        order: order.to_vec(),
         group: 0,
         bound: HashMap::from([
             ((2, u64::from(super::shader::USER_DATA_SPACE), 0), 0),
@@ -482,6 +500,8 @@ fn console_run(code: &[u8], wave64: bool, threads: u32, alone: bool, world: &Wor
         memory: (TABLE.into(), bytes(&table)),
         buffers: vec![world.output.clone(), world.input.clone()],
         alone,
+        width: 0,
+        order: Vec::new(),
         denormals: false,
         no_first_lane: false,
     };

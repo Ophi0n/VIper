@@ -59,6 +59,8 @@ pub const REVISIONS: &[(&str, u32)] = &[
     ("native_half_ops", 1),
     ("native_min_max", 1),
     ("rdna4", 1),
+    // `LARP_WAVE_FLOW=proven`: proven regions taken by the whole host wave.
+    ("wave_flow", 1),
 ];
 
 /// Whether this host takes the path of the revision named `name`; one not
@@ -81,6 +83,7 @@ fn takes(name: &str) -> bool {
         "native_half_ops" => super::half_convert::native_ops(),
         "native_min_max" => super::half_convert::native_min_max(),
         "rdna4" => lower::host_is_rdna4(),
+        "wave_flow" => super::wave_flow(),
         _ => true,
     }
 }

@@ -64,6 +64,12 @@ pub(super) struct Console {
     /// Each thread is a wave of its own: the program as one lane runs it,
     /// which is what the translator makes of it (`structure.rs`).
     pub alone: bool,
+    /// Lanes of a wave where not the console's (0): a partition of the group in
+    /// narrower waves.
+    pub width: usize,
+    /// The thread at each place of the group, waves taking the places in order; in
+    /// order where empty.
+    pub order: Vec<u32>,
     /// Set where a float operation read or made a denormal in a lane of
     /// EXEC: a console whose MODE flushes them stores something else.
     pub denormals: bool,
@@ -196,17 +202,16 @@ impl Console {
     pub(super) fn run(&mut self, code: &[u8]) {
         let insts = gfx10::decode(code).expect("console code");
         let at: HashMap<usize, usize> = insts.iter().enumerate().map(|(n, i)| (i.offset, n)).collect();
-        let size = if self.alone { 1 } else if self.wave64 { 64 } else { 32 };
+        let size = if self.alone { 1 } else if self.width != 0 { self.width } else if self.wave64 { 64 } else { 32 };
         for first in (0..self.threads).step_by(size) {
             let lanes = size.min((self.threads - first) as usize);
+            let ids: Vec<u32> = (first..first + lanes as u32).map(|at| self.order.get(at as usize).copied().unwrap_or(at)).collect();
             let mut wave = Wave { lanes, v: vec![[0; 64]; 256], s: [0; 128], scc: false, world: self };
             wave.s[..wave.world.sgprs.len()].copy_from_slice(&wave.world.sgprs);
             let live = if lanes == 64 { !0 } else { (1u64 << lanes) - 1 };
             wave.set64(EXEC, live);
             // The thread id in the group, x in v0 (y and z, both 0, in v1 and v2).
-            for l in 0..lanes {
-                wave.v[0][l] = first + l as u32;
-            }
+            wave.v[0][..lanes].copy_from_slice(&ids);
             let mut pc = 0;
             for step in 0.. {
                 assert!(step < BUDGET, "the console code does not end within {BUDGET} instructions");

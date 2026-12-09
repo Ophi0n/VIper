@@ -20,6 +20,7 @@ VIper est un fork privé de recherche sur la performance et l'exactitude de [lar
 | 10 | [10-invariance-par-partition.md](10-invariance-par-partition.md) | Note de conception : pour quels programmes le résultat ne dépend pas du regroupement des invocations en waves ; trois niveaux de spécialisation |
 | 11 | [11-campagne-de-mesure.md](11-campagne-de-mesure.md) | La campagne de mesure : ce que fournit le propriétaire, le texte pour son agent (en anglais), les décisions qu'elle alimente, l'outillage manquant |
 | 12 | [12-ir-typee.md](12-ir-typee.md) | L'IR typée (preuve de concept) : table d'instructions, outils dérivés, constats et leur statut, migration |
+| 13 | [13-flot-par-wave.md](13-flot-par-wave.md) | Flot de contrôle par wave : l'élargissement existant (`widen`), l'analyse d'invariance par partition implémentée et ses preuves, `LARP_WAVE_FLOW=proven`, le cas W1 |
 | A | [research-architectures.md](research-architectures.md) | Annexe sourcée : faits matériels vérifiés, compilateurs, architectures, DXIL d'origine, avec URL et étiquettes de vérification |
 | B | [vir-design.md](vir-design.md) | Annexe technique en anglais de l'IR typée et du backend fidèle aux waves |
 
@@ -47,7 +48,7 @@ Classes de preuve : **mesuré par d'autres** (issue ou PR amont, non reproduit),
 | Fuzzer différentiel, réducteur, corpus, portail | fait, dans `dev` (`53f9323`) | vérifié ici : 540 000 programmes, trois constats F1 à F3 **ouverts** ; CI de `53f9323` en cours | [06](06-laboratoire.md), [09](09-journal-des-pistes.md) |
 | IR typée (preuve de concept, tests seulement) | faite, dans `dev` (`0fe51a6`) ; migration à l'étape 0 | vérifié ici ; constats N1, N2, W1 et autres **ouverts** | [12](12-ir-typee.md), [vir-design](vir-design.md) |
 | Backend fidèle aux waves | preuve de concept sur programmes synthétiques | vérifié ici par interprètes seulement ; gain : hypothèse | [04](04-architectures-alternatives.md) |
-| Invariance par partition | note de conception ; analyse non implémentée | — | [10](10-invariance-par-partition.md) |
+| Invariance par partition | analyse implémentée (`emit/partition.rs`, branche `viper/wave-flow`) ; émission par région derrière `LARP_WAVE_FLOW=proven`, désactivée par défaut | vérifié ici (test métamorphique, portail du fuzzer) ; jamais sur carte | [10](10-invariance-par-partition.md), [13](13-flot-par-wave.md) |
 | Modèle de divergence dans `viper-lab` | fait, dans `dev` | vérifié ici sur programmes synthétiques ; **non calibré** | [06](06-laboratoire.md) |
 | `viper-lab` | fait, dans `dev` | vérifié ici par tests ; jamais exécuté sur des données réelles ni avec RGA | [06](06-laboratoire.md) |
 | `viper-census` | fait, dans `dev` | vérifié ici (29 tests, 381 conteneurs PC) ; jamais lu de conteneur console | [06](06-laboratoire.md) |

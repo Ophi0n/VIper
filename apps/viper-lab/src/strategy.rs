@@ -29,6 +29,8 @@ fma-split: LARP_FMA_FORM=split
 scalar-memory: LARP_SCALAR_MEMORY=1
 amd-widen-off: LARP_AMD_WIDEN=off
 amd-widen-all: LARP_AMD_WIDEN=all
+wave-flow-proven: LARP_WAVE_FLOW=proven
+wave-flow-proven-no-widen: LARP_WAVE_FLOW=proven LARP_AMD_WIDEN=off
 wave32: LARP_HOST_MAX_WAVE=32
 ";
 

@@ -181,7 +181,7 @@ fn module() -> Module {
 /// What the module stores, for `input` (two dwords a thread), on waves of `wave` lanes.
 fn run(m: &Module, input: &[u32], wave: usize) -> Vec<u8> {
     let output: Vec<u32> = (0..COLUMNS * THREADS).map(|n| n.wrapping_mul(0x0101_0101)).collect();
-    let mut host = Host { wave, threads: THREADS, group: 0, bound: HashMap::new(), heap: HashMap::from([(0, 0), (1, 1)]), buffers: vec![bytes(&output), bytes(input)] };
+    let mut host = Host { wave, threads: THREADS, order: Vec::new(), group: 0, bound: HashMap::new(), heap: HashMap::from([(0, 0), (1, 1)]), buffers: vec![bytes(&output), bytes(input)] };
     m.run(&mut host);
     host.buffers.swap_remove(0)
 }

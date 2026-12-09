@@ -411,6 +411,7 @@ fn run_derived(module: &Module, world: &World, wave: usize, order: &[usize]) -> 
     let mut host = Host {
         wave,
         threads: THREADS,
+        order: Vec::new(),
         group: 0,
         bound: HashMap::from([((1, views, 0), 0), ((0, views, 0), 1), ((2, u64::from(crate::emit::USER_DATA_SPACE), 0), 2)]),
         heap: HashMap::from([(0, 0), (1, 1), (2, 2)]),

@@ -133,31 +133,31 @@ fn stores(p: &Program) -> bool {
     })
 }
 
-fn is_exec(reg: Reg) -> bool {
+pub(super) fn is_exec(reg: Reg) -> bool {
     matches!(reg, Reg::S(c) if c == EXEC || c == EXEC + 1)
 }
 
 /// An operand that is neither a register nor a number: VCCZ, EXECZ, LDS_DIRECT (SCC, 253, is
 /// a register of the IR), an interpolation attribute.
-fn special(op: &Operand) -> bool {
+pub(super) fn special(op: &Operand) -> bool {
     matches!(op, Operand::Const(251 | 252 | 254) | Operand::Attr { .. })
 }
 
 /// EXEC named as an operand: data (the wave's ballot), where a vector instruction's own
 /// read of EXEC is only the mask it runs under.
-fn names_exec(op: &Operand) -> bool {
+pub(super) fn names_exec(op: &Operand) -> bool {
     matches!(*op, Operand::Scalar { code, .. } if code == EXEC || code == EXEC + 1)
 }
 
 /// Whether the vector instruction `name` takes a scalar operand as a lane mask (a pick, a
 /// carry in): each lane reads its own bit of it, whatever made the number
 /// ([`Structured::masks`] holds only the masks that derive from EXEC or a compare).
-fn takes_mask(name: &str) -> bool {
+pub(super) fn takes_mask(name: &str) -> bool {
     name == "v_cndmask_b32" || name.starts_with("v_div_fmas") || name.contains("_ci_")
 }
 
 /// The successors of each block as a lane goes; `None` with an indirect exit.
-fn successors(st: &Structured) -> Option<Vec<Vec<usize>>> {
+pub(super) fn successors(st: &Structured) -> Option<Vec<Vec<usize>>> {
     st.exits
         .iter()
         .map(|e| match *e {
@@ -170,7 +170,7 @@ fn successors(st: &Structured) -> Option<Vec<Vec<usize>>> {
 }
 
 /// Per block, its post-dominators (itself among them); `None` if some block reaches no end.
-fn post_dominators(succ: &[Vec<usize>]) -> Option<Vec<Vec<bool>>> {
+pub(super) fn post_dominators(succ: &[Vec<usize>]) -> Option<Vec<Vec<bool>>> {
     let n = succ.len();
     let mut pdom: Vec<Vec<bool>> = (0..n)
         .map(|b| if succ[b].is_empty() { (0..n).map(|x| x == b).collect() } else { vec![true; n] })
@@ -193,7 +193,7 @@ fn post_dominators(succ: &[Vec<usize>]) -> Option<Vec<Vec<bool>>> {
 }
 
 /// The blocks reachable from `from`'s successors without passing `stop`.
-fn reach(succ: &[Vec<usize>], from: usize, stop: impl Fn(usize) -> bool) -> Vec<bool> {
+pub(super) fn reach(succ: &[Vec<usize>], from: usize, stop: impl Fn(usize) -> bool) -> Vec<bool> {
     let mut seen = vec![false; succ.len()];
     let mut stack = succ[from].clone();
     while let Some(b) = stack.pop() {
@@ -243,13 +243,7 @@ pub(crate) fn classes(p: &Program, st: &Structured, res: &Resources, layout: &[R
     for (k, &b) in order.iter().enumerate() {
         rpo[b] = k;
     }
-    let facts = Facts {
-        p,
-        st,
-        stores: stores(p),
-        scalar: res.scalar.iter().copied().collect(),
-        layout,
-    };
+    let facts = Facts::new(p, st, res, layout);
     let root = |param: usize| {
         matches!(
             layout.get(param).map(|r| r.root),
@@ -287,7 +281,7 @@ pub(crate) fn classes(p: &Program, st: &Structured, res: &Resources, layout: &[R
     }
 }
 
-struct Facts<'a> {
+pub(super) struct Facts<'a> {
     p: &'a Program,
     st: &'a Structured,
     stores: bool,
@@ -295,7 +289,11 @@ struct Facts<'a> {
     layout: &'a [RootParam],
 }
 
-impl Facts<'_> {
+impl<'a> Facts<'a> {
+    pub(super) fn new(p: &'a Program, st: &'a Structured, res: &Resources, layout: &'a [RootParam]) -> Self {
+        Facts { p, st, stores: stores(p), scalar: res.scalar.iter().copied().collect(), layout }
+    }
+
     fn mask(&self, v: Value) -> bool {
         self.st.masks.contains_key(&v) || self.st.highs.contains_key(&v)
     }
@@ -308,7 +306,7 @@ impl Facts<'_> {
     }
 
     /// Rule 4: the bytes the scalar load at `site` reads cannot change while the program runs.
-    fn fixed(&self, site: Site, name: &str) -> bool {
+    pub(super) fn fixed(&self, site: Site, name: &str) -> bool {
         if name.starts_with("s_buffer_load_dword") {
             return !self.stores;
         }

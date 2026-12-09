@@ -611,6 +611,11 @@ fn stmt(a: &mut Asm, s: &Stmt, m: &Masks, depth: usize) {
 
 /// The case's whole console program.
 pub(super) fn assemble(case: &Case) -> Vec<u8> {
+    assemble_with(case, |_| {})
+}
+
+/// [`assemble`], with what `tail` writes behind the body.
+pub(super) fn assemble_with(case: &Case, tail: impl FnOnce(&mut Asm)) -> Vec<u8> {
     assert!(valid(&case.body), "a program the assembler does not take");
     let m = &MASKS[usize::from(case.wave64)];
     let mut a = Asm::default();
@@ -631,6 +636,7 @@ pub(super) fn assemble(case: &Case) -> Vec<u8> {
     }
     a.sopc(entry("s_cmp_lg_u32").expect("in OPS").code, 0, 1).vopc(V_CMP_LT_U32, v(1), 2);
     block(&mut a, &case.body, m, 0);
+    tail(&mut a);
     a.finish()
 }
 

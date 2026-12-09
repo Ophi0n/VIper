@@ -13,13 +13,27 @@ The files live outside `src` and are mounted by `#[cfg(test)]` `mod` lines, so t
 | `fuzz.rs` | the comparison of random programs, the campaign, the corpus's tests |
 | `reduce.rs` | the least of a program that fails |
 | `corpus/` | programs kept, each with the verdict it must have |
+| `partition.rs` | the partition-invariance analysis (`src/emit/partition.rs`) against the console interpreter, and `LARP_WAVE_FLOW` |
 
 ## Every test run
 
 `cargo test -p larp-shader` runs, besides the fixtures:
 
 - `random_programs_match_the_console` and `plain_random_programs_match_the_console`: the programs of seeds 0 to 299, with every clean-up pass and with none;
-- `the_corpus_keeps_its_verdicts`: every file of `corpus/` has the verdict it says, with the passes it says.
+- `the_corpus_keeps_its_verdicts`: every file of `corpus/` has the verdict it says, with the passes it says;
+- `partition.rs`: the analysis' rules on programs written by hand, the metamorphic test on seeds 0 to 499, and the wave-wide form of five programs against the console.
+
+## The partition analysis
+
+`programs_proven_invariant_store_the_same_in_any_waves` runs each program of the generator on the console interpreter with its group cut into waves eight ways (the console's waves; waves of 32, 16, 7 and 1 lanes; three of them with the threads shuffled: `Console::width`, `Console::order`) and holds the analysis to it: a program it calls invariant must store the same every way. One wave32 seed in four gets a waterfall loop behind its body, one in eight a first-lane read alone (the generator makes neither).
+
+```sh
+LARP_PARTITION_SEEDS=12000 cargo test -p larp-shader --release --lib programs_proven_invariant -- --nocapture
+```
+
+The table it prints counts the programs by verdict and first reason, apart those that stored the same in every partition and those that did not: a row of `Invariant` with a count in the second column is a fault of the analysis (the test fails and prints the least such program: keep it as `partition/<name>.txt`, a corpus file whose `verdict` line is the analysis' verdict, which `the_programs_kept_have_their_verdicts` replays; none has been found yet); the rows of other verdicts with a count in the first column are what the analysis does not prove though the runs show no difference.
+
+`LARP_WAVE_FLOW=proven` is gated as any switch (below). With it `judge` also holds the wave-wide form of a program to its per-lane form on host waves of 1, 7, 16, 32 and 64 lanes, the threads in order and shuffled (`Host::order`): the two must store the same everywhere.
 
 ## Verdicts
 

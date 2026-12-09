@@ -117,6 +117,7 @@ mod lower;
 mod loop_exit_tests;
 mod made;
 mod own_bits;
+pub mod partition;
 mod rect;
 mod sampler;
 mod scalar;
@@ -290,6 +291,22 @@ pub fn scalar_memory() -> bool {
     }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("LARP_SCALAR_MEMORY").is_ok_and(|v| v.trim() == "1"))
+}
+
+/// `LARP_WAVE_FLOW=proven`: in a compute program, the branches on a lane mask whose regions
+/// are proven to store the same whatever lanes a wave holds ([`partition`]) are taken by the
+/// whole host wave, as the console's wave takes them (`waveAnyTrue` of the lanes' own bits;
+/// EXEC guards each vector instruction of the region), where today each lane takes them by
+/// its own bit. A scalar the region writes is then one value for the host wave. No wave
+/// size is declared for it: the proof holds for any wave. Only for a program whose per-lane
+/// translation declares none, and only where the wave-wide form translates; every other
+/// program is translated as without the switch.
+///
+/// Off by default (never measured on a card); `proven` turns it on. Part of the translation:
+/// the shader cache keys on it ([`crate::SWITCHES`], and its value as this host takes it).
+pub fn wave_flow() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_WAVE_FLOW").is_ok_and(|v| v.trim() == "proven"))
 }
 
 /// The clean-up passes that run over a translated program before it is
@@ -811,6 +828,25 @@ pub fn scalar_class(container: &[u8]) -> Option<ScalarClass> {
     Some(scalar::counts(&p, &st, &res, &scalar::classes(&p, &st, &res, &native.layout)))
 }
 
+/// Whether what `container`'s compute program stores depends on how its invocations are
+/// grouped into waves ([`partition`]): the verdict, its first reason, and the counts of
+/// values by class and of the regions a wave may take together. Of the program as it is
+/// built, as [`scalar_class`]. `None` for a program that does not build, structure or trace.
+pub fn partition(container: &[u8]) -> Option<partition::Partition> {
+    let c = Container::parse(container).ok()?;
+    let native = translated_program(&c).ok()?;
+    let p = crate::spill::build(&native).ok()?;
+    let lanes = |f: &dyn Fn() -> Option<structure::Structured>| match native.stage {
+        HwStage::Ps => f(),
+        _ => structure::without_live_quads(f),
+    };
+    let st = lanes(&|| structure::structure(&p).ok())?;
+    let res = resource::track(&p, &native.layout, native.stage, Some(&st)).ok()?;
+    let io = io::raise(&p, &native).ok()?;
+    let stw = lanes(&|| partition::wave_form(&p, &st));
+    Some(partition::prove(&native, &p, &st, stw.as_ref(), &io, &res).report)
+}
+
 /// [`translate_built`] of one structurisation.
 fn translate_structured(c: &Container, native: &NativeProgram, p: &ir::Program) -> Result<HostShader, ShaderError> {
     // Structurisation first: tracing per-lane descriptors needs it (its
@@ -890,7 +926,7 @@ fn emit_forms(
             return local.map(|(shader, _)| shader);
         }
     }
-    let original = emit_program(c, native, p, st, io, res);
+    let original = emit_flowed(c, native, p, st, io, res);
     // A console wave64 compute program on a host that runs the console's waves (64 lanes,
     // AMD) refused where not every lane runs: once more without its early-outs, then
     // without its skips, as the 32-lane forms below do. Both forms are the program as it
@@ -1128,6 +1164,43 @@ fn emit_forms(
         r => r,
     }
     .map(|(shader, _)| shader)
+}
+
+/// [`emit_program`]; with `LARP_WAVE_FLOW=proven` ([`wave_flow`]), of a compute program whose
+/// translation declares no wave size, the same with the branches of the regions proven
+/// ([`partition::Proof::wide`]) taken by the whole host wave, where that form translates.
+/// The resources stay those of the per-lane form, as for [`widen`]'s `per_lane_resources`.
+fn emit_flowed(
+    c: &Container,
+    native: &NativeProgram,
+    p: &ir::Program,
+    st: &structure::Structured,
+    io: &io::Io,
+    res: &resource::Resources,
+) -> Result<(HostShader, Option<u32>), ShaderError> {
+    let plain = emit_program(c, native, p, st, io, res);
+    if !wave_flow() || !matches!(plain, Ok((_, None))) || native.stage != HwStage::Cs || !st.wide.is_empty() {
+        return plain;
+    }
+    let Some(stw) = partition::wave_form(p, st) else { return plain };
+    let proof = partition::prove(native, p, st, Some(&stw), io, res);
+    let wide: std::collections::HashSet<usize> = proof.wide.iter().copied().collect();
+    let Some(mut waves) = structure::structure_wide(p, &wide).ok().filter(|_| !wide.is_empty()) else { return plain };
+    // Outside those regions a lane stands where its own path brings it and holds the EXEC
+    // bit it holds alone: an instruction every such lane runs needs no guard there either.
+    for b in (0..p.blocks.len()).filter(|&b| !proof.carried[b]) {
+        for (guard, alone) in waves.guards[b].iter_mut().zip(&st.guards[b]) {
+            *guard = guard.filter(|_| alone.is_some());
+        }
+    }
+    let flowed = lower::with_wave_flow(|| emit_program(c, native, p, &waves, io, res));
+    lower::take_needs();
+    match flowed {
+        Ok(made @ (_, None)) => Ok(made),
+        // (made again: the form returned is the last one made, as `bitcode::stats` and the
+        // tests' `capture` find it)
+        _ => emit_program(c, native, p, st, io, res),
+    }
 }
 
 #[cfg(test)]

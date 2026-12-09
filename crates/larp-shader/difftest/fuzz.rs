@@ -28,11 +28,12 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
-use super::super::bitcode::opt;
+use super::super::HostShader;
+use super::super::bitcode::{Module, opt};
 use super::r#gen::{COLUMNS, Case, Input, Rng, SGPRS, Stmt, VGPRS, alike, assemble, generate, hollow};
 use super::reduce::reduce;
 use super::text::{File, program};
-use super::{ALONE, PLAIN, SPECIAL, THREADS, World, alone, bytes, child, console_run, dword, host_run, native_of, translate_native};
+use super::{ALONE, PLAIN, SPECIAL, THREADS, World, alone, bytes, child, console_run, dword, host_run, host_run_in, native_of, translate_native, translate_plain};
 
 /// Agrees where the console keeps denormals, as both interpreters do; a
 /// float operation of the console run read or made one, so a console whose
@@ -132,7 +133,7 @@ thread_local! {
 }
 
 /// Runs `f`: a panic of it is its message, and prints nothing.
-fn caught<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+pub(super) fn caught<T>(f: impl FnOnce() -> T) -> Result<T, String> {
     static HOOK: std::sync::Once = std::sync::Once::new();
     HOOK.call_once(|| {
         let default = std::panic::take_hook();
@@ -152,7 +153,7 @@ fn caught<T>(f: impl FnOnce() -> T) -> Result<T, String> {
 /// values in every column; special values with counts below 64 in `v3`
 /// and root constants below 8; pseudo-random dwords; and those with `v2`
 /// and `v3` below 64 and `s1` 0.
-fn inputs(case: &Case) -> Vec<Input> {
+pub(super) fn inputs(case: &Case) -> Vec<Input> {
     if let Some(input) = &case.input {
         return vec![input.clone()];
     }
@@ -176,7 +177,7 @@ fn inputs(case: &Case) -> Vec<Input> {
         .collect()
 }
 
-fn world(input: &Input) -> World {
+pub(super) fn world(input: &Input) -> World {
     let n = THREADS as usize;
     let mut columns = vec![0; 3 * n];
     for (lane, dwords) in input.lanes.iter().enumerate() {
@@ -297,7 +298,9 @@ fn judge(case: &Case) -> Judged {
                 FIRST_LANE
             } else if must && long {
                 LOOP_LIMIT
-            } else if must && wave && (first_lane || alone()) {
+            // (on any host waves for a form with a wave-wide branch, `LARP_WAVE_FLOW`, which
+            // is held to the per-lane form below)
+            } else if (must || super::super::wave_flow()) && wave && (first_lane || alone()) {
                 WAVE_SCALAR
             } else {
                 let kind = if *no_first_lane { NO_FIRST_LANE } else { "stores" };
@@ -305,6 +308,27 @@ fn judge(case: &Case) -> Judged {
                 let hint = if alone() { ", as each thread stores run alone" } else { "" };
                 return judged(Disagree(kind, format!("{}{hint}", difference(&inputs[round], &got, want, lanes, round))));
             });
+        }
+    }
+    // `LARP_WAVE_FLOW`: the wave-wide form stores what the per-lane form stores, on host
+    // waves of any size and with the threads at any place of the group.
+    if super::super::wave_flow()
+        && let Ok(Ok((plain, plain_shader, None))) = caught(|| translate_plain(&native_of(code.clone(), case.wave64, case.threads)))
+        && Some(fnv(&plain.text())) != digest
+    {
+        let mut rng = Rng::new(case.seed ^ 0x0D15_0DE5);
+        let mut shuffled: Vec<u32> = (0..case.threads).collect();
+        for at in (1..shuffled.len()).rev() {
+            shuffled.swap(at, rng.below(at as u32 + 1) as usize);
+        }
+        for (round, world) in worlds.iter().enumerate() {
+            for (lanes, order) in [1, 7, 16, 32, 64].into_iter().flat_map(|n| [(n, &[][..]), (n, &shuffled[..])]) {
+                let run = |m: &Module, s: &HostShader| caught(|| host_run_in(m, s, world, lanes, case.threads, order));
+                if run(&module, &shader) != run(&plain, &plain_shader) {
+                    let places = if order.is_empty() { "" } else { ", threads shuffled" };
+                    return judged(Disagree("stores", format!("the wave-wide form stores otherwise than the per-lane form (dispatch {round}, host waves of {lanes}{places})")));
+                }
+            }
         }
     }
     judged(known.map_or(Agree, Known))
