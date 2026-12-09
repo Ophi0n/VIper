@@ -103,6 +103,29 @@ enum Command {
         #[arg(long, default_value_t = 2.0)]
         max_dxil_pct: f64,
     },
+    /// Summarise `play.log` files of runs with `LARP_CARD_TIMES=1`: the
+    /// card's time by program and the frame lines, as numbers only.
+    Cardtimes {
+        #[arg(required = true)]
+        logs: Vec<PathBuf>,
+        /// Hashes of the programs to list first.
+        #[arg(
+            long,
+            value_name = "HASH,HASH",
+            value_delimiter = ',',
+            default_value = "7a071f906f98311b,39f0e9aeb156a61c,6697dff15287e544"
+        )]
+        programs: Vec<String>,
+        /// Draws a frame from which a report counts (menus have fewer).
+        #[arg(long, default_value_t = 2000)]
+        min_draws: u32,
+        /// Other programs listed, the heaviest first.
+        #[arg(long, default_value_t = 10)]
+        top: usize,
+        /// Folder to write `cardtimes.md` and `cardtimes.json` in.
+        #[arg(long)]
+        out: Option<PathBuf>,
+    },
     /// One strategy of `translate`, in this process's environment.
     #[command(hide = true)]
     Worker {
@@ -248,6 +271,20 @@ fn main() -> Result<()> {
             }
             Ok(())
         }
+        Command::Cardtimes {
+            logs,
+            programs,
+            min_draws,
+            top,
+            out,
+        } => {
+            let shown = cardtimes::Shown {
+                named: &programs,
+                top,
+                min_draws,
+            };
+            cardtimes::run(&logs, &shown, out.as_deref())
+        }
         Command::Worker {
             paths,
             out,
@@ -291,5 +328,19 @@ mod cli {
         };
         assert_eq!(rga_args, ["--debug-layer", "--dxc", "a folder"]);
         assert_eq!(amdxc, Some(PathBuf::from("amdxc64.dll")));
+    }
+
+    #[test]
+    fn the_programs_listed_first_are_the_three_heavy_ones_unless_told() {
+        let programs = |args: &[&str]| match parse(args) {
+            Command::Cardtimes { programs, .. } => programs,
+            _ => panic!("not cardtimes"),
+        };
+        assert_eq!(
+            programs(&["cardtimes", "play.log"]),
+            ["7a071f906f98311b", "39f0e9aeb156a61c", "6697dff15287e544"]
+        );
+        let asked = programs(&["cardtimes", "a.log", "b.log", "--programs", "aa,bb"]);
+        assert_eq!(asked, ["aa", "bb"]);
     }
 }
