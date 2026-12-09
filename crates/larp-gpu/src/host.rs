@@ -563,23 +563,38 @@ pub(crate) fn copy_line(frames: f64) {
     let mb = |v: u64| v as f64 / 1e6 / frames;
     let class = |k: CopyClass| (n(c[2 * k as usize]), mb(c[2 * k as usize + 1]));
     let [h, o, t, w] = [CopyClass::Heap, CopyClass::Object, CopyClass::Taken, CopyClass::Pieces].map(class);
-    tracing::debug!(
-        "the copy queue per frame: copies sent (MB) of the fed graphics heap {:.1} ({:.2}), of buffer objects {:.1} \
-         ({:.2}), of taken buffers {:.1} ({:.2}), of pieces {:.1} ({:.2}); {:.1} lists, {:.1} fence \
-         signals; host submissions put behind it {:.1}, of them {:.1} it had not reached",
-        h.0,
-        h.1,
-        o.0,
-        o.1,
-        t.0,
-        t.1,
-        w.0,
-        w.1,
-        n(c[COPY_LIST_COUNT]),
-        n(c[COPY_SIGNAL_COUNT]),
-        n(waits[0]),
-        n(waits[1]),
+    report_line(
+        "the copy queue per frame",
+        format_args!(
+            "copies sent (MB) of the fed graphics heap {:.1} ({:.2}), of buffer objects {:.1} \
+             ({:.2}), of taken buffers {:.1} ({:.2}), of pieces {:.1} ({:.2}); {:.1} lists, {:.1} fence \
+             signals; host submissions put behind it {:.1}, of them {:.1} it had not reached",
+            h.0,
+            h.1,
+            o.0,
+            o.1,
+            t.0,
+            t.1,
+            w.0,
+            w.1,
+            n(c[COPY_LIST_COUNT]),
+            n(c[COPY_SIGNAL_COUNT]),
+            n(waits[0]),
+            n(waits[1]),
+        ),
     );
+}
+
+/// A line of the frame line's reports, `subject: rest`: a debug line, and
+/// while the card's times are summed (`LARP_CARD_TIMES`) an info line that
+/// says so behind its subject, which is where a release build shows it
+/// (larp-amd pull request 832 for three of them).
+fn report_line(subject: &str, rest: std::fmt::Arguments<'_>) {
+    if crate::cardzones::times() {
+        tracing::info!("{subject} (LARP_CARD_TIMES): {rest}");
+        return;
+    }
+    tracing::debug!("{subject}: {rest}");
 }
 
 /// A retired object, dropped on whatever thread finishes the submission.
@@ -1637,18 +1652,21 @@ fn presents_ahead_line() {
         return;
     }
     let n = p.presents as f64;
-    tracing::debug!(
-        "presents sent ahead: {} since the last line; earlier presents the card had not finished at each: {:.2} on \
-         average, {} at most; the swap chain's Present call {:.2} ms on average, {:.1} ms the longest; from that call \
-         to the present's flight landing {:.1} ms on average, {:.1} ms the longest ({} landed)",
-        p.presents,
-        p.air.0 as f64 / n,
-        p.air.1,
-        p.call.0 as f64 / n / 1000.0,
-        p.call.1 as f64 / 1000.0,
-        if p.land.0 == 0 { 0.0 } else { p.land.1 as f64 / p.land.0 as f64 / 1000.0 },
-        p.land.2 as f64 / 1000.0,
-        p.land.0,
+    report_line(
+        "presents sent ahead",
+        format_args!(
+            "{} since the last line; earlier presents the card had not finished at each: {:.2} on \
+             average, {} at most; the swap chain's Present call {:.2} ms on average, {:.1} ms the longest; from that call \
+             to the present's flight landing {:.1} ms on average, {:.1} ms the longest ({} landed)",
+            p.presents,
+            p.air.0 as f64 / n,
+            p.air.1,
+            p.call.0 as f64 / n / 1000.0,
+            p.call.1 as f64 / 1000.0,
+            if p.land.0 == 0 { 0.0 } else { p.land.1 as f64 / p.land.0 as f64 / 1000.0 },
+            p.land.2 as f64 / 1000.0,
+            p.land.0,
+        ),
     );
     (p.presents, p.air, p.call, p.land) = (0, (0, 0), (0, 0), (0, 0, 0));
 }
@@ -2074,6 +2092,21 @@ fn create() -> windows::core::Result<Host> {
         let native_min_max = is_amd && crate::half_probe::min_max_matches(&device, &queue).unwrap_or(false);
         larp_shader::emit::half_convert::set_native_min_max(native_min_max);
         tracing::info!(native_half, native_half_ops, native_min_max, rdna4, "host shader probes");
+        // What a measurement names its run by: the paths of larp-amd pull
+        // request 832 and their switches, as this device takes them.
+        tracing::info!(
+            gpu_upload_heaps = gpu_upload_heaps(&device),
+            fed_gpu_upload = crate::perf_flags::fed_gpu_upload(),
+            geometry_whole = crate::perf_flags::geometry_whole(),
+            card_memory_mb = adapter.as_ref().and_then(|a| a.GetDesc1().ok()).map_or(0, |d| d.DedicatedVideoMemory as u64 >> 20),
+            geometry_whole_from_mb = crate::perf_flags::GEOMETRY_WHOLE_VRAM >> 20,
+            sparse_idle_ms = crate::perf_flags::sparse_idle_us() / 1000,
+            late_most = crate::perf_flags::late_most(),
+            "host submission paths: the fed graphics heap is written in the card's memory where gpu_upload_heaps and \
+             fed_gpu_upload (LARP_FED_GPU_UPLOAD), else staged and copied up the copy queue; streamed geometry's \
+             buffers are whole where geometry_whole (LARP_GEOMETRY_WHOLE) and the card has geometry_whole_from_mb, \
+             else mapped tile by tile; LARP_SPARSE_IDLE_MS; LARP_LATE_MOST"
+        );
 
         if is_amd {
             let driver = adapter
@@ -6073,28 +6106,31 @@ fn late_line(frames: f64) {
         return;
     }
     let s: Vec<f64> = LATE_STATS.iter().map(|s| s.swap(0, Ordering::Relaxed) as f64 / frames).collect();
-    tracing::debug!(
-        "submissions sent ahead per frame: {:.1} in {:.1} settles, {:.1} ms waiting for the card in them; \
-         settled for: a synchronous submission or present {:.1}, a wait for a memory value {:.1}, \
-         title memory changed under shader writes {:.1}, title memory read {:.1} (by a buffer copy {:.1}, a fill of upload memory {:.1}, \
-         another copy {:.1}), a step of ours {:.1}, lists in the air {:.1}, \
-         a blocking fence wait {:.1}; \
-         {:.1} waits for memory values met by a flight's bottom-of-pipe write, {:.1} fence signals set behind flights",
-        s[0],
-        s[1],
-        s[12] / 1000.0,
-        s[WHY_SYNC],
-        s[WHY_VALUE],
-        s[WHY_STALE],
-        s[WHY_READ],
-        s[15],
-        s[16],
-        s[17],
-        s[WHY_RUN],
-        s[WHY_MOST],
-        s[WHY_FENCE],
-        s[13],
-        s[14],
+    report_line(
+        "submissions sent ahead per frame",
+        format_args!(
+            "{:.1} in {:.1} settles, {:.1} ms waiting for the card in them; \
+             settled for: a synchronous submission or present {:.1}, a wait for a memory value {:.1}, \
+             title memory changed under shader writes {:.1}, title memory read {:.1} (by a buffer copy {:.1}, a fill of upload memory {:.1}, \
+             another copy {:.1}), a step of ours {:.1}, lists in the air {:.1}, \
+             a blocking fence wait {:.1}; \
+             {:.1} waits for memory values met by a flight's bottom-of-pipe write, {:.1} fence signals set behind flights",
+            s[0],
+            s[1],
+            s[12] / 1000.0,
+            s[WHY_SYNC],
+            s[WHY_VALUE],
+            s[WHY_STALE],
+            s[WHY_READ],
+            s[15],
+            s[16],
+            s[17],
+            s[WHY_RUN],
+            s[WHY_MOST],
+            s[WHY_FENCE],
+            s[13],
+            s[14],
+        ),
     );
     {
         let most = LAND_STATS[0].swap(0, Ordering::Relaxed);
@@ -6113,17 +6149,20 @@ fn late_line(frames: f64) {
     }
     {
         let w: Vec<f64> = LATE_WAITED.iter().map(|w| w.swap(0, Ordering::Relaxed) as f64 / 1000.0 / frames).collect();
-        tracing::debug!(
-            "of the waiting for the card in settles, per frame, by what settled: a synchronous submission or present {:.1} ms, \
-             a wait for a memory value {:.1}, title memory changed under shader writes {:.1}, \
-             title memory read {:.1}, a step of ours {:.1}, lists in the air {:.1}, a blocking fence wait {:.1}",
-            w[WHY_SYNC],
-            w[WHY_VALUE],
-            w[WHY_STALE],
-            w[WHY_READ],
-            w[WHY_RUN],
-            w[WHY_MOST],
-            w[WHY_FENCE],
+        report_line(
+            "of the waiting for the card in settles, per frame, by what settled",
+            format_args!(
+                "a synchronous submission or present {:.1} ms, \
+                 a wait for a memory value {:.1}, title memory changed under shader writes {:.1}, \
+                 title memory read {:.1}, a step of ours {:.1}, lists in the air {:.1}, a blocking fence wait {:.1}",
+                w[WHY_SYNC],
+                w[WHY_VALUE],
+                w[WHY_STALE],
+                w[WHY_READ],
+                w[WHY_RUN],
+                w[WHY_MOST],
+                w[WHY_FENCE],
+            ),
         );
     }
     #[cfg(feature = "diagnostics")]
@@ -6307,16 +6346,19 @@ fn late_line(frames: f64) {
     }
     {
         let r: Vec<f64> = RELAY_STATS.iter().map(|r| r.swap(0, Ordering::Relaxed) as f64 / frames).collect();
-        tracing::debug!(
-            "the relay per frame: {:.1} flights landed in {:.1} landings by the thread that copies back, \
-             beside the submitting thread; that thread waited {:.1} ms for the card with nothing to land and {:.1} ms for \
-             fetches of card copies' pieces, and was {:.1} ms landing in all (the frame line's \"copying back\" is its time; \
-             \"settles\" above are waits of other threads for it)",
-            r[1],
-            r[0],
-            r[2] / 1000.0,
-            r[3] / 1000.0,
-            r[4] / 1000.0,
+        report_line(
+            "the relay per frame",
+            format_args!(
+                "{:.1} flights landed in {:.1} landings by the thread that copies back, \
+                 beside the submitting thread; that thread waited {:.1} ms for the card with nothing to land and {:.1} ms for \
+                 fetches of card copies' pieces, and was {:.1} ms landing in all (the frame line's \"copying back\" is its time; \
+                 \"settles\" above are waits of other threads for it)",
+                r[1],
+                r[0],
+                r[2] / 1000.0,
+                r[3] / 1000.0,
+                r[4] / 1000.0,
+            ),
         );
         if inflight_fetch() {
             let i: Vec<f64> = INFLIGHT_STATS.iter().map(|i| i.swap(0, Ordering::Relaxed) as f64 / frames).collect();
