@@ -5,9 +5,9 @@
 //! allowed are spent:
 //!
 //! - the dispatch (where the case gives its one input): one thread with
-//!   each thread's dwords in turn, else the first threads only, as few as
-//!   still fail; waves of 32; then each constant and each dword of each
-//!   thread to 0;
+//!   each thread's dwords in turn, else the first threads only, then
+//!   without each thread in turn; waves of 32; then each constant and each
+//!   dword of each thread to 0;
 //! - statements out of each list: half of it, a quarter, down to one;
 //! - a region by its lists one after the other or by one of them, an `if`
 //!   without its `else` or in a plainer shape, a loop of fewer rounds;
@@ -141,10 +141,16 @@ impl Reducer<'_> {
             while threads < input.lanes.len() && !self.take(of(&self.best, wave64, &input.lanes[..threads], input.constants)) {
                 threads *= 2;
             }
-            while let Some(Input { lanes, .. }) = self.best.input.clone()
+            let mut at = 0;
+            while let Some(Input { mut lanes, .. }) = self.best.input.clone()
+                && at < lanes.len()
                 && lanes.len() > 1
-                && self.take(of(&self.best, wave64, &lanes[..lanes.len() - 1], input.constants))
-            {}
+            {
+                lanes.remove(at);
+                if !self.take(of(&self.best, wave64, &lanes, input.constants)) {
+                    at += 1;
+                }
+            }
         }
         let Some(Input { mut constants, mut lanes }) = self.best.input.clone() else { return };
         self.take(of(&self.best, false, &lanes, constants));
@@ -352,8 +358,7 @@ mod tests {
         // Two lanes, in their order, in a wave of 64.
         let two = |c: &Case| c.wave64 && c.input.as_ref().is_some_and(|i| i.lanes.iter().position(|l| l[0] == 5).is_some_and(|at| i.lanes[at..].iter().any(|l| l[0] == 7)));
         let least = reduce(&case, 2000, &mut |c| two(c)).expect("it fails");
-        let mut lanes = vec![[0; 3]; 8];
-        (lanes[5][0], lanes[7][0]) = (5, 7);
-        assert_eq!((least.threads, least.wave64, least.input), (8, true, Some(Input { constants: [0; 4], lanes })));
+        let lanes = vec![[5, 0, 0], [7, 0, 0]];
+        assert_eq!((least.threads, least.wave64, least.input), (2, true, Some(Input { constants: [0; 4], lanes })));
     }
 }
