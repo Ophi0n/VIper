@@ -40,7 +40,7 @@
 //!    address race in the source: not looked for.
 //!
 //! A program is invariant where every store reads proven values under a proven EXEC. A
-//! region may be taken by the whole wave on its own ([`Flow::narrow`]) where, besides, no
+//! region may be taken by the whole wave on its own ([`Proof::wide`]) where, besides, no
 //! scalar leaves it and the scalars it reads from outside are one number for the draw: every
 //! lane of a host wave then computes the same scalars in it.
 
@@ -120,7 +120,7 @@ pub struct Partition {
     pub unproven: u32,
     /// Regions of branches on a lane mask.
     pub regions: u32,
-    /// Of them: those the whole wave may take on its own ([`Flow::narrow`]).
+    /// Of them: those the whole wave may take on its own ([`Proof::wide`]).
     pub regions_wide: u32,
     /// Scalars written under a lane mask and read or joined outside it (the W1 shape).
     pub wave_scalars: u32,
@@ -131,6 +131,11 @@ pub struct Partition {
 /// What [`prove`] found of a program.
 pub(crate) struct Proof {
     pub report: Partition,
+    /// The blocks whose closing branch the whole wave may take ([`structure::structure_wide`]).
+    pub wide: Vec<usize>,
+    /// Per block: it lies in the region of one of them. Outside them a lane stands where its
+    /// own path brings it, with the EXEC bit it holds itself (rule 6).
+    pub carried: Vec<bool>,
     /// Why each other lane-mask branch may not, in block order.
     #[cfg(test)]
     pub narrow: Vec<&'static str>,
@@ -169,6 +174,8 @@ impl Proof {
         };
         Proof {
             report,
+            wide: Vec::new(),
+            carried: Vec::new(),
             #[cfg(test)]
             narrow: Vec::new(),
             bad: HashMap::new(),
@@ -894,6 +901,7 @@ pub(crate) fn prove(native: &NativeProgram, p: &Program, st: &Structured, stw: O
     let effects: Vec<Option<Taint>> = insts().filter(|(_, inst)| effect(inst)).map(|(site, inst)| worse(f.ctrl[site.0], f.inst(site, inst))).collect();
     let first = effects.iter().fold(None, |t, &e| worse(t, e));
     let narrow: Vec<Option<&'static str>> = (0..f.regions.len()).map(|k| f.narrow(k)).collect();
+    let wide: Vec<usize> = (0..f.regions.len()).filter(|&k| narrow[k].is_none()).map(|k| f.regions[k].d).collect();
     let mut proof = Proof {
         report: Partition {
             verdict: match first {
@@ -909,10 +917,12 @@ pub(crate) fn prove(native: &NativeProgram, p: &Program, st: &Structured, stw: O
             coll: 0,
             unproven: 0,
             regions: f.regions.len() as u32,
-            regions_wide: narrow.iter().filter(|why| why.is_none()).count() as u32,
+            regions_wide: wide.len() as u32,
             wave_scalars: f.escapes.get(),
             effects: effects.len() as u32,
         },
+        wide,
+        carried: (0..n).map(|b| f.within[b].iter().any(|&k| narrow[k].is_none())).collect(),
         #[cfg(test)]
         narrow: narrow.into_iter().flatten().collect(),
         masks: f.def.keys().copied().filter(|&v| f.low(v).is_some()).collect(),

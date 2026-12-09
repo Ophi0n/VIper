@@ -359,3 +359,112 @@ fn the_programs_kept_have_their_verdicts() {
     }
 }
 
+/// Programs for `LARP_WAVE_FLOW`, each with whether a region of it is the wave's to take:
+/// a skipped region with a scalar of its own; two regions, one inside the other, around a
+/// counted loop; a wave loop with a region in it; a region of many lane writes (each a
+/// select once the wave takes it); and the W1 shape, which stays per lane.
+fn flows() -> Vec<(Fixture, bool)> {
+    let fixture = |name, body| Fixture { name, wave64: false, s0: None, body };
+    vec![
+        (
+            fixture("region", |a| {
+                skip_unless_less(a, 2);
+                a.sop2(S_ADD_U32, 16, 0, k(1)).vop2(V_ADD_NC_U32, 8, 16, 2);
+                a.sop1(S_MOV_B32, EXEC, 20);
+            }),
+            true,
+        ),
+        (
+            fixture("nested", |a| {
+                skip_unless_less(a, 11);
+                a.sop2(S_ADD_U32, 16, 0, 1).vop2(V_ADD_NC_U32, 8, 16, 2);
+                a.vopc(V_CMP_GT_U32, v(3), 2).sop1(S_AND_SAVEEXEC_B32, 22, VCC).skip(S_CBRANCH_EXECZ, 5);
+                a.sop1(S_MOV_B32, 17, k(0));
+                a.vop2(V_ADD_NC_U32, 9, 17, 9).sop2(S_ADD_U32, 17, 17, k(1)).sopc(S_CMP_LT_U32, 17, k(3)).skip(S_CBRANCH_SCC1, -4);
+                a.sop1(S_MOV_B32, EXEC, 22).vop2(V_XOR_B32, 10, v(8), 9);
+                a.sop1(S_MOV_B32, EXEC, 20);
+            }),
+            true,
+        ),
+        (
+            fixture("loop", |a| {
+                a.vop2(V_AND_B32, 4, k(3), 1).vop1(V_MOV_B32, 5, k(0)).sop1(S_MOV_B32, 20, k(0)).label("head");
+                a.sop2(S_ADD_U32, 16, 0, k(7)).vop2(V_ADD_NC_U32, 8, 16, 8);
+                a.vopc(V_CMP_LT_U32, v(8), 2).sop1(S_AND_SAVEEXEC_B32, 22, VCC).skip(S_CBRANCH_EXECZ, 1);
+                a.vop2(V_ADD_NC_U32, 9, v(3), 9);
+                a.sop1(S_MOV_B32, EXEC, 22);
+                a.vop2(V_ADD_NC_U32, 5, k(1), 5).vopc(V_CMP_LE_U32, v(4), 5);
+                a.sop2(S_OR_B32, 20, VCC, 20).sop2(S_ANDN2_B32, EXEC, EXEC, 20).branch(S_CBRANCH_EXECNZ, "head");
+                a.sop2(S_OR_B32, EXEC, EXEC, 20);
+            }),
+            true,
+        ),
+        (
+            fixture("lane_writes", |a| {
+                skip_unless_less(a, 8);
+                for n in 0..4 {
+                    a.vop2(V_ADD_NC_U32, 8 + n, v(1 + n % 3), 8 + n).vop2(V_XOR_B32, 4 + n, v(8 + n), 2);
+                }
+                a.sop1(S_MOV_B32, EXEC, 20);
+            }),
+            true,
+        ),
+        (
+            fixture("escape", |a| {
+                a.sop1(S_MOV_B32, 16, 1);
+                skip_unless_less(a, 1);
+                a.sop2(S_ADD_U32, 16, 0, k(1));
+                a.sop1(S_MOV_B32, EXEC, 20).vop1(V_MOV_B32, 8, 16);
+            }),
+            false,
+        ),
+    ]
+}
+
+/// Without `LARP_WAVE_FLOW` a translation is the per-lane one, to the instruction.
+#[test]
+fn without_the_switch_the_translation_is_the_per_lane_one() {
+    assert!(!super::super::wave_flow());
+    for f in flows().iter().map(|f| &f.0).chain(&fixtures()) {
+        assert_eq!(translate_native(&native(f)).unwrap().0.text(), translate_plain(&native(f)).unwrap().0.text(), "{}", f.name);
+    }
+}
+
+/// `LARP_WAVE_FLOW=proven`: the regions proven are taken by the whole host wave, with no
+/// wave size declared, and the translation stores what the console stores on host waves of
+/// 1 to 64 lanes, the threads in order and not; a program with none proven is translated as
+/// before. Prints what the form changes in the module and in the divergence model.
+#[test]
+fn the_wave_wide_form_stores_what_the_console_stores() {
+    if !alone("emit::difftest::partition::the_wave_wide_form_stores_what_the_console_stores", &[("LARP_WAVE_FLOW", "proven")]) {
+        return;
+    }
+    let mixed: Vec<u32> = (0..THREADS).map(|n| n * 37 % THREADS).collect();
+    println!("{:<12} {:>12} {:>9} {:>9} {:>9} {:>9} {:>9}", "", "instructions", "branches", "phis", "", "max live", "");
+    println!("{:<12} {:>12} {:>9} {:>9} {:>9} {:>9} {:>9}", "program", "", "divergent", "uniform", "sync", "scalar", "vector");
+    for (f, wide) in flows() {
+        let (plain, ..) = translate_plain(&native(&f)).unwrap();
+        let (module, shader, wave) = translate_native(&native(&f)).unwrap();
+        assert_eq!((wave, module.text().contains("dx.op.waveA")), (None, wide), "{}", f.name);
+        assert_eq!(module.text() != plain.text(), wide, "{}", f.name);
+        if std::env::var_os("LARP_DIFFTEST_DUMP").is_some() {
+            eprintln!("{} per lane:\n{}{} wave-wide:\n{}", f.name, plain.text(), f.name, module.text());
+        }
+        for m in [&plain, &module] {
+            let s = m.stats(Default::default());
+            let (d, live) = (s.divergence, s.max_live);
+            let form = if std::ptr::eq(m, &plain) { "per lane" } else { "wave-wide" };
+            println!("{:<12} {:>12} {:>9} {:>9} {:>9} {:>9} {:>9}  {form}", f.name, s.kinds.values().sum::<u32>(), d.branches.divergent, d.phis.uniform, d.phis.sync, live.scalar, live.vector);
+        }
+        if !wide {
+            continue;
+        }
+        for (round, world) in worlds(&f).iter().enumerate() {
+            let want = run_console(&f, world);
+            for (lanes, order) in [1, 7, 16, 32, 64].into_iter().flat_map(|n| [(n, &[][..]), (n, &mixed[..])]) {
+                let got = host_run_in(&module, &shader, world, lanes, THREADS, order);
+                same(&format!("{} (dispatch {round}, host waves of {lanes}, {} threads mixed)", f.name, order.len()), world, &got, &want);
+            }
+        }
+    }
+}

@@ -296,15 +296,26 @@ fn dword(bytes: &[u8], at: usize) -> u32 {
     u32::from_le_bytes(bytes[4 * at..4 * at + 4].try_into().expect("a dword"))
 }
 
-/// The program translated as [`translate`] translates a fixture, or why the
-/// translator refuses it.
+/// The program translated as [`translate`] translates a fixture (with `LARP_WAVE_FLOW`,
+/// as that makes it: `emit_flowed`), or why the translator refuses it.
 fn translate_native(native: &NativeProgram) -> Result<(Module, HostShader, Option<u32>), crate::ShaderError> {
+    translate_as(native, super::emit_flowed)
+}
+
+/// The program in its per-lane form, whatever `LARP_WAVE_FLOW` says.
+fn translate_plain(native: &NativeProgram) -> Result<(Module, HostShader, Option<u32>), crate::ShaderError> {
+    translate_as(native, super::emit_program)
+}
+
+type Emit = fn(&crate::dxbc::Container, &NativeProgram, &ir::Program, &structure::Structured, &io::Io, &resource::Resources) -> Result<(HostShader, Option<u32>), crate::ShaderError>;
+
+fn translate_as(native: &NativeProgram, emit: Emit) -> Result<(Module, HostShader, Option<u32>), crate::ShaderError> {
     let p = ir::build(&native.code, native.wave64, native.vgprs)?;
     let st = structure::structure(&p)?;
     let res = resource::track(&p, &native.layout, native.stage, Some(&st))?;
     let io = io::raise(&p, native)?;
     let c = crate::dxbc::Container { digest: [0; 16], version: (0, 0), size: 0, parts: Vec::new(), raw: &[] };
-    let (made, module) = capture(|| super::emit_program(&c, native, &p, &st, &io, &res));
+    let (made, module) = capture(|| emit(&c, native, &p, &st, &io, &res));
     let (shader, wave) = made?;
     Ok((module.expect("a module was finished"), shader, wave))
 }
