@@ -19,16 +19,20 @@ pub const fn k(n: u32) -> u32 {
 pub const fn minus(n: u32) -> u32 {
     192 + n
 }
-/// The inline float 2.0.
+/// The inline floats 2.0 and -2.0.
 pub const TWO: u32 = 244;
+pub const MINUS_TWO: u32 = 245;
 /// The dword after the instruction ([`Asm::literal`]).
 pub const LIT: u32 = 255;
 
 pub const V_CNDMASK_B32: u32 = 0x01;
 pub const V_ADD_F32: u32 = 0x03;
 pub const V_SUB_F32: u32 = 0x04;
+pub const V_MAC_LEGACY_F32: u32 = 0x06;
 pub const V_MUL_LEGACY_F32: u32 = 0x07;
 pub const V_MUL_F32: u32 = 0x08;
+pub const V_MIN_F32: u32 = 0x0F;
+pub const V_MAX_F32: u32 = 0x10;
 pub const V_MAX_I32: u32 = 0x12;
 pub const V_MIN_U32: u32 = 0x13;
 pub const V_LSHRREV_B32: u32 = 0x16;
@@ -39,6 +43,7 @@ pub const V_OR_B32: u32 = 0x1C;
 pub const V_XOR_B32: u32 = 0x1D;
 pub const V_ADD_NC_U32: u32 = 0x25;
 pub const V_SUB_NC_U32: u32 = 0x26;
+pub const V_FMAC_F32: u32 = 0x2B;
 
 pub const V_MOV_B32: u32 = 0x01;
 pub const V_READFIRSTLANE_B32: u32 = 0x02;
@@ -46,14 +51,18 @@ pub const V_CVT_F32_I32: u32 = 0x05;
 pub const V_CVT_F32_U32: u32 = 0x06;
 pub const V_CVT_F16_F32: u32 = 0x0A;
 pub const V_CVT_F32_F16: u32 = 0x0B;
+pub const V_CVT_F32_UBYTE0: u32 = 0x11;
 
 pub const V_CMP_LT_F32: u32 = 0x01;
 pub const V_CMP_NEQ_F32: u32 = 0x0D;
 pub const V_CMP_LT_U32: u32 = 0xC1;
 pub const V_CMP_GT_U32: u32 = 0xC4;
 
+pub const V_MAD_LEGACY_F32: u32 = 0x140;
+pub const V_MAD_F32: u32 = 0x141;
 pub const V_BFE_U32: u32 = 0x148;
 pub const V_BFE_I32: u32 = 0x149;
+pub const V_FMA_F32: u32 = 0x14B;
 pub const V_MUL_LO_U32: u32 = 0x169;
 
 pub const S_AND_B32: u32 = 0x0E;

@@ -238,6 +238,94 @@ fn memory_load() -> Fixture {
     }
 }
 
+/// Legacy products by what is certain of their factors, each fixture with how many of its
+/// products `LARP_LEGACY_MUL_PROOFS` leaves without a zero test, with the test of one
+/// factor where there were two, and as they were (`bitcode::proofs`). A count is an
+/// integer made a float: zero or more, finite, never -0.
+fn legacy_products() -> Vec<(Fixture, [u32; 3])> {
+    let fixture = |name, body| Fixture { name, wave64: false, s0: None, body };
+    vec![
+        // Factors with their sign bit clear and finite: two counts; 2.0 and a count (one
+        // compare before); a count plus 2.0, never zero, and a count; a product of counts
+        // and a count.
+        (
+            fixture("legacy_of_counts", |a| {
+                a.vop1(V_CVT_F32_U32, 4, v(1)).vop1(V_CVT_F32_U32, 5, v(2)).vop1(V_CVT_F32_UBYTE0, 6, v(3));
+                a.vop2(V_MUL_LEGACY_F32, 8, v(4), 5);
+                a.vop2(V_MUL_LEGACY_F32, 9, TWO, 6);
+                a.vop2(V_ADD_F32, 7, TWO, 4).vop2(V_MUL_LEGACY_F32, 10, v(7), 5);
+                a.vop2(V_MUL_F32, 7, v(4), 6).vop2(V_MUL_LEGACY_F32, 11, v(7), 6);
+            }),
+            [4, 0, 0],
+        ),
+        // A factor that is never zero leaves the other's test: the larger of 2.0 and a
+        // load (which may be infinite) by a load, and by a count (0 x inf); -2.0 less a
+        // count by a load, and by a count (-3 x 0 is -0).
+        (
+            fixture("legacy_by_what_is_never_zero", |a| {
+                a.vop2(V_MAX_F32, 4, TWO, 1).vop1(V_CVT_F32_U32, 5, v(3)).vop2(V_SUB_F32, 6, MINUS_TWO, 5);
+                a.vop2(V_MUL_LEGACY_F32, 8, v(4), 2);
+                a.vop2(V_MUL_LEGACY_F32, 9, v(5), 4);
+                a.vop2(V_MUL_LEGACY_F32, 10, v(6), 1);
+                a.vop2(V_MUL_LEGACY_F32, 11, v(6), 5);
+            }),
+            [0, 4, 0],
+        ),
+        // Nothing to leave out: two loads; signed counts (-3 x 0 is -0); a count by a load
+        // (0 x inf, 0 x -1); -2.0 by a count (one compare before and after); the smaller
+        // of 2.0 and a load by a count.
+        (
+            fixture("legacy_of_unknown_factors", |a| {
+                a.vop2(V_MUL_LEGACY_F32, 8, v(1), 2);
+                a.vop1(V_CVT_F32_I32, 4, v(1)).vop1(V_CVT_F32_I32, 5, v(2)).vop2(V_MUL_LEGACY_F32, 9, v(4), 5);
+                a.vop1(V_CVT_F32_U32, 6, v(3)).vop2(V_MUL_LEGACY_F32, 10, v(6), 2);
+                a.vop2(V_MUL_LEGACY_F32, 11, MINUS_TWO, 6);
+                a.vop2(V_MIN_F32, 7, TWO, 1).vop2(V_MUL_LEGACY_F32, 7, v(7), 6).vop2(V_ADD_F32, 11, v(7), 11);
+            }),
+            [0, 0, 5],
+        ),
+        // Behind a select of two counts and behind the join of a branch each lane takes
+        // its own way (2.0 or a sum of counts), what is certain of both sides is certain;
+        // of a sum that goes round a loop, nothing.
+        (
+            fixture("legacy_behind_joins", |a| {
+                a.vop1(V_CVT_F32_U32, 4, v(1)).vop1(V_CVT_F32_U32, 5, v(2)).vop1(V_CVT_F32_U32, 6, v(3));
+                a.vopc(V_CMP_LT_U32, v(1), 2).vop2(V_CNDMASK_B32, 7, v(4), 5);
+                a.vop2(V_MUL_LEGACY_F32, 8, v(7), 6);
+                a.vopc(V_CMP_LT_F32, v(1), 2).sop1(S_AND_SAVEEXEC_B32, 20, VCC).branch(S_CBRANCH_EXECZ, "else");
+                a.vop1(V_MOV_B32, 7, TWO);
+                a.label("else").sop2(S_ANDN2_B32, EXEC, 20, EXEC).branch(S_CBRANCH_EXECZ, "end");
+                a.vop2(V_ADD_F32, 7, v(4), 5);
+                a.label("end").sop1(S_MOV_B32, EXEC, 20);
+                a.vop2(V_MUL_LEGACY_F32, 9, v(7), 6);
+                a.vop2(V_AND_B32, 7, k(3), 2).sop1(S_MOV_B32, 20, EXEC);
+                a.label("head").vopc(V_CMP_GT_U32, v(7), 11).sop2(S_AND_B32, EXEC, EXEC, VCC).branch(S_CBRANCH_EXECZ, "done");
+                a.vop2(V_ADD_NC_U32, 11, k(1), 11).vop2(V_ADD_F32, 10, v(4), 10).branch(S_BRANCH, "head");
+                a.label("done").sop1(S_MOV_B32, EXEC, 20);
+                a.vop2(V_MUL_LEGACY_F32, 10, v(10), 6);
+            }),
+            [2, 0, 1],
+        ),
+    ]
+}
+
+/// The console's multiply-adds: fused (`v_fma_f32`, `v_fmac_f32`), a product then a sum
+/// (`v_mad_f32`), and the legacy products with a sum. Translated only: the interpreters
+/// do not run a fused product (the host may choose its result).
+fn multiply_adds() -> Fixture {
+    Fixture {
+        name: "multiply_adds",
+        wave64: false,
+        s0: None,
+        body: |a| {
+            a.vop3(V_FMA_F32, 8, v(1), v(2), v(3));
+            a.vop1(V_MOV_B32, 9, v(3)).vop2(V_FMAC_F32, 9, v(1), 2);
+            a.vop3(V_MAD_F32, 10, v(1), v(2), v(3));
+            a.vop3(V_MAD_LEGACY_F32, 11, v(1), v(2), v(3)).vop2(V_MAC_LEGACY_F32, 11, v(2), 3);
+        },
+    }
+}
+
 /// What one dispatch reads and writes.
 #[derive(Clone, PartialEq)]
 struct World {
@@ -639,6 +727,38 @@ fn the_exact_legacy_product_forms_match_the_console() {
             return;
         }
     }
+}
+
+/// The fixtures of [`bytes_are_as_before_without_the_new_switches`]: the legacy product
+/// of loads, the legacy products by what is certain of their factors, the multiply-adds.
+fn products() -> Vec<Fixture> {
+    let legacy = legacy_products().into_iter().map(|(f, _)| f);
+    fixtures().into_iter().take(1).chain(legacy).chain([multiply_adds()]).collect()
+}
+
+/// With `LARP_LEGACY_MUL_PROOFS` and `LARP_FMA_FORM` unset the translation is byte for
+/// byte what it was before they existed: the digests (BLAKE3) of these fixtures'
+/// containers were taken at 04f6f6c, the commit before. A change of the lowering that is
+/// meant to change them takes them anew.
+#[test]
+fn bytes_are_as_before_without_the_new_switches() {
+    const BEFORE: [&str; 6] = [
+        "e8f3448103b7ef589ebcc818a9c58f49be133e728f8e822425c28774ffb4d8b1",
+        "c698820a6f2b710258493269fd4ee986a0b1c9b547218857926b34fa816d95ac",
+        "5a1b1ec8835383d87201dc8dbab7866bc0e463fb941ebf95392012b7fdc6a143",
+        "1a4b882f78ac60a90680423aacbd37d6eff6bca114aa4b6a006e37f7a3d09f11",
+        "5334a8f6e4ca71275e4ea00f2193f0e79fd5c51a2319e247254ee56727cdbf05",
+        "880b62bcfb7fd98475dbd9e1caaa93db9aa2a5af47fb345d9453a7fdd082df98",
+    ];
+    let digests: Vec<String> = products().iter().map(|f| blake3::hash(&translate(f).1.dxil).to_hex().to_string()).collect();
+    assert_eq!(digests, BEFORE);
+}
+
+/// The legacy products by what is certain of their factors store what the console
+/// stores, for every pair of special values, as the translator writes them today.
+#[test]
+fn legacy_products_of_known_factors_match_the_console() {
+    legacy_products().iter().for_each(|(f, _)| matches_console(f));
 }
 
 /// The sets of passes tried: each alone, constants with dead code, and all.
