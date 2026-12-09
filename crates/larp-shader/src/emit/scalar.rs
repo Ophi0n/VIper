@@ -298,7 +298,8 @@ impl Facts<'_> {
     /// Rules 2 to 5: what `inst` writes is a function of uniform values alone.
     fn pure(&self, uniform: &HashSet<Value>, site: Site, inst: &Inst) -> bool {
         let name = inst.name();
-        if inst.writes.is_empty() || inst.writes.iter().any(|&(r, v)| is_exec(r) || self.mask(v)) {
+        // (no name: an instruction of the translator's own, `emit::sites`)
+        if name.is_empty() || inst.writes.is_empty() || inst.writes.iter().any(|&(r, v)| is_exec(r) || self.mask(v)) {
             return false;
         }
         // A write of part of a register (a 16-bit result, SDWA's preserve) keeps the rest of
