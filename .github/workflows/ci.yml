@@ -49,8 +49,8 @@ jobs:
           "DXC=$dxc" >> $env:GITHUB_ENV
           "sdk=$($sdk.Name)" >> $env:GITHUB_OUTPUT
 
-      # Dependencies only, for the release, diag and test profiles. The workspace's own
-      # crates are rebuilt on every run.
+      # Dependencies only, for the profiles of the job (each job keeps its cache). The
+      # workspace's own crates are rebuilt on every run.
       - uses: Swatinem/rust-cache@v2
         with:
           save-if: ${{ github.event_name != 'pull_request' }}
@@ -73,47 +73,31 @@ jobs:
       - name: Build release
         run: cargo build --locked --release -p larp
 
-      - name: Build diag
-        run: cargo build --locked --profile diag -p larp --features diagnostics
-
       # Laid out as the bin\ folder of a release package: unzip over <package>\bin\.
       - name: Package
         env:
           COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
           BRANCH: ${{ github.head_ref || github.ref_name }}
         run: |
-          $builds = [ordered]@{
-            release = 'cargo build --release -p larp'
-            diag    = 'cargo build --profile diag -p larp --features diagnostics'
-          }
-          foreach ($name in $builds.Keys) {
-            $out = "dist/$name"
-            New-Item -ItemType Directory -Force $out | Out-Null
-            Copy-Item "target/$name/larp.exe" $out
-            if (Test-Path "target/$name/larp.pdb") { Copy-Item "target/$name/larp.pdb" $out }
-            Copy-Item target/shader-replace $out -Recurse
-            @(
-              "commit:  $env:COMMIT"
-              "built:   $env:GITHUB_SHA ($env:GITHUB_REF; on a pull request, its merge into the base)"
-              "branch:  $env:BRANCH"
-              "date:    $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ss')) UTC"
-              "rustc:   $(rustc -V)"
-              "profile: $name ($($builds[$name]))"
-              "dxc:     $env:DXC"
-            ) | Set-Content "$out/BUILD-INFO.txt"
-          }
+          $out = 'dist/release'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item target/release/larp.exe $out
+          if (Test-Path target/release/larp.pdb) { Copy-Item target/release/larp.pdb $out }
+          Copy-Item target/shader-replace $out -Recurse
+          @(
+            "commit:  $env:COMMIT"
+            "built:   $env:GITHUB_SHA ($env:GITHUB_REF; on a pull request, its merge into the base)"
+            "branch:  $env:BRANCH"
+            "date:    $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ss')) UTC"
+            "rustc:   $(rustc -V)"
+            "profile: release (cargo build --release -p larp)"
+            "dxc:     $env:DXC"
+          ) | Set-Content "$out/BUILD-INFO.txt"
 
       - uses: actions/upload-artifact@v6
         with:
           name: larp-release
           path: dist/release
-          if-no-files-found: error
-          retention-days: 14
-
-      - uses: actions/upload-artifact@v6
-        with:
-          name: larp-diag
-          path: dist/diag
           if-no-files-found: error
           retention-days: 14
 
@@ -126,9 +110,16 @@ jobs:
       #   half_probe.rs, copyback/readbacks, descriptor/host.rs, pipeline/created.rs,
       #   shader_manifest.rs, larp-hle gameinput/playstation.rs, and the benchmarks.
       # No test is known to fail on a runner; a failure here is a real one.
+      # The groups skipped are pure CPU with no Windows-only part, and the portable job runs
+      # them in full (vir::tests stays: one of its tests also runs the DXIL validator).
       - name: Test
         timeout-minutes: 30
-        run: cargo test --locked --workspace --no-fail-fast
+        run: >
+          cargo test --locked --workspace --no-fail-fast --
+          --skip difftest::partition
+          --skip difftest::fuzz
+          --skip bitcode::proofs
+          --skip difftest::passes_keep_every_result
 
       # Not -D warnings and not blocking: the tree has warnings of its own today
       # (larp-gpu 1, larp-hle 3, larp 1). The count goes into the run's summary.
@@ -140,6 +131,87 @@ jobs:
         run: |
           cargo clippy --locked --workspace --message-format=short 2>&1 | tee clippy.log
           echo "Clippy: $(grep -c ': warning:' clippy.log) warnings (not blocking)" >> "$GITHUB_STEP_SUMMARY"
+
+  diag:
+    runs-on: windows-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install the toolchain of rust-toolchain.toml
+        run: |
+          rustup toolchain install
+          rustc -Vv
+
+      # apps/larp/build.rs compiles shaders/replace/*.hlsl with the dxc that DXC names,
+      # else the newest of the Windows Kits. Naming it here puts the choice in the log.
+      - name: Locate dxc.exe
+        id: dxc
+        run: |
+          $kits = 'C:\Program Files (x86)\Windows Kits\10\bin'
+          $sdk = Get-ChildItem $kits -Directory -Filter '10.*' -ErrorAction SilentlyContinue |
+            Where-Object { Test-Path (Join-Path $_.FullName 'x64\dxc.exe') } |
+            Sort-Object { [version]$_.Name } | Select-Object -Last 1
+          if (-not $sdk) {
+            Write-Host "::error::No dxc.exe under $kits\<version>\x64: the runner image has no Windows SDK with dxc, and the replacement shaders cannot be compiled."
+            exit 1
+          }
+          $dxc = Join-Path $sdk.FullName 'x64\dxc.exe'
+          Write-Host "dxc: $dxc ($((Get-Item $dxc).VersionInfo.ProductVersion))"
+          "DXC=$dxc" >> $env:GITHUB_ENV
+          "sdk=$($sdk.Name)" >> $env:GITHUB_OUTPUT
+
+      # Dependencies only, for the profiles of the job (each job keeps its cache). The
+      # workspace's own crates are rebuilt on every run.
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: ${{ github.event_name != 'pull_request' }}
+
+      # 44 MB of HLSL, compiled one file at a time: kept until a shader, the build script
+      # or the SDK changes.
+      - name: Cache the compiled replacement shaders
+        id: shaders
+        uses: actions/cache@v5
+        with:
+          path: target/shader-replace
+          key: shader-replace-${{ steps.dxc.outputs.sdk }}-${{ hashFiles('shaders/**', 'apps/larp/build.rs') }}
+
+      # build.rs recompiles an output older than its source, and a checkout makes every
+      # source new. The key above says the outputs are of these sources.
+      - name: Mark the cached shaders as up to date
+        if: steps.shaders.outputs.cache-hit == 'true'
+        run: Get-ChildItem target/shader-replace -Recurse -File | ForEach-Object { $_.LastWriteTime = Get-Date }
+
+      - name: Build diag
+        run: cargo build --locked --profile diag -p larp --features diagnostics
+
+      # Laid out as the bin\ folder of a release package: unzip over <package>\bin\.
+      - name: Package
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          $out = 'dist/diag'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item target/diag/larp.exe $out
+          if (Test-Path target/diag/larp.pdb) { Copy-Item target/diag/larp.pdb $out }
+          Copy-Item target/shader-replace $out -Recurse
+          @(
+            "commit:  $env:COMMIT"
+            "built:   $env:GITHUB_SHA ($env:GITHUB_REF; on a pull request, its merge into the base)"
+            "branch:  $env:BRANCH"
+            "date:    $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ss')) UTC"
+            "rustc:   $(rustc -V)"
+            "profile: diag (cargo build --profile diag -p larp --features diagnostics)"
+            "dxc:     $env:DXC"
+          ) | Set-Content "$out/BUILD-INFO.txt"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: larp-diag
+          path: dist/diag
+          if-no-files-found: error
+          retention-days: 14
 
   portable:
     runs-on: ubuntu-latest
@@ -157,7 +229,9 @@ jobs:
       - name: Test the crates that need no Windows
         run: |
           packages=(-p larp-shader -p larp-formats -p larp-pipeline -p larp-core -p larp-pe)
-          if [ -f apps/viper-lab/Cargo.toml ]; then
-            packages+=(-p viper-lab)
-          fi
+          for app in viper-lab viper-probe viper-census; do
+            if [ -f "apps/$app/Cargo.toml" ]; then
+              packages+=(-p "$app")
+            fi
+          done
           cargo test --locked --no-fail-fast "${packages[@]}"
