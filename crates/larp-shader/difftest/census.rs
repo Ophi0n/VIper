@@ -120,7 +120,7 @@ pub(super) fn decisions(module: &Module, required: Option<u32>, fused: bool) -> 
     }
     if fused {
         let fmad = stats.calls.keys().any(|c| c.starts_with("tertiary.f32#46"));
-        out.push(if fmad { "fused product as FMad" } else { "fused product as a product and a sum" }.into());
+        out.push(if fmad { "fused product as FMad" } else { "fused product, no FMad left (dead, folded, or a product and a sum)" }.into());
     }
     out
 }
