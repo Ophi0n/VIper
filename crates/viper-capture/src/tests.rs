@@ -299,6 +299,148 @@ fn extents_merge_into_the_fewest_ranges() {
     assert!(merge(Vec::new()).is_empty());
 }
 
+/// What a capture plans for a dispatch reading a texture of two mips and writing two
+/// ranges of a buffer through a root UAV, with no blob yet.
+fn planned() -> Manifest {
+    let mut m = synthetic::write(
+        &folder("planned"),
+        &synthetic(Layout::RootViews { space: 1 }),
+    )
+    .unwrap();
+    let span = |offset, bytes| Span {
+        offset,
+        bytes,
+        blob: None,
+    };
+    let sub = |row_bytes, rows| Subresource {
+        row_bytes,
+        rows,
+        slices: 1,
+        blob: None,
+    };
+    m.resources = vec![
+        Resource::Buffer {
+            bytes: 0x2000,
+            uav: true,
+            ranges: vec![span(0x100, 16), span(0x1000, 8)],
+        },
+        Resource::Texture {
+            dimension: TextureDimension::Two,
+            format: 42,
+            width: 2,
+            height: 2,
+            layers: 1,
+            mips: 2,
+            uav: false,
+            subresources: vec![sub(8, 2), sub(4, 1)],
+        },
+        Resource::Buffer {
+            bytes: 64,
+            uav: false,
+            ranges: vec![span(0, 64)],
+        },
+    ];
+    m.arguments = vec![
+        Argument::Constants(vec![7, 9]),
+        Argument::View {
+            resource: Some(2),
+            offset: 0,
+        },
+        Argument::View {
+            resource: Some(2),
+            offset: 0,
+        },
+        Argument::View {
+            resource: Some(0),
+            offset: 0x100,
+        },
+    ];
+    m.outputs = Vec::new();
+    m
+}
+
+#[test]
+fn a_capture_becomes_a_package_from_its_read_back() {
+    let mut readback = vec![0u8; 4096];
+    for (at, len, value) in [
+        (0, 16, 1),
+        (16, 8, 2),
+        (512, 8, 3),
+        (768, 8, 4),
+        (1024, 4, 5),
+        (2048, 16, 6),
+        (2064, 8, 7),
+    ] {
+        readback[at..at + len].fill(value);
+    }
+    let rows = |at, rows| capture::Rows {
+        at,
+        pitch: 256,
+        rows,
+        slices: 1,
+    };
+    let copied = [
+        capture::Copied::Buffer {
+            before: vec![0, 16],
+            after: Some(vec![2048, 2064]),
+        },
+        capture::Copied::Texture {
+            before: vec![rows(512, 2), rows(1024, 1)],
+            after: None,
+        },
+        capture::Copied::Buffer {
+            before: vec![3000],
+            after: None,
+        },
+    ];
+    let dir = folder("captured");
+    let m = capture::write(
+        &dir,
+        planned(),
+        &copied,
+        b"dxil",
+        Some(b"console"),
+        &readback,
+    )
+    .expect("written");
+    let p = Package::open(&dir).expect("read");
+    assert_eq!(p.manifest, m);
+    let after = output_hash([&[6u8; 16][..], &[7; 8][..]]);
+    assert_eq!(
+        m.outputs,
+        [Output {
+            resource: 0,
+            hash: after
+        }]
+    );
+    let Resource::Texture { subresources, .. } = &m.resources[1] else {
+        panic!("a texture")
+    };
+    let mip0 = p.blob(subresources[0].blob.as_deref().unwrap()).unwrap();
+    assert_eq!(
+        mip0,
+        [[3u8; 8], [4; 8]].concat(),
+        "rows without their pitch"
+    );
+    let Resource::Buffer { ranges, .. } = &m.resources[2] else {
+        panic!("a buffer")
+    };
+    assert_eq!(ranges[0].blob, None, "all zeros: no blob");
+    assert_eq!(
+        p.blob(m.translation.console.as_deref().unwrap()).unwrap(),
+        b"console"
+    );
+    let short = capture::write(
+        &folder("short"),
+        planned(),
+        &copied,
+        b"dxil",
+        None,
+        &readback[..2060],
+    );
+    assert!(short.is_err_and(|e| e.contains("past the read-back")));
+}
+
 #[test]
 fn the_interface_digest_names_every_part() {
     let a = interface_digest(&[&[1u32, 2], &"x"]);

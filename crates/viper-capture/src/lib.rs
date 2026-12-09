@@ -5,6 +5,7 @@
 //! other translations. Portable but for [`d3d12`], the conversions both sides share.
 
 pub mod bindings;
+pub mod capture;
 pub mod check;
 #[cfg(windows)]
 pub mod d3d12;
