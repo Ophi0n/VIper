@@ -138,6 +138,9 @@ mod vir;
 #[cfg(test)]
 #[path = "../../options_tests.rs"]
 mod options_tests;
+#[cfg(all(feature = "lab", not(test)))]
+#[path = "../../lab/mod.rs"]
+pub mod lab;
 
 use crate::dxbc::{Container, FourCC};
 use crate::native::{HwStage, NativeProgram, RootType};

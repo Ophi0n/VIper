@@ -11,6 +11,9 @@ use crate::object::{self, DESCRIPTOR_HEAP, E_INVALIDARG, HRESULT, Iid, Object, T
 use crate::resource::{Memory, PAGEABLE_IIDS};
 
 pub(crate) mod host;
+/// The lookups one at a time, for the benches.
+#[cfg(feature = "lab")]
+pub mod lab;
 #[cfg(test)]
 mod read_tests;
 pub(crate) mod stage;

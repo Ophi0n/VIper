@@ -1,0 +1,268 @@
+[
+  {
+    "schema": "viper.bench/1",
+    "id": "cpu.shader.decode",
+    "version": 1,
+    "description": "Décodage GFX10 d'un programme synthétique (gfx10::decode)",
+    "kind": "cpu",
+    "bench": "translator",
+    "harness": "criterion",
+    "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
+    "ops_per_iteration": 1,
+    "params": {
+      "value": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"]
+    },
+    "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
+    "threshold_pct": 2.0,
+    "floor": 400,
+    "deterministic": false,
+    "asm_hash": null,
+    "platforms": ["mac-indicative", "owner-pc"]
+  },
+  {
+    "schema": "viper.bench/1",
+    "id": "cpu.shader.ir",
+    "version": 1,
+    "description": "Forme SSA d'un programme : décodage, blocs et valeurs (spill::build)",
+    "kind": "cpu",
+    "bench": "translator",
+    "harness": "criterion",
+    "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
+    "ops_per_iteration": 1,
+    "params": {
+      "value": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"]
+    },
+    "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
+    "threshold_pct": 2.0,
+    "floor": 2000,
+    "deterministic": false,
+    "asm_hash": null,
+    "platforms": ["mac-indicative", "owner-pc"]
+  },
+  {
+    "schema": "viper.bench/1",
+    "id": "cpu.shader.structure",
+    "version": 1,
+    "description": "Structuration et analyses du graphe de contrôle d'un programme de calcul (structure::structure)",
+    "kind": "cpu",
+    "bench": "translator",
+    "harness": "criterion",
+    "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
+    "ops_per_iteration": 1,
+    "params": {
+      "value": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"]
+    },
+    "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
+    "threshold_pct": 2.0,
+    "floor": 200,
+    "deterministic": false,
+    "asm_hash": null,
+    "platforms": ["mac-indicative", "owner-pc"]
+  },
+  {
+    "schema": "viper.bench/1",
+    "id": "cpu.shader.uniformity",
+    "version": 1,
+    "description": "Analyse d'uniformité de emit/scalar.rs (classes), étapes précédentes faites hors mesure",
+    "kind": "cpu",
+    "bench": "translator",
+    "harness": "criterion",
+    "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
+    "ops_per_iteration": 1,
+    "params": {
+      "value": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"]
+    },
+    "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
+    "threshold_pct": 2.0,
+    "floor": 1500,
+    "deterministic": false,
+    "asm_hash": null,
+    "platforms": ["mac-indicative", "owner-pc"]
+  },
+  {
+    "schema": "viper.bench/1",
+    "id": "cpu.shader.partition",
+    "version": 1,
+    "description": "Analyse d'invariance par partition de emit/partition.rs (wave_form puis prove, classes d'uniformité comprises)",
+    "kind": "cpu",
+    "bench": "translator",
+    "harness": "criterion",
+    "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
+    "ops_per_iteration": 1,
+    "params": {
+      "value": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"]
+    },
+    "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
+    "threshold_pct": 2.0,
+    "floor": 8000,
+    "deterministic": false,
+    "asm_hash": null,
+    "platforms": ["mac-indicative", "owner-pc"]
+  },
+  {
+    "schema": "viper.bench/1",
+    "id": "cpu.shader.proofs",
+    "version": 1,
+    "description": "Preuves de garde des produits legacy (prove_legacy_products) sur un module DXIL synthétique de n produits",
+    "kind": "cpu",
+    "bench": "translator",
+    "harness": "criterion",
+    "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
+    "ops_per_iteration": 1,
+    "params": {
+      "value": ["64", "512", "4096"]
+    },
+    "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
+    "threshold_pct": 2.0,
+    "floor": 200,
+    "deterministic": false,
+    "asm_hash": null,
+    "platforms": ["mac-indicative", "owner-pc"]
+  },
+  {
+    "schema": "viper.bench/1",
+    "id": "cpu.shader.bitcode",
+    "version": 1,
+    "description": "Écriture du bitcode DXIL d'un module fini (Module::write)",
+    "kind": "cpu",
+    "bench": "translator",
+    "harness": "criterion",
+    "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
+    "ops_per_iteration": 1,
+    "params": {
+      "value": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"]
+    },
+    "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
+    "threshold_pct": 2.0,
+    "floor": 500,
+    "deterministic": false,
+    "asm_hash": null,
+    "platforms": ["mac-indicative", "owner-pc"]
+  },
+  {
+    "schema": "viper.bench/1",
+    "id": "cpu.shader.translate",
+    "version": 1,
+    "description": "Traduction complète d'un programme synthétique, du code console au conteneur DXIL (translate_built)",
+    "kind": "cpu",
+    "bench": "translator",
+    "harness": "criterion",
+    "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
+    "ops_per_iteration": 1,
+    "params": {
+      "value": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"]
+    },
+    "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
+    "threshold_pct": 2.0,
+    "floor": 10000,
+    "deterministic": false,
+    "asm_hash": null,
+    "platforms": ["mac-indicative", "owner-pc"]
+  },
+  {
+    "schema": "viper.bench/1",
+    "id": "cpu.shader.passes",
+    "version": 1,
+    "description": "Passes de nettoyage du module (Module::optimise), seules, sur le module fini sans elles ; chaque passe au milieu des tailles, toutes ensemble à chaque taille",
+    "kind": "cpu",
+    "bench": "passes",
+    "harness": "criterion",
+    "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
+    "ops_per_iteration": 1,
+    "params": {
+      "function": ["dead", "fold", "reuse", "facts", "loads", "fixed", "all"],
+      "value": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"]
+    },
+    "env": { "LARP_SHADER_OPT": "0" },
+    "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
+    "threshold_pct": 2.0,
+    "floor": 100,
+    "deterministic": false,
+    "asm_hash": null,
+    "platforms": ["mac-indicative", "owner-pc"]
+  },
+  {
+    "schema": "viper.bench/1",
+    "id": "cpu.shader.translate_memory",
+    "version": 1,
+    "description": "Mémoire d'une traduction complète : blocs et octets alloués, pic d'octets vivants (allocateur global compteur)",
+    "kind": "cpu",
+    "bench": "memory",
+    "harness": "count",
+    "metric": { "name": "bytes_allocated", "unit": "B", "better": "lower" },
+    "secondary": [
+      { "name": "blocks", "unit": "1", "better": "lower" },
+      { "name": "peak_bytes", "unit": "B", "better": "lower" }
+    ],
+    "ops_per_iteration": 1,
+    "params": {
+      "program": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"]
+    },
+    "protocol": { "warmup_s": 0.0, "processes": 1, "samples_per_process": 5, "order": "fixed" },
+    "threshold_pct": 1.0,
+    "floor": 10000,
+    "deterministic": false,
+    "asm_hash": null,
+    "platforms": ["mac-indicative", "owner-pc", "ci-ubuntu"]
+  },
+  {
+    "schema": "viper.bench/1",
+    "id": "cpu.shader.translate.instructions",
+    "version": 1,
+    "description": "Instructions exécutées par une traduction complète, comptées sous Callgrind",
+    "kind": "cpu",
+    "bench": "instructions",
+    "harness": "gungraun",
+    "metric": { "name": "instructions", "unit": "Ir", "better": "lower" },
+    "ops_per_iteration": 1,
+    "params": {
+      "program": ["random/8", "straight/512", "nested/16", "loops/32", "registers/128"]
+    },
+    "protocol": { "warmup_s": 0.0, "processes": 2, "samples_per_process": 1, "order": "fixed" },
+    "threshold_pct": 0.5,
+    "floor": 100000,
+    "deterministic": false,
+    "asm_hash": null,
+    "platforms": ["ci-ubuntu"]
+  },
+  {
+    "schema": "viper.bench/1",
+    "id": "cpu.shader.uniformity.instructions",
+    "version": 1,
+    "description": "Instructions exécutées par l'analyse d'uniformité de emit/scalar.rs, comptées sous Callgrind",
+    "kind": "cpu",
+    "bench": "instructions",
+    "harness": "gungraun",
+    "metric": { "name": "instructions", "unit": "Ir", "better": "lower" },
+    "ops_per_iteration": 1,
+    "params": {
+      "program": ["random/8", "straight/512", "nested/16", "loops/32", "registers/128"]
+    },
+    "protocol": { "warmup_s": 0.0, "processes": 2, "samples_per_process": 1, "order": "fixed" },
+    "threshold_pct": 0.5,
+    "floor": 10000,
+    "deterministic": false,
+    "asm_hash": null,
+    "platforms": ["ci-ubuntu"]
+  },
+  {
+    "schema": "viper.bench/1",
+    "id": "cpu.shader.partition.instructions",
+    "version": 1,
+    "description": "Instructions exécutées par l'analyse d'invariance par partition de emit/partition.rs, comptées sous Callgrind",
+    "kind": "cpu",
+    "bench": "instructions",
+    "harness": "gungraun",
+    "metric": { "name": "instructions", "unit": "Ir", "better": "lower" },
+    "ops_per_iteration": 1,
+    "params": {
+      "program": ["random/8", "straight/512", "nested/16", "loops/32", "registers/128"]
+    },
+    "protocol": { "warmup_s": 0.0, "processes": 2, "samples_per_process": 1, "order": "fixed" },
+    "threshold_pct": 0.5,
+    "floor": 10000,
+    "deterministic": false,
+    "asm_hash": null,
+    "platforms": ["ci-ubuntu"]
+  }
+]
