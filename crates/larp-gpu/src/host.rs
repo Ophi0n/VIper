@@ -14347,20 +14347,7 @@ impl Host {
         size: u64,
         uav: bool,
     ) -> Option<(ID3D12Resource, *mut u8)> {
-        static SUPPORTED: OnceLock<bool> = OnceLock::new();
-        let supported = *SUPPORTED.get_or_init(|| {
-            let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS16::default();
-            // SAFETY: a plain query into a struct of its size.
-            let asked = unsafe {
-                self.device.CheckFeatureSupport(
-                    D3D12_FEATURE_D3D12_OPTIONS16,
-                    (&raw mut options).cast(),
-                    size_of_val(&options) as u32,
-                )
-            };
-            asked.is_ok() && options.GPUUploadHeapSupported.as_bool()
-        });
-        if !supported {
+        if !gpu_upload_heaps(&self.device) {
             return None;
         }
         let heap = D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_GPU_UPLOAD, ..Default::default() };
@@ -14489,6 +14476,65 @@ impl Host {
         Some((buffer, heap))
     }
 
+    /// A buffer as [`Host::uav_buffer_in_heap`]'s of `size` bytes placed at
+    /// byte `lead` of a `D3D12_HEAP_TYPE_GPU_UPLOAD` heap of its own, the CPU
+    /// mapping the whole buffer: the fed graphics heap
+    /// (`crate::heapfeed`), whose bytes the CPU then writes where the shaders
+    /// read them rather than staging them and copying them up the copy queue
+    /// (larp-amd pull request 832).
+    ///
+    /// `None` where the device has no GPU upload heaps
+    /// ([`gpu_upload_heaps`]) or the heap cannot be made or mapped: the
+    /// caller makes the one in the card's memory that nothing maps. Which it
+    /// is and why is said once.
+    #[track_caller]
+    pub(crate) fn fed_buffer_in_gpu_upload_heap(
+        &self,
+        pool: Pool,
+        size: u64,
+        lead: u64,
+    ) -> Option<(ID3D12Resource, ID3D12Heap, *mut u8)> {
+        let staged = |why: &str| {
+            static SAID: std::sync::Once = std::sync::Once::new();
+            SAID.call_once(|| {
+                tracing::info!(
+                    size,
+                    "the fed graphics heap: {why}; its bytes are staged and copied up the copy queue (LARP_FED_GPU_UPLOAD)"
+                );
+            });
+        };
+        if !gpu_upload_heaps(&self.device) {
+            staged("the device has no GPU upload heaps (no resizable BAR, or a driver or system without them)");
+            return None;
+        }
+        let desc = D3D12_HEAP_DESC {
+            SizeInBytes: lead.saturating_add(size).max(1),
+            Properties: D3D12_HEAP_PROPERTIES { Type: D3D12_HEAP_TYPE_GPU_UPLOAD, ..Default::default() },
+            Alignment: 0,
+            Flags: D3D12_HEAP_FLAG_ALLOW_ONLY_BUFFERS,
+        };
+        let mut heap: Option<ID3D12Heap> = None;
+        // SAFETY: plain creation.
+        let made = unsafe { self.device.CreateHeap(&desc, &mut heap) };
+        let Some(heap) = made.ok().and(heap) else {
+            staged("no GPU upload heap of its size could be made");
+            return None;
+        };
+        let buffer = self.uav_buffer_from(&heap, lead, size)?;
+        let mut data = std::ptr::null_mut();
+        // SAFETY: a live buffer of a heap the CPU may map; an empty read range
+        // (the CPU only writes through it, and reading write-combined memory
+        // over the bus is what must not happen).
+        let mapped = unsafe { buffer.Map(0, Some(&D3D12_RANGE { Begin: 0, End: 0 }), Some(&mut data)) };
+        if mapped.is_err() || data.is_null() {
+            staged("its buffer in a GPU upload heap could not be mapped");
+            return None;
+        }
+        crate::hostmem::heap(pool, &heap);
+        note_buffer("the fed graphics heap, mapped in the card's memory", &buffer, size);
+        Some((buffer, heap, data.cast()))
+    }
+
     /// A buffer as [`Host::uav_buffer`]'s of `size` bytes placed at byte
     /// `from` (a multiple of 64 KiB) of `heap`, a heap of
     /// [`Host::uav_buffer_in_heap`]'s: it takes no memory of its own and
@@ -14520,6 +14566,21 @@ impl Host {
             }
         }
     }
+}
+
+/// Whether `device` has GPU upload heaps (`GPUUploadHeapSupported`): a
+/// buffer the CPU maps lives in the card's memory, reached over a resizable
+/// BAR. Asked once.
+fn gpu_upload_heaps(device: &ID3D12Device) -> bool {
+    static SUPPORTED: OnceLock<bool> = OnceLock::new();
+    *SUPPORTED.get_or_init(|| {
+        let mut options = D3D12_FEATURE_DATA_D3D12_OPTIONS16::default();
+        // SAFETY: a plain query into a struct of its size.
+        let asked = unsafe {
+            device.CheckFeatureSupport(D3D12_FEATURE_D3D12_OPTIONS16, (&raw mut options).cast(), size_of_val(&options) as u32)
+        };
+        asked.is_ok() && options.GPUUploadHeapSupported.as_bool()
+    })
 }
 
 /// For adapters without device-removed data (the software one): the last

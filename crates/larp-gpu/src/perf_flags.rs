@@ -77,3 +77,22 @@ pub(crate) fn opt_card_clock() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     env_bool(&ON, "LARP_OPT_CARD_CLOCK", "the card's clock stands while nothing reads it")
 }
+
+/// The fed graphics heap is written by the CPU straight into the card's
+/// memory, through a `D3D12_HEAP_TYPE_GPU_UPLOAD` heap the CPU maps
+/// (`LARP_FED_GPU_UPLOAD=0` turns it off). Off where the device has no such
+/// heaps (no resizable BAR), where the feed stages through upload arenas and
+/// the copy queue as before: `Host::fed_buffer_in_gpu_upload_heap` says once
+/// which it is and why.
+///
+/// The feed queues thousands of small `CopyBufferRegion`s a frame through the
+/// staging arenas, and every host submission's graphics queue then waits on
+/// the copy queue's fence for them: 0.85 ms a frame on a smooth 5 s window and
+/// 2.1 ms on a choppy one, up to 124 ms, with the card standing idle
+/// (larp-amd pull request 832). Writing the bytes where they are read removes
+/// the copies, the arenas, and the cross-queue wait whole.
+#[inline]
+pub(crate) fn fed_gpu_upload() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool(&ON, "LARP_FED_GPU_UPLOAD", "the fed graphics heap written by the CPU in the card's memory")
+}
