@@ -130,6 +130,9 @@ mod wave;
 #[cfg(test)]
 #[path = "../../difftest/mod.rs"]
 mod difftest;
+#[cfg(test)]
+#[path = "../../vir/mod.rs"]
+mod vir;
 
 use crate::dxbc::{Container, FourCC};
 use crate::native::{HwStage, NativeProgram, RootType};
