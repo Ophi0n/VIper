@@ -469,7 +469,8 @@ fn rewrite_rules_are_checked_before_use() {
 
 /// The probes name table entries, the HLSL has a variant for each, and every entry is
 /// probed or listed as out of HLSL's reach. `VIR_PROBES_DUMP=1` prints what the table
-/// says each variant must store (the probes have not been run).
+/// says each variant must store (`probe n a b c expected`), then the entries no variant
+/// reaches (`unreachable entry why`): what `viper-probe semantic --rows` reads.
 #[test]
 fn the_probes_cover_the_table() {
     assert!(probes::SEMANTIC.contains("NOT YET RUN") && probes::WAVE_LAYOUT.contains("NOT YET RUN"));
@@ -498,6 +499,10 @@ fn the_probes_cover_the_table() {
                 }
             }
         }
+    }
+    for e in entries().iter().filter(|e| probes::PROBES.iter().all(|p| p.opcode != e.name)) {
+        let why = probes::UNREACHABLE.iter().find(|u| e.name.starts_with(u.0)).expect("listed").1;
+        println!("unreachable {} {why}", e.name);
     }
 }
 
