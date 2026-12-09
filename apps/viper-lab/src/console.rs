@@ -1,11 +1,13 @@
 //! `viper-lab console`: the statistics of each console program as the
-//! title's compiler made it, from larp-shader's decoder.
+//! title's compiler made it, from larp-shader's decoder; with `--opcodes`,
+//! how often each opcode occurs over all of them.
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use larp_shader::{NativeProgram, ShaderError, gfx10};
+use larp_shader::gfx10::{self, Encoding, Instruction};
+use larp_shader::{NativeProgram, ShaderError};
 
 use crate::dump;
 use crate::isa::Listing;
@@ -91,6 +93,158 @@ pub fn run(paths: &[PathBuf], out: Option<&Path>) -> Result<()> {
     ]);
     std::fs::create_dir_all(out)?;
     let path = out.join("console.json");
+    std::fs::write(&path, doc.write()).with_context(|| format!("writing {}", path.display()))?;
+    println!("wrote {}", path.display());
+    Ok(())
+}
+
+/// The decoder's encodings, to ask it which opcodes it gives a name.
+const ENCODINGS: [Encoding; 20] = [
+    Encoding::Sop2,
+    Encoding::Sopk,
+    Encoding::Sop1,
+    Encoding::Sopc,
+    Encoding::Sopp,
+    Encoding::Smem,
+    Encoding::Vop2,
+    Encoding::Vop1,
+    Encoding::Vopc,
+    Encoding::Vop3,
+    Encoding::Vop3p,
+    Encoding::Vintrp,
+    Encoding::Ds,
+    Encoding::Mubuf,
+    Encoding::Mtbuf,
+    Encoding::Mimg,
+    Encoding::Exp,
+    Encoding::Flat,
+    Encoding::Global,
+    Encoding::Scratch,
+];
+
+/// An opcode as the code has it, whatever the decoder calls it: its
+/// encoding class (`VOP2`) and its number there.
+type Opcode = (String, u16);
+
+fn opcode(encoding: Encoding, number: u16) -> Opcode {
+    (format!("{encoding:?}").to_uppercase(), number)
+}
+
+fn name(encoding: Encoding, opcode: u16) -> Option<&'static str> {
+    let instruction = Instruction {
+        offset: 0,
+        encoding,
+        opcode,
+        words: Vec::new(),
+    };
+    instruction.name()
+}
+
+/// Every opcode the decoder names `mnemonic`: a VOP2 one is a VOP3 one too.
+fn named(mnemonic: &str) -> Vec<Opcode> {
+    // The widest opcode field is VOP3's ten bits; EXP has none (the decoder says 0).
+    let numbers = |encoding| 0..if encoding == Encoding::Exp { 1 } else { 0x400 };
+    ENCODINGS
+        .iter()
+        .flat_map(|&encoding| numbers(encoding).map(move |number| (encoding, number)))
+        .filter(|&(encoding, number)| name(encoding, number) == Some(mnemonic))
+        .map(|(encoding, number)| opcode(encoding, number))
+        .collect()
+}
+
+/// How often each opcode occurs in the code counted, and the decoder's
+/// name for it (`?` where it has none).
+#[derive(Default)]
+pub struct Opcodes {
+    counts: BTreeMap<Opcode, (&'static str, u64)>,
+    instructions: u64,
+}
+
+impl Opcodes {
+    pub fn add(&mut self, code: &[Instruction]) {
+        self.instructions += code.len() as u64;
+        for inst in code {
+            let entry = (inst.name().unwrap_or("?"), 0);
+            self.counts
+                .entry(opcode(inst.encoding, inst.opcode))
+                .or_insert(entry)
+                .1 += 1;
+        }
+    }
+
+    /// A row for each opcode counted: mnemonic, class, number, count, the
+    /// most frequent first. With `only`, a row for each opcode the decoder
+    /// gives one of those names, counted or not.
+    pub fn rows<'a>(&self, only: &'a [String]) -> Result<Vec<(&'a str, Opcode, u64)>> {
+        let mut rows = Vec::new();
+        for mnemonic in only {
+            let opcodes = named(mnemonic);
+            anyhow::ensure!(
+                !opcodes.is_empty(),
+                "the decoder names no opcode `{mnemonic}`"
+            );
+            for opcode in opcodes {
+                let count = self.counts.get(&opcode).map_or(0, |entry| entry.1);
+                rows.push((mnemonic.as_str(), opcode, count));
+            }
+        }
+        if only.is_empty() {
+            let counted = self.counts.iter();
+            rows.extend(counted.map(|(opcode, (mnemonic, n))| (*mnemonic, opcode.clone(), *n)));
+        }
+        rows.sort_by_key(|row| std::cmp::Reverse(row.2));
+        Ok(rows)
+    }
+}
+
+/// `viper-lab console --opcodes`: the opcodes of the console code under
+/// `paths`, each program counted once however often the title runs it;
+/// with `out`, also as `opcodes.json` there.
+pub fn opcodes(paths: &[PathBuf], only: &[String], out: Option<&Path>) -> Result<()> {
+    let mut counted = Opcodes::default();
+    let (mut programs, mut undecoded) = (0u64, 0u64);
+    for p in dump::programs(paths)? {
+        match gfx10::decode(&p.native.code) {
+            Ok(code) => counted.add(&code),
+            Err(_) => undecoded += 1,
+        }
+        programs += 1;
+    }
+    let share = |n: u64| 100.0 * n as f64 / counted.instructions.max(1) as f64;
+    println!(
+        "{programs} programs, {undecoded} of them not decoded, {} instructions",
+        counted.instructions
+    );
+    println!(
+        "{:<28} {:<7} {:>6} {:>10} {:>8}",
+        "mnemonic", "class", "opcode", "count", "share %"
+    );
+    let rows = counted.rows(only)?;
+    for (mnemonic, (class, number), n) in &rows {
+        println!(
+            "{mnemonic:<28} {class:<7} {number:>#6x} {n:>10} {:>8.3}",
+            share(*n)
+        );
+    }
+    let Some(out) = out else { return Ok(()) };
+    let row = |(mnemonic, (class, number), n): &(&str, Opcode, u64)| {
+        Json::obj([
+            ("mnemonic", Json::from(*mnemonic)),
+            ("class", Json::from(class.as_str())),
+            ("opcode", Json::from(u32::from(*number))),
+            ("count", Json::from(*n)),
+            ("share_pct", Json::from(share(*n))),
+        ])
+    };
+    let doc = Json::obj([
+        ("kind", Json::from("opcodes")),
+        ("programs", Json::from(programs)),
+        ("not_decoded", Json::from(undecoded)),
+        ("instructions", Json::from(counted.instructions)),
+        ("opcodes", Json::Arr(rows.iter().map(row).collect())),
+    ]);
+    std::fs::create_dir_all(out)?;
+    let path = out.join("opcodes.json");
     std::fs::write(&path, doc.write()).with_context(|| format!("writing {}", path.display()))?;
     println!("wrote {}", path.display());
     Ok(())

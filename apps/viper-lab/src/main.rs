@@ -41,9 +41,22 @@ enum Command {
     /// made them.
     Console {
         paths: Vec<PathBuf>,
-        /// Folder to write `console.json` in.
+        /// Folder to write `console.json` in (`opcodes.json` with `--opcodes`).
         #[arg(long)]
         out: Option<PathBuf>,
+        /// Count each opcode over all the programs instead: mnemonic,
+        /// encoding class and opcode number, count, share.
+        #[arg(long)]
+        opcodes: bool,
+        /// With `--opcodes`: only the opcodes the decoder gives these names,
+        /// found or not.
+        #[arg(
+            long,
+            value_name = "MNEMONIC,MNEMONIC",
+            value_delimiter = ',',
+            requires = "opcodes"
+        )]
+        mnemonics: Vec<String>,
     },
     /// Translate every console program under each strategy and record
     /// statistics of the DXIL: `<out>/<strategy>/dxil.json`.
@@ -216,7 +229,13 @@ fn cores() -> usize {
 
 fn main() -> Result<()> {
     match Cli::parse().command {
-        Command::Console { paths, out } => console::run(&paths, out.as_deref()),
+        Command::Console {
+            paths,
+            out,
+            opcodes: true,
+            mnemonics,
+        } => console::opcodes(&paths, &mnemonics, out.as_deref()),
+        Command::Console { paths, out, .. } => console::run(&paths, out.as_deref()),
         Command::Translate {
             paths,
             out,
@@ -349,6 +368,21 @@ mod cli {
         };
         assert_eq!(rga_args, ["--debug-layer", "--dxc", "a folder"]);
         assert_eq!(amdxc, Some(PathBuf::from("amdxc64.dll")));
+    }
+
+    #[test]
+    fn mnemonics_are_for_the_opcode_count() {
+        let args = ["console", "dump", "--opcodes", "--mnemonics", "a,b"];
+        let Command::Console {
+            opcodes, mnemonics, ..
+        } = parse(&args)
+        else {
+            panic!("not console");
+        };
+        assert!(opcodes);
+        assert_eq!(mnemonics, ["a", "b"]);
+        let alone = ["viper-lab", "console", "dump", "--mnemonics", "a"];
+        assert!(Cli::try_parse_from(alone).is_err());
     }
 
     #[test]

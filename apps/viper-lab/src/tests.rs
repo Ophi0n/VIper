@@ -347,6 +347,84 @@ fn console_statistics_are_those_of_the_code() {
     }
 }
 
+/// The two words of a VOP3 instruction.
+const fn vop3(op: u32, vdst: u32, src0: u32, src1: u32, src2: u32) -> [u32; 2] {
+    [0xD400_0000 | op << 16 | vdst, src2 << 18 | src1 << 9 | src0]
+}
+
+/// The question of `docs/viper/vir-design.md`, T3: how often VOP2 `0x06`
+/// and VOP3 `0x140` occur, by their numbers, beside the decoder's names.
+#[test]
+fn opcodes_are_counted_by_class_and_number() {
+    const V_MAC_LEGACY_F32: u32 = 0x06;
+    const V_MAD_LEGACY_F32: u32 = 0x140;
+    let mut legacy = prologue();
+    legacy.push(vop2(V_MAC_LEGACY_F32, 6, V + 2, V + 3));
+    legacy.extend(vop3(V_MAD_LEGACY_F32, 6, V + 1, V + 2, V + 3));
+    // A VOP2 opcode in its VOP3 form.
+    legacy.extend(vop3(0x100 + V_MUL_LEGACY_F32, 6, V + 1, V + 2, inline(0)));
+    legacy.extend(STORE);
+    let (dir, _) = dump_dir("opcodes", &[words(8), words(9), legacy]);
+    let dump = [dir.join("dump")];
+    let rows = |only: &[&str]| {
+        let only: Vec<String> = only.iter().map(|m| (*m).to_owned()).collect();
+        console::opcodes(&dump, &only, Some(&dir)).unwrap();
+        let doc = read(&dir.join("opcodes.json"));
+        assert_eq!(doc.get("programs").num(), Some(3.0));
+        assert_eq!(doc.get("not_decoded").num(), Some(0.0));
+        // Fourteen instructions in each of the two, eight in the third.
+        assert_eq!(doc.get("instructions").num(), Some(36.0));
+        let Json::Arr(rows) = doc.get("opcodes") else {
+            panic!("no rows in {doc:?}");
+        };
+        let field = |row: &Json, name: &str| row.get(name).num().unwrap() as u32;
+        let row = |row: &Json| {
+            let text = |name: &str| row.get(name).str().unwrap().to_owned();
+            let share = row.get("share_pct").num().unwrap();
+            assert!((share - 100.0 * f64::from(field(row, "count")) / 36.0).abs() < 1e-3);
+            (
+                text("mnemonic"),
+                text("class"),
+                field(row, "opcode"),
+                field(row, "count"),
+            )
+        };
+        rows.iter().map(row).collect::<Vec<_>>()
+    };
+    let row = |mnemonic: &str, class: &str, opcode: u32, count: u32| {
+        (mnemonic.to_owned(), class.to_owned(), opcode, count)
+    };
+
+    let all = rows(&[]);
+    assert_eq!(all.iter().map(|r| r.3).sum::<u32>(), 36);
+    // Three in each of the two, the prologue's two in the third.
+    assert_eq!(all[0], row("s_mov_b32", "SOP1", 0x03, 8));
+    assert!(all.windows(2).all(|w| w[0].3 >= w[1].3));
+    assert!(all.contains(&row("v_mac_legacy_f32", "VOP2", 0x06, 1)));
+    assert!(all.contains(&row("buffer_store_dword", "MUBUF", 0x1C, 3)));
+
+    let asked = rows(&[
+        "v_mac_legacy_f32",
+        "v_mad_legacy_f32",
+        "v_mul_legacy_f32",
+        "v_fma_f32",
+    ]);
+    assert_eq!(
+        asked,
+        [
+            row("v_mul_legacy_f32", "VOP2", 0x07, 2),
+            row("v_mac_legacy_f32", "VOP2", 0x06, 1),
+            row("v_mad_legacy_f32", "VOP3", 0x140, 1),
+            row("v_mul_legacy_f32", "VOP3", 0x107, 1),
+            row("v_mac_legacy_f32", "VOP3", 0x106, 0),
+            row("v_fma_f32", "VOP3", 0x14B, 0),
+        ]
+    );
+    let unknown = ["v_no_such_thing".to_owned()];
+    assert!(console::opcodes(&dump, &unknown, None).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// The whole of a run but the outside compiler: console statistics, a
 /// translation in this process as a worker makes it, the report, and the
 /// report again.
