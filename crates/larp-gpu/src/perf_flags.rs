@@ -71,3 +71,9 @@ pub(crate) fn opt_pipeline_keep() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     env_bool(&ON, "LARP_OPT_PIPELINE_KEEP", "one lock per change of pipeline for its hold and its name")
 }
+
+#[inline]
+pub(crate) fn opt_card_clock() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool(&ON, "LARP_OPT_CARD_CLOCK", "the card's clock stands while nothing reads it")
+}

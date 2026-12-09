@@ -41,6 +41,11 @@ fn toggles() -> u32 {
     TOGGLES.load(Ordering::Acquire)
 }
 
+/// Whether the panel shows.
+pub(crate) fn shows() -> bool {
+    toggles() % 2 == 1
+}
+
 /// Shows the panel if it is hidden, hides it if it shows.
 pub fn toggle() {
     toggles();
