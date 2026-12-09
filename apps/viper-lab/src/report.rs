@@ -116,7 +116,18 @@ pub fn build(
     let mut divergence = Json::Null;
     let mut calls: BTreeMap<&str, u64> = BTreeMap::new();
     let mut counted = [0u64; 5];
+    // By partition verdict and first reason: programs, the card's milliseconds, regions,
+    // those a wave may take, scalars read outside their mask.
+    let mut partition: BTreeMap<(&str, &str), [f64; 5]> = BTreeMap::new();
     for &key in &keys {
+        let found = dxils.get(key).map_or(&Json::Null, |d| d.get("partition"));
+        if let Some(verdict) = found.get("verdict").str() {
+            let row = partition.entry((verdict, found.get("why").str().unwrap_or(""))).or_default();
+            let n = |name: &str| found.get(name).num().unwrap_or(0.0);
+            let ms = times.and_then(|t| t.get(key)).copied().unwrap_or(0.0);
+            let more = [1.0, ms, n("regions"), n("regions_wide"), n("wave_scalars")];
+            row.iter_mut().zip(more).for_each(|(sum, x)| *sum += x);
+        }
         let mut program = BTreeMap::new();
         for (name, entry) in [
             ("console", consoles.get(key)),
@@ -237,6 +248,25 @@ pub fn build(
         ("not_translated", Json::from(counted[2])),
         ("host", Json::from(counted[3])),
         ("console_and_host", Json::from(counted[4])),
+        (
+            "partition",
+            Json::Arr(
+                partition
+                    .into_iter()
+                    .map(|((verdict, why), [programs, ms, regions, wide, scalars])| {
+                        Json::obj([
+                            ("verdict", Json::from(verdict)),
+                            ("why", Json::from(why)),
+                            ("programs", Json::from(programs as u64)),
+                            ("gpu_ms", Json::from(ms)),
+                            ("regions", Json::from(regions as u64)),
+                            ("regions_wide", Json::from(wide as u64)),
+                            ("wave_scalars", Json::from(scalars as u64)),
+                        ])
+                    })
+                    .collect(),
+            ),
+        ),
         (
             "rows",
             Json::obj(totals.into_iter().map(|(name, sums)| (name, row(sums)))),
@@ -552,6 +582,37 @@ pub fn markdown(report: &Json, top: usize, comparison: Option<&Comparison>) -> S
             n("loads/divergent"),
         )
         .unwrap();
+    }
+    if let Json::Arr(rows) = totals.get("partition")
+        && !rows.is_empty()
+    {
+        writeln!(
+            md,
+            "## Partition invariance\n\nWhether what a program stores depends on how its invocations are grouped \
+             into waves (`docs/viper/13-flot-par-wave.md`): proven invariant, a dependence on the wave's lanes \
+             reaches a store (needs console waves), or not proven, each by its first reason. Regions are those of \
+             branches on a lane mask; wide, those the whole wave may take (`LARP_WAVE_FLOW=proven`); wave scalars, \
+             the scalars written under a lane mask and read outside it. GPU ms are the card's where a `play.log` \
+             gave them.\n\n| verdict | first reason | programs | GPU ms | regions | wide | wave scalars |\n\
+             |---|---|---:|---:|---:|---:|---:|"
+        )
+        .unwrap();
+        for row in rows {
+            let of = |name: &str| cell(row.get(name));
+            writeln!(
+                md,
+                "| {} | {} | {} | {} | {} | {} | {} |",
+                of("verdict"),
+                of("why"),
+                of("programs"),
+                of("gpu_ms"),
+                of("regions"),
+                of("regions_wide"),
+                of("wave_scalars")
+            )
+            .unwrap();
+        }
+        writeln!(md).unwrap();
     }
     writeln!(md, "## Ranking by optimisation potential\n").unwrap();
     writeln!(

@@ -581,6 +581,40 @@ fn a_scalar_joined_behind_a_lane_branch_is_reported() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// The partition verdict of each program and their summary, weighted by the card's
+/// milliseconds: a scalar read outside the mask it was written under (in a skipped region,
+/// in a loop lanes leave apart) and a first-lane read need the console's waves; a scalar
+/// joined behind a branch of the whole wave does not.
+#[test]
+fn the_partition_verdicts_are_reported_by_gpu_time() {
+    let programs = programs();
+    let code: Vec<_> = programs.iter().map(|p| p.1.clone()).collect();
+    let (dir, keys) = dump_dir("partition", &code);
+    translate::worker(&[dir.join("dump")], &dir.join("base"), false, 2).unwrap();
+    let dxil = read(&dir.join("base/dxil.json"));
+    let times: std::collections::BTreeMap<String, f64> =
+        keys.iter().enumerate().map(|(n, key)| (key.clone(), (n + 1) as f64)).collect();
+    let report = report::build(&Json::Null, &dxil, &Json::Null, Some(&times));
+    let of = |name: &str| {
+        let n = programs.iter().position(|p| p.0 == name).unwrap();
+        let found = report.get("programs").get(&keys[n]).at("dxil/partition");
+        (found.get("verdict").str().unwrap().to_owned(), found.get("why").str().unwrap().to_owned(), times[&keys[n]])
+    };
+    let escape = larp_shader::emit::partition::ESCAPE;
+    assert_eq!(of("uniform").0, "invariant");
+    assert_eq!((of("masked").0.as_str(), of("masked").1.as_str()), ("needs console waves", escape));
+    assert_eq!((of("lane_loop").0.as_str(), of("lane_loop").1.as_str()), ("needs console waves", escape));
+    assert_eq!(of("first_lane").0, "needs console waves");
+    let Json::Arr(rows) = report.at("totals/partition") else { panic!("no summary") };
+    let row = |verdict: &str, why: &str| rows.iter().find(|r| r.get("verdict").str() == Some(verdict) && r.get("why").str() == Some(why)).unwrap();
+    assert_eq!(row("needs console waves", escape).get("programs").num(), Some(2.0));
+    assert_eq!(row("needs console waves", escape).get("gpu_ms").num(), Some(of("masked").2 + of("lane_loop").2));
+    assert_eq!(row("invariant", "").get("gpu_ms").num(), Some(of("uniform").2));
+    let page = report::markdown(&report, 10, None);
+    assert!(page.contains("## Partition invariance") && page.contains(&format!("| needs console waves | {escape} | 2 |")), "{page}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
 /// Every synthetic program as a dump in the folder `VIPER_LAB_DUMP` names,
 /// with a line of key and name each: for a run of the lab over them.
 #[test]

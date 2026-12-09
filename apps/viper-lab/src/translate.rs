@@ -62,8 +62,43 @@ fn set_host() -> Json {
     Json::obj((0..HOST.len()).map(|n| (HOST[n].0, Json::from(value(n)))))
 }
 
-/// One program's translation as the worker records it.
+/// Whether what the program stores depends on the waves its invocations run in
+/// (`emit::partition`): the verdict, its first reason, and the counts; none where the
+/// program does not build.
+fn partition(p: &Program) -> Option<Json> {
+    let found = catch_unwind(|| emit::partition(&p.container)).ok()??;
+    let verdict = match found.verdict {
+        emit::partition::Verdict::Invariant => "invariant",
+        emit::partition::Verdict::ConsoleWaves => "needs console waves",
+        emit::partition::Verdict::Unknown => "unknown",
+    };
+    let counts = [
+        ("draw", found.draw),
+        ("own", found.own),
+        ("own_mask", found.own_mask),
+        ("cons", found.cons),
+        ("coll", found.coll),
+        ("unproven", found.unproven),
+        ("regions", found.regions),
+        ("regions_wide", found.regions_wide),
+        ("wave_scalars", found.wave_scalars),
+        ("effects", found.effects),
+    ];
+    let named = [("verdict", Json::from(verdict)), ("why", Json::from(found.why))];
+    Some(Json::obj(named.into_iter().chain(counts.map(|(k, n)| (k, Json::from(n))))))
+}
+
+/// One program as the worker records it: its translation, and its partition verdict.
 fn translate(p: &Program, emit_to: Option<&Path>) -> Json {
+    let mut entry = translated(p, emit_to);
+    if let (Json::Obj(fields), Some(found)) = (&mut entry, partition(p)) {
+        fields.insert("partition".to_owned(), found);
+    }
+    entry
+}
+
+/// One program's translation.
+fn translated(p: &Program, emit_to: Option<&Path>) -> Json {
     let error = |text: String| Json::obj([("error", Json::Str(text))]);
     let assumed = stats::Assumptions {
         uniform_readonly_loads: value(9) != 0,
