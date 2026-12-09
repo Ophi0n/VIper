@@ -1,5 +1,7 @@
 # 11. Campagne de mesure sur la machine du propriétaire
 
+> **Document d'archive.** Cette première campagne a été faite le 9 décembre 2026 (étapes 0 à 6 ; résultats sur la branche `viper/results/2026-12-09-rx6700xt`). Ce document reste le texte tel qu'il a été donné. La seconde campagne, à cache chaud, est [15-campagne-cache-chaud.md](15-campagne-cache-chaud.md).
+
 Ce document prépare la première campagne de mesure de VIper sur le PC du propriétaire (Windows, RX 6700 XT, jeu installé), conduite par son agent de code (OpenAI Codex, qui a un shell sur ce PC et accès au dépôt privé `Ophi0n/VIper`). Il a trois parties : ce que le propriétaire fournit ou décide avant de commencer ; le texte à donner à l'agent, en anglais, dans un seul bloc à coller tel quel ; comment les résultats seront relus et quelle décision chaque étape alimente. Il se termine par la liste de l'outillage qui manque aujourd'hui.
 
 Le protocole humain, plus détaillé sur la lecture de chaque mesure, reste [07-protocole-de-mesure.md](07-protocole-de-mesure.md) ; la campagne en reprend les étapes et y ajoute les tests sur carte, les sondes et la calibration.
