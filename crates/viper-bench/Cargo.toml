@@ -1,0 +1,24 @@
+[package]
+name = "viper-bench"
+description = "Shared pieces of VIper's CPU benches: timing on several threads, and portable models of larp-gpu's draw-path lookups."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+# The benches (`benches/`), with the `lab` feature only.
+criterion = { workspace = true, optional = true }
+
+[features]
+# The benches: `cargo bench -p viper-bench --features lab`.
+lab = ["dep:criterion"]
+
+[[bench]]
+name = "sampler"
+harness = false
+required-features = ["lab"]
+
+[lints]
+workspace = true
