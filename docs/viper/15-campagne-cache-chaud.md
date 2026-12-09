@@ -400,7 +400,7 @@ STEP 5. Probes (no game)
   lines of semantic-results if rerun).
 
 FINAL REPORT
-  Update results/README.md and commit it last:
+  Write results/README.md (the first campaign's branch has none) and commit it last:
   - the pinned commit, the date, the RGA version, the compiler mode (rga-default or amdxc), the
     build used (CI run id or local);
   - one table per step: what ran / failed / was skipped, with the exact reason for each failure
