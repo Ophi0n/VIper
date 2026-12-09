@@ -15,7 +15,10 @@
 //!    register it reads holds a uniform value. Not `s_getreg_b32` (hardware state), not an
 //!    instruction with a special source (VCCZ, EXECZ, LDS_DIRECT), not one that writes EXEC.
 //! 3. **Lane masks** ([`Structured::masks`], [`Structured::highs`]) are never uniform, so
-//!    nothing that reads one as a number is.
+//!    nothing that reads one as a number is. Those tables hold the masks that derive from
+//!    EXEC or a compare; a plain number is a mask too where a vector instruction takes it as
+//!    one (`v_cndmask_b32`, `v_div_fmas_*`, the carry in of `v_*_co_ci_u32`), so what such an
+//!    instruction writes is never uniform ([`takes_mask`]).
 //! 4. **Scalar loads** (`s_load_dword*`, `s_buffer_load_dword*`). Uniform when every register
 //!    read (address, offset, descriptor) holds a uniform value and the bytes cannot change
 //!    while the program runs: the program's own table ([`CODE`]); a descriptor table or heap
@@ -128,6 +131,13 @@ fn is_exec(reg: Reg) -> bool {
 /// a register of the IR), an interpolation attribute.
 fn special(op: &Operand) -> bool {
     matches!(op, Operand::Const(251 | 252 | 254) | Operand::Attr { .. })
+}
+
+/// Whether the vector instruction `name` takes a scalar operand as a lane mask (a pick, a
+/// carry in): each lane reads its own bit of it, whatever made the number
+/// ([`Structured::masks`] holds only the masks that derive from EXEC or a compare).
+fn takes_mask(name: &str) -> bool {
+    name == "v_cndmask_b32" || name.starts_with("v_div_fmas") || name.contains("_ci_")
 }
 
 /// The successors of each block as a lane goes; `None` with an indirect exit.
@@ -329,6 +339,7 @@ impl Facts<'_> {
                     && !name.contains("mbcnt")
                     && !name.contains("movrel")
                     && !name.contains("swaprel")
+                    && !takes_mask(name)
                     && inst.writes.iter().all(|w| matches!(w.0, Reg::V(_)))
                     && self.st.guards[site.0][site.1].is_none()
                     && all(true)

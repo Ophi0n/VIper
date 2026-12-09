@@ -361,6 +361,19 @@ fn an_accumulator_reads_its_destination() {
     assert_eq!(b.counts().memory_loads_uniform, 0);
 }
 
+/// Rule 3: a number an instruction takes as a lane mask is a mask there, whatever made it.
+/// `v_cndmask_b32 v5, v6, v7, s12` with `s12` the literal 0x55555555 picks `v6` or `v7`
+/// lane by lane, though all three are uniform numbers.
+#[test]
+fn a_number_taken_as_a_lane_mask_picks_per_lane() {
+    let pick = [0x35 << 26 | 0x101 << 16 | 5, (V + 6) | (V + 7) << 9 | 12 << 18];
+    let b = addressed_by_v5(&[s_mov(12, 255), 0x5555_5555, v_mov(6, 0), v_mov(7, 1), pick[0], pick[1]]);
+    assert!(b.uniform("s_mov_b32", 1, Reg::S(12)));
+    assert!(b.uniform("v_mov_b32", 0, Reg::V(6)) && b.uniform("v_mov_b32", 1, Reg::V(7)));
+    assert!(!b.uniform("v_cndmask_b32", 0, Reg::V(5)));
+    assert_eq!(b.counts().memory_loads_uniform, 0);
+}
+
 // ---- LARP_SCALAR_MEMORY ----
 
 /// A scalar load of title memory at the address in the root constants `s[0:1]`, and one
