@@ -329,6 +329,9 @@ fn arguments(plan: &mut Plan, layout: &[Parameter], b: &Bound) -> Result<(Vec<Ar
 /// (those of the title's view it was made from, which may begin up to 15 bytes after it,
 /// else the rest of the buffer).
 fn root_view(plan: &mut Plan, b: &Bound, va: u64, writes: bool) -> Option<Argument> {
+    if va == 0 {
+        return Some(Argument::View { resource: None, offset: 0 });
+    }
     let inside = |r: &ID3D12Resource| {
         // SAFETY: a live buffer.
         let base = unsafe { r.GetGPUVirtualAddress() };
@@ -588,8 +591,15 @@ fn layout(planned: &[Planned], m: &Manifest) -> Result<(Vec<Copied>, Vec<Option<
     Ok((before, after, at))
 }
 
-/// Records the copies of `planned` into `readback` at `copied`'s places.
-fn record_copies(list: &HostList, planned: &[Planned], m: &Manifest, copied: &[Option<&Copied>], readback: &ID3D12Resource) {
+/// Records the copies of `planned` into `readback` at `copied`'s places; `Err` if a
+/// texture's state on the list is not known.
+fn record_copies(
+    list: &HostList,
+    planned: &[Planned],
+    m: &Manifest,
+    copied: &[Option<&Copied>],
+    readback: &ID3D12Resource,
+) -> Result<(), Refused> {
     crate::barriers::wait(list, crate::barriers::Wait::Dump);
     let l = &list.list;
     for ((p, r), c) in planned.iter().zip(&m.resources).zip(copied) {
@@ -601,23 +611,24 @@ fn record_copies(list: &HostList, planned: &[Planned], m: &Manifest, copied: &[O
                 }
             }
             (Resource::Texture { .. }, Some(Copied::Texture { before, .. })) => {
-                let Some(texture) = &p.texture else { continue };
-                copy_texture(list, texture, before, readback);
+                let texture = p.texture.as_ref().ok_or("a texture of no host copy")?;
+                copy_texture(list, texture, before, readback)?;
             }
             _ => {}
         }
     }
+    Ok(())
 }
 
 /// Every subresource of `texture` copied at `rows`, in the layout a copy reads it in and
 /// back (`crate::barriers::read_first`).
-fn copy_texture(list: &HostList, texture: &Arc<HostTexture>, rows: &[Rows], readback: &ID3D12Resource) {
+fn copy_texture(list: &HostList, texture: &Arc<HostTexture>, rows: &[Rows], readback: &ID3D12Resource) -> Result<(), Refused> {
     const DEPTH_STENCIL: u32 = 0x2;
-    let Some(state) = list.last_use(texture) else { return };
+    let state = list.last_use(texture).ok_or("a texture the list has no use of")?;
     // SAFETY: a live texture.
     let d = unsafe { texture.texture.GetDesc() };
     let moved = crate::barriers::read_first(&texture.texture, state, d.Flags.0 as u32 & DEPTH_STENCIL != 0);
-    let Ok((layouts, _)) = footprints(&d, 0) else { return };
+    let (layouts, _) = footprints(&d, 0)?;
     let l = &list.list;
     if let Some([read, _]) = &moved {
         crate::barriers::record_textures(l, std::slice::from_ref(read));
@@ -644,6 +655,7 @@ fn copy_texture(list: &HostList, texture: &Arc<HostTexture>, rows: &[Rows], read
     if let Some([_, back]) = &moved {
         crate::barriers::record_textures(l, std::slice::from_ref(back));
     }
+    Ok(())
 }
 
 struct Config {
@@ -721,7 +733,7 @@ fn start(list: &HostList, p: &HostPipeline, dispatch: [u32; 3], b: &Bound) -> Re
     let readback = super::buffer(D3D12_HEAP_TYPE_READBACK, bytes.max(ALIGN), D3D12_RESOURCE_STATE_COPY_DEST)
         .ok_or("no read-back buffer")?;
     let copies: Vec<Option<&Copied>> = before.iter().map(Some).collect();
-    record_copies(list, &planned, &manifest, &copies, &readback);
+    record_copies(list, &planned, &manifest, &copies, &readback)?;
     let stage = p.stages.first().ok_or("no stage")?;
     let id = NEXT.fetch_add(1, Relaxed);
     let after = after.into_iter().collect();
@@ -748,7 +760,11 @@ pub(crate) fn after(list: &HostList, token: Option<Token>) {
     let mut pending = lock(&PENDING);
     let Some(p) = pending.iter_mut().find(|p| p.id == token.id) else { return };
     let copies: Vec<Option<&Copied>> = p.after.iter().map(Option::as_ref).collect();
-    record_copies(list, &p.planned, &p.manifest, &copies, &p.readback);
+    if let Err(why) = record_copies(list, &p.planned, &p.manifest, &copies, &p.readback) {
+        tracing::warn!(program = p.manifest.program.hash, "dispatch package: not written, its outputs not copied: {why}");
+        pending.retain(|q| q.id != token.id);
+        return;
+    }
     for (c, a) in p.copied.iter_mut().zip(&p.after) {
         match (c, a) {
             (Copied::Buffer { after, .. }, Some(Copied::Buffer { before, .. })) => *after = Some(before.clone()),
