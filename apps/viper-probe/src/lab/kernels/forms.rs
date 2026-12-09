@@ -188,4 +188,12 @@ impl Workload for Forms {
     fn ops(&self) -> u64 {
         u64::from(self.chains * self.unroll)
     }
+
+    fn settings(&self) -> Vec<(&'static str, String)> {
+        let switch = translator_form(&self.name).unwrap_or_default();
+        vec![
+            ("translator", switch.to_owned()),
+            ("precise", self.precise.to_string()),
+        ]
+    }
 }

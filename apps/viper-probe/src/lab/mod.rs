@@ -4,6 +4,7 @@
 
 pub mod analysis;
 pub mod builtin;
+pub mod design;
 pub mod isa;
 pub mod json;
 pub mod kernels;
@@ -12,3 +13,8 @@ pub mod record;
 pub mod rga;
 pub mod spec;
 pub mod stats;
+
+/// Where an experiment writes when no folder is given.
+pub fn out_dir(experiment: &str) -> std::path::PathBuf {
+    std::path::Path::new("viper-lab-out").join(experiment)
+}

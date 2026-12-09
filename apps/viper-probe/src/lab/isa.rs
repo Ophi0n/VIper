@@ -440,6 +440,46 @@ pub fn waves_per_simd(vgprs: u64, wave: u64) -> u64 {
     waves.min(16)
 }
 
+/// What a listing says of a kernel, as a record's numbers: every stated quantity, the
+/// occupancy its VGPRs allow, its length, and in its hot loop the instructions, the
+/// vector ALU ones and each of `observe`.
+pub fn counters(listing: &Listing, observe: &[&str]) -> Vec<(String, f64)> {
+    let mut out: Vec<(String, f64)> = listing
+        .stated
+        .iter()
+        .map(|(k, v)| (format!("isa.{k}"), *v as f64))
+        .collect();
+    if let Some(&vgprs) = listing.stated.get("vgprs") {
+        let wave = listing.stated.get("wave").copied().unwrap_or(32);
+        out.push((
+            "isa.waves_per_simd".to_owned(),
+            waves_per_simd(vgprs, wave) as f64,
+        ));
+    }
+    out.push((
+        "isa.instructions".to_owned(),
+        listing.instructions.len() as f64,
+    ));
+    let Some(range) = listing.hot_loop() else {
+        return out;
+    };
+    let count = |ops: &[&str]| {
+        let ops: Vec<String> = ops.iter().map(|o| (*o).to_owned()).collect();
+        f64::from(listing.count(&ops, Some(range.clone())))
+    };
+    out.push((
+        "isa.loop.instructions".to_owned(),
+        (range.end() - range.start() + 1) as f64,
+    ));
+    out.push(("isa.loop.valu".to_owned(), count(&["v_*"])));
+    out.extend(
+        observe
+            .iter()
+            .map(|o| (format!("isa.loop.{o}"), count(&[o]))),
+    );
+    out
+}
+
 #[cfg(test)]
 pub mod fixtures {
     /// A hand-written listing in RGA's `shader main` form (up to 2.14), of a loop of
@@ -622,6 +662,24 @@ mod tests {
         assert!(l.instructions.is_empty() && !l.ends());
         assert_eq!(normalize("V_ADD_F32_E64"), "v_add_f32");
         assert_eq!(normalize("v_mov_b32_dpp"), "v_mov_b32");
+    }
+
+    #[test]
+    fn a_listing_becomes_counters() {
+        let mut l = Listing::parse(SHADER_MAIN);
+        l.add_statistics(STATS);
+        let c: BTreeMap<String, f64> = counters(&l, &["v_fmac_f32", "v_rcp_f32"])
+            .into_iter()
+            .collect();
+        assert_eq!(c.get("isa.vgprs"), Some(&12.0));
+        assert_eq!(c.get("isa.waves_per_simd"), Some(&16.0));
+        assert_eq!(c.get("isa.instructions"), Some(&15.0));
+        assert_eq!(c.get("isa.loop.instructions"), Some(&6.0));
+        assert_eq!(c.get("isa.loop.valu"), Some(&4.0));
+        assert_eq!(c.get("isa.loop.v_fmac_f32"), Some(&3.0));
+        assert_eq!(c.get("isa.loop.v_rcp_f32"), Some(&0.0));
+        let straight = counters(&Listing::parse("  s_endpgm\n"), &["v_add_f32"]);
+        assert_eq!(straight, vec![("isa.instructions".to_owned(), 1.0)]);
     }
 
     #[test]

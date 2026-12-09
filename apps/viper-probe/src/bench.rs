@@ -79,7 +79,11 @@ fn uav_barrier() -> D3D12_RESOURCE_BARRIER {
     }
 }
 
-fn query_heap(device: &ID3D12Device, kind: D3D12_QUERY_HEAP_TYPE, count: u32) -> Result<ID3D12QueryHeap, String> {
+fn query_heap(
+    device: &ID3D12Device,
+    kind: D3D12_QUERY_HEAP_TYPE,
+    count: u32,
+) -> Result<ID3D12QueryHeap, String> {
     let desc = D3D12_QUERY_HEAP_DESC {
         Type: kind,
         Count: count,
@@ -87,7 +91,8 @@ fn query_heap(device: &ID3D12Device, kind: D3D12_QUERY_HEAP_TYPE, count: u32) ->
     };
     let mut heap: Option<ID3D12QueryHeap> = None;
     // SAFETY: a plain D3D12 call with a valid description and out pointer.
-    unsafe { device.CreateQueryHeap(&desc, &mut heap) }.map_err(|e| format!("a query heap: {}", err(e)))?;
+    unsafe { device.CreateQueryHeap(&desc, &mut heap) }
+        .map_err(|e| format!("a query heap: {}", err(e)))?;
     heap.ok_or("a query heap: none was made".to_owned())
 }
 
@@ -130,7 +135,8 @@ impl Bench {
             let list: ID3D12GraphicsCommandList = device
                 .CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None)
                 .map_err(|e| format!("a command list: {}", err(e)))?;
-            list.Close().map_err(|e| format!("closing the command list: {}", err(e)))?;
+            list.Close()
+                .map_err(|e| format!("closing the command list: {}", err(e)))?;
             let fence: ID3D12Fence = device
                 .CreateFence(0, D3D12_FENCE_FLAG_NONE)
                 .map_err(|e| format!("a fence: {}", err(e)))?;
@@ -150,12 +156,15 @@ impl Bench {
         let mut at = std::ptr::null_mut();
         // SAFETY: a read-back buffer may stay mapped; it is read only after the fence
         // says the GPU has written it.
-        unsafe { back.Map(0, None, Some(&mut at)) }.map_err(|e| format!("mapping the timestamps: {}", err(e)))?;
+        unsafe { back.Map(0, None, Some(&mut at)) }
+            .map_err(|e| format!("mapping the timestamps: {}", err(e)))?;
         // SAFETY: plain calls on a live queue.
-        let frequency = unsafe { queue.GetTimestampFrequency() }.map_err(|e| format!("the timestamp frequency: {}", err(e)))?;
+        let frequency = unsafe { queue.GetTimestampFrequency() }
+            .map_err(|e| format!("the timestamp frequency: {}", err(e)))?;
         let mut qpc = 0i64;
         // SAFETY: a plain call with a valid out pointer.
-        unsafe { QueryPerformanceFrequency(&mut qpc) }.map_err(|e| format!("the counter frequency: {}", err(e)))?;
+        unsafe { QueryPerformanceFrequency(&mut qpc) }
+            .map_err(|e| format!("the counter frequency: {}", err(e)))?;
         Ok(Bench {
             host,
             adapter,
@@ -191,14 +200,17 @@ impl Bench {
             return Err("dev-stable needs Windows' developer mode (SetStablePowerState removes the device without it)".to_owned());
         }
         // SAFETY: a plain call on a live device, in developer mode.
-        unsafe { self.host.device.SetStablePowerState(true) }.map_err(|e| format!("SetStablePowerState: {}", err(e)))
+        unsafe { self.host.device.SetStablePowerState(true) }
+            .map_err(|e| format!("SetStablePowerState: {}", err(e)))
     }
 
     fn begin(&self) -> Result<(), String> {
         // SAFETY: the GPU has finished every list recorded from the allocator (each
         // submission is waited for).
         unsafe {
-            self.allocator.Reset().map_err(|e| format!("resetting the allocator: {}", err(e)))?;
+            self.allocator
+                .Reset()
+                .map_err(|e| format!("resetting the allocator: {}", err(e)))?;
             self.list
                 .Reset(&self.allocator, None)
                 .map_err(|e| format!("resetting the command list: {}", err(e)))
@@ -209,8 +221,11 @@ impl Bench {
     fn submit(&mut self) -> Result<(), String> {
         // SAFETY: plain calls on live objects; the list is open (`begin`).
         unsafe {
-            self.list.Close().map_err(|e| format!("closing the command list: {}", err(e)))?;
-            self.queue.ExecuteCommandLists(&[Some(self.list.cast().map_err(err)?)]);
+            self.list
+                .Close()
+                .map_err(|e| format!("closing the command list: {}", err(e)))?;
+            self.queue
+                .ExecuteCommandLists(&[Some(self.list.cast().map_err(err)?)]);
             self.submitted += 1;
             self.queue
                 .Signal(&self.fence, self.submitted)
@@ -221,7 +236,10 @@ impl Bench {
                     .map_err(|e| format!("waiting on the fence: {}", err(e)))?;
                 if WaitForSingleObject(self.event, PATIENCE.as_millis() as u32) != WAIT_OBJECT_0 {
                     self.lost = true;
-                    return Err(format!("a command list did not end in {} s", PATIENCE.as_secs()));
+                    return Err(format!(
+                        "a command list did not end in {} s",
+                        PATIENCE.as_secs()
+                    ));
                 }
             }
             // (a removed device completes every fence)
@@ -239,9 +257,12 @@ impl Bench {
         unsafe {
             self.list.SetComputeRootSignature(&b.pipeline.root);
             self.list.SetPipelineState(&b.pipeline.state);
-            self.list.SetComputeRootShaderResourceView(1, b.input.GetGPUVirtualAddress());
-            self.list.SetComputeRootUnorderedAccessView(2, b.output.GetGPUVirtualAddress());
-            self.list.SetComputeRoot32BitConstants(0, 4, b.constants.as_ptr().cast(), 0);
+            self.list
+                .SetComputeRootShaderResourceView(1, b.input.GetGPUVirtualAddress());
+            self.list
+                .SetComputeRootUnorderedAccessView(2, b.output.GetGPUVirtualAddress());
+            self.list
+                .SetComputeRoot32BitConstants(0, 4, b.constants.as_ptr().cast(), 0);
         }
     }
 
@@ -257,7 +278,10 @@ impl Bench {
 
     fn stamp(&self, at: u32) {
         // SAFETY: an open list, its heap, an index under `STAMPS`.
-        unsafe { self.list.EndQuery(&self.stamps, D3D12_QUERY_TYPE_TIMESTAMP, at) };
+        unsafe {
+            self.list
+                .EndQuery(&self.stamps, D3D12_QUERY_TYPE_TIMESTAMP, at)
+        };
     }
 
     /// `runs` dispatches, timed by nothing: the pipeline, the caches and the clocks warm.
@@ -307,12 +331,19 @@ impl Bench {
         // SAFETY: the heap's first 2 × samples queries were all ended above; the read-back
         // buffer holds them at offset 0.
         unsafe {
-            self.list
-                .ResolveQueryData(&self.stamps, D3D12_QUERY_TYPE_TIMESTAMP, 0, 2 * samples, &self.back, 0)
+            self.list.ResolveQueryData(
+                &self.stamps,
+                D3D12_QUERY_TYPE_TIMESTAMP,
+                0,
+                2 * samples,
+                &self.back,
+                0,
+            )
         };
         self.submit()?;
         // SAFETY: the GPU has written 2 × samples ticks at the start of the mapped buffer.
-        let ticks = unsafe { std::slice::from_raw_parts(self.mapped.cast::<u64>(), 2 * samples as usize) };
+        let ticks =
+            unsafe { std::slice::from_raw_parts(self.mapped.cast::<u64>(), 2 * samples as usize) };
         let ns = 1e9 / self.frequency as f64;
         Ok(ticks
             .chunks_exact(2)
@@ -325,8 +356,18 @@ impl Bench {
     pub fn validate(&mut self, b: &Binding, out_dwords: usize) -> Result<(Vec<u32>, u64), String> {
         let device = &self.host.device;
         let bytes = 4 * out_dwords.max(1) as u64;
-        let output = gpu::buffer(device, bytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_UNORDERED_ACCESS)?;
-        let read = gpu::buffer(device, bytes, D3D12_HEAP_TYPE_READBACK, D3D12_RESOURCE_STATE_COPY_DEST)?;
+        let output = gpu::buffer(
+            device,
+            bytes,
+            D3D12_HEAP_TYPE_DEFAULT,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        )?;
+        let read = gpu::buffer(
+            device,
+            bytes,
+            D3D12_HEAP_TYPE_READBACK,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+        )?;
         let fresh = Binding {
             output: &output,
             ..*b
@@ -336,9 +377,11 @@ impl Bench {
         // inside both buffers; the statistics query is begun and ended in this list.
         unsafe {
             self.bind(&fresh);
-            self.list.BeginQuery(&self.statistics, D3D12_QUERY_TYPE_PIPELINE_STATISTICS, 0);
+            self.list
+                .BeginQuery(&self.statistics, D3D12_QUERY_TYPE_PIPELINE_STATISTICS, 0);
             self.dispatch(&fresh);
-            self.list.EndQuery(&self.statistics, D3D12_QUERY_TYPE_PIPELINE_STATISTICS, 0);
+            self.list
+                .EndQuery(&self.statistics, D3D12_QUERY_TYPE_PIPELINE_STATISTICS, 0);
             self.list.ResolveQueryData(
                 &self.statistics,
                 D3D12_QUERY_TYPE_PIPELINE_STATISTICS,
@@ -374,10 +417,18 @@ impl Bench {
         let device = &self.host.device;
         let bytes = size_of_val(dwords).max(16) as u64;
         let staging = gpu::upload(device, dwords)?;
-        let buffer = gpu::buffer(device, bytes, D3D12_HEAP_TYPE_DEFAULT, D3D12_RESOURCE_STATE_COPY_DEST)?;
+        let buffer = gpu::buffer(
+            device,
+            bytes,
+            D3D12_HEAP_TYPE_DEFAULT,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+        )?;
         self.begin()?;
         // SAFETY: both buffers live until `submit` has waited; the copy lies inside both.
-        unsafe { self.list.CopyBufferRegion(&buffer, 0, &staging, 0, size_of_val(dwords) as u64) };
+        unsafe {
+            self.list
+                .CopyBufferRegion(&buffer, 0, &staging, 0, size_of_val(dwords) as u64)
+        };
         if let Err(why) = self.submit() {
             std::mem::forget((staging, buffer));
             return Err(why);

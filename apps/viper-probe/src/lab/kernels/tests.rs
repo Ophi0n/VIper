@@ -1,3 +1,4 @@
+use super::forms::translator_form;
 use super::valu::{f16_bits, f16_value};
 use super::*;
 use crate::lab::isa::{Listing, Verdict, judge};
@@ -220,6 +221,7 @@ fn every_translator_form_gives_the_same_bits_and_names_its_switch() {
         let switch = translator_form(name).expect("a switch");
         assert!(source.contains(switch), "{name}");
         assert!(switch.starts_with("LARP_"), "{name}");
+        assert_eq!(w.settings()[0], ("translator", switch.to_owned()));
     }
     let minabs = made("forms", r#"{"form": "minabs"}"#).kernel().source;
     assert!(minabs.contains("precise float x0") && minabs.contains("min(abs(x0), abs(m)) == 0.0f"));

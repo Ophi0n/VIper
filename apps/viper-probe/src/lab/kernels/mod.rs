@@ -16,8 +16,6 @@ use crate::lab::json::Json;
 use crate::lab::plan::Rng;
 use crate::lab::spec::Params;
 
-pub use forms::translator_form;
-
 pub struct Kernel {
     pub source: String,
     pub profile: String,
@@ -149,6 +147,10 @@ pub trait Workload {
     }
     /// The measured operations one thread makes in one iteration.
     fn ops(&self) -> u64;
+    /// What the variant stands for beyond its parameters (a translator switch).
+    fn settings(&self) -> Vec<(&'static str, String)> {
+        Vec::new()
+    }
 }
 
 /// Parameters the session reads, not the workload.
