@@ -615,9 +615,15 @@ impl Memo {
     }
 
     /// The copy `crate::shadow::find(address, len)` gives now: kept, or
-    /// found and kept.
+    /// found and kept. Lent, not counted: the fed heap's copy lives for the
+    /// run (`crate::heapfeed::copy_holding`) and any other is held by its
+    /// slot, which nothing empties while the loan is out (the memo is
+    /// borrowed). A copy handed out counted wrote the copy's count twice at
+    /// every root view, table constant view and vertex or index buffer, on
+    /// every recording thread and, for the fed heap, on one copy: one line
+    /// of memory for all of them. What keeps the copy takes its own count.
     #[track_caller]
-    fn find(&mut self, address: u64, len: u64, asker: Asker) -> Option<std::sync::Arc<crate::shadow::Shadow>> {
+    fn find(&mut self, address: u64, len: u64, asker: Asker) -> Option<&std::sync::Arc<crate::shadow::Shadow>> {
         #[cfg(feature = "diagnostics")]
         use crate::descriptor::host::drawstat;
         #[cfg(not(feature = "diagnostics"))]
@@ -642,7 +648,7 @@ impl Memo {
                     fresh.as_ref().map(|f| (f, address, len)),
                 );
             }
-            return Some(fed.clone());
+            return Some(fed);
         }
         // Before the find: a change it does not see moves the count after.
         let seq = crate::descriptor::stage::seq();
@@ -657,10 +663,26 @@ impl Memo {
         }
         let h = (address ^ address >> 17 ^ len.rotate_left(29)).wrapping_mul(0x9E37_79B9_7F4A_7C15);
         let i = (h >> 58) as usize % MEMO_SLOTS;
-        if let Some((a, l, shadow)) = &self.slots[i]
-            && *a == address
-            && *l == len
-        {
+        // (Asked before the slot is lent: a loan taken in the test would
+        // stand in the way of filling the slot.)
+        let kept = matches!(&self.slots[i], Some((a, l, _)) if *a == address && *l == len);
+        if !kept {
+            #[cfg(feature = "diagnostics")]
+            drawstat::add(
+                match asker {
+                    Asker::RootSrv => drawstat::FIND_ROOT_SRV,
+                    asker => drawstat::FINDS + asker as usize,
+                },
+                1,
+            );
+            let found = crate::shadow::find(address, len)?;
+            if self.slots[i].is_none() {
+                self.filled += 1;
+            }
+            self.slots[i] = Some((address, len, found));
+        }
+        let (_, _, shadow) = self.slots[i].as_ref()?;
+        if kept {
             #[cfg(feature = "diagnostics")]
             {
                 drawstat::add(drawstat::RESOLVED_MEMO, 1);
@@ -677,24 +699,8 @@ impl Memo {
                 );
             }
             shadow.used_again();
-            return Some(shadow.clone());
         }
-        #[cfg(feature = "diagnostics")]
-        drawstat::add(
-            match asker {
-                Asker::RootSrv => drawstat::FIND_ROOT_SRV,
-                asker => drawstat::FINDS + asker as usize,
-            },
-            1,
-        );
-        let found = crate::shadow::find(address, len);
-        if let Some(shadow) = &found {
-            if self.slots[i].is_none() {
-                self.filled += 1;
-            }
-            self.slots[i] = Some((address, len, shadow.clone()));
-        }
-        found
+        Some(shadow)
     }
 }
 
@@ -1577,15 +1583,15 @@ fn table_constants(
         && crate::host::flights_write(address as usize, address as usize + size as usize)
         && let Some(shadow) = memo.find(address, u64::from(size), Asker::Constants)
         && !shadow.writes_stay()
-        && crate::host::flights_write_only(&shadow, address as usize, address as usize + size as usize)
-        && let Some(at) = on_card(&shadow, 0)
+        && crate::host::flights_write_only(shadow, address as usize, address as usize + size as usize)
+        && let Some(at) = on_card(shadow, 0)
     {
         return Some(at);
     }
     if (crate::regions::owned(address as usize, size as usize) || crate::pieces::holds(address, u64::from(size)))
         && let Some(shadow) = memo.find(address, u64::from(size), Asker::Constants)
         && shadow.owned()
-        && let Some(at) = on_card(&shadow, 3)
+        && let Some(at) = on_card(shadow, 3)
     {
         return Some(at);
     }
@@ -1939,7 +1945,7 @@ fn root_view(list: &HostList, memo: &mut Memo, address: u64, size: u64) -> Optio
     // stands.
     if shadow.owned() {
         shadow.refresh(list, address, len, ask);
-        if let Some(gpu) = list.card_constants(&shadow, address, len) {
+        if let Some(gpu) = list.card_constants(shadow, address, len) {
             crate::host::CARD_CONSTANTS[6].fetch_add(1, Ordering::Relaxed);
             return Some(gpu);
         }
@@ -3002,7 +3008,7 @@ impl State {
                     SizeInBytes: v.size,
                     StrideInBytes: v.stride,
                 };
-                self.input_copies.push((false, shadow, v.address, u64::from(v.size)));
+                self.input_copies.push((false, shadow.clone(), v.address, u64::from(v.size)));
             }
             // SAFETY: an open list; the views name live host buffers.
             unsafe {
@@ -3029,7 +3035,7 @@ impl State {
             };
             // SAFETY: an open list; the view names a live host buffer.
             unsafe { l.IASetIndexBuffer(Some(&view)) };
-            self.input_copies.push((true, shadow, v.address, u64::from(v.size)));
+            self.input_copies.push((true, shadow.clone(), v.address, u64::from(v.size)));
             self.input_index = Some(index_key);
         }
         true
@@ -3252,7 +3258,7 @@ impl State {
                     if u.root == RootType::Other(larp_shader::emit::USER_VIEW_BIAS) {
                         let roots = if compute { &self.compute } else { &self.graphics };
                         values[u.index as usize] = view_bias(roots, &self.upload_blocks, u.slot, |a| {
-                            self.memo.find(a, 1, Asker::ViewBias)
+                            self.memo.find(a, 1, Asker::ViewBias).cloned()
                         });
                         continue;
                     }
@@ -3549,7 +3555,7 @@ impl State {
                 null(buffer_null::NO_COPY);
                 return None;
             };
-            refresh_root_srv(list, &s, address, size, s.left(address));
+            refresh_root_srv(list, s, address, size, s.left(address));
             // SAFETY: a live buffer.
             let base = unsafe { s.buffer.GetGPUVirtualAddress() };
             (s.gpu(address), s.gpu(address) - base)
@@ -6578,12 +6584,12 @@ impl State {
             return false;
         }
         let len = u64::from(stride) * u64::from(max.max(1));
-        let Some(args) = self.memo.find(arguments, len, Asker::Indirect) else {
+        let Some(args) = self.memo.find(arguments, len, Asker::Indirect).cloned() else {
             why("arguments outside title buffers");
             return false;
         };
         let counter = match count {
-            Some(at) => match self.memo.find(at, 4, Asker::Indirect) {
+            Some(at) => match self.memo.find(at, 4, Asker::Indirect).cloned() {
                 Some(s) => Some((s, at)),
                 None => {
                     why("count outside title buffers");
