@@ -4,7 +4,17 @@
 
 Working notes for an editor. Base: `dev` at `fd855bb`, branch `viper/vir`. Code: `crates/larp-shader/vir/` (tests only, mounted by one `#[cfg(test)]` line in `src/emit/mod.rs`; the source digest is unchanged, `f751dc70...`).
 
-Nothing here ran on a GPU, through a driver compiler or through the DXIL validator. Public sources were read as text by research passes on 2026-12-09 and are paraphrased, never copied; places (file, function, section) are theirs of that day. Every claim about hardware is either a cited source or marked open.
+Nothing here ran on a GPU, through a driver compiler or through the DXIL validator when it was written. Public sources were read as text by research passes on 2026-12-09 and are paraphrased, never copied; places (file, function, section) are theirs of that day. Every claim about hardware is either a cited source or marked open.
+
+**Status after the first measurement campaign** (the owner's RX 6700 XT, driver 32.0.21045.29003, build `bd18db8`; branch `viper/results/2026-12-09-rx6700xt`, folder `results/`). The sections below are kept as written; these are the answers the card has given since, each measured on the owner's card only:
+
+- Section 3.6 and stage 4: the PoC's modules are now written as containers (`VIR_EMIT_DUMP`, `vir::tests::dump_the_emissions`) and ran on the card through `viper-probe run-dxil`. Eligible program: both forms 14/14 cases. The two grouping-dependent programs: per-lane 0/14 and 2/14 (W1 confirmed on hardware), wave-faithful 14/14 each. No register or instruction gain on these small programs (120 against 119 instructions, 8 against 7 VGPRs for the eligible one; `results/04-vir-emit.md`).
+- Section 6, wave layout: host waves are the linear console model for one-dimensional groups (64x1, 96x1; 16 of 40 variants); for two-dimensional groups (8x8, 16x16, 8x4) the host lays lanes out in 2x2 blocks. The console's own layout for 2-D groups is unknown, so level 3 is established for 1-D compute groups on this card and driver only.
+- N2: probes 4 and 5 compile to `v_min_f32` / `v_max_f32` (RGA listings), but the adapter's answers are neither side's in every row (4 rows the table's, 4 `console.rs`'s, 12 neither, e.g. `0x7f800001, 0xffc12345` gave `0x7f800001`). Not settled; which register holds which input in those listings is the open question.
+- L1: probes 3 and 34 compile to `v_mul_f32` and `v_add_f32`: the driver did not fuse `mad`. The translator's `FMad` is therefore unfused on this card; `LARP_FMA_FORM` is the switch that looks for a fused form.
+- Legacy idioms (probes 50 to 52): no listing holds `v_mul_legacy_f32`, with RGA's default compiler or the installed `amdxc64.dll`.
+- T3 and T7, by an opcode count over the title's 19,045 programs (`results/06-opcodes.md`): VOP2 `0x06` / VOP3 `0x106` 0 occurrences, VOP3 `0x140` 22,823 (0.06%); `v_div_fmas_f32` 0. T3 matters for `0x140` only, T7 not at all in this title.
+- The French summary is [12-ir-typee.md](12-ir-typee.md); the current status of every finding is in the project log, [09-journal-des-pistes.md](09-journal-des-pistes.md), 9.4.
 
 ## 1. Why
 
