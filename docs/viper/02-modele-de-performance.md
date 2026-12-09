@@ -1,6 +1,6 @@
 # 2. Modèle de performance : RX 6700 XT contre Xbox Series S
 
-Statut : **modèle analytique**. Les constantes matérielles sont vérifiées dans des sources primaires citées dans l'annexe [research-architectures.md](research-architectures.md) (parties A et C). Aucune mesure n'a été prise sur du matériel AMD pour ce document. Les temps observés (28 à 36 ms) et les facteurs d'inflation sont **mesurés par d'autres** ([01-etat-des-lieux.md](01-etat-des-lieux.md)) ; tout le reste est **calculé** ou **estimé**, et le dit.
+Statut : **modèle analytique**, confronté depuis à la première campagne de mesure sur la carte du propriétaire (section 2.10). Les constantes matérielles sont vérifiées dans des sources primaires citées dans l'annexe [research-architectures.md](research-architectures.md) (parties A et C). Les sections 2.1 à 2.9 sont celles d'avant la mesure : leurs temps observés (28 à 36 ms) et facteurs d'inflation sont **mesurés par d'autres** ([01-etat-des-lieux.md](01-etat-des-lieux.md)), tout le reste y est **calculé** ou **estimé**, et le dit. La section 2.10 dit, prédiction par prédiction, ce qui a tenu et ce qui n'a pas tenu.
 
 ## 2.1 Chemin critique d'une image
 
@@ -102,7 +102,7 @@ Hypothèse à tester, non démontrée : la taille du code. Le cache d'instructio
 
 où `p` est la part du temps touchée par une optimisation et `s` l'accélération de cette part.
 
-- **GPU, par programme** : si les deux shaders d'ombres font p = 30/41 du temps (mesuré par d'autres sur RX 6650 XT, qualité par défaut) et qu'on les ramène à leur coût console équivalent (s ≈ 5, estimé), l'image GPU passe de 41 à environ 17 ms (calculé). Sur RX 6700 XT, p est inconnu.
+- **GPU, par programme** : si les deux shaders d'ombres font p = 30/41 du temps (mesuré par d'autres sur RX 6650 XT, qualité par défaut) et qu'on les ramène à leur coût console équivalent (s ≈ 5, estimé), l'image GPU passe de 41 à environ 17 ms (calculé). Sur RX 6700 XT, p a été mesuré depuis : 1,03 / 31,03 ≈ 0,033 pour `39f0e9aeb156a61c`, et `7a071f906f98311b` est absent des listes ; le même calcul donne au plus 0,8 ms de gain (section 2.10).
 - **GPU, par classe d'instruction** : supprimer toutes les gardes du produit legacy donne −12,7 % d'instructions et environ −10 % de temps sur les shaders concernés (mesuré par d'autres). Ramener `k` de 2,3 à 1,55 demande donc bien plus que les gardes : il faut traiter aussi les bornes, les lectures de lane et la classe scalaire perdue ([03-traducteur.md](03-traducteur.md)).
 - **CPU** : pour 16,67 ms à 8 000 draws il faut `c_d ≤ ~1,8 µs` (calculé), coût propre du moteur compris. La part du moteur dans les 2,5 à 3 µs est inconnue (une capture Tracy est nécessaire).
 
@@ -135,10 +135,35 @@ Observations qui réfuteraient le modèle ou une hypothèse :
 
 ## 2.9 Inconnues qui décident de la suite
 
-1. Temps par programme sur la RX 6700 XT en profil Series S (`LARP_CARD_TIMES=1`) : la valeur de p pour les deux shaders d'ombres.
-2. Occupation réelle des waves par programme (RGP).
-3. Part du moteur dans le coût CPU par draw (Tracy).
-4. Marge réelle de la Series S sous 33,3 ms (inconnue ; elle fixe le budget `k` total).
-5. Régime (calcul ou mémoire) de chaque programme lourd.
+1. Temps par programme sur la RX 6700 XT en profil Series S (`LARP_CARD_TIMES=1`) : la valeur de p pour les deux shaders d'ombres. **Levée** par la première campagne (2.10), sous ses réserves.
+2. Occupation réelle des waves par programme (RGP). Ouverte.
+3. Part du moteur dans le coût CPU par draw (Tracy). Ouverte.
+4. Marge réelle de la Series S sous 33,3 ms (inconnue ; elle fixe le budget `k` total). Ouverte.
+5. Régime (calcul ou mémoire) de chaque programme lourd. Ouverte.
+6. Ajoutée par la mesure : le temps que le fil d'images du titre passe à attendre la carte (W), qui dit si la carte est sur le chemin critique (2.10, P5).
 
 Ces inconnues sont reprises, avec l'expérience qui lève chacune, dans [08-feuille-de-route.md](08-feuille-de-route.md).
+
+## 2.10 Confrontation avec la première mesure
+
+Mesure sur la carte du propriétaire, build `bd18db8`, profil Series S, 1080p, FSR Équilibré, plafond 60, `directional_shadow_quality` par défaut (`viper/results/2026-12-09-rx6700xt`, `results/05-card-times.md` et `results/06-offline.md`). **Réserves** : la session a tourné pendant que 26 576 à 36 557 pipelines restaient en compilation, avec l'instrumentation de `LARP_CARD_TIMES` et le panneau F9 ; le côté CPU en est ralenti d'une quantité inconnue ; ce n'est pas une référence. Les comparaisons ci-dessous valent sous ces réserves.
+
+| Prédiction ou hypothèse | Ce que dit la mesure | Verdict |
+|---|---|---|
+| Temps GPU observé de 28 à 36 ms (mesuré par d'autres) | travail de la file graphique 31,03 ms par image (médiane de 46 rapports ; 5e et 95e centiles 29,43 et 32,33) | **tenu** : dans la fourchette |
+| Borne basse du modèle avec k = 2,3 : 19,4 à 24,7 ms (2.4) ; l'écart à l'observé n'est pas de l'inflation | 31,03 ms, soit 6 à 12 ms au-dessus de la borne ; le travail propre de la couche listé fait environ 3,1 ms | **cohérent**, non démontré : la mesure ne découpe pas le reste entre occupation, programmes non listés et écarts à H3/H4 |
+| H5 : k ≈ 2,3 | ×2,17 d'instructions machine sur douze programmes compilés par RGA (non pondéré par le temps) ; 2,41 instructions DXIL par instruction console sur 19 040 programmes | **même ordre de grandeur** ; la répartition diffère : vectorielles ×3,99, scalaires ×0,96 (×1,8 mesuré par d'autres) |
+| H5 est optimiste pour les programmes qui débordent | `39f0e9aeb156a61c` : 0 instruction de scratch sur console, 4 304 octets de scratch alloués sur l'hôte ; 9 049 instructions de scratch sur les douze programmes | **tenu** qualitativement : le scratch existe ; son coût en trafic n'est pas mesuré |
+| 2.6 : les deux shaders d'ombres font p ≈ 30/41 et leur remplacement ramènerait l'image GPU vers 17 ms | `39f0e9aeb156a61c` 1,03 ms par image (p ≈ 0,033 du travail de la file) ; `7a071f906f98311b` absent des listes des programmes les plus lourds | **réfuté pour cette configuration** : le gain est d'au plus 1,03 ms ; la mesure de la RX 6650 XT (issue 717) ne se transpose pas |
+| 2.6 : par classe d'instruction, les gardes du produit legacy pèsent | `v_mul_legacy_f32` : 13,55 % des instructions console du dump (statique), contre 9,5 % sur 18 shaders mesurés par d'autres ; aucun idiome replié par le pilote | **renforcé** sur la part ; le poids en temps reste à mesurer |
+| 2.1 : `T_image = max(T_cpu, T_gpu) + T_couplage`, `T_couplage` nul dans le cas nominal (lecture du code) | image 45,55 ms pour 31,03 ms de travail de la carte et 4,80 ms de préparation mesurée ; 15,53 ms entre les listes | **non vérifié** : l'image dépasse nettement le travail de la carte ; ni `T_cpu` complet ni le couplage ne sont mesurés. « travail + temps entre listes = image » est une identité sur l'horloge de la file, pas une décomposition du chemin critique |
+| P2 : regagner de l'occupation sur `39f0e9aeb156a61c` fait gagner du temps à nombre d'instructions constant | 256 VGPR sur l'hôte, 1,03 ms ; aucune variante n'en baisse les VGPR (les 256 persistent dans toutes les stratégies essayées) | **non testé** sur cette carte. Mesuré par l'auteur de `lisan-al-gaib` sur RX 7700 XT : l'élargissement ramène ce programme de 1,20 à 0,74 ms, scratch 8 882 → 4 272 ; compatible avec P2, mais VGPR non publiés |
+| Somme des temps par programme sous 19,4 ms : H2 ou H3 fausse | les 71 programmes listés font environ 14,3 ms en somme de médianes ; les listes ne contiennent que les plus lourds | **non concluant** : les listes sont tronquées |
+
+**Ce que le modèle n'avait pas.** L'inactivité de la carte entre ses listes (15,53 ms par image dans cette session, dont 9,02 ms où la soumission suivante n'était pas envoyée et 4,39 ms derrière une attente de la file de copie) entre dans `T_trous` de 2.1, que le modèle estimait à quelques millisecondes avec les passes ajoutées (2.7). Mais ce temps ne s'ajoute à l'image que si le titre attend la carte pendant qu'elle est inactive. D'où une cinquième prédiction, et la grandeur qui la tranche :
+
+- **P5.** Réduire le travail de la carte ou son inactivité ne raccourcit l'image que de ce que le fil d'images du titre attendait la carte. `viper-lab cardtimes` calcule depuis `dev` cette attente, **W** = attente tournante du titre (sites `Sleep(0)`) + attentes de vols, et pour chaque cause d'inactivité I_c les bornes `F − I_c` et `F − min(I_c, W)` ([14-soumission-anticipee.md](14-soumission-anticipee.md), 14.3). La section qui le calcule est arrivée après la mesure (`88c221a`), et les lignes des attentes de vols n'étaient qu'au niveau debug dans un build release d'avant `viper/gpu-waits` ; W **n'a pas été mesuré**.
+
+Une lecture de l'architecte, consignée comme sur-interprétation au journal ([09](09-journal-des-pistes.md), 9.5) : « la carte attend un tiers de l'image » tirait de l'identité ci-dessus une conclusion sur le chemin critique qu'elle ne porte pas.
+
+**Le calibrage du modèle de divergence** (utilisé en 2.5 et 2.8 comme indicateur de pression de registres) : Spearman 0,61 contre les VGPR réels sur douze programmes, 0,75 en supposant divergentes les lectures uniformes de vues en lecture seule ; sous le seuil provisoire de 0,8 ([06-laboratoire.md](06-laboratoire.md), 6.1). Il ne sert pas encore d'indicateur.
