@@ -7468,4 +7468,68 @@ mod tests {
         assert!(!tally.drew());
         assert_eq!(tally.take(), [1, 0]);
     }
+
+    /// The memory all recording threads share that a draw wrote, on 8
+    /// threads as they record, against what it does now: the count of one
+    /// copy taken and let go ([`Memo::find`] gave the fed heap's copy
+    /// counted) against the copy lent; one total added to at every draw
+    /// against a list's own count ([`Tally`]); a flag raised again at every
+    /// bind against a flag read (`crate::pipeline::bound`).
+    /// `cargo test -p larp-gpu --release benchmark_shared_writes -- --ignored --nocapture`
+    #[test]
+    #[ignore = "benchmark"]
+    fn benchmark_shared_writes_of_a_draw() {
+        use std::hint::black_box;
+        use std::sync::atomic::AtomicBool;
+        const THREADS: usize = 8;
+        const DRAWS: usize = 1_000_000;
+        let run = |draw: &(dyn Fn(&mut Tally) + Sync)| {
+            let begun = std::time::Instant::now();
+            std::thread::scope(|s| {
+                for _ in 0..THREADS {
+                    s.spawn(move || {
+                        let mut tally = Tally::default();
+                        (0..DRAWS).for_each(|_| draw(&mut tally));
+                    });
+                }
+            });
+            begun.elapsed().as_nanos() as f64 / (THREADS * DRAWS) as f64
+        };
+        let copy = std::sync::Arc::new(7u64);
+        let total = AtomicU64::new(0);
+        let flag = AtomicBool::new(true);
+        let said = |what: &str, before: f64, now: f64| {
+            println!("{what}, {THREADS} threads: {before:.1} ns before, {now:.1} ns now ({:.0}x)", before / now);
+        };
+        said(
+            "a host copy found for a view",
+            run(&|_| {
+                black_box(copy.clone());
+            }),
+            run(&|_| {
+                black_box(**black_box(&copy));
+            }),
+        );
+        said(
+            "a draw counted",
+            run(&|_| {
+                total.fetch_add(1, Ordering::Relaxed);
+            }),
+            run(&|tally| {
+                if tally.drew() {
+                    total.fetch_add(tally.take()[0], Ordering::Relaxed);
+                }
+            }),
+        );
+        said(
+            "a pipeline's first-bind flag at a bind",
+            run(&|_| {
+                black_box(flag.swap(true, Ordering::Relaxed));
+            }),
+            run(&|_| {
+                black_box(flag.load(Ordering::Relaxed));
+            }),
+        );
+        assert_eq!(total.load(Ordering::Relaxed) as usize, 2 * THREADS * DRAWS - THREADS * (DRAWS % TALLY_MOST as usize));
+    }
 }
