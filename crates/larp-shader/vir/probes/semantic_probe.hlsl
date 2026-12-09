@@ -16,6 +16,7 @@
 //      prints "probe n a b c expected" rows. Any difference is a finding against the
 //      table entry (or against the reading of the listing), never fixed by editing the
 //      expected value without a source.
+// `viper-probe semantic` (apps/viper-probe) does 1, 3 and 4; the listing check, 2, stays by hand.
 //
 // `precise` keeps the compiler from reassociating or contracting; the listing check is
 // what proves it did not. Uniform (scalar-class) probes take their operands from the

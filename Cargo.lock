@@ -689,6 +689,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "viper-probe"
+version = "0.1.0"
+dependencies = [
+ "clap",
+ "larp-shader",
+ "windows",
+]
+
+[[package]]
 name = "walkdir"
 version = "2.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"

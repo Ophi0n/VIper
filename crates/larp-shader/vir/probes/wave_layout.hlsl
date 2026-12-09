@@ -9,6 +9,8 @@
 //
 // Build each variant: dxc -T cs_6_6 -E main [-D WAVE=32|64] [-D THREADS_X=..] [-D THREADS_Y=..]
 // [-D DIVERGE=1] wave_layout.hlsl. Run many dispatches of several groups, idle and under load.
+// `viper-probe wave-layout` (apps/viper-probe) builds and runs the variants and checks the
+// predicate below.
 //
 // Each thread stores twelve dwords at 48 * its flattened index over the dispatch (the
 // last six with DIVERGE only):
