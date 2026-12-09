@@ -2044,7 +2044,7 @@ extern "system" fn reset_x(this: This, allocator: This, pipeline: This, _flags: 
 /// its range, and a root view bound inside it takes the block's bytes
 /// (`crate::draw::State::upload_block`).
 extern "system" fn allocate_upload(this: This, size: u32, alignment: u32) -> *mut u8 {
-    crate::tracecount::list(16);
+    crate::tracecount::list(16 + size as usize);
     let _zone = larp_tracy::zone_fine!("list: allocate upload");
     // (both 32 bits wide: the upper halves of their registers are not the title's)
     let (size, align) = (u64::from(size), (alignment as usize).max(16));
