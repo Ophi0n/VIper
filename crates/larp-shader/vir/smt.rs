@@ -56,6 +56,12 @@ impl Query {
         self.line(&format!("(declare-const {name} {sort})"));
     }
 
+    /// An unknown function `name` of `args` (sorts) to `sort`.
+    pub fn declare_fun(&mut self, name: &str, args: &[&str], sort: &str) {
+        self.logic = "ALL";
+        self.line(&format!("(declare-fun {name} ({}) {sort})", args.join(" ")));
+    }
+
     /// A new constant of `sort`, named after `stem`.
     pub fn fresh(&mut self, stem: &str, sort: &str) -> String {
         self.fresh += 1;
@@ -81,16 +87,18 @@ impl Query {
         self.line(&format!("(assert {term})"));
     }
 
-    /// `self` with `fp.add` and `fp.mul` to nearest even read as unknown functions of two
-    /// floats: a claim proved so holds of every such function, the operations among them
-    /// (it needs equal results only of equal operands, which spares the solver comparing
-    /// two multipliers bit by bit); a counterexample proves nothing.
-    pub fn uninterpreted(&self) -> Query {
+    /// `self` with the float operations `ops` (`add`, `sub`, `mul`, `fma`) to nearest even
+    /// read as unknown functions of their floats: a claim proved so holds of every such
+    /// function, the operations among them (it needs equal results only of equal operands,
+    /// which spares the solver comparing two multipliers bit by bit); a counterexample
+    /// proves nothing.
+    pub fn uninterpreted(&self, ops: &[&str]) -> Query {
         let mut lines = self.lines.clone();
         let mut declared = String::new();
-        for op in ["add", "mul"] {
+        for &op in ops {
+            let args = if op == "fma" { 3 } else { 2 };
             lines = lines.replace(&format!("(fp.{op} RNE "), &format!("(uf.{op} "));
-            let _ = writeln!(declared, "(declare-fun uf.{op} (Float32 Float32) Float32)");
+            let _ = writeln!(declared, "(declare-fun uf.{op} ({}) Float32)", vec!["Float32"; args].join(" "));
         }
         Query { logic: "ALL", lines: format!("{declared}{lines}"), ..self.clone() }
     }
@@ -260,7 +268,7 @@ impl Solver {
     /// [`Self::prove_staged`], after a proof with sums and products unknown functions
     /// ([`Query::uninterpreted`]), which holds of the operations if it holds.
     pub fn prove_abstracted(&self, name: &str, q: Query, claim: &str, operands: &[&str], values: &[u32]) -> (Verdict, Duration) {
-        let (proved, took) = self.prove(&format!("{name} (sums and products unknown)"), q.uninterpreted(), claim);
+        let (proved, took) = self.prove(&format!("{name} (sums and products unknown)"), q.uninterpreted(&["add", "mul"]), claim);
         if proved == Verdict::Proved {
             return (proved, took);
         }
@@ -425,7 +433,11 @@ fn parse(out: &str) -> Result<Answer, String> {
     match all.first() {
         Some(Sexp::Atom(a)) if a == "unsat" => Ok(Answer::Unsat),
         Some(Sexp::Atom(a)) if a == "sat" => {
-            let Some(Sexp::List(pairs)) = all.get(2) else { return Err(error.unwrap_or_else(|| format!("no values in {out:?}"))) };
+            let pairs = match all.get(2) {
+                None => return Ok(Answer::Sat(Vec::new())),
+                Some(Sexp::List(pairs)) if error.is_none() => pairs,
+                _ => return Err(error.unwrap_or_else(|| format!("no values in {out:?}"))),
+            };
             let values = pairs.iter().map(|pair| match pair {
                 Sexp::List(kv) if kv.len() == 2 => value(&kv[1]).map(|v| (show(&kv[0]), v)).ok_or_else(|| format!("a value z3 gives that is not read: {}", show(pair))),
                 _ => Err(format!("not a pair: {}", show(pair))),

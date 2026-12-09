@@ -5,7 +5,7 @@
 use std::time::Duration;
 
 use super::enc::{self, k, v};
-use super::harness::{self, next};
+use super::harness::{self, Built, next};
 use super::interp::pure;
 use super::rules::{self, VALUES};
 use super::smt::{Solver, Value, Verdict, solver};
@@ -466,4 +466,36 @@ fn every_lane_entry_is_validated() {
         }
     }
     println!("{proved} entries proved, {} refuted, {} not translated alone, in {took:.1?}", REFUTED.len(), REFUSED.len());
+}
+
+/// Uniformity by self-composition against `scalar.rs`, on the straight-line fixtures, the
+/// counterexamples of the review of `scalar.rs` that are straight-line, and fragments
+/// whose values are uniform for a reason no rule of `scalar.rs` states (`v1 - v1`, a
+/// first-lane read of a uniform value under a mask). `scalar.rs` never proves a value the
+/// solver refutes; what the solver proves beyond it is listed.
+#[test]
+fn uniformity_by_self_composition_against_scalar_rs() {
+    use super::spec::Precondition;
+    let Some(z3) = solver("vir::smt_tests::uniformity_by_self_composition_against_scalar_rs") else { return };
+    let w = |name: &str, dst: u32, src: &[u32]| enc::words(name, dst, src, 0x5555_5555);
+    let uniform = [w("v_mov_b32", 4, &[0]), w("v_mov_b32", 5, &[1])].concat();
+    let mut programs: Vec<(String, Vec<u32>)> = ["legacy_mul", "bfe", "f16", "alu", "first_lane", "memory_load"].map(|f| (f.to_string(), harness::fixture(f))).to_vec();
+    programs.extend([
+        ("an accumulator's old destination".to_string(), [uniform.clone(), w("v_cvt_f32_u32", 6, &[v(0)]), w("v_fmac_f32", 6, &[v(4), v(5)]), w("v_mov_b32", 7, &[2]), w("v_fmac_f32", 7, &[v(4), v(5)])].concat()),
+        ("a number taken as a mask".to_string(), [uniform.clone(), w("s_mov_b32", 16, &[enc::LIT]), w("v_cndmask_b32", 6, &[v(4), v(5), 16])].concat()),
+        ("EXEC as data".to_string(), w("v_mov_b32", 6, &[enc::EXEC])),
+        ("v1 - v1".to_string(), w("v_sub_nc_u32", 6, &[v(1), v(1)])),
+        ("first lanes".to_string(), [uniform.clone(), w("v_readfirstlane_b32", 16, &[v(1)]), w("v_cmp_gt_u32", 0, &[v(1), v(2)]), w("s_and_saveexec_b32", 20, &[enc::VCC]), w("v_readfirstlane_b32", 17, &[v(4)]), w("v_readfirstlane_b32", 18, &[v(1)])].concat()),
+    ]);
+    let (mut same, mut more_all) = (0, Vec::new());
+    for (name, body) in programs {
+        let b = Built::new(&body, false);
+        let (agree, unsound, more) = super::smt_uniform::against_scalar(z3, &b, &[Precondition::TablesStandStill]).unwrap_or_else(|why| panic!("{name}: {why}"));
+        println!("{name}: {agree} values decided alike; beyond scalar.rs: {more:?}");
+        assert_eq!(unsound, Vec::<String>::new(), "{name}");
+        same += agree;
+        more_all.extend(more.into_iter().map(|m| format!("{name}: {m}")));
+    }
+    println!("{same} values decided alike, {} proved beyond scalar.rs", more_all.len());
+    assert!(more_all.iter().any(|m| m.starts_with("v1 - v1")), "{more_all:?}");
 }
