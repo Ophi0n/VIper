@@ -21,6 +21,11 @@ legacy-or: LARP_LEGACY_MUL_FORM=or
 legacy-minabs: LARP_LEGACY_MUL_FORM=minabs
 legacy-masked: LARP_LEGACY_MUL_FORM=masked
 legacy-fast: LARP_LEGACY_MUL_FORM=fast
+legacy-proofs: LARP_LEGACY_MUL_PROOFS=1
+legacy-guarded: LARP_FAST_LEGACY_MUL=guarded
+legacy-proofs-guarded: LARP_LEGACY_MUL_PROOFS=1 LARP_FAST_LEGACY_MUL=guarded
+fma-fast: LARP_FMA_FORM=fast
+fma-split: LARP_FMA_FORM=split
 scalar-memory: LARP_SCALAR_MEMORY=1
 amd-widen-off: LARP_AMD_WIDEN=off
 amd-widen-all: LARP_AMD_WIDEN=all
@@ -101,6 +106,16 @@ mod tests {
         );
         let off = |key: &str| (key.to_owned(), "0".to_owned());
         assert_eq!(base[1].env, [off("LARP_LOOP_EXIT"), off("LARP_JOIN_EDGES")]);
+        let names = ["legacy-proofs", "legacy-guarded", "legacy-proofs-guarded", "fma-fast", "fma-split"];
+        let products = resolve(&names.map(String::from), None).unwrap();
+        let set = |key: &str, value: &str| (key.to_owned(), value.to_owned());
+        assert_eq!(products[0].env, [set("LARP_LEGACY_MUL_PROOFS", "1")]);
+        assert_eq!(products[2].env, [set("LARP_LEGACY_MUL_PROOFS", "1"), set("LARP_FAST_LEGACY_MUL", "guarded")]);
+        assert_eq!(products[4].env, [set("LARP_FMA_FORM", "split")]);
+        // Each switch they set is one the shader cache keys on.
+        for (key, _) in products.iter().flat_map(|s| &s.env) {
+            assert!(larp_shader::SWITCHES.contains(&key.as_str()), "{key}");
+        }
     }
 
     #[test]

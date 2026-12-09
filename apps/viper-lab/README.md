@@ -142,7 +142,9 @@ does not occur: `v_mac_legacy_f32` is VOP2 `0x6` and VOP3 `0x106`, `v_mad_legacy
 
 Built in: `base` (the translator as it runs), `no-loop-exit` (`LARP_LOOP_EXIT=0
 LARP_JOIN_EDGES=0`), `opt-0` (`LARP_SHADER_OPT=0`), `fast-legacy-mul` (`LARP_FAST_LEGACY_MUL=1`,
-inexact), `wave32` (`LARP_HOST_MAX_WAVE=32`). Your own, in a text file given with
+inexact), `legacy-proofs` (`LARP_LEGACY_MUL_PROOFS=1`, exact), `legacy-guarded`
+(`LARP_FAST_LEGACY_MUL=guarded`, inexact), `legacy-proofs-guarded` (both), `fma-fast` and
+`fma-split` (`LARP_FMA_FORM`), `wave32` (`LARP_HOST_MAX_WAVE=32`). Your own, in a text file given with
 `--strategies-file`:
 
 ```
