@@ -21,6 +21,13 @@ windows = { workspace = true, optional = true, features = [
     "Win32_Graphics_Dxgi",
     "Win32_Graphics_Dxgi_Common",
 ] }
+# The benches (`benches/`), with the `lab` feature only: as dev-dependencies they would
+# double the cold build of the tests.
+criterion = { workspace = true, optional = true }
+
+# Instruction counts under Valgrind (`benches/instructions.rs`), on Linux.
+[target.'cfg(unix)'.dependencies]
+gungraun = { version = "0.20", optional = true }
 
 # The tests that run translations on the host GPU (`emit::buffer_tests`),
 # through `emit::host`.
@@ -51,6 +58,29 @@ syn = { version = "2", features = ["full"] }
 host = ["dep:windows"]
 # Debugging switches (emitted-module dumps and the like).
 diagnostics = []
+# The benches (`benches/`, `catalogue.json`) and the translator's stages one at a time
+# they measure (`emit::lab`): `cargo bench -p larp-shader --features lab`.
+lab = ["dep:criterion", "dep:gungraun"]
+
+[[bench]]
+name = "translator"
+harness = false
+required-features = ["lab"]
+
+[[bench]]
+name = "passes"
+harness = false
+required-features = ["lab"]
+
+[[bench]]
+name = "memory"
+harness = false
+required-features = ["lab"]
+
+[[bench]]
+name = "instructions"
+harness = false
+required-features = ["lab"]
 
 [lints]
 workspace = true
