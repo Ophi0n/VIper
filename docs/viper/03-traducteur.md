@@ -2,13 +2,14 @@
 
 Ce document décrit la chaîne de traduction, cartographie les informations que la console possède et que la traduction perd, classe les causes de l'inflation et de la pression de registres, puis présente la direction retenue (préserver la classe scalaire) et ce qui en est implémenté.
 
-**Rien ici n'a tourné sur un GPU**, ni à travers un compilateur de pilote, ni à travers le validateur DXIL. Chaque affirmation sur un compilateur porte l'une de ces étiquettes :
+**Ce qui a tourné sur une carte.** Le travail décrit ici a été fait sans GPU. La première campagne de mesure (RX 6700 XT du propriétaire, build `bd18db8`, branche `viper/results/2026-12-09-rx6700xt`) a depuis compilé une partie des traductions avec Radeon GPU Analyzer et exécuté des sondes sur la carte ; ces résultats portent la marque **(m) mesuré sur la carte du propriétaire**. Les mécanismes arrivés dans `dev` après `bd18db8` (preuves du produit legacy, mode gardé, forme du produit-somme, corrections F1 à F3, `LARP_AMD_WIDEN`, `LARP_WAVE_FLOW`) n'ont tourné ni sur une carte ni à travers un compilateur de pilote. Chaque affirmation sur un compilateur porte l'une de ces étiquettes :
 
+- **(m) mesuré sur la carte du propriétaire** : `results/` de la branche ci-dessus, avec ses réserves ([01-etat-des-lieux.md](01-etat-des-lieux.md)) ;
 - **(a) mesuré par d'autres** : données citées ([01-etat-des-lieux.md](01-etat-des-lieux.md), mesures publiées pour `39f0e9aeb156a61c`, PR et issues upstream) ;
 - **(b) déduit des sources publiques de compilateurs** : lues via un outil qui relaie le texte des fichiers, donc noms de fonctions et conditions relayés, pas vérifiés à l'octet. LLVM = `llvm/llvm-project` main, LLPC = `GPUOpen-Drivers/llpc` dev, Mesa = main (miroir GitHub). L'annexe [research-architectures.md](research-architectures.md) (sections A3, B3, B4) contient une seconde lecture indépendante de certaines d'entre elles ;
 - **(c) hypothèse**.
 
-Le compilateur qu'utilise le pilote D3D12 Windows d'AMD (`amdxc64.dll`) pour le DXIL n'est pas public (rien trouvé). Toute phrase de la forme « le pilote Windows fait X » est donc (c), même quand LLVM, LLPC et ACO s'accordent.
+Le compilateur qu'utilise le pilote D3D12 Windows d'AMD (`amdxc64.dll`) pour le DXIL n'est pas public (rien trouvé). Toute phrase de la forme « le pilote Windows fait X » est donc (c), même quand LLVM, LLPC et ACO s'accordent, sauf quand un listing de RGA compilé avec le `amdxc64.dll` installé du propriétaire le montre (m).
 
 Références de code : base `dev` à `c974ca8` ; les numéros de ligne sont ceux de la branche `viper/translator-scalar` au moment de l'étude (`lower.rs` y avait 19 lignes de plus que sur `dev` : 4 avant la ligne 4600, le reste vers la ligne 4940). Ils ont bougé depuis ; les noms de fonctions restent la référence stable.
 
@@ -115,8 +116,11 @@ Console : un seul `s_load_dwordx8` depuis le pointeur de table plus une constant
 |---|---|---|
 | `v_mul_legacy_f32` | `fmul`, `FAbs`, `FAbs`, `FMin`, `fcmp oeq`, `select` (`legacy_mul`) | 6 |
 | … un facteur est une constante finie non nulle | `fmul`, `fcmp`, `select` | 3 |
+| … un facteur est prouvé jamais nul (`LARP_LEGACY_MUL_PROOFS`) | `fmul`, `fcmp` de l'autre, `select` | 3 |
+| … facteurs prouvés de bit de signe nul et finis (`LARP_LEGACY_MUL_PROOFS`) | `fmul` | 1 |
 | … les deux facteurs sont la même valeur | `fmul` | 1 |
 | … sur RDNA 4 | `fmul`, 2 `fcmp`, `or`, `select` | 5 |
+| `v_fma_f32`, `v_fmac_f32` (`LARP_FMA_FORM` non défini ou `fmad`) | `dx.op` `FMad` ; le pilote du propriétaire l'a compilé en `v_mul_f32` + `v_add_f32` (m, sondes 3 et 34) | 1 (2 instructions machine) |
 | f32 → bits f16, arrondi au plus proche pair (`f16_bits`) | séquence entière | 23 |
 | … vers zéro | séquence entière avec un `fmul` et un `fptoui` | 22 |
 | … avec conversion demi-flottant native prouvée au démarrage (`half_convert::native`) | | 1 |
@@ -134,7 +138,9 @@ L'audit initial parlait d'environ 40 opérations pour f16 : c'était avant que `
 
 Le raccourci « un facteur constant » de la deuxième ligne **ne se déclenchait jamais** avant le commit `c64c644` : la constante arrivait enveloppée dans un `bitcast` (l'abaissement passe un immédiat machine à une opération flottante sous forme d'`i32`), que `float_value` ne reconnaissait pas. Le banc différentiel l'a trouvé ; la correction est prouvée exacte par un test différentiel ([06-laboratoire.md](06-laboratoire.md), 6.3). Gain en temps : non mesuré.
 
-Produit legacy : environ 58 000 des comparaisons et sélections en trop (a). Quel idiome chaque compilateur replie en `v_mul_legacy_f32` (b, annexe B3) : NIR replie le `min(|a|,|b|) == 0 ? 0 : a*b` émis et `(b==0?0:a)*(a==0?0:b)` ; LLPC seulement le second ; LLVM amont depuis le 2026-11-25 seulement `select(x==0 || y==0, +0, x*y)`. Le pilote Windows : inconnu (c). Aucune forme n'est repliée par les trois. Le commutateur `LARP_LEGACY_MUL_FORM` (section 3.5) existe pour le mesurer.
+Produit legacy : environ 58 000 des comparaisons et sélections en trop (a) ; 13,55 % des instructions console du dump du titre, 5 117 182 sur 37 775 593 en compte statique (m, `results/06-opcodes.md`). Quel idiome chaque compilateur replie en `v_mul_legacy_f32` (b, annexe B3) : NIR replie le `min(|a|,|b|) == 0 ? 0 : a*b` émis et `(b==0?0:a)*(a==0?0:b)` ; LLPC seulement le second ; LLVM amont depuis le 2026-11-25 seulement `select(x==0 || y==0, +0, x*y)`. Aucune forme n'est repliée par les trois. **Le pilote Windows : aucune** (m) : ni les listings des huit programmes prioritaires sous `base`, `legacy-or`, `legacy-minabs`, `legacy-masked`, `legacy-fast`, ni ceux des programmes synthétiques, ni ceux des sondes 50 à 52, en mode par défaut de RGA comme avec le `amdxc64.dll` installé, ne contiennent `v_mul_legacy_f32`. Le commutateur `LARP_LEGACY_MUL_FORM` (section 3.5) a servi à le mesurer ; la piste « émettre l'idiome que le pilote replie » est close ([09-journal-des-pistes.md](09-journal-des-pistes.md), 9.3). Ce qui reste est de ne plus émettre la garde là où elle est inutile (preuves) ou de l'accepter inexacte (mode gardé) : 3.5 (C) et (D).
+
+Les opcodes voisins, comptés dans le dump (m) : `v_mac_legacy_f32` (VOP2 `0x6`, VOP3 `0x106`) 0 occurrence ; `v_mad_legacy_f32` (VOP3 `0x140`) 22 823 (0,06 %) ; `v_div_fmas_f32` 0. Le constat T3 de l'IR typée ([12-ir-typee.md](12-ir-typee.md)) ne porte donc que sur VOP3 `0x140` dans ce titre.
 
 ### 3.2.7 Taille de wave et opérations de wave
 
@@ -142,13 +148,15 @@ Produit legacy : environ 58 000 des comparaisons et sélections en trop (a). Que
 - Le DXIL ne déclare `WaveSize` que si le code dépend de la disposition des lanes (lectures entre lanes, masques lus comme nombres, branchements à l'échelle de la wave) ou partage la LDS à l'intérieur d'une seule wave (`lower.rs`, `Lower::new`, `console_lanes` ; `shader.rs:1135-1138`). Tout autre programme tourne à la taille que choisit le pilote. « Compute and vertex shaders usually as Wave32, pixel shaders usually as Wave64 » (b, AMD via l'annexe A3). Un programme de calcul wave64 de la console tourne donc normalement en wave32 sur l'hôte, avec un budget de VGPR par wave doublé (1 024 contre 512 par SIMD).
 - Exactitude : les résultats de chaque lane ne dépendent jamais de la taille de wave, sauf si `WaveSize` est déclaré. Déclaré égal à celui de la console, la lane n d'un groupe de calcul est la lane console n (`console_lanes`, `lower.rs:387`). Les lanes de pixel ne correspondent qu'à l'intérieur d'un quad.
 - **Exception trouvée depuis** par le banc différentiel : `v_readfirstlane_b32` devient `WaveReadLaneFirst` **sans exigence de taille de wave**, ce qui n'est exact que si la valeur est la même dans toutes les lanes. Contre-exemple : sur des waves hôte de 64 lanes, le thread 32 écrit `0x007fffff` là où la console écrit `0x807fffff`. Conservé comme test ignoré (`a_first_lane_read_on_waves_that_are_not_the_consoles`), non corrigé. Le fuzzer le classe comme zone connue (`known: a first-lane read on host waves that are not the console's`) : 9 679 programmes sur 60 000 ([06-laboratoire.md](06-laboratoire.md), 6.4).
-- **Deux cas voisins trouvés par le fuzzer**, distincts du précédent : une lecture de première lane faite avec EXEC vide, là où la lane 0 n'est pas dans le bloc, rend la valeur d'une autre lane que la console (constat F2) ; et un scalaire écrit dans une région masquée ou une boucle de wave puis lu hors du masque (constat W1 de l'IR typée, zone connue du fuzzer). Statuts : [09-journal-des-pistes.md](09-journal-des-pistes.md), 9.4.
+- **Deux cas voisins trouvés par le fuzzer**, distincts du précédent : une lecture de première lane faite avec EXEC vide, là où la lane 0 n'est pas dans le bloc, rendait la valeur d'une autre lane que la console (constat F2, **corrigé** en `dcf852f` : la lecture d'aucune lane est celle de la lane 0, ou bonne pour son seul EXEC, et le traducteur **refuse** les programmes de cette forme qu'il traduisait mal) ; et un scalaire écrit dans une région masquée ou une boucle de wave puis lu hors du masque (constat W1 de l'IR typée, zone connue du fuzzer ; non corrigé, **compté** depuis `cbae156` : `scalar_escapes` par programme, et le verdict de l'analyse d'invariance, [13-flot-par-wave.md](13-flot-par-wave.md), 13.5). Statuts : [09-journal-des-pistes.md](09-journal-des-pistes.md), 9.4.
+- **Mesuré sur la carte du propriétaire** (m, `results/03-probes.md`, sonde `wave_layout.hlsl` en 40 variantes) : les waves de l'hôte coïncident avec le modèle linéaire de la console pour les groupes à une dimension (64x1, 96x1, en waves de 32 et de 64, au repos et sous charge, avec et sans branchement) ; pour les groupes à deux dimensions (8x8, 16x16, 8x4) l'hôte range les lanes par blocs 2x2 (le thread 2 a la lane 4). La disposition de la console pour les groupes à deux dimensions n'est pas connue : le contre-exemple dit que l'hôte n'est pas le modèle linéaire, pas qu'il diffère de la console.
 - Occupation (b, annexe A3) : W = min(16, ⌊R / arrondi(VGPR)⌋), R = 1 024 par SIMD en wave32 et 512 en wave64. 64 VGPR laissent 16 waves wave32, 256 en laissent 4 (2 en wave64). Le nombre de SGPR ne limite jamais l'occupation sur GFX10 et après.
 
 ### 3.2.8 Fast-math et `precise`
 
 - Le seul drapeau émis est `arcp` sur le `fdiv` de `v_rcp_f32` / `v_rcp_f16`, sur hôte AMD (`FMF_ARCP`, `bitcode.rs:165` ; `lower.rs:10933`, `12008`). Il autorise le pilote à utiliser une instruction de réciproque pour `1.0 / x`.
-- Aucune autre instruction flottante ne porte de drapeau, et aucune métadonnée `dx.precise` n'existe. Selon les règles de LLVM, une instruction sans drapeau ne peut être ni réassociée, ni contractée en FMA, ni simplifiée sous hypothèse d'absence de NaN, d'infini ou de zéro signé. C'est ce qu'exige l'exactitude : `fmad` est émis là où la console en avait un (`dx.op` 46, `lower.rs:5195`), pas laissé à la contraction.
+- Aucune autre instruction flottante ne porte de drapeau, et aucune métadonnée `dx.precise` n'existe. Selon les règles de LLVM, une instruction sans drapeau ne peut être ni réassociée, ni contractée en FMA, ni simplifiée sous hypothèse d'absence de NaN, d'infini ou de zéro signé. C'est ce qu'exige l'exactitude : `fmad` est émis là où la console en avait un (`dx.op` 46, `lower.rs:5195`), pas laissé à la contraction. Mais `FMad` n'est pas défini comme fusionné en DXIL, et le pilote du propriétaire ne l'a pas fusionné (m, sondes 3 et 34) : le produit et la somme sont arrondis à part, le dernier bit peut différer de la console, et une instruction console en devient deux. `LARP_FMA_FORM` (3.5 (E)) est le commutateur d'expérience pour chercher une forme que le pilote fusionne.
+- Exception, opt-in : le mode `fast` de `LARP_FMA_FORM` émet `fmul` et `fadd` avec tous les drapeaux de calcul rapide.
 - Conséquence (b) : le repli NIR de `(b==0?0:a)*(a==0?0:b)` exige que le produit ne préserve pas le signe de zéro, donc il ne s'appliquerait pas à du code sans `nsz` ; la règle `min(|a|,|b|)` n'a pas cette condition (annexe B3).
 - La garde legacy, `is_nan_f32` et `fract` sont écrits en arithmétique entière ou avec des seuils inhabituels, pour qu'un pilote qui supposerait le fast-math quand même ne puisse pas les replier (`lower.rs:5330`, `5368`).
 
@@ -160,7 +168,8 @@ Classe de preuve : (a) mesuré par d'autres, (b) déduit des sources de compilat
 
 | # | Cause | Preuve | Correction générale |
 |---|---|---|---|
-| 1 | Garde du produit legacy : 3 à 6 opérations pour 1, sur 9,5 % des instructions console | (a) 58 000 comparaisons et sélections ; supprimer toutes les gardes donne −12,7 % d'instructions | Émettre l'idiome que le compilateur hôte replie. Une heure sous RGA dit lequel (annexe B3). Exact |
+| 1 | Garde du produit legacy : 3 à 6 opérations pour 1, sur 9,5 % des instructions console (a) ; 13,55 % du dump du titre (m) | (a) 58 000 comparaisons et sélections ; supprimer toutes les gardes donne −12,7 % d'instructions | Correction prévue d'abord, émettre l'idiome que le compilateur hôte replie : abandonnée, le pilote n'en replie aucun (m). Retirer la garde là où elle est prouvée inutile (`LARP_LEGACY_MUL_PROOFS`, exact) ; sinon l'accepter inexacte là où l'auteur de `lisan-al-gaib` l'a mesurée sans effet visible (`LARP_FAST_LEGACY_MUL=guarded`) |
+| 1 bis | Produit-somme fusionné émis en `FMad`, compilé non fusionné : 2 instructions pour 1, sur 14,5 % des instructions console (m) | (m) sondes 3 et 34, comptes d'opcodes | Une forme que le pilote fusionne, si elle existe (`LARP_FMA_FORM`, à trancher sous RGA) |
 | 2 | Branchements à l'échelle de la wave pris par lane : gardes devenues sélections, scalaires devenus par lane aux jonctions | (a) sélections ×9,8 ; (b) les phis de jonction sont divergents pour LLVM et NIR | Section 3.4, forme G : garder le branchement de la console comme celui de la wave là où une wave hôte est une wave console. Pas exact sur tout hôte ; un plantage du compilateur AMD est consigné |
 | 3 | Échafaudage de descripteur par bloc d'usage : lecture de liste, bornes, handle, décalage | (a) `min` 22 → 19 360, chargements ×2 ; code, 3.2.4 et 3.2.5 | Fabriquer la chaîne une fois au chargement console pour les emplacements de table fixes (forme D) ; retirer les bornes là où un intervalle est prouvé. À mesurer : allonge les durées de vie |
 | 4 | Chargements scalaires lus comme vectoriels | (a) 3 → 42 sur RADV, `s_load_dword*` 2 484 → 451 ; (b) sur ACO et LLPC le verrou est la divergence de l'adresse et la marque lecture seule, pas CBV contre SRV | Garder les chaînes d'adresse uniformes : pas de sélection de lane auxiliaire sur une valeur prouvée uniforme, handles uniformes là où c'est prouvé (fait pour la mémoire du titre), puis tester `cbufferLoadLegacy` contre `rawBufferLoad` sous RGA |
@@ -212,17 +221,22 @@ Jugement : faisable pour le cas `At` seulement, au prix d'un test de sorte par e
 
 ## 3.5 Ce qui est implémenté, et derrière quel commutateur
 
-Tout ce qui suit est dans `dev`. « Vérifié ici » signifie : par des tests unitaires ou différentiels sans GPU, et par la vérification de types Windows ; **jamais sur une carte**.
+Tout ce qui suit est dans `dev` (à `523465e`). « Vérifié ici » signifie : par des tests unitaires ou différentiels sans GPU, par le portail du fuzzer, et par la CI Windows sans carte ; **jamais sur une carte** sauf mention (m).
 
 | Élément | Commutateur (défaut) | Exact ? | Statut de preuve |
 |---|---|---|---|
+| Garde du produit legacy retirée ou réduite là où elle est prouvée inutile (C) | `LARP_LEGACY_MUL_PROOFS` (`0`) | oui | vérifié ici : règles par le vérificateur, portail du fuzzer sur 20 000 graines (3 001 traductions changées, 0 constat ajouté) ; jamais sur carte |
+| Produit legacy gardé seulement derrière division, exp, log, racines (D) | `LARP_FAST_LEGACY_MUL=guarded` (`0`) | **non** : 0 × ∞ ou NaN donne NaN, 0 × un nombre de l'autre signe donne −0, là où l'infini ou le NaN vient d'une lecture ou d'un dépassement | mesuré par l'auteur de `lisan-al-gaib` sur RX 7700 XT (−11,7 % de temps GPU sur ses programmes mesurés, FPS dans le bruit) ; porté (`73121a4`), jamais mesuré ici |
+| Forme du produit-somme fusionné (E) | `LARP_FMA_FORM` (`fmad`) | aucune forme n'est exacte sauf si le pilote fusionne | commutateur d'expérience ; `fmad` mesuré non fusionné par le pilote du propriétaire (m, sondes) |
+| Élargissement de `39f0e9aeb156a61c` sur AMD | `LARP_AMD_WIDEN` (`default` : ce programme) | même hypothèse que l'élargissement existant ([13](13-flot-par-wave.md), 13.1) | mesuré par l'auteur de `lisan-al-gaib` sur RX 7700 XT : 1,20 → 0,74 ms par image ; porté (`4c382d4`), actif par défaut, absent du build mesuré ici |
+| Régions prouvées invariantes prises par toute la wave hôte | `LARP_WAVE_FLOW=proven` (non défini) | oui sous le théorème non démontré de [10](10-invariance-par-partition.md) | vérifié ici (test métamorphique, portail) ; [13](13-flot-par-wave.md) |
 | Analyse d'uniformité `emit/scalar.rs` et compteurs `scalar_class` | aucun (analyse seule, sans effet sur le code émis hors `LARP_SCALAR_MEMORY`) | — | tests unitaires ; **une revue adverse indépendante y a trouvé cinq règles non sûres**, corrigées dans `dev` (`524e278` à `23c8e96`) |
 | Handles uniformes pour la mémoire du titre à adresse prouvée | `LARP_SCALAR_MEMORY` (`0`) | **non garanti** : exact seulement si l'entrée du répertoire de pages lue ne change pas pendant la liste, ce que l'hôte ne garantit pas encore | tests ; jamais mesuré sur carte ; expérimental, pour mesurer le code du pilote seulement |
-| Choix de l'idiome du produit legacy | `LARP_LEGACY_MUL_FORM` (non défini : `minabs`, `or` sur RDNA 4) | `or`, `minabs` : exacts ; `masked`, `fast` : non | formes exactes prouvées par test différentiel ; effet sur le compilateur Windows inconnu |
+| Choix de l'idiome du produit legacy | `LARP_LEGACY_MUL_FORM` (non défini : `minabs`, `or` sur RDNA 4) | `or`, `minabs` : exacts ; `masked`, `fast` : non | formes exactes prouvées par test différentiel ; **aucune repliée par le compilateur Windows** (m) : reste comme commutateur d'expérience, sans candidat au défaut. Sur les huit programmes prioritaires (m, RGA) : `or` et `masked` réduisent le DXIL et augmentent l'ISA ; la forme inexacte `fast` réduit l'ISA de 201 235 à 189 821 instructions, et `results/06-offline.md` note −19 % d'instructions et 20 → 17 VGPR sur `456f02b52910aabc` |
 | Produit legacy par une constante : une comparaison | aucun (toujours actif) | exact | prouvé par test différentiel (`c64c644`) |
-| Produit legacy en `fmul` simple | `LARP_FAST_LEGACY_MUL` (`0`) | non : `0 × inf` et `0 × NaN` donnent NaN au lieu de +0 | la suppression de toutes les gardes a été mesurée par d'autres : −12,7 % d'instructions, ~−10 % de temps sur les shaders concernés (PR upstream 1511) ; ce commutateur, venu de la PR larp-amd 833, n'a pas été mesuré en tant que tel |
+| Produit legacy en `fmul` simple | `LARP_FAST_LEGACY_MUL=1` (`0`) | non : `0 × inf` et `0 × NaN` donnent NaN au lieu de +0, et un zéro par un nombre de l'autre signe donne −0 | la suppression de toutes les gardes a été mesurée par d'autres : −12,7 % d'instructions, ~−10 % de temps sur les shaders concernés (PR upstream 1511) ; ce commutateur, venu de la PR larp-amd 833, n'a pas été mesuré en tant que tel |
 | Sortie de boucle propre et arêtes vides supprimées | `LARP_LOOP_EXIT`, `LARP_JOIN_EDGES` (`1` sous Windows, `0` sous Wine) | `LARP_JOIN_EDGES` exact ; `LARP_LOOP_EXIT` change le comportement d'une lane arrêtée par la limite d'itérations | mesuré par d'autres (PR larp-amd 911) |
-| Opérations demi-flottant natives | `LARP_NATIVE_HALF_OPS` (actif sur carte AMD qui déclare `Native16BitShaderOpsSupported` ; `0`/`1` force) | — | vient de la PR larp-amd 833, dont l'ensemble a été mesuré +17 à +27 % sur RDNA 3/4 par d'autres ; sur RDNA 2, seule la garde legacy à une comparaison de cette PR a été mesurée |
+| Opérations demi-flottant natives | `LARP_NATIVE_HALF_OPS` (actif sur carte AMD qui déclare `Native16BitShaderOpsSupported` **et dont la sonde de conversion native passe**, depuis `a847872` ; `0`/`1` force) | — | vient de la PR larp-amd 833, dont l'ensemble a été mesuré +17 à +27 % sur RDNA 3/4 par d'autres ; sur RDNA 2, seule la garde legacy à une comparaison de cette PR a été mesurée. Sur la carte du propriétaire la sonde échoue et le build `bd18db8` prenait quand même les opérations natives (m) : corrigé |
 
 Tous ces commutateurs font partie de la clé du cache de shaders : en changer un retraduit tout au premier lancement.
 
@@ -278,14 +292,65 @@ La vérification de types Windows (`cargo check -p larp --tests --target x86_64-
 
 **Non vérifié.** Rien n'a tourné sur un GPU, ni à travers un compilateur de pilote ou le validateur DXIL (`dxil.dll` est réservé à Windows ; les tests le sautent). Les tests GPU Windows de `larp-shader` et `larp-gpu` n'ont pas tourné sur le Mac (la CI Windows les ignore aussi, faute de carte : [06-laboratoire.md](06-laboratoire.md), 6.5). Les empreintes ont été prises sous macOS ; elles dépendent de `LARP_LOOP_EXIT` actif par défaut, ce qui est vrai sous Windows et pas sous Wine. L'analyse n'a été exercée que sur des programmes de calcul synthétiques, jamais sur un programme du titre. Modifier du code non-test de `larp-shader` change la clé du cache de shaders : tout est retraduit au premier lancement.
 
+### (C) `LARP_LEGACY_MUL_PROOFS` : la garde retirée là où elle est prouvée inutile
+
+Inactif par défaut (`00cfe32`). Une analyse de faits sur les valeurs flottantes du module émis (`crates/larp-shader/src/emit/bitcode/proofs.rs` : un intervalle, NaN possible ou non, signe du zéro, dénormaux lus comme des zéros ; le domaine suit les PR larpcity/larp 1511 et 1967, les règles sont de ce projet) dit, pour chaque facteur d'un produit legacy, s'il peut être nul, négatif ou infini. Selon ce qu'elle prouve :
+
+- deux facteurs jamais nuls : aucun test ;
+- un facteur jamais nul : seul le test de l'autre reste (une comparaison) ;
+- deux facteurs finis de bit de signe nul : aucun test ;
+- un facteur fini de bit de signe nul par un facteur de bit de signe nul : seul le test du premier reste ;
+- un facteur positif, fini et jamais nul par un facteur de bit de signe nul : aucun test.
+
+Sont prouvés : les constantes, les entiers convertis en flottants, les valeurs absolues, les saturations, les maxima et minima, les valeurs arrondies, les sommes et produits sans drapeau de ces valeurs, les sélections et les jonctions. Une lecture, une entrée, un produit-somme fusionné, une racine ou une valeur qui fait le tour d'une boucle ne prouvent rien et gardent leurs tests (`docs/environment-variables.md`). Exact sous une condition nommée : l'hôte lit un dénormal de la même façon dans une comparaison et dans un produit.
+
+Preuves, toutes **vérifiées ici**, aucune sur une carte :
+
+- Le vérificateur de règles de l'IR typée (`crates/larp-shader/vir/rules.rs`, exhaustif sur 20 valeurs par opérande puis 20 000 tuples aléatoires : un test, pas une démonstration) ne réfute aucune des cinq règles ci-dessus, et réfute par un contre-exemple les règles voisines tentantes (« des facteurs finis de tout signe n'ont besoin d'aucun test », « des facteurs de bit de signe nul n'ont besoin d'aucun test, infinis ou non », « un facteur jamais nul ne laisse aucun test », et deux autres). Le fichier en contient cinq ; le rapport d'ingénierie en comptait trois.
+- Le générateur du fuzzer commence une graine sur cinq par des produits legacy de facteurs connus (`f76f184`). Portail sur 20 000 graines : **3 001 traductions changées, 0 constat ajouté** (rapport d'ingénierie).
+- Sur les fixtures du banc différentiel (20 gardes) : les preuves seules en retirent 6 et en réduisent 4 ; le mode gardé (D) en retire 18 ; les deux ensemble, 18 (rapport d'ingénierie).
+
+Effet sur le titre : **inconnu**. L'ingénieur estime, sans mesure, que la garde tombe ou se réduit sur 3 à 10 % des produits réels, parce que la plupart des facteurs viennent de lectures (hypothèse). Stratégie du laboratoire : `legacy-proofs` ; mesure prévue : [15-campagne-cache-chaud.md](15-campagne-cache-chaud.md), étapes 3 et 4.
+
+### (D) `LARP_FAST_LEGACY_MUL=guarded` : le mode gardé, inexact
+
+Porté du fork `missionaryj/lisan-al-gaib` (commit `829deddac`, GPL-3.0, orienté RDNA 3) en `73121a4`, crédité. La garde n'est gardée que là où un facteur vient directement d'une division, d'une exponentielle, d'un logarithme, d'une racine carrée ou d'une racine carrée inverse ; partout ailleurs le produit est le produit simple. Avec `LARP_LEGACY_MUL_PROOFS`, les preuves passent d'abord et le mode gardé prend les tests qu'elles laissent (stratégie `legacy-proofs-guarded`).
+
+**Inexact dans deux classes nommées**, là où l'infini ou le NaN vient d'une lecture ou d'un dépassement : un zéro par un infini ou un NaN donne NaN au lieu de +0 ; un zéro par un nombre de l'autre signe donne −0. Le vérificateur de règles le confirme à sa façon : le produit simple de facteurs finis est le produit legacy au signe du zéro près ; sans la condition « finis », la règle est réfutée.
+
+Mesuré par l'auteur de `lisan-al-gaib` sur sa RX 7700 XT : −11,7 % de temps GPU sur les programmes qu'il a mesurés, FPS dans le bruit. Jamais mesuré ici. **Pas un défaut** : opt-in, et à juger d'abord à l'image (taches noires ou blanches, blocs de NaN), [15](15-campagne-cache-chaud.md), étape 3.
+
+### (E) `LARP_FMA_FORM` : la forme du produit-somme fusionné
+
+Commutateur d'expérience (`23aef63`), dans la clé du cache. La console fusionne `v_fma_f32` et `v_fmac_f32` (un seul arrondi) ; ils font 14,5 % des instructions console du dump (m).
+
+| Valeur | Émis | Exact ? |
+|---|---|---|
+| `fmad` (défaut, non défini) | `dx.op` `FMad`, que le pilote fusionne ou non | seulement si le pilote fusionne ; le pilote du propriétaire ne l'a pas fait dans les sondes 3 et 34 (m) |
+| `fast` | `fmul` et `fadd` avec tous les drapeaux de calcul rapide | non : la fusion est le choix du pilote, et infinis, NaN et signe du zéro sont ceux de l'hôte |
+| `split` | `fmul` et `fadd` sans drapeau, jamais fusionnés | non : c'est la référence du résultat non fusionné |
+
+Le LLVM 3.7 du DXIL n'a pas de drapeau pour la seule contraction. Le vérificateur de règles réfute « un produit-somme fusionné est un produit puis une somme », même sur des nombres finis. Question à trancher sous RGA, avant toute mesure en jeu : une des formes donne-t-elle `v_fma_f32` ou `v_fmac_f32` dans les listings ([15](15-campagne-cache-chaud.md), étape 4) ?
+
+### (F) Constats du fuzzer : corrigés
+
+| Constat | Correction | Effet |
+|---|---|---|
+| F1 : un branchement conditionnel vers l'instruction suivante laissait un phi sans valeur d'un prédécesseur | `9eec75a` : ce n'est pas un branchement | — |
+| F2 : une lecture de première lane avec EXEC vide rendait la valeur d'une autre lane que la console | `dcf852f` : la lecture d'aucune lane est celle de la lane 0, ou bonne pour son seul EXEC ; **le traducteur refuse** les programmes de cette forme qu'il traduisait mal | 34 programmes refusés sur 20 000 du fuzzer ; effet sur les 19 040 programmes traduisibles du titre **non mesuré** |
+| F3 : une valeur sans traduction devenait 0 là où une écriture partielle garde le reste du registre | `54886a9` : la partie gardée est lue ou, si elle n'a pas de forme, le programme est refusé | — |
+| W1 : un scalaire écrit sous un masque et lu hors de lui | non corrigé ; compté (`cbae156`, `scalar_escapes` par programme dans `dxil.json`) | présence dans le titre : à compter ([15](15-campagne-cache-chaud.md), étape 4) |
+
+Sur 60 000 graines, les désaccords du fuzzer passent de 9 à 0 (rapport d'ingénierie). Un programme refusé n'est pas dessiné par la couche (sauf remplacement) : la campagne suivante liste donc les programmes que `base` refuse à `523465e` et que le build `bd18db8` traduisait, avec leur temps de carte.
+
 ## 3.6 Étapes suivantes, dans l'ordre
 
-1. **Mesurer avant de construire davantage.** La campagne de [11-campagne-de-mesure.md](11-campagne-de-mesure.md) : sous RGA (`gfx1031`), sur `39f0e9aeb156a61c` et deux programmes de collecte, `LARP_SHADER_OPT=0x3b` et `0x3f` contre le défaut (la fusion des handles cause-t-elle la pression SGPR ?), `LARP_SCALAR_MEMORY=1` (code du pilote seulement : le commutateur n'est pas exact en l'état de l'hôte), et les idiomes du produit legacy (`viper-lab`, stratégies `legacy-*`). La colonne `live vector` du modèle de divergence du laboratoire, confrontée aux VGPR de RGA, dit si ce modèle peut servir de fonction objectif ; si la colonne `parked joins` suit le nombre de VGPR, la cause de pression 1 est confirmée.
-2. **Corriger ou refuser les constats du fuzzer et de l'IR typée** : F1 (phi sans valeur d'un prédécesseur après un branchement vers l'instruction suivante), F2 (lecture de première lane avec EXEC vide), F3 (valeur non traduisible devenue 0 sous une écriture partielle : devrait être un refus), W1 (scalaire écrit sous masque et lu hors du masque). Statuts et corpus : [09-journal-des-pistes.md](09-journal-des-pistes.md), 9.4.
-3. **Étape 1 de la migration de l'IR typée** (miroir vérifié, sans effet sur les traductions : [12-ir-typee.md](12-ir-typee.md), 12.5), et l'analyse d'invariance par partition construite sur la table et le générateur du fuzzer ([10-invariance-par-partition.md](10-invariance-par-partition.md)).
+1. **Mesurer avant de construire davantage** : la seconde campagne, [15-campagne-cache-chaud.md](15-campagne-cache-chaud.md). Hors jeu : stratégies `legacy-proofs`, `legacy-guarded`, `legacy-proofs-guarded`, `fma-fast`, `fma-split`, `amd-widen-off`, `wave-flow-proven` sous RGA, pondérées par le temps de la carte ; les programmes que les corrections F2 et F3 refusent. En jeu : `LARP_AMD_WIDEN=off` contre le défaut, `LARP_LEGACY_MUL_PROOFS=1`, `LARP_FAST_LEGACY_MUL=guarded`, puis `LARP_WAVE_FLOW=proven` si RGA compile tout. Les questions de la première campagne restées ouvertes (`LARP_SHADER_OPT=0x3b` et `0x3f` sur `39f0e9aeb156a61c` : les 256 VGPR persistent dans toutes les variantes essayées, et sans `FIXED` l'ISA passe de 138 769 à 261 774 instructions, m) restent à lire avec le constat de pression 3.
+2. **Produit-somme** : si une forme fusionne sous le compilateur installé, la mesurer en jeu ; sinon, la question est close pour ce pilote et l'inexactitude du dernier bit est consignée.
+3. **Étape 1 de la migration de l'IR typée** (miroir vérifié, sans effet sur les traductions : [12-ir-typee.md](12-ir-typee.md), 12.5).
 4. **Pixel shaders : forme I**, derrière un commutateur : une lecture de première lane d'une valeur prouvée uniforme, sans l'opération de wave ni la sélection de lane auxiliaire. Elle vise les 3 → 42 chargements vectoriels mesurés et elle est exacte ; RADV peut compter les chargements sans carte Windows.
 5. **Forme H, la moitié « posée », puis forme D pour les emplacements de table fixes.** Utiliser la preuve pour trouver les handles non marqués dont l'index n'est pas prouvé (la classe de bug derrière l'issue 13), et seulement ensuite déplacer les chaînes d'emplacement au site de chargement console, en mesurant les VGPR à chaque fois.
-6. **Corriger ou encadrer `v_readfirstlane_b32`** (3.2.7) : le test ignoré donne le contre-exemple ; une correction n'a pas encore été conçue. La forme G (garder le branchement de la console comme celui de la wave) est étudiée sous le nom de backend fidèle aux waves : [04-architectures-alternatives.md](04-architectures-alternatives.md), 4.9.
+6. **Corriger ou encadrer `v_readfirstlane_b32`** (3.2.7) sur des waves qui ne sont pas celles de la console, et W1 : sur les groupes à une dimension, la sonde dit que la wave hôte est la wave console (m) ; [13-flot-par-wave.md](13-flot-par-wave.md), 13.5, propose l'élargissement avec `WaveSize` déclaré pour ces cas.
 
 ## 3.7 L'IR typée
 
