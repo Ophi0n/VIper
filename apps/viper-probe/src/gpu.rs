@@ -18,7 +18,7 @@ use crate::text::Adapter;
 /// How long a command list may take before the run is given up.
 const PATIENCE: Duration = Duration::from_secs(120);
 
-fn err(e: windows::core::Error) -> String {
+pub fn err(e: windows::core::Error) -> String {
     format!("{} ({:#010x})", e.message(), e.code().0)
 }
 
@@ -186,8 +186,8 @@ pub fn list() -> Result<Vec<String>, String> {
 /// dwords of the constant buffer `b0` (space 0), 1 the raw buffer `t0`, 2 the raw
 /// buffer `u0`.
 pub struct Pipeline {
-    root: ID3D12RootSignature,
-    state: ID3D12PipelineState,
+    pub root: ID3D12RootSignature,
+    pub state: ID3D12PipelineState,
     /// The root signature as serialized, for a compiler outside (RGA `--rs-bin`).
     pub root_bytes: Vec<u8>,
 }
@@ -261,7 +261,7 @@ impl Pipeline {
     }
 }
 
-fn buffer(
+pub fn buffer(
     device: &ID3D12Device,
     bytes: u64,
     heap: D3D12_HEAP_TYPE,
@@ -299,7 +299,7 @@ fn buffer(
 }
 
 /// `dwords` in an upload buffer (of 16 bytes at least), which a shader may read in place.
-fn upload(device: &ID3D12Device, dwords: &[u32]) -> Result<ID3D12Resource, String> {
+pub fn upload(device: &ID3D12Device, dwords: &[u32]) -> Result<ID3D12Resource, String> {
     let made = buffer(
         device,
         size_of_val(dwords).max(16) as u64,
@@ -322,7 +322,7 @@ fn upload(device: &ID3D12Device, dwords: &[u32]) -> Result<ID3D12Resource, Strin
     Ok(made)
 }
 
-fn transition(
+pub fn transition(
     resource: &ID3D12Resource,
     from: D3D12_RESOURCE_STATES,
     to: D3D12_RESOURCE_STATES,
@@ -473,17 +473,21 @@ pub fn run(
         ));
         return Err(why);
     }
+    let all = read_back(&back, out_dwords * dispatches.len())?;
+    Ok(all.chunks(out_dwords).map(<[u32]>::to_vec).collect())
+}
+
+/// The first `dwords` dwords of a read-back buffer the queue has finished writing.
+pub fn read_back(back: &ID3D12Resource, dwords: usize) -> Result<Vec<u32>, String> {
     let mut at = std::ptr::null_mut();
-    // SAFETY: `Map` gives the read-back buffer's bytes until `Unmap`: `out_dwords` dwords
-    // a dispatch, dword-aligned, copied out before `Unmap`. Nothing writes them now: the
+    // SAFETY: `Map` gives the read-back buffer's bytes until `Unmap`: at least `dwords`
+    // dwords, dword-aligned, copied out before `Unmap`. Nothing writes them now: the
     // queue's work has ended.
-    let all = unsafe {
+    unsafe {
         back.Map(0, None, Some(&mut at))
             .map_err(|e| format!("mapping the read-back: {}", err(e)))?;
-        let all =
-            std::slice::from_raw_parts(at.cast::<u32>(), out_dwords * dispatches.len()).to_vec();
+        let all = std::slice::from_raw_parts(at.cast::<u32>(), dwords).to_vec();
         back.Unmap(0, None);
-        all
-    };
-    Ok(all.chunks(out_dwords).map(<[u32]>::to_vec).collect())
+        Ok(all)
+    }
 }

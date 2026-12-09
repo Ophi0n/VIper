@@ -8,6 +8,8 @@
 // (elsewhere than on Windows nothing calls what the commands use)
 #![cfg_attr(not(windows), allow(dead_code))]
 
+#[cfg(windows)]
+mod bench;
 mod cli;
 #[cfg(windows)]
 mod commands;
