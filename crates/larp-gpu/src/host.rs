@@ -2063,7 +2063,12 @@ fn create() -> windows::core::Result<Host> {
                 .is_ok()
                 && opts4.Native16BitShaderOpsSupported.as_bool()
         };
-        let native_half_ops = is_amd && native16_ops;
+        // Only where the conversion probe passed: the native half operations convert with
+        // the same hardware instruction the probe checks. On an RX 6700 XT (driver
+        // 32.0.21045.29003) the probe fails while the device reports native 16-bit
+        // operations, and they were taken all the same. `LARP_NATIVE_HALF_OPS=1` still
+        // forces them.
+        let native_half_ops = native_half && native16_ops;
         larp_shader::emit::half_convert::set_native(native_half);
         larp_shader::emit::half_convert::set_native_ops(native_half_ops);
         let native_min_max = is_amd && crate::half_probe::min_max_matches(&device, &queue).unwrap_or(false);
