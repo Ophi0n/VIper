@@ -99,7 +99,9 @@ HARD RULES (non-negotiable)
      not written.
 
 CONVENTIONS
-  All commands are PowerShell. $REPO is your clone, $W is WORK. Keep every raw output in $W\logs\
+  All commands are PowerShell. $REPO is your clone, $W is WORK, $PKG, $GAME and $RGA are the
+  inputs, $dxc is the newest C:\Program Files (x86)\Windows Kits\10\bin\<version>\x64\dxc.exe (the
+  one .github/workflows/ci.yml picks). Keep every raw output in $W\logs\
   (it stays on the machine). Build the lab tools once:
     cargo build --locked --release -p viper-lab -p viper-census
     $lab = "$REPO\target\release\viper-lab.exe"
@@ -188,8 +190,7 @@ STEP 2. Container census (does the game carry the original DXIL?)
 
 STEP 3. Hardware probes
   3a. Compile and list the semantic probes (no game needed; synthetic, may be committed whole).
-      dxc.exe: the newest C:\Program Files (x86)\Windows Kits\10\bin\<version>\x64\dxc.exe (as CI
-      finds it). The probe numbers are those of crates/larp-shader/vir/probes.rs (PROBES): 0 to
+      The probe numbers are those of crates/larp-shader/vir/probes.rs (PROBES): 0 to
       36, 40 to 47, 50 to 52. For each n, as the file header says:
         & $dxc -T cs_6_6 -E main -D PROBE=n "$REPO\crates\larp-shader\vir\probes\semantic_probe.hlsl" -Fo $W\probes\probe_n.dxil
         & $RGA -s dx12 -c gfx1031 --cs-blob $W\probes\probe_n.dxil --isa $W\probes\probe_n.isa -a $W\probes\probe_n.csv
@@ -297,7 +298,8 @@ STEP 6. Offline comparison console vs host on the owner's dump (no listing leave
       & $lab report $W\run $W\run\$s --card-times $W\dump\play.log --top 50 --out $W\run\report-$s
     }
   Opcode counts over the title's console code, for the decoder question T3 and the fused
-  multiply-add question L1 of docs/viper/12-ir-typee.md (counts only; the listings stay local):
+  multiply-add question L1 of docs/viper/vir-design.md, section 8 (counts only; the listings stay
+  local):
     Get-ChildItem $W\dump\*.cdxil | ForEach-Object { & "$W\pkg-dev\bin\larp.exe" shader-info --disasm $_.FullName } > $W\logs\06-console-disasm.txt
     foreach ($op in 'v_mac_legacy_f32','v_mad_legacy_f32','v_mul_legacy_f32','v_fma_f32','v_fmac_f32','v_div_fmas_f32','v_min_f32','v_max_f32') {
       "$op " + (Select-String -Path $W\logs\06-console-disasm.txt -Pattern "\b$op\b" | Measure-Object).Count
