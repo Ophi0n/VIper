@@ -71,6 +71,9 @@ pub(crate) struct Host {
     pub wave: usize,
     /// Threads of the group (x; y and z are 1).
     pub threads: u32,
+    /// The thread at each place of the group, waves taking the places in order; in
+    /// order where empty.
+    pub order: Vec<u32>,
     pub group: u32,
     /// The buffer bound at (class, space, index) of `createHandleFromBinding`
     /// (class 0 a view, 1 a writable view, 2 constants).
@@ -534,7 +537,8 @@ impl Run<'_> {
         }
         let one = |x: Option<u64>| ([x, None, None, None, None], 1);
         for &l in set {
-            let thread = u64::from(self.first) + l as u64;
+            let at = self.first as usize + l;
+            let thread = self.host.order.get(at).map_or(at as u64, |&t| t.into());
             let arg = |r: &Self, k: usize| r.get(args[k], l);
             let component = |k: usize| m.int_value(args[k]).expect("a constant component");
             let read = |bytes: &[u8], at: usize| bytes.get(at..at + 4).map(|d| u64::from(u32::from_le_bytes(d.try_into().expect("a dword"))));
@@ -783,7 +787,7 @@ mod tests {
     /// What each of `threads` threads stored, on waves of `wave` lanes.
     fn run(m: &Module, wave: usize, threads: u32) -> Vec<u32> {
         let buffers = vec![vec![0; 4 * threads as usize]];
-        let mut host = Host { wave, threads, group: 0, bound: HashMap::new(), heap: HashMap::from([(0, 0)]), buffers };
+        let mut host = Host { wave, threads, order: Vec::new(), group: 0, bound: HashMap::new(), heap: HashMap::from([(0, 0)]), buffers };
         m.run(&mut host);
         host.buffers[0].chunks(4).map(|d| u32::from_le_bytes(d.try_into().expect("a dword"))).collect()
     }

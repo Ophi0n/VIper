@@ -131,7 +131,7 @@ thread_local! {
 }
 
 /// Runs `f`: a panic of it is its message, and prints nothing.
-fn caught<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+pub(super) fn caught<T>(f: impl FnOnce() -> T) -> Result<T, String> {
     static HOOK: std::sync::Once = std::sync::Once::new();
     HOOK.call_once(|| {
         let default = std::panic::take_hook();
@@ -151,7 +151,7 @@ fn caught<T>(f: impl FnOnce() -> T) -> Result<T, String> {
 /// values in every column; special values with counts below 64 in `v3`
 /// and root constants below 8; pseudo-random dwords; and those with `v2`
 /// and `v3` below 64 and `s1` 0.
-fn inputs(case: &Case) -> Vec<Input> {
+pub(super) fn inputs(case: &Case) -> Vec<Input> {
     if let Some(input) = &case.input {
         return vec![input.clone()];
     }
@@ -175,7 +175,7 @@ fn inputs(case: &Case) -> Vec<Input> {
         .collect()
 }
 
-fn world(input: &Input) -> World {
+pub(super) fn world(input: &Input) -> World {
     let n = THREADS as usize;
     let mut columns = vec![0; 3 * n];
     for (lane, dwords) in input.lanes.iter().enumerate() {
