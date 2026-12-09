@@ -228,6 +228,13 @@ impl Host {
                 blob.GetBufferPointer().cast::<u8>(),
                 blob.GetBufferSize(),
             );
+            // `LARP_ROOT_DUMP=<file>`: the serialized root signature of the
+            // pipeline made last, to hand a shader with its own interface to
+            // a compiler outside the layer (RGA `--rs-bin`) instead of one
+            // that tool guesses. (After BiggestLarper187, as above.)
+            if let Some(path) = std::env::var_os("LARP_ROOT_DUMP") {
+                let _ = std::fs::write(path, bytes);
+            }
             let root: ID3D12RootSignature = self.device.CreateRootSignature(0, bytes).map_err(err)?;
             Ok(root)
         }

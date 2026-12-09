@@ -177,6 +177,20 @@ pub fn run(
     let paths = crate::default_paths(paths)?;
     // As the layer does, with our replacements (`shader_replace`).
     shader_replace::open().map_err(anyhow::Error::msg)?;
+    // `LARP_VIEW_HEAP_LIMIT` and `LARP_VIEW_TITLE_LIMIT`: the two null slots
+    // a run sets from the host's view heap (`larp_gpu::descriptor`), so that
+    // this command emits the code that run translates, index clamps
+    // included, for a compile outside the layer (AMD's RGA). The run's log
+    // says both; 999999 and 606782 on the cards measured so far.
+    // (After BiggestLarper187, larpcity/larp pull request 1511.)
+    for (name, set) in [
+        ("LARP_VIEW_HEAP_LIMIT", larp_shader::emit::set_view_heap_limit as fn(u32)),
+        ("LARP_VIEW_TITLE_LIMIT", larp_shader::emit::set_view_title_limit as fn(u32)),
+    ] {
+        if let Some(slot) = std::env::var(name).ok().and_then(|v| v.parse().ok()) {
+            set(slot);
+        }
+    }
     // `LARP_HOST_MAX_WAVE=32`: translate as for a host whose waves have
     // at most 32 lanes (as the runtime does on such a card).
     if let Some(n) = std::env::var("LARP_HOST_MAX_WAVE").ok().and_then(|v| v.parse().ok()) {
