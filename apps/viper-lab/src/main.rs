@@ -4,11 +4,13 @@
 //! writes statistics where the user says: nothing of a title enters the
 //! repository.
 
+mod cardtimes;
 mod classify;
 mod console;
 mod dump;
 mod isa;
 mod json;
+mod report;
 mod rga;
 mod strategy;
 #[cfg(test)]
@@ -73,6 +75,33 @@ enum Command {
     Backend {
         #[command(subcommand)]
         backend: Backend,
+    },
+    /// Merge the statistics of a run into `report.json` and `report.md`.
+    Report {
+        /// The folders holding `console.json`, `dxil.json` and `isa.json`.
+        #[arg(required = true)]
+        dirs: Vec<PathBuf>,
+        /// Folder to write the report in (default: the first folder).
+        #[arg(long)]
+        out: Option<PathBuf>,
+        /// An earlier `report.json`: exit with 1 if a program got worse.
+        #[arg(long, value_name = "JSON")]
+        baseline: Option<PathBuf>,
+        /// A `play.log` of a run with `LARP_CARD_TIMES=1`.
+        #[arg(long, value_name = "LOG")]
+        card_times: Option<PathBuf>,
+        /// Programs of the ranking the page lists.
+        #[arg(long, default_value_t = 50)]
+        top: usize,
+        /// Instructions more than the baseline's that make a regression, in percent.
+        #[arg(long, default_value_t = 1.0)]
+        max_instructions_pct: f64,
+        /// VGPRs more than the baseline's that make a regression.
+        #[arg(long, default_value_t = 8.0)]
+        max_vgprs: f64,
+        /// DXIL bytes more than the baseline's that make a regression, in percent.
+        #[arg(long, default_value_t = 2.0)]
+        max_dxil_pct: f64,
     },
     /// One strategy of `translate`, in this process's environment.
     #[command(hide = true)]
@@ -180,6 +209,34 @@ fn main() -> Result<()> {
             out.as_deref(),
             jobs,
         ),
+        Command::Report {
+            dirs,
+            out,
+            baseline,
+            card_times,
+            top,
+            max_instructions_pct,
+            max_vgprs,
+            max_dxil_pct,
+        } => {
+            let limits = report::Thresholds {
+                instructions_pct: max_instructions_pct,
+                vgprs: max_vgprs,
+                dxil_pct: max_dxil_pct,
+            };
+            let regressed = report::run(
+                &dirs,
+                out.as_deref(),
+                baseline.as_deref(),
+                card_times.as_deref(),
+                top,
+                &limits,
+            )?;
+            if regressed {
+                std::process::exit(1);
+            }
+            Ok(())
+        }
         Command::Worker {
             paths,
             out,

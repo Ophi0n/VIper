@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use larp_shader::gfx10;
 
 use crate::json::Json;
-use crate::{console, dump, translate};
+use crate::{console, dump, report, translate};
 
 const EXEC_LO: u32 = 126;
 /// A VGPR as a source operand.
@@ -250,31 +250,95 @@ fn console_statistics_are_those_of_the_code() {
     }
 }
 
-/// A worker's record of each program, and whether its translation is the
-/// one the dump holds beside the container.
+/// The whole of a run but the outside compiler: console statistics, a
+/// translation in this process as a worker makes it, the report, and the
+/// report again.
 #[test]
-fn a_worker_records_each_translation() {
-    let (dir, keys) = dump_dir("worker");
+fn a_dump_goes_through_to_the_same_report_twice() {
+    let (dir, keys) = dump_dir("run");
     let dump = [dir.join("dump")];
-    translate::worker(&dump, &dir.join("base"), true, 2).unwrap();
-    let doc = read(&dir.join("base/dxil.json"));
-    assert_eq!(doc.at("host/LAB_HOST_RDNA2").num(), Some(1.0));
+    let report_of = |run: &Path| {
+        console::run(&dump, Some(run)).unwrap();
+        translate::worker(&dump, &run.join("base"), true, 2).unwrap();
+        let dirs = [run.to_owned(), run.join("base")];
+        let limits = report::Thresholds {
+            instructions_pct: 1.0,
+            vgprs: 8.0,
+            dxil_pct: 2.0,
+        };
+        let regressed = report::run(&dirs, None, None, None, 50, &limits).unwrap();
+        assert!(!regressed);
+        (
+            std::fs::read(run.join("report.json")).unwrap(),
+            std::fs::read(run.join("report.md")).unwrap(),
+        )
+    };
+    let first = report_of(&dir.join("one"));
+    assert_eq!(first, report_of(&dir.join("two")));
+
+    let report = read(&dir.join("one/report.json"));
+    assert_eq!(report.at("totals/programs").num(), Some(2.0));
+    assert_eq!(report.at("totals/translated").num(), Some(2.0));
+    assert_eq!(report.at("host/LAB_HOST_RDNA2").num(), Some(1.0));
     for key in &keys {
-        let dxil = doc.get("programs").get(key);
+        let p = report.get("programs").get(key);
+        assert_eq!(p.at("console/instructions").num(), Some(14.0), "{key}");
+        let dxil = p.get("dxil");
         assert!(dxil.get("error").is_null(), "{key}: {dxil:?}");
-        let emitted = std::fs::read(dir.join("base").join(format!("{key}.dxil"))).unwrap();
+        let emitted = std::fs::read(dir.join("one/base").join(format!("{key}.dxil"))).unwrap();
         assert_eq!(dxil.get("dxil_bytes").num(), Some(emitted.len() as f64));
-        let all: f64 = dxil.get("kinds").fields().filter_map(|(_, n)| n.num()).sum();
+        let kinds = dxil.get("kinds");
+        let all: f64 = kinds.fields().filter_map(|(_, n)| n.num()).sum();
         assert_eq!(dxil.get("instructions").num(), Some(all));
-        assert!(dxil.get("calls").fields().any(|(name, _)| name.starts_with("rawBufferStore.")), "{dxil:?}");
+        assert!(kinds.get("call").num() >= Some(1.0), "{kinds:?}");
+        assert!(
+            dxil.get("calls")
+                .fields()
+                .any(|(name, _)| name.starts_with("rawBufferStore.")),
+            "{dxil:?}"
+        );
+        assert!(dxil.get("blocks").num() >= Some(1.0));
         assert!(dxil.at("max_live/total").num() >= Some(1.0));
+        assert_eq!(p.at("potential/basis").str(), Some("dxil"));
+        assert_eq!(p.at("waves_per_simd/console").num(), Some(16.0));
     }
+
+    // The run's own report as its baseline: nothing changed.
+    let baseline = dir.join("one/report.json");
+    let limits = report::Thresholds {
+        instructions_pct: 1.0,
+        vgprs: 8.0,
+        dxil_pct: 2.0,
+    };
+    let dirs = [dir.join("two"), dir.join("two/base")];
+    assert!(!report::run(&dirs, None, Some(&baseline), None, 50, &limits).unwrap());
+    assert!(
+        std::fs::read_to_string(dir.join("two/report.md"))
+            .unwrap()
+            .contains("0 regressions, 0 improvements, 2 programs unchanged")
+    );
+
+    // A translation as the dump's own `.dxil` beside the container is told.
     let dumped = dir.join("dump").join(format!("{}.dxil", keys[0]));
-    std::fs::copy(dir.join("base").join(format!("{}.dxil", keys[0])), &dumped).unwrap();
-    std::fs::write(dir.join("dump").join(format!("{}.dxil", keys[1])), b"DXBC other").unwrap();
-    translate::worker(&dump, &dir.join("again"), false, 1).unwrap();
-    let again = read(&dir.join("again/dxil.json"));
-    assert_eq!(again.get("programs").get(&keys[0]).get("matches_dump"), &Json::Bool(true));
-    assert_eq!(again.get("programs").get(&keys[1]).get("matches_dump"), &Json::Bool(false));
+    std::fs::copy(
+        dir.join("one/base").join(format!("{}.dxil", keys[0])),
+        &dumped,
+    )
+    .unwrap();
+    std::fs::write(
+        dir.join("dump").join(format!("{}.dxil", keys[1])),
+        b"DXBC other",
+    )
+    .unwrap();
+    translate::worker(&dump, &dir.join("three"), false, 1).unwrap();
+    let programs = read(&dir.join("three/dxil.json"));
+    assert_eq!(
+        programs.at("programs").get(&keys[0]).get("matches_dump"),
+        &Json::Bool(true)
+    );
+    assert_eq!(
+        programs.at("programs").get(&keys[1]).get("matches_dump"),
+        &Json::Bool(false)
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
