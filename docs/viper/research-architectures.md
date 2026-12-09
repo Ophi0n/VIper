@@ -1,4 +1,6 @@
-# Modèle physique RX 6700 XT / Series S et architectures alternatives : faits sourcés
+# Annexe : modèle physique RX 6700 XT / Series S et architectures alternatives, faits sourcés
+
+Annexe de référence de la [documentation de VIper](README.md). Les documents numérotés s'appuient sur elle et en reprennent les conclusions ; elle garde les citations, les étiquettes de vérification et la liste des sources. Elle est conservée telle qu'écrite, à l'exception des renvois vers les anciennes notes, remplacés par les documents qui les ont absorbées. « Le rapport » y désigne l'audit initial : ses constats sont dans [01-etat-des-lieux.md](01-etat-des-lieux.md), son § 4 (« ce qui a été fait ») dans [09-journal-des-pistes.md](09-journal-des-pistes.md) et son § 5 (protocole) dans [07-protocole-de-mesure.md](07-protocole-de-mesure.md).
 
 Recherche du 2026-12-09. Rien n'a été exécuté sur du matériel AMD ni compilé ici (Mac, lecture seule). Chaque fait porte une étiquette :
 
@@ -11,8 +13,8 @@ Instantanés de code lus : Mesa `main` 802e5b9e (2026-12-09), LLVM `main` (2026-
 
 ## 0. Trois corrections aux documents existants
 
-1. **256 VGPR ne veut pas dire « une seule wave par SIMD ».** Sur RDNA 2 : 4 waves en wave32, 2 en wave64 (section A3). `RAPPORT-PERF.md` §2b est à corriger ; la conclusion qualitative (occupation divisée par 4 quand on passe de 64 à 256 VGPR) reste vraie.
-2. **La bande passante mémoire de la Series S est 224 Go/s (pool de 8 Go), pas 56 Go/s.** 56 Go/s est le pool lent de 2 Go (section A1). `perf-model-notes.md` §2 utilise 56 : le rapport mémoire carte/console est ×1,71, pas ×6,9, et le point de bascule de la console est ≈ 9 instructions-lane par octet, pas ≈ 36. La fourchette « natif idéal » devient 10,7–19,4 ms, pas 4,8–10,8 ms (partie C).
+1. **256 VGPR ne veut pas dire « une seule wave par SIMD ».** Sur RDNA 2 : 4 waves en wave32, 2 en wave64 (section A3). L'audit initial (aujourd'hui [01-etat-des-lieux.md](01-etat-des-lieux.md), 1.2b) est corrigé ; la conclusion qualitative (occupation divisée par 4 quand on passe de 64 à 256 VGPR) reste vraie.
+2. **La bande passante mémoire de la Series S est 224 Go/s (pool de 8 Go), pas 56 Go/s.** 56 Go/s est le pool lent de 2 Go (section A1). La première version des notes de modèle (aujourd'hui [02-modele-de-performance.md](02-modele-de-performance.md), corrigé) utilisait 56 : le rapport mémoire carte/console est ×1,71, pas ×6,9, et le point de bascule de la console est ≈ 9 instructions-lane par octet, pas ≈ 36. La fourchette « natif idéal » devient 10,7–19,4 ms, pas 4,8–10,8 ms (partie C).
 3. **Les deux formes de garde legacy que le traducteur sait émettre sont chacune le motif d'un compilateur ouvert différent** (section B3). `legacy_mul` (`lower.rs:5406` dans l'arbre lu, branche `dev`) émet `min(|a|,|b|) == 0 ? 0 : a*b` hors RDNA 4 : c'est mot pour mot une règle NIR, donc RADV devrait déjà en faire un `v_mul_legacy_f32` (non exécuté ici ; suppose que dxil-spirv rend `FMin`/`FAbs` en `fmin`/`fabs` simples). Sur RDNA 4 (et dans la forme d'origine à deux comparaisons) il émet `(a==0 || b==0) ? 0 : a*b` : c'est le motif qu'LLVM amont replie en `fmul.legacy` depuis le 2026-11-25, et LLVM ne replie pas la forme min-abs. Savoir ce que le pilote Windows d'AMD reconnaît est [NV] ; ça se teste en une heure avec RGA.
 
 ## A. Matériel

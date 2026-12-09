@@ -1,6 +1,6 @@
 # Benchmark scripts
 
-The A/B/A/B protocol of `docs/viper/RAPPORT-PERF.md`, section 5, for a PC with a release package and the game. Windows PowerShell 5.1, no modules, no network. **Written on a Mac and not yet run on Windows: start with the self-test.**
+The A/B/A/B protocol of `docs/viper/07-protocole-de-mesure.md`, step 4, for a PC with a release package and the game. Windows PowerShell 5.1, no modules, no network. **Written on a Mac and not yet run on Windows: start with the self-test.**
 
 ```powershell
 Set-ExecutionPolicy -Scope Process Bypass    # this window only
