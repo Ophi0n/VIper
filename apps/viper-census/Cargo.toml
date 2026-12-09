@@ -1,0 +1,14 @@
+[package]
+name = "viper-census"
+description = "Census of the original DXIL bitcode in console shader containers, and their rewrap as PC containers."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+larp-shader.workspace = true
+
+[lints]
+workspace = true
