@@ -118,6 +118,10 @@ mod made;
 mod own_bits;
 mod rect;
 mod sampler;
+mod scalar;
+/// The rules of [`scalar`] and `LARP_SCALAR_MEMORY`, on synthetic console programs.
+#[cfg(test)]
+mod scalar_tests;
 mod shader;
 mod threading;
 pub mod validator;
@@ -133,6 +137,7 @@ pub use lower::{
     set_host_amd, set_host_max_wave, set_host_rdna2, set_host_rdna4,
 };
 pub use rect::rect_list_gs;
+pub use scalar::ScalarClass;
 pub use shader::{
     BYTES_IN_HEAP, CONSTANTS_IN_HEAP, CONSTANTS_REACH, MEMORY_FAULTS, MEMORY_PAGES, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SHIFT_STRUCTURE, SLOT_SHIFTS, SLOT_STRIDES,
     SLOT_STRIDES_COUNT, SLOT_TABLES, USER_DATA_SPACE, USER_GROUP_BASE, USER_MEMORY_BASE, USER_QUAD_MASK,
@@ -242,6 +247,30 @@ pub fn loop_exit() -> bool {
 pub fn join_edges() -> bool {
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| windows_switch("LARP_JOIN_EDGES"))
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests on this thread: [`scalar_memory`] as given, whatever the environment says.
+    pub(crate) static TEST_SCALAR_MEMORY: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// `LARP_SCALAR_MEMORY`: a scalar load of title memory by address (`s_load_dword*`,
+/// `resource::MEMORY`) whose address registers are proven to hold one number for every
+/// invocation ([`scalar`]) is read through a view-heap handle without the non-uniform mark.
+/// The console reads such an address once for the wave, from SGPRs; the mark tells the
+/// driver that each lane may name another view. Exact: the handle's index is a function of
+/// the address and of the host's page directory alone, so without the mark D3D12's rule for
+/// it (one index for every lane) holds, and the same bytes are read. Off by default (never
+/// measured on a card); `1` turns it on. Part of the translation: the shader cache keys on
+/// it ([`crate::SWITCHES`], and its value as this host takes it).
+pub fn scalar_memory() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_SCALAR_MEMORY.get() {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_SCALAR_MEMORY").is_ok_and(|v| v.trim() == "1"))
 }
 
 /// The clean-up passes that run over a translated program before it is
@@ -735,6 +764,25 @@ pub fn lane_reads(container: &[u8]) -> [usize; 3] {
     let Ok(native) = translated_program(&c) else { return [0; 3] };
     let Ok(p) = crate::spill::build(&native) else { return [0; 3] };
     lower::lane_reads(&p, native.stage, native.wave64)
+}
+
+/// The console register classes of `container`'s program against what the translation
+/// keeps of them ([`ScalarClass`]): how many values the console held once for the wave, how
+/// many of them are proven the same in every invocation ([`scalar`]), and which scalar
+/// loads and joins the translation makes each lane's own. Of the program as it is built,
+/// before any other form of it ([`emit`]'s retries). `None` for a program that does not
+/// build, structure or trace.
+pub fn scalar_class(container: &[u8]) -> Option<ScalarClass> {
+    let c = Container::parse(container).ok()?;
+    let native = translated_program(&c).ok()?;
+    let p = crate::spill::build(&native).ok()?;
+    let st = match native.stage {
+        HwStage::Ps => structure::structure(&p),
+        _ => structure::without_live_quads(|| structure::structure(&p)),
+    }
+    .ok()?;
+    let res = resource::track(&p, &native.layout, native.stage, Some(&st)).ok()?;
+    Some(scalar::counts(&p, &st, &res, &scalar::classes(&p, &st, &res, &native.layout)))
 }
 
 /// [`translate_built`] of one structurisation.

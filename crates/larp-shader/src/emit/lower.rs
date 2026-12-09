@@ -563,6 +563,9 @@ struct Lower<'a> {
     /// The queries of the sites with a candidate body, by site ordinal
     /// ([`rayquery::OpenQuery`]).
     ray_queries: HashMap<u32, rayquery::OpenQuery>,
+    /// `LARP_SCALAR_MEMORY`: the values proven uniform ([`super::scalar::classes`]), made
+    /// at the first scalar load of title memory ([`Self::one_address`]).
+    proven: std::cell::OnceCell<HashSet<Value>>,
 }
 
 /// The round mode of 16-bit float results (MODE bits 3:2: 0 nearest even, 3 toward zero)
@@ -3300,6 +3303,7 @@ impl<'a> Lower<'a> {
             round16: round16(p),
             mode16: Some(0),
             ray_queries: HashMap::new(),
+            proven: std::cell::OnceCell::new(),
         }
     }
 
@@ -4591,8 +4595,9 @@ impl<'a> Lower<'a> {
     /// it and the byte in that view. A page without a copy reads zeros
     /// (and drops writes) through the null view at the first slot, and its
     /// number is left for the host, for lanes that run (`guard`). Ends in a
-    /// block of its own (`self.cur`), after the note.
-    fn memory(&mut self, lo: V, hi: V, guard: Option<V>) -> (V, V) {
+    /// block of its own (`self.cur`), after the note. `per_lane`: the address
+    /// may differ between lanes, so the handle is marked non-uniform.
+    fn memory(&mut self, lo: V, hi: V, guard: Option<V>, per_lane: bool) -> (V, V) {
         use super::shader::{MEMORY_FAULTS, MEMORY_PAGES, SLOT_FAULTS, SLOT_MEMORY, USER_MEMORY_BASE};
         let c = self.cur;
         let (i32t, res) = (self.s.t.i32, self.s.t.res_ret);
@@ -4655,7 +4660,7 @@ impl<'a> Lower<'a> {
         let c = self.cur;
         let base = self.host_word(RootType::Other(USER_MEMORY_BASE), 0, 0);
         let slot = self.s.m.bin(c, Bin::Add, base, copy);
-        let h = self.s.heap_handle(c, slot, false, true, (11 | 0x1000, 0));
+        let h = self.s.heap_handle(c, slot, false, per_lane, (11 | 0x1000, 0));
         let k64k = k(self, 0xFFFF);
         let within = self.s.m.bin(c, Bin::And, lo, k64k);
         let byte = self.s.m.bin(c, Bin::Add, start, within);
@@ -4707,7 +4712,7 @@ impl<'a> Lower<'a> {
             let Some(Operand::Vector { reg, .. }) = *dst else {
                 return Err("a global load result");
             };
-            let (h, byte) = self.memory(lo, hi, guard);
+            let (h, byte) = self.memory(lo, hi, guard, true);
             let c = self.cur;
             let mask = self.s.m.i8((1u8 << n) - 1);
             let r = self.s.op(
@@ -4729,7 +4734,7 @@ impl<'a> Lower<'a> {
             let n = count(rest)?;
             let d = data.as_ref().ok_or("global store data")?;
             let vals = self.vgprs(inst, d, n)?;
-            let (h, byte) = self.memory(lo, hi, guard);
+            let (h, byte) = self.memory(lo, hi, guard, true);
             let mut args = vec![h, byte, iu];
             args.extend(&vals);
             args.resize(3 + 4, iu);
@@ -4756,7 +4761,7 @@ impl<'a> Lower<'a> {
             Some(x) => self.i32_of(x)?,
             None => self.s.m.i32(0),
         };
-        let (h, byte) = self.memory(lo, hi, guard);
+        let (h, byte) = self.memory(lo, hi, guard, true);
         let c = self.cur;
         // DXIL's atomic operations: add 0, and 1, or 2, xor 3, signed
         // minimum 4 and maximum 5, unsigned 6 and 7, exchange 8.
@@ -4888,10 +4893,11 @@ impl<'a> Lower<'a> {
             lo = sum;
         }
         let (iu, align) = (self.s.m.undef(i32t), self.s.m.i32(4));
+        let per_lane = !self.one_address(inst);
         for first in (0..count).step_by(4) {
             let n = (count - first).min(4);
             let (lo, hi) = self.address_plus(lo, hi, offset + 4 * i32::from(first));
-            let (h, byte) = self.memory(lo, hi, None);
+            let (h, byte) = self.memory(lo, hi, None, per_lane);
             let c = self.cur;
             let mask = self.s.m.i8((1u8 << n) - 1);
             let r = self.s.op(
@@ -4909,6 +4915,19 @@ impl<'a> Lower<'a> {
             }
         }
         Ok(())
+    }
+
+    /// `LARP_SCALAR_MEMORY` ([`super::scalar_memory`]): whether every register the scalar
+    /// load `inst` reads (its address and offset) holds a value proven to be one number
+    /// for every invocation ([`super::scalar::classes`]). The page of title memory it names,
+    /// and so the view it is read through, is then one for every lane.
+    fn one_address(&self, inst: &Inst) -> bool {
+        if !super::scalar_memory() {
+            return false;
+        }
+        let x = self.x;
+        let proven = self.proven.get_or_init(|| super::scalar::classes(x.p, x.st, x.res, &x.native.layout).uniform);
+        inst.reads.iter().all(|r| proven.contains(&r.1))
     }
 
     /// A dword of a lane mask as a number: the ballot of the lanes' bits,
