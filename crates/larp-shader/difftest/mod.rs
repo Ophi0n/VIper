@@ -761,6 +761,43 @@ fn legacy_products_of_known_factors_match_the_console() {
     legacy_products().iter().for_each(|(f, _)| matches_console(f));
 }
 
+/// With `LARP_LEGACY_MUL_PROOFS`, each fixture's legacy products lose the zero tests
+/// said of it, no other, and the translation stores what the console stores for every
+/// pair of special values; without it no product is touched. The legacy product of
+/// loads and by a constant ([`fixtures`]) keeps what it has.
+fn proved_products_match_the_console() {
+    let loads = (fixtures().swap_remove(0), [0, 0, 2]);
+    for (f, proofs) in legacy_products().into_iter().chain([loads]) {
+        let plain = translate(&f).0;
+        assert_eq!(plain.legacy_proofs, [0; 3], "{}", f.name);
+        let was = super::lower::TEST_LEGACY_MUL_PROOFS.replace(Some(true));
+        let proved = translate(&f).0;
+        assert_eq!(proved.legacy_proofs, proofs, "{}", f.name);
+        assert_eq!(proved.size() < plain.size(), proofs[0] + proofs[1] > 0, "{}", f.name);
+        matches_console(&f);
+        super::lower::TEST_LEGACY_MUL_PROOFS.set(was);
+    }
+}
+
+/// [`proved_products_match_the_console`] with every clean-up pass.
+#[test]
+fn proved_legacy_products_match_the_console() {
+    proved_products_match_the_console();
+}
+
+/// The same of the module as the lowering makes it, in both forms of the zero test
+/// (the host's kind is the process's, `set_host_rdna4`).
+#[test]
+fn plain_proved_legacy_products_match_the_console_in_both_forms() {
+    if !alone("emit::difftest::plain_proved_legacy_products_match_the_console_in_both_forms", PLAIN) {
+        return;
+    }
+    assert_eq!(super::shader_opt(), 0);
+    proved_products_match_the_console();
+    super::set_host_rdna4(true);
+    proved_products_match_the_console();
+}
+
 /// The sets of passes tried: each alone, constants with dead code, and all.
 const PASS_SETS: [u32; 8] = [opt::DEAD, opt::FOLD, opt::REUSE, opt::FACTS, opt::LOADS, opt::FIXED, opt::FOLD | opt::DEAD, opt::MODULE];
 

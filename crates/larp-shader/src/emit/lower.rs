@@ -2219,6 +2219,24 @@ pub(super) fn legacy_mul_form() -> Option<LegacyMul> {
 }
 
 #[cfg(test)]
+thread_local! {
+    /// For tests on this thread: [`legacy_mul_proofs`] as given, whatever the environment says.
+    pub(crate) static TEST_LEGACY_MUL_PROOFS: std::cell::Cell<Option<bool>> = const { std::cell::Cell::new(None) };
+}
+
+/// `LARP_LEGACY_MUL_PROOFS`: a legacy product leaves out the zero test of each factor
+/// proved not to need it (`bitcode/proofs.rs`): the same bits with fewer instructions.
+/// Off by default (not yet measured on a card); `1` turns it on.
+pub(super) fn legacy_mul_proofs() -> bool {
+    #[cfg(test)]
+    if let Some(on) = TEST_LEGACY_MUL_PROOFS.get() {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_LEGACY_MUL_PROOFS").is_ok_and(|v| v.trim() == "1"))
+}
+
+#[cfg(test)]
 #[test]
 fn a_legacy_product_form_is_named_exactly_or_not_at_all() {
     use LegacyMul::*;
@@ -5335,7 +5353,9 @@ impl<'a> Lower<'a> {
         let op = if max { Bin::And } else { Bin::Or };
         let sign = self.s.m.bin(c, op, ia, ib);
         let signed = self.as_float(sign);
-        self.s.m.select(c, zeros, signed, r)
+        let fixed = self.s.m.select(c, zeros, signed, r);
+        self.s.m.min_max_of(fixed, r);
+        fixed
     }
 
     fn fmad(&mut self, a: V, b: V, c: V) -> V {
@@ -5568,6 +5588,9 @@ impl<'a> Lower<'a> {
     /// where the host's compare flushes it), and there `x × x` is +0 too (a denormal's
     /// square is below half the least denormal, so +0 to nearest whether the host
     /// flushes or not); everywhere else the legacy product is the plain one.
+    ///
+    /// With `LARP_LEGACY_MUL_PROOFS` the module keeps the product, and at the end leaves
+    /// out the zero tests its factors are proved not to need (`bitcode/proofs.rs`).
     fn legacy_mul(&mut self, inst: &Inst, a: V, b: V) -> V {
         let c = self.cur;
         if self.same_fsrc(inst, 0, 1) {
@@ -5624,7 +5647,11 @@ impl<'a> Lower<'a> {
             let min_ab = self.binary(36, abs_a, abs_b);
             self.s.m.cmp(c, pred::OEQ, min_ab, zero)
         };
-        self.s.m.select(c, z, zero, m)
+        let r = self.s.m.select(c, z, zero, m);
+        if legacy_mul_proofs() {
+            self.s.m.legacy_product(a, b, m, r, (!a_const, !b_const));
+        }
+        r
     }
 
     // ---- lane booleans ----

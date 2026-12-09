@@ -10,6 +10,7 @@ use std::collections::HashMap;
 mod divergence;
 pub mod opt;
 mod pairs;
+mod proofs;
 pub mod stats;
 #[cfg(test)]
 #[path = "../../difftest/dxil.rs"]
@@ -238,6 +239,13 @@ pub(crate) struct Module {
     blocks: Vec<Block>,
     mds: Vec<MdDef>,
     named: Vec<(String, Vec<Md>)>,
+    /// The legacy products kept for `proofs.rs` (`LARP_LEGACY_MUL_PROOFS`), the maxima
+    /// and minima whose zeros the lowering ordered, each with its plain FMax or FMin,
+    /// and what became of the products: without a test, with one compare for two tests,
+    /// as they were.
+    legacy_products: Vec<proofs::LegacyProduct>,
+    min_max: HashMap<u32, V>,
+    pub(crate) legacy_proofs: [u32; 3],
 }
 
 impl Module {
