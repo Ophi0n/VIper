@@ -4971,8 +4971,10 @@ impl<'a> Lower<'a> {
 
     /// `LARP_SCALAR_MEMORY` ([`super::scalar_memory`]): whether every register the scalar
     /// load `inst` reads (its address and offset) holds a value proven to be one number
-    /// for every invocation ([`super::scalar::classes`]). The page of title memory it names,
-    /// and so the view it is read through, is then one for every lane.
+    /// for every invocation ([`super::scalar::classes`]). The page of title memory it names
+    /// is then one for every lane; the view it is read through is one too only while the
+    /// page's directory entry does not change under the list (the switch's precondition,
+    /// which the host does not give yet).
     fn one_address(&self, inst: &Inst) -> bool {
         if !super::scalar_memory() {
             return false;

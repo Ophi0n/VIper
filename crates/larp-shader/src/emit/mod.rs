@@ -263,11 +263,23 @@ thread_local! {
 /// `resource::MEMORY`) whose address registers are proven to hold one number for every
 /// invocation ([`scalar`]) is read through a view-heap handle without the non-uniform mark.
 /// The console reads such an address once for the wave, from SGPRs; the mark tells the
-/// driver that each lane may name another view. Exact: the handle's index is a function of
-/// the address and of the host's page directory alone, so without the mark D3D12's rule for
-/// it (one index for every lane) holds, and the same bytes are read. Off by default (never
-/// measured on a card); `1` turns it on. Part of the translation: the shader cache keys on
-/// it ([`crate::SWITCHES`], and its value as this host takes it).
+/// driver that each lane may name another view.
+///
+/// **Experimental, and not safe as the host stands.** The handle's index is the address's
+/// entry of the host's page directory ([`SLOT_MEMORY`]). One address is one index only
+/// while that entry stays what it is, and the host fills and empties entries while lists
+/// that read them run (`larp-gpu` `memory.rs` `fill`, `empty`: a page that faulted in an
+/// earlier frame gets its copy number, 0 -> n, when the next list that names it is
+/// recorded). Two lanes of one wave can then read 0 and n: an index without the mark that
+/// is not one value for the wave, which D3D12 leaves undefined (with the mark each lane
+/// reads the view its own entry names). The switch is exact only once the host guarantees
+/// that no directory entry a list reads changes between that list's submission and its
+/// end on the card: entries written only behind the lists submitted before, or a
+/// directory of its own for each submission. Until then it stays off, for measurements of
+/// the driver's code alone.
+///
+/// Off by default (never measured on a card); `1` turns it on. Part of the translation:
+/// the shader cache keys on it ([`crate::SWITCHES`], and its value as this host takes it).
 pub fn scalar_memory() -> bool {
     #[cfg(test)]
     if let Some(on) = TEST_SCALAR_MEMORY.get() {

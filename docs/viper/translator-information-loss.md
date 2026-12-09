@@ -192,13 +192,14 @@ Judgement: feasible for the `At` case only, at the price of a per-slot kind test
 
 1. Root-parameter dwords in user SGPRs are uniform; no other input.
 2. A scalar instruction on uniform reads writes uniform values; not `s_getreg_b32`, special sources, or writes of EXEC.
-3. Lane masks are never uniform.
-4. A scalar load is uniform when its address registers are and its bytes cannot change: the code's own table; descriptor tables and heaps; other memory only in a program with no buffer store and no atomic.
-5. A vector instruction is uniform when unguarded, not cross-lane, and its operands are; a partial write also reads the old value. `v_readfirstlane_b32` of a uniform value is uniform.
+3. Lane masks are never uniform, and neither is what a vector instruction writes when it takes a plain number as a mask (`v_cndmask_b32`, `v_div_fmas_*`, the carry in of `v_*_co_ci_u32`).
+4. A scalar load is uniform when its address registers are and its bytes cannot change: the code's own table; descriptor tables and heaps; a buffer through a descriptor only in a program with no buffer store and no atomic. Title memory by address never: it is read through the host's page directory, which changes while lists run (see the precondition under (B)).
+5. A vector instruction is uniform when unguarded, not cross-lane, and its operands are; an accumulator (`v_fmac_f32`, `v_mac_*`, `v_dot*c`) and a partial write also read the destination's old value; EXEC named as a source is data and never uniform. `v_readfirstlane_b32` of a uniform value is uniform.
 6. A phi is uniform when its arguments are, no predecessor edge is a back edge, and its block is not split.
 7. A branch is uniform when its condition is over SCC values proven uniform and the wave does not take it together. For any other branch, the blocks reachable before its post-dominators and the blocks they lead into are split. Every block is split if some block reaches no end.
 8. Behind a branch a stripped form left out, nothing written in the region is uniform and every reachable block is split.
 9. With an indirect exit nothing is proven (not unit-tested: I found no synthetic program with one that structures).
+10. Nothing a synthetic instruction of the translator's own writes (`emit/sites.rs`, host ray queries) is uniform.
 
 The proof is a fixpoint from below, so every round is sound on its own. It is stronger than the console's class (it does not depend on wave formation) and so proves less.
 
@@ -212,12 +213,13 @@ On the synthetic programs (each: root constants, one table descriptor load, a st
 | a per-lane skip that writes a scalar read behind it | 12 / 9 | 1 / 1 | 1 / 1 | 0 | 1 lane |
 | a scalar counting loop | 10 / 6 | 1 / 0 | 1 / 1 | 0 | 1 scalar, not proven |
 | two chained title-memory loads, program stores | 8 / 5 | 0 / 0 | 3 / 1 | 2 / 1 | none |
-| the same without the store | 8 / 8 | 0 / 0 | 3 / 3 | 2 / 2 | none |
 
 **(B) `LARP_SCALAR_MEMORY`, default off.** A scalar load of title memory by address (`memory_smem`) whose address and offset registers are all proven uniform is read through a view-heap handle without the non-uniform mark (`one_address`, `lower.rs:4924`; `memory` takes the flag). Nothing else changes: same `dx.op` calls in the same order, same loads.
 
-- Why exact: the handle's index is `USER_MEMORY_BASE + directory[page(address)]`, a function of the address and of host tables that do not change during a draw. A proven address is the same number in every invocation, so the index is too, and D3D12's rule for an unmarked index holds. The loaded bytes are the same.
-- Why this one: among the causes of 1.9 it is the only place where the translator itself tells the driver that a console scalar access is per-lane, and the only fix whose exactness I can prove without a card. Its reach is narrow: programs that walk title memory by address (ray-tracing structure walks and their kind).
+- **Precondition, not met by the host today: the switch is experimental and must stay off outside driver-code measurements.** The handle's index is `USER_MEMORY_BASE + directory[page(address)]`. A proven address is one number for every invocation, but the index is one number only if the directory entry does not change while the list runs. It does: `larp-gpu` `memory.rs` `fill` writes an entry 0 -> n (and `empty` n -> 0) through the directory's mapping while earlier lists may still be reading it, for instance for a page that faulted in the frame before. Two lanes of one wave can read 0 and n; without the mark that is an index that differs within the wave, which D3D12 leaves undefined, where with the mark each lane reads the view its own entry names (the null view or the copy). The first version of these notes said the host's tables do not change during a draw; that was wrong for this one.
+- The guarantee that would make it exact: no directory entry a list reads changes between that list's submission and its end on the card. Either the host writes entries only behind the lists submitted before (a fence, as it orders constants' copies), or every submission reads a directory of its own.
+- For the same reason the analysis never calls what a title-memory load *reads* uniform, only its address (rule 4).
+- Why this one: among the causes of 1.9 it is the only place where the translator itself tells the driver that a console scalar access is per-lane, and the only one whose exactness reduces to a single stated precondition. Its reach is narrow: programs that walk title memory by address (ray-tracing structure walks and their kind).
 - Expected driver effect (c, to be measured): a uniform descriptor fetch and one load instead of a per-lane access loop; fewer `v_readfirstlane_b32` and compares in such programs.
 - Registered in `larp_shader::SWITCHES`, in the shader cache's host values (`shader_cache.rs`), and in `docs/environment-variables.md`.
 
@@ -230,6 +232,8 @@ On the synthetic programs (each: root constants, one table descriptor load, a st
 The Windows type-check (`cargo check -p larp --tests --target x86_64-pc-windows-msvc`, stub C compilers) passes with no warning in the files touched.
 
 **Not verified.** Nothing ran on a GPU or through a driver compiler or the DXIL validator (`dxil.dll` is Windows-only; the tests skip it). The Windows-only GPU tests of `larp-shader` and `larp-gpu` did not run. The digests were taken on macOS; they depend on `LARP_LOOP_EXIT` being on by default, which holds on Windows and not under Wine. The analysis was exercised on synthetic compute programs only, never on a title program. Changing non-test code of `larp-shader` changes the shader cache key: every program is translated again on first launch.
+
+**After review (branch `viper/scalar-fixes`).** An adversarial review found four unsound rules, each now fixed with a test built from its counterexample: synthetic instructions were taken for pure vector instructions (their name is `v_nop`, not empty); accumulators' old destinations were not read; a plain number taken as a lane mask by `v_cndmask_b32` was missed because `Structured::masks` holds only masks derived from EXEC or a compare; EXEC named as a source was skipped with the implicit EXEC read. It also found the directory precondition above. The differential harness (`crates/larp-shader/difftest`) has a fixture for the switch (`memory_load`): a scalar load of title memory at a root-constant address stores what the console stores with the mark and without it, and the DXIL interpreter now asserts that every unmarked view-heap index is one value for the lanes that make the handle together. Its directory stands still, so it checks the translation under the precondition, not the precondition.
 
 ## 4. Next steps, in order
 
