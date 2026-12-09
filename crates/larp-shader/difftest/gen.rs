@@ -581,17 +581,17 @@ impl Op {
         matches!(self.form, Vop2 | Vop3) && self.class() & (FLOAT | LEGACY | FUSED | MIN_MAX) != 0
     }
 
-    fn reads_scc(&self) -> bool {
+    pub(super) fn reads_scc(&self) -> bool {
         matches!(self.name, "s_cselect_b32" | "s_addc_u32" | "s_subb_u32")
     }
 
     /// A scalar instruction whose destination is a source too.
-    fn reads_dst(&self) -> bool {
+    pub(super) fn reads_dst(&self) -> bool {
         matches!(self.name, "s_bitset0_b32" | "s_bitset1_b32" | "s_addk_i32" | "s_mulk_i32")
     }
 
     /// As AMD's reference has it (and `ir.rs` `writes_scc`).
-    fn writes_scc(&self) -> bool {
+    pub(super) fn writes_scc(&self) -> bool {
         const KEEP: [&str; 16] = [
             "s_mov_b32", "s_movk_i32", "s_mulk_i32", "s_cselect_b32", "s_mul_i32", "s_mul_hi_u32", "s_mul_hi_i32", "s_bfm_b32", "s_brev_b32",
             "s_ff1_i32_b32", "s_flbit_i32_b32", "s_flbit_i32", "s_sext_i32_i8", "s_sext_i32_i16", "s_bitset0_b32", "s_bitset1_b32",

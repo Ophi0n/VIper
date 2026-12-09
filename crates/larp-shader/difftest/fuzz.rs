@@ -34,10 +34,12 @@ use super::r#gen::{COLUMNS, Case, FULL, FUSED, Input, Rng, SGPRS, SWARM, Stmt, V
 use super::reduce::reduce;
 use super::text::{File, program};
 use super::{ALONE, PLAIN, SPECIAL, THREADS, World, alone, bytes, child, console_run, dword, host_run, host_run_in, native_of, translate_native, translate_plain};
-use census::{Account, Json, Record};
+use census::{Account, Json, Metamorphic, Record, Variant};
 
 #[path = "census.rs"]
 mod census;
+#[path = "metamorphic.rs"]
+mod metamorphic;
 
 /// Agrees where the console keeps denormals, as both interpreters do; a
 /// float operation of the console run read or made one, so a console whose
@@ -620,6 +622,64 @@ fn first_seed() -> u64 {
     if start >> 32 == 0 { start | generator().1 } else { start }
 }
 
+/// What the console stores of each of the case's dispatches.
+fn consoles(case: &Case) -> Option<Vec<World>> {
+    let code = reference(case, false);
+    inputs(case).iter().map(|input| caught(|| console_run(&code, case.wave64, case.threads, false, &world(input)).0).ok()).collect()
+}
+
+fn translated(case: &Case) -> Option<Translated> {
+    caught(|| translate_native(&native_of(assemble(case), case.wave64, case.threads))).ok()?.ok()
+}
+
+/// Whether the translations of P and T(P) store the same of each dispatch
+/// on host waves of 1, 32 and 64 lanes (those both allow): `same`,
+/// `differs`, or `not run` where one is not translated or does not run.
+fn hosts(p: &Case, t: &Case) -> &'static str {
+    let (Some(tp), Some(tt)) = (translated(p), translated(t)) else { return "not run" };
+    let sizes: Vec<usize> = [1, 32, 64].into_iter().filter(|&n| [tp.2, tt.2].iter().all(|r| r.is_none_or(|r| r as usize == n))).collect();
+    for input in inputs(p) {
+        for &lanes in &sizes {
+            let run = |(m, s, _): &Translated| caught(|| host_run(m, s, &world(&input), lanes, p.threads));
+            match (run(&tp), run(&tt)) {
+                (Ok(a), Ok(b)) if a == b => {}
+                (Ok(_), Ok(_)) => return "differs",
+                _ => return "not run",
+            }
+        }
+    }
+    if sizes.is_empty() { "not run" } else { "same" }
+}
+
+/// The variants of `case` `LARP_FUZZ_META` asks for, a line each
+/// (`census::Variant`); a variant that disagrees where P does not is kept.
+fn variants(case: &Case, judged: &Judged, reductions: &mut u64) {
+    for n in 0..variable("LARP_FUZZ_META").unwrap_or(0) {
+        let Some((t, kinds)) = metamorphic::variant(case, n) else { continue };
+        let tj = judge(&t);
+        let (p_class, t_class) = (judged.outcome.class(), tj.outcome.class());
+        let both = Record::compared_verdict(&p_class) && Record::compared_verdict(&t_class);
+        let v = Variant {
+            seed: case.seed,
+            n,
+            kinds: kinds.iter().map(|k| k.to_string()).collect(),
+            console: if consoles(case) == consoles(&t) { "same" } else { "differs" }.into(),
+            host: if both { hosts(case, &t) } else { "not run" }.into(),
+            p: p_class,
+            t: t_class,
+        };
+        println!("{}", v.line());
+        if !v.t.starts_with("disagree") || v.p.starts_with("disagree") || *reductions == 0 {
+            continue;
+        }
+        *reductions -= 1;
+        let origin = format!("Metamorphic variant {n} ({}) of seed {:#x}", kinds.join(", "), case.seed);
+        if let Some((name, before, after)) = keep(&t, &tj.outcome, &origin, None) {
+            println!("KEPT\t{:#x}\t{name}\t{before}\t{after}", case.seed);
+        }
+    }
+}
+
 /// A campaign's process for one set of passes: judges its seeds, a line
 /// each (`census::Record`), and reduces and keeps the first findings.
 fn worker() {
@@ -632,6 +692,7 @@ fn worker() {
         let case = generate(seed);
         let judged = judge(&case);
         println!("{}", judged.record().line(seed));
+        variants(&case, &judged, &mut reductions);
         if !judged.outcome.to_string().starts_with(&kept) || reductions == 0 {
             continue;
         }
@@ -710,6 +771,7 @@ fn campaign() {
         })
         .collect();
     let mut lines: Vec<Lines> = Vec::new();
+    let mut metamorphic: Vec<Metamorphic> = Vec::new();
     let mut kept = BTreeSet::new();
     for ((set, _), child) in sets.iter().zip(children) {
         let out = child.join().expect("a process's output");
@@ -717,6 +779,9 @@ fn campaign() {
         assert!(out.status.success(), "the process of passes {set}:\n{}", String::from_utf8_lossy(&out.stderr));
         let fields = |l: &str| l.split('\t').map(str::to_string).collect::<Vec<_>>();
         lines.push(text.lines().filter_map(Record::parse).collect());
+        let mut m = Metamorphic::default();
+        text.lines().filter_map(Variant::parse).for_each(|v| m.add(&v));
+        metamorphic.push(m);
         kept.extend(text.lines().filter(|l| l.starts_with("KEPT\t")).map(fields).map(|f| format!("corpus/{} (seed {}, {} statements to {})", f[2], f[1], f[3], f[4])));
     }
     let seconds = began.elapsed().as_secs_f64();
@@ -754,6 +819,13 @@ fn campaign() {
             println!("findings with passes {set}: seeds {}", seeds.join(" "));
         }
     }
+    for ((set, _), m) in sets.iter().zip(&metamorphic).filter(|(_, m)| m.all.variants > 0) {
+        println!("\nmetamorphic variants with passes {set} (LARP_FUZZ_META), by transformation:\n{}", m.table());
+        m.only_t.iter().take(24).for_each(|f| println!("only the variant disagrees: {f}"));
+        m.refused_only_t.iter().take(8).for_each(|f| println!("only the variant is refused: {f}"));
+        m.console_differs.iter().take(24).for_each(|f| println!("the console stores otherwise of the variant: {f}"));
+        m.hosts_differ.iter().take(24).for_each(|f| println!("the translations store otherwise: {f}"));
+    }
     kept.iter().for_each(|k| println!("kept: {k}"));
     let mut json = vec![
         ("schema", Json::str("viper.fuzz/1")),
@@ -766,9 +838,10 @@ fn campaign() {
             Json::List(
                 sets.iter()
                     .zip(&accounts)
-                    .map(|((set, settings), a)| {
+                    .zip(&metamorphic)
+                    .map(|(((set, settings), a), m)| {
                         let settings = Json::Map(settings.iter().map(|(n, v)| (n.clone(), Json::str(v.clone()))).collect());
-                        Json::map(vec![("name", Json::str(set.clone())), ("settings", settings), ("account", a.json())])
+                        Json::map(vec![("name", Json::str(set.clone())), ("settings", settings), ("account", a.json()), ("metamorphic", m.json())])
                     })
                     .collect(),
             ),
@@ -793,14 +866,22 @@ fn campaign() {
 }
 
 /// Prints the program of seed `LARP_FUZZ_START` (or of the file
-/// `LARP_FUZZ_FILE` names): its text, its console code, its translation
-/// and its verdict.
+/// `LARP_FUZZ_FILE` names; or its metamorphic variant `LARP_FUZZ_VARIANT`):
+/// its text, its console code, its translation and its verdict.
 #[test]
-#[ignore = "a tool: LARP_FUZZ_START=<seed> or LARP_FUZZ_FILE=<a program as text> (difftest/README.md)"]
+#[ignore = "a tool: LARP_FUZZ_START=<seed> or LARP_FUZZ_FILE=<a program as text>, LARP_FUZZ_VARIANT=<n> (difftest/README.md)"]
 fn the_program_of_a_seed() {
     let case = match std::env::var("LARP_FUZZ_FILE") {
         Ok(path) => File::parse(&std::fs::read_to_string(path).expect("the file")).expect("a program").case,
         Err(_) => generate(variable("LARP_FUZZ_START").unwrap_or(0)),
+    };
+    let case = match variable("LARP_FUZZ_VARIANT") {
+        Some(n) => {
+            let (t, kinds) = metamorphic::variant(&case, n).expect("a variant");
+            println!("variant {n}: {}", kinds.join(", "));
+            t
+        }
+        None => case,
     };
     println!("{}", program(&case));
     let code = assemble(&case);

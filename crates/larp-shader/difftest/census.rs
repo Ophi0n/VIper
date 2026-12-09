@@ -81,9 +81,14 @@ impl Record {
 
     /// Whether the translation ran and its stores were compared.
     pub(super) fn compared(&self) -> bool {
-        match self.word() {
+        Self::compared_verdict(&self.verdict)
+    }
+
+    /// Whether a verdict (or its class) is of stores compared.
+    pub(super) fn compared_verdict(verdict: &str) -> bool {
+        match verdict.split(':').next().unwrap_or("") {
             "agree" | "known" => true,
-            "disagree" => !matches!(self.kind(), "panic" | "hang"),
+            "disagree" => !matches!(verdict.split(": ").nth(1).unwrap_or(""), "panic" | "hang"),
             _ => false,
         }
     }
@@ -348,6 +353,133 @@ pub(super) fn table(names: &[String], accounts: &[Account]) -> String {
     row(&mut out, "translator decisions seen", count(&|a| a.decisions.len()));
     row(&mut out, "  in a compared program", count(&|a| a.decisions.values().filter(|c| c.compared > 0).count()));
     out
+}
+
+/// A metamorphic variant's line (`metamorphic.rs`): the seed, the variant,
+/// its transformations, the classes of the verdicts of P and T(P), whether
+/// the console stored the same of both, whether their translations did.
+pub(super) struct Variant {
+    pub seed: u64,
+    pub n: u64,
+    pub kinds: Vec<String>,
+    pub p: String,
+    pub t: String,
+    pub console: String,
+    pub host: String,
+}
+
+impl Variant {
+    pub(super) fn line(&self) -> String {
+        let Variant { seed, n, kinds, p, t, console, host } = self;
+        format!("META\t{seed}\t{n}\t{}\t{p}\t{t}\t{console}\t{host}", kinds.join("+"))
+    }
+
+    pub(super) fn parse(line: &str) -> Option<Variant> {
+        let f: Vec<&str> = line.strip_prefix("META\t")?.split('\t').collect();
+        let text = |k: usize| f.get(k).map(|s| s.to_string());
+        Some(Variant { seed: f.first()?.parse().ok()?, n: f.get(1)?.parse().ok()?, kinds: f.get(2)?.split('+').map(str::to_string).collect(), p: text(3)?, t: text(4)?, console: text(5)?, host: text(6)? })
+    }
+
+    fn name(&self) -> String {
+        format!("{:#x} variant {} ({})", self.seed, self.n, self.kinds.join("+"))
+    }
+}
+
+/// Variants by what became of them.
+#[derive(Default, Clone, Copy)]
+pub(super) struct Variants {
+    pub variants: usize,
+    /// T(P) translated and its stores compared.
+    pub compared: usize,
+    pub disagreed: usize,
+    /// T(P) disagrees and P does not.
+    pub only_t: usize,
+    /// The translator refuses T(P) and translates P.
+    pub refused_only_t: usize,
+    /// The console stores otherwise of T(P): the transformation is not exact.
+    pub console_differs: usize,
+    /// Both translated and run on the same host waves.
+    pub hosts_compared: usize,
+    pub hosts_differ: usize,
+}
+
+/// A set's metamorphic account: by transformation (a variant counts for
+/// each kind it has) and in all.
+#[derive(Default)]
+pub(super) struct Metamorphic {
+    pub all: Variants,
+    pub by_kind: BTreeMap<String, Variants>,
+    pub only_t: Vec<String>,
+    pub refused_only_t: Vec<String>,
+    pub console_differs: Vec<String>,
+    pub hosts_differ: Vec<String>,
+}
+
+impl Metamorphic {
+    pub(super) fn add(&mut self, v: &Variant) {
+        let disagrees = |class: &str| class.starts_with("disagree");
+        let compared = Record::compared_verdict(&v.t);
+        let only_t = disagrees(&v.t) && !disagrees(&v.p);
+        let refused = v.t.starts_with("refused") && Record::compared_verdict(&v.p);
+        let note = |c: &mut Variants| {
+            c.variants += 1;
+            c.compared += usize::from(compared);
+            c.disagreed += usize::from(disagrees(&v.t));
+            c.only_t += usize::from(only_t);
+            c.refused_only_t += usize::from(refused);
+            c.console_differs += usize::from(v.console != "same");
+            c.hosts_compared += usize::from(v.host != "not run");
+            c.hosts_differ += usize::from(v.host == "differs");
+        };
+        note(&mut self.all);
+        v.kinds.iter().for_each(|k| note(self.by_kind.entry(k.clone()).or_default()));
+        if only_t {
+            self.only_t.push(format!("{}: {}", v.name(), v.t));
+        }
+        if refused {
+            self.refused_only_t.push(format!("{}: {}", v.name(), v.t));
+        }
+        if v.console != "same" {
+            self.console_differs.push(v.name());
+        }
+        if v.host == "differs" {
+            self.hosts_differ.push(format!("{} (P {}, T {})", v.name(), v.p, v.t));
+        }
+    }
+
+    pub(super) fn table(&self) -> String {
+        let mut out = format!("{:>12} {:>9} {:>9} {:>9} {:>7} {:>9} {:>9} {:>9} {:>9}\n", "", "variants", "compared", "disagree", "only T", "refused", "console", "hosts", "hosts");
+        let _ = writeln!(out, "{:>12} {:>9} {:>9} {:>9} {:>7} {:>9} {:>9} {:>9} {:>9}", "", "", "", "", "", "only T", "differs", "compared", "differ");
+        for (name, c) in self.by_kind.iter().map(|(k, c)| (k.as_str(), c)).chain([("all", &self.all)]) {
+            let _ = writeln!(out, "{name:>12} {:>9} {:>9} {:>9} {:>7} {:>9} {:>9} {:>9} {:>9}", c.variants, c.compared, c.disagreed, c.only_t, c.refused_only_t, c.console_differs, c.hosts_compared, c.hosts_differ);
+        }
+        out
+    }
+
+    pub(super) fn json(&self) -> Json {
+        let count = |c: &Variants| {
+            let n = |x: usize| Json::Int(x as u64);
+            Json::map(vec![
+                ("variants", n(c.variants)),
+                ("compared", n(c.compared)),
+                ("disagreed", n(c.disagreed)),
+                ("only_t", n(c.only_t)),
+                ("refused_only_t", n(c.refused_only_t)),
+                ("console_differs", n(c.console_differs)),
+                ("hosts_compared", n(c.hosts_compared)),
+                ("hosts_differ", n(c.hosts_differ)),
+            ])
+        };
+        let list = |l: &[String]| Json::List(l.iter().map(|s| Json::str(s.clone())).collect());
+        Json::map(vec![
+            ("all", count(&self.all)),
+            ("by_kind", Json::Map(self.by_kind.iter().map(|(k, c)| (k.clone(), count(c))).collect())),
+            ("only_t", list(&self.only_t)),
+            ("refused_only_t", list(&self.refused_only_t)),
+            ("console_differs", list(&self.console_differs)),
+            ("hosts_differ", list(&self.hosts_differ)),
+        ])
+    }
 }
 
 /// A JSON value, written by hand (the crate has no serializer).
