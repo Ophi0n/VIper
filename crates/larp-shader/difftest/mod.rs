@@ -1,0 +1,583 @@
+//! Differential tests of the translator that need no GPU: synthetic console
+//! compute programs ([`fixtures`]) are translated by the real translator,
+//! and the module it makes is run by a reference interpreter (`dxil.rs`,
+//! mounted as `bitcode::interp`) against the same buffers as the console
+//! code itself, run by another ([`console`]).
+//!
+//! - [`translations_match_the_console`]: what the translated module stores
+//!   is what the console code stores, bit for bit, thread by thread.
+//! - [`passes_keep_every_result`]: the module as the lowering makes it and
+//!   the module after each set of clean-up passes (`bitcode::opt`) store
+//!   the same.
+//! - [`a_loop_past_the_limit_is_cut`]: a difference that is known and meant.
+//!
+//! These files lie outside `src` and are mounted by `#[cfg(test)]` `mod`
+//! lines, so neither they nor their mounts are part of the translator's
+//! source digest (`build.rs`): the shader cache's key does not change.
+//!
+//! The translation is one form of a program (`emit_program`), for a host
+//! that has not said what it is (no `set_host_*` call).
+//!
+//! # A fixture
+//!
+//! A fixture is the body of a console compute program of 64 threads
+//! ([`Fixture`]). The code around it ([`program`]) gives every lane three
+//! dwords of input in `v1`, `v2`, `v3` (from the input buffer, by the
+//! lane's thread id) and stores `v8` to `v11` to the output buffer; `s0` to
+//! `s3` hold root constants; `v4` to `v7` and the SGPRs from 16 are free.
+//! The inputs are the pairs of [`SPECIAL`] values, then pseudo-random
+//! dwords ([`worlds`]).
+//!
+//! To add one: write its body with [`asm::Asm`] in [`fixtures`]. Give the
+//! console interpreter any instruction it does not know yet (`console.rs`,
+//! `Wave::valu`), from AMD's ISA reference, and the DXIL interpreter any
+//! `dx.op` the translation then calls (`dxil.rs`, `Run::call`): both panic
+//! with the name of what they lack. A disagreement names the thread, its
+//! inputs and both results; `LARP_DIFFTEST_DUMP=1` prints each translated
+//! module. A disagreement that is the translator's stays as a test:
+//! `#[ignore]` with the counterexample, not a narrower fixture.
+
+mod asm;
+mod console;
+
+use std::collections::HashMap;
+
+use super::bitcode::interp::{Host, capture};
+use super::bitcode::{Module, opt};
+use super::{HostShader, UserData};
+use crate::native::{ComputeIo, HwStage, NativeProgram, ResourceType, RootParam, RootType, StageIo, UsedResource};
+use crate::{io, ir, resource, structure};
+use asm::*;
+
+const THREADS: u32 = 64;
+/// Input columns (`v1` to `v3`) and output columns (`v8` to `v11`), a dword
+/// a thread each; the output buffer has one column more, for a fixture's
+/// own stores.
+const INPUTS: usize = 3;
+const OUTPUTS: usize = 4;
+/// SGPRs of the output and input buffers' descriptors.
+const OUT: u32 = 8;
+const IN: u32 = 12;
+/// The VGPR of a lane's byte offset in a column.
+const AT: u32 = 15;
+
+/// The console's address of the descriptor table, and the host's places for
+/// the same views: the table's list in `t252` and the heap slots it names.
+const TABLE: u32 = 0x0010_0000;
+const LIST_BYTE: u32 = 64;
+const SLOTS: [u32; 2] = [5, 9];
+
+struct Fixture {
+    name: &'static str,
+    wave64: bool,
+    /// What `s0` holds, where the body reads it as a count (else a
+    /// pseudo-random dword, as `s2` and `s3`).
+    s0: Option<u32>,
+    /// The console code between [`program`]'s loads and stores.
+    body: fn(&mut Asm),
+}
+
+/// The fixture's whole console program.
+fn program(f: &Fixture) -> Vec<u8> {
+    let mut a = Asm::default();
+    // (s5 holds the group id until here; the table's address is s[4:5])
+    a.sop1(S_MOV_B32, 5, k(0));
+    a.s_load_dwordx4(OUT, 4, 0).s_load_dwordx4(IN, 4, 32);
+    a.vop2(V_LSHLREV_B32, AT, k(2), 0);
+    for n in 0..INPUTS as u32 {
+        a.load(1 + n, AT, IN, 4 * THREADS * n);
+    }
+    for n in 0..OUTPUTS as u32 {
+        a.vop1(V_MOV_B32, 8 + n, k(0));
+    }
+    (f.body)(&mut a);
+    for n in 0..OUTPUTS as u32 {
+        a.store(8 + n, AT, OUT, 4 * THREADS * n);
+    }
+    a.finish()
+}
+
+/// The fixtures whose translation must store what the console stores.
+fn fixtures() -> Vec<Fixture> {
+    let fixture = |name, body| Fixture { name, wave64: false, s0: None, body };
+    vec![
+        // The legacy product's guard (`lower.rs` `legacy_mul`): of two registers, of a
+        // constant, of a register by itself; and the plain product.
+        fixture("legacy_mul", |a| {
+            a.vop2(V_MUL_LEGACY_F32, 8, v(1), 2);
+            a.vop2(V_MUL_LEGACY_F32, 9, TWO, 1);
+            a.vop2(V_MUL_LEGACY_F32, 10, v(3), 3);
+            a.vop2(V_MUL_F32, 11, v(1), 2);
+        }),
+        // Bit fields (`bfe`) at any offset, of any width (32 and more included: the
+        // instruction takes five bits of each), unsigned and signed.
+        fixture("bfe", |a| {
+            a.vop3(V_BFE_U32, 8, v(1), v(2), v(3));
+            a.vop3(V_BFE_I32, 9, v(1), v(2), v(3));
+        }),
+        // f32 to f16 on the bits (`f16_bits`) into the low half of a register whose high
+        // half stays, f16 to f32, and there and back.
+        fixture("f16", |a| {
+            a.vop1(V_MOV_B32, 8, v(2));
+            a.vop1(V_CVT_F16_F32, 8, v(1));
+            a.vop1(V_CVT_F32_F16, 9, v(2));
+            a.vop1(V_CVT_F16_F32, 10, v(3));
+            a.vop1(V_CVT_F32_F16, 10, v(10));
+        }),
+        // Float and integer arithmetic, shifts by a register, conversions.
+        fixture("alu", |a| {
+            a.vop2(V_ADD_F32, 8, v(1), 2).vop2(V_MUL_F32, 8, v(8), 3).vop2(V_SUB_F32, 8, v(8), 1);
+            a.vop2(V_XOR_B32, 9, v(1), 2).vop2(V_LSHRREV_B32, 9, v(3), 9);
+            a.vop3(V_MUL_LO_U32, 4, v(1), v(2), 0).vop2(V_ADD_NC_U32, 9, v(4), 9);
+            a.vop2(V_MAX_I32, 10, v(1), 2).vop2(V_MIN_U32, 4, v(1), 3).vop2(V_SUB_NC_U32, 10, v(10), 4);
+            a.vop2(V_ASHRREV_I32, 10, v(2), 10).vop2(V_LSHLREV_B32, 4, v(3), 1).vop2(V_OR_B32, 10, v(4), 10);
+            a.vop1(V_CVT_F32_I32, 11, v(1)).vop1(V_CVT_F32_U32, 4, v(2)).vop2(V_ADD_F32, 11, v(4), 11);
+        }),
+        // Guarded register writes: under a saved mask without a branch, a select
+        // (`v_cndmask_b32`), and both sides of a branch each lane takes its own way.
+        fixture("masks", |a| {
+            a.vopc(V_CMP_LT_U32, v(1), 2).sop1(S_AND_SAVEEXEC_B32, 20, VCC);
+            a.vop2(V_ADD_NC_U32, 8, v(1), 3).sop1(S_MOV_B32, EXEC, 20);
+            a.vopc(V_CMP_NEQ_F32, v(1), 2).vop2(V_CNDMASK_B32, 9, v(1), 2);
+            a.vopc(V_CMP_LT_F32, v(1), 2).sop1(S_AND_SAVEEXEC_B32, 20, VCC).branch(S_CBRANCH_EXECZ, "else");
+            a.vop2(V_ADD_F32, 10, v(1), 2).vop1(V_MOV_B32, 11, k(1));
+            a.label("else").sop2(S_ANDN2_B32, EXEC, 20, EXEC).branch(S_CBRANCH_EXECZ, "end");
+            a.vop2(V_SUB_F32, 10, v(1), 2).vop2(V_AND_B32, 11, v(1), 3);
+            a.label("end").sop1(S_MOV_B32, EXEC, 20);
+        }),
+        // A loop each lane leaves on its own count (0 to 15), far below the iteration
+        // limit: the sum and the count.
+        fixture("loop", |a| {
+            a.vop2(V_AND_B32, 4, k(15), 2);
+            counted_loop(a);
+        }),
+        // First-lane reads: of every lane, of the lanes under a mask (`v2 < s1`), and
+        // that one used after the mask (lane 0's where the mask left no lane).
+        fixture("first_lane", |a| {
+            a.vop1(V_READFIRSTLANE_B32, 22, v(1)).vop2(V_ADD_NC_U32, 8, 22, 2);
+            a.vopc(V_CMP_GT_U32, 1, 2).sop1(S_AND_SAVEEXEC_B32, 20, VCC);
+            a.vop1(V_READFIRSTLANE_B32, 23, v(1)).vop2(V_XOR_B32, 9, 23, 2);
+            a.sop1(S_MOV_B32, EXEC, 20).vop1(V_MOV_B32, 10, 23);
+        }),
+        Fixture {
+            name: "first_lane_wave64",
+            wave64: true,
+            s0: None,
+            body: |a| {
+                a.vop1(V_READFIRSTLANE_B32, 22, v(1)).vop2(V_ADD_NC_U32, 8, 22, 2);
+            },
+        },
+        // Raw buffer loads at any dword-aligned offset (the offset clamp, `shader.rs`
+        // `Shader::op`): inside the buffer, past its end, past 2^31; and a store that is
+        // dropped where its offset is past 2^31.
+        fixture("offsets", |a| {
+            a.vop2(V_AND_B32, 4, minus(4), 1).load(8, 4, IN, 0);
+            a.vop2(V_AND_B32, 5, k(63), 4).load(9, 5, IN, 4 * THREADS);
+            a.vop2(V_LSHRREV_B32, 6, k(31), 2).vop2(V_LSHLREV_B32, 6, k(31), 6).vop2(V_OR_B32, 6, v(AT), 6);
+            a.store(3, 6, OUT, 4 * THREADS * OUTPUTS as u32);
+        }),
+        // A load of a place after a store to it reads what was stored.
+        fixture("reload", |a| {
+            a.store(2, AT, IN, 0).load(8, AT, IN, 0).vop2(V_ADD_NC_U32, 9, v(8), 1);
+        }),
+    ]
+}
+
+/// A loop of `v4` iterations a lane: `v8` sums `v1`, `v9` counts.
+fn counted_loop(a: &mut Asm) {
+    a.sop1(S_MOV_B32, 20, EXEC);
+    a.label("head").vopc(V_CMP_GT_U32, v(4), 9).sop2(S_AND_B32, EXEC, EXEC, VCC).branch(S_CBRANCH_EXECZ, "done");
+    a.vop2(V_ADD_NC_U32, 9, k(1), 9).vop2(V_ADD_NC_U32, 8, v(1), 8).branch(S_BRANCH, "head");
+    a.label("done").sop1(S_MOV_B32, EXEC, 20);
+}
+
+/// The iterations of [`long_loop`], past a compute loop's limit, and the
+/// iterations its translation runs.
+const LONG: u32 = 5000;
+const CUT: u32 = 4095;
+
+/// A loop of `s0` iterations in every lane.
+fn long_loop() -> Fixture {
+    Fixture {
+        name: "long_loop",
+        wave64: false,
+        s0: Some(LONG),
+        body: |a| {
+            a.vop1(V_MOV_B32, 4, 0);
+            counted_loop(a);
+        },
+    }
+}
+
+/// What one dispatch reads and writes.
+#[derive(Clone, PartialEq)]
+struct World {
+    constants: [u32; 4],
+    input: Vec<u8>,
+    output: Vec<u8>,
+}
+
+fn native(f: &Fixture) -> NativeProgram {
+    let view = |table_offset_dwords| UsedResource {
+        kind: ResourceType::Uav,
+        root: RootType::Table,
+        table_offset_dwords,
+        lower_bound: 0,
+        stride: 0,
+        dwords: 4,
+        user_data: 4,
+        slot: 1,
+    };
+    let param = |root, sgprs, user_data, slot| RootParam { root, table_offset_dwords: 0, sgprs, base_register: 0, user_data, slot };
+    NativeProgram {
+        stage: HwStage::Cs,
+        wave64: f.wave64,
+        vgprs: 16,
+        layout: vec![param(RootType::Constants, 4, 0, 0), param(RootType::Table, 1, 4, 1)],
+        used: vec![view(0), view(8)],
+        // 5 user SGPRs (s0..s4), the group id in s5
+        io: StageIo::Cs(ComputeIo { rsrc2: 5 << 1 | 1 << 7, threads: [THREADS, 1, 1] }),
+        code: program(f),
+    }
+}
+
+/// The fixture translated with the passes this process runs
+/// (`LARP_SHADER_OPT`): the module, what the host must know of it, and the
+/// wave size it requires.
+fn translate(f: &Fixture) -> (Module, HostShader, Option<u32>) {
+    let native = native(f);
+    let p = ir::build(&native.code, native.wave64, native.vgprs).expect("ir::build");
+    let st = structure::structure(&p).expect("structure");
+    let res = resource::track(&p, &native.layout, native.stage, Some(&st)).expect("resource::track");
+    let io = io::raise(&p, &native).expect("io::raise");
+    let c = crate::dxbc::Container { digest: [0; 16], version: (0, 0), size: 0, parts: Vec::new(), raw: &[] };
+    let (made, module) = capture(|| super::emit_program(&c, &native, &p, &st, &io, &res));
+    let (shader, wave) = made.unwrap_or_else(|e| panic!("{}: {e}", f.name));
+    if std::env::var_os("LARP_DIFFTEST_DUMP").is_some() {
+        eprintln!("{} (wave size {wave:?}):\n{}", f.name, module.text());
+    }
+    (module, shader, wave)
+}
+
+fn bytes(dwords: &[u32]) -> Vec<u8> {
+    dwords.iter().flat_map(|w| w.to_le_bytes()).collect()
+}
+
+fn dword(bytes: &[u8], at: usize) -> u32 {
+    u32::from_le_bytes(bytes[4 * at..4 * at + 4].try_into().expect("a dword"))
+}
+
+/// Runs the translated `module` on a host of `wave`-lane waves, set up as
+/// `larp-gpu` sets a dispatch up: the user data in `b0`, the table's list
+/// of heap slots in `t252`, no shift for them in `t253`, the views in the
+/// heap.
+fn run_host(module: &Module, shader: &HostShader, world: &World, wave: usize) -> World {
+    let mut user = vec![0; shader.user_data_dwords() as usize];
+    for &UserData { index, root, dword, .. } in &shader.user_data {
+        user[index as usize] = match root {
+            RootType::Constants => world.constants[dword as usize],
+            RootType::Table => 8 * LIST_BYTE,
+            RootType::Other(super::shader::USER_GROUP_BASE) => 0,
+            other => panic!("the harness has no user data of kind {other:?}"),
+        };
+    }
+    let mut list = vec![0; LIST_BYTE as usize / 4];
+    list.extend(SLOTS);
+    let shifts = vec![0; SLOTS[1] as usize + 1];
+    let space = u64::from(super::shader::ROOT_CBV_SPACE);
+    let mut host = Host {
+        wave,
+        threads: THREADS,
+        group: 0,
+        bound: HashMap::from([
+            ((2, u64::from(super::shader::USER_DATA_SPACE), 0), 0),
+            ((0, space, u64::from(super::shader::SLOT_TABLES)), 1),
+            ((0, space, u64::from(super::shader::SLOT_SHIFTS)), 2),
+        ]),
+        heap: HashMap::from([(u64::from(SLOTS[0]), 3), (u64::from(SLOTS[1]), 4)]),
+        buffers: vec![bytes(&user), bytes(&list), bytes(&shifts), world.output.clone(), world.input.clone()],
+    };
+    module.run(&mut host);
+    let input = host.buffers.pop().expect("the input");
+    let output = host.buffers.pop().expect("the output");
+    World { input, output, ..world.clone() }
+}
+
+/// Runs the fixture's console code on the console's waves.
+fn run_console(f: &Fixture, world: &World) -> World {
+    let descriptor = |k: u64, bytes: usize| [(k * console::BUFFER_SPACING) as u32, 0, bytes as u32, 0, 0, 0, 0, 0];
+    let table = [descriptor(1, world.output.len()), descriptor(2, world.input.len())].concat();
+    let mut sgprs = world.constants.to_vec();
+    sgprs.extend([TABLE, 0]);
+    let mut c = console::Console {
+        wave64: f.wave64,
+        threads: THREADS,
+        sgprs,
+        memory: (TABLE.into(), bytes(&table)),
+        buffers: vec![world.output.clone(), world.input.clone()],
+    };
+    c.run(&program(f));
+    let input = c.buffers.pop().expect("the input");
+    let output = c.buffers.pop().expect("the output");
+    World { input, output, ..world.clone() }
+}
+
+/// Dwords every operation is tried on: zeros, infinities, NaNs (quiet,
+/// signalling, with a payload), denormals, the least normal, ones, a half,
+/// the largest float, the integers' extremes, floats at the edges of f16,
+/// and counts around a dword's width.
+const SPECIAL: [u32; 24] = [
+    0,
+    0x8000_0000,
+    0x7F80_0000,
+    0xFF80_0000,
+    0x7FC0_0000,
+    0x7F80_0001,
+    0xFFC1_2345,
+    1,
+    0x007F_FFFF,
+    0x8000_0001,
+    0x0080_0000,
+    0x3F80_0000,
+    0xBF80_0000,
+    0x3F00_0000,
+    0x7F7F_FFFF,
+    0x7FFF_FFFF,
+    0xFFFF_FFFF,
+    0x477F_F000,
+    0x3300_0000,
+    5,
+    16,
+    31,
+    32,
+    33,
+];
+/// Dispatches of pseudo-random inputs after those of the special values.
+const RANDOM: usize = 16;
+
+/// A xorshift32 step.
+fn next(seed: &mut u32) -> u32 {
+    *seed ^= *seed << 13;
+    *seed ^= *seed >> 17;
+    *seed ^= *seed << 5;
+    *seed
+}
+
+/// The dispatches a fixture is run on: every pair of [`SPECIAL`] values in
+/// `v1` and `v2` (with the special values in turn in `v3`), then [`RANDOM`]
+/// dispatches of pseudo-random dwords from a fixed seed, every other one
+/// with `v2` and `v3` below 64. `s1` is 0 in every fourth dispatch. A
+/// fixture with a count in `s0` (a long loop) is run on the first alone.
+fn worlds(f: &Fixture) -> Vec<World> {
+    let mut seed = 0x9E37_79B9;
+    let n = THREADS as usize;
+    let pairs = SPECIAL.len() * SPECIAL.len();
+    (0..if f.s0.is_some() { 1 } else { pairs / n + RANDOM })
+        .map(|round| {
+            let mut columns = vec![0; INPUTS * n];
+            for lane in 0..n {
+                let pair = round * n + lane;
+                let small = if round % 2 == 1 { 63 } else { !0 };
+                let random = [next(&mut seed), next(&mut seed) & small, next(&mut seed) & small];
+                let special = [pair / SPECIAL.len(), pair, pair / 5].map(|at| SPECIAL[at % SPECIAL.len()]);
+                for (column, value) in (if pair < pairs { special } else { random }).into_iter().enumerate() {
+                    columns[column * n + lane] = value;
+                }
+            }
+            let mut constants = std::array::from_fn(|_| next(&mut seed));
+            constants[0] = f.s0.unwrap_or(constants[0]);
+            if round % 4 == 3 {
+                constants[1] = 0;
+            }
+            World { constants, input: bytes(&columns), output: bytes(&vec![0xDEAD_BEEF; (OUTPUTS + 1) * n]) }
+        })
+        .collect()
+}
+
+/// Panics with the first dword `got` and `want` differ in.
+fn same(what: &str, world: &World, got: &World, want: &World) {
+    if got == want {
+        return;
+    }
+    let n = THREADS as usize;
+    let (buffer, got, want) = if got.output == want.output { ("input", &got.input, &want.input) } else { ("output", &got.output, &want.output) };
+    let at = (0..got.len() / 4).find(|&at| dword(got, at) != dword(want, at)).expect("the buffers differ");
+    let inputs: Vec<String> = (0..INPUTS).map(|c| format!("v{} = {:#010x}", c + 1, dword(&world.input, c * n + at % n))).collect();
+    panic!(
+        "{what}: thread {} leaves {:#010x} in column {} of the {buffer} buffer, not {:#010x} (v8 to v11 are output columns 0 to 3); {}; s0..s3 = {:08x?}",
+        at % n,
+        dword(got, at),
+        at / n,
+        dword(want, at),
+        inputs.join(", "),
+        world.constants
+    );
+}
+
+/// The host wave sizes a translation is run with: the one it requires;
+/// else every one where it has no wave operation (no lane can tell), and
+/// the console's own where it has.
+fn waves(f: &Fixture, module: &Module, required: Option<u32>) -> Vec<usize> {
+    match required {
+        Some(n) => vec![n as usize],
+        None if module.usage().wave_ops => vec![if f.wave64 { 64 } else { 32 }],
+        // (a long loop: one size, or it takes most of the tests' time)
+        None if f.s0.is_some() => vec![64],
+        None => vec![1, 32, 64],
+    }
+}
+
+/// Asserts that the fixture's translation, with the passes this process
+/// runs, stores what its console code stores.
+fn matches_console(f: &Fixture) {
+    let (module, shader, wave) = translate(f);
+    for (round, world) in worlds(f).iter().enumerate() {
+        let want = run_console(f, world);
+        for lanes in waves(f, &module, wave) {
+            let got = run_host(&module, &shader, world, lanes);
+            same(&format!("{} (dispatch {round}, host waves of {lanes})", f.name), world, &got, &want);
+        }
+    }
+}
+
+/// The variable that names the test a process was started for ([`alone`]).
+const ALONE: &str = "LARP_DIFFTEST_ALONE";
+
+/// Whether this process was started for the test `name` alone. Where it was
+/// not, starts one with `settings` in its environment, in which the test
+/// must pass: for what a process fixes once for every translation it makes
+/// (`LARP_SHADER_OPT`, the host's kind).
+fn alone(name: &str, settings: &[(&str, &str)]) -> bool {
+    if std::env::var(ALONE).is_ok_and(|n| n == name) {
+        return true;
+    }
+    let exe = std::env::current_exe().expect("the test binary");
+    let out = std::process::Command::new(exe)
+        .args([name, "--exact", "--nocapture"])
+        .env(ALONE, name)
+        .envs(settings.iter().copied())
+        .output()
+        .expect("the test binary runs");
+    let text = [out.stdout, out.stderr].map(|o| String::from_utf8_lossy(&o).into_owned()).concat();
+    assert!(out.status.success() && text.contains("1 passed"), "{name} with {settings:?}:\n{text}");
+    false
+}
+
+/// A process without clean-up passes.
+const PLAIN: &[(&str, &str)] = &[("LARP_SHADER_OPT", "0")];
+
+/// The translator's equivalence, with the passes this process runs (every
+/// one unless `LARP_SHADER_OPT` says otherwise).
+#[test]
+fn translations_match_the_console() {
+    fixtures().iter().for_each(matches_console);
+}
+
+/// The same of the module as the lowering makes it.
+#[test]
+fn plain_translations_match_the_console() {
+    if alone("emit::difftest::plain_translations_match_the_console", PLAIN) {
+        assert_eq!(super::shader_opt(), 0);
+        fixtures().iter().for_each(matches_console);
+    }
+}
+
+/// The legacy product's guard in both its forms: the minimum of the
+/// factors' magnitudes compared with zero, and what an RDNA 4 host gets,
+/// two compares (`lower.rs` `legacy_mul`). The host's kind is the
+/// process's (`set_host_rdna4`).
+#[test]
+fn both_legacy_product_guards_match_the_console() {
+    if !alone("emit::difftest::both_legacy_product_guards_match_the_console", &[]) {
+        return;
+    }
+    let f = &fixtures()[0];
+    let minimum = "dx.op.binary.f32(36";
+    assert!(translate(f).0.text().contains(minimum));
+    matches_console(f);
+    super::set_host_rdna4(true);
+    assert!(!translate(f).0.text().contains(minimum));
+    matches_console(f);
+}
+
+/// The sets of passes tried: each alone, constants with dead code, and all.
+const PASS_SETS: [u32; 8] = [opt::DEAD, opt::FOLD, opt::REUSE, opt::FACTS, opt::LOADS, opt::FIXED, opt::FOLD | opt::DEAD, opt::MODULE];
+
+/// Every set of clean-up passes ([`PASS_SETS`]) leaves what a module
+/// stores as it was, on every dispatch: the passes are
+/// run over the module `Shader::finish` wrote without them (so after its
+/// last steps, the loops' latches made one, not before them as a
+/// translation with `LARP_SHADER_OPT` runs them; the translation with
+/// every pass in its own place is [`translations_match_the_console`]'s).
+/// The fixtures the console differs on are held to this too.
+#[test]
+fn passes_keep_every_result() {
+    if !alone("emit::difftest::passes_keep_every_result", PLAIN) {
+        return;
+    }
+    assert_eq!(super::shader_opt(), 0);
+    for f in fixtures().into_iter().chain([long_loop()]) {
+        let (plain, shader, wave) = translate(&f);
+        let worlds = worlds(&f);
+        // (the widest of the wave sizes: without wave operations no lane can tell)
+        let lanes = waves(&f, &plain, wave).pop().expect("a wave size");
+        let run = |module: &Module| -> Vec<World> { worlds.iter().map(|world| run_host(module, &shader, world, lanes)).collect() };
+        let want = run(&plain);
+        for passes in PASS_SETS {
+            let (mut module, ..) = translate(&f);
+            module.optimise(passes);
+            assert!(passes != opt::MODULE || module.size() < plain.size(), "{}: the passes left the module as it was", f.name);
+            for (round, (got, want)) in run(&module).iter().zip(&want).enumerate() {
+                same(&format!("{} after passes {passes:#x} (dispatch {round}, host waves of {lanes})", f.name), &worlds[round], got, want);
+            }
+        }
+    }
+}
+
+/// A known difference, kept as one: the console runs a loop for as long as
+/// its code says; the translation leaves a compute loop at the back edge
+/// that would start its 4,096th iteration (`lower.rs` `LOOP_LIMIT`, a
+/// guard against loops that do not end on the host) through the loop's own
+/// exit (`LARP_LOOP_EXIT`), and stores what the lane had by then. A
+/// title's loop that runs longer is cut.
+#[test]
+fn a_loop_past_the_limit_is_cut() {
+    // (with `LARP_LOOP_EXIT=0` such a lane returns from the program and stores nothing)
+    if !super::loop_exit() {
+        return;
+    }
+    let f = long_loop();
+    let world = worlds(&f).swap_remove(0);
+    let console = run_console(&f, &world);
+    let (module, shader, wave) = translate(&f);
+    let host = run_host(&module, &shader, &world, waves(&f, &module, wave)[0]);
+    let n = THREADS as usize;
+    for lane in 0..n {
+        let v1 = dword(&world.input, lane);
+        assert_eq!([dword(&console.output, lane), dword(&console.output, n + lane)], [v1.wrapping_mul(LONG), LONG], "console, thread {lane}");
+        assert_eq!([dword(&host.output, lane), dword(&host.output, n + lane)], [v1.wrapping_mul(CUT), CUT], "host, thread {lane}");
+    }
+}
+
+
+/// A disagreement found by these tests, kept as found. The console reads
+/// the first lane of its own wave of 32; the translation of `first_lane`
+/// calls `WaveReadLaneFirst` and requires no wave size, so it reads the
+/// first lane of whatever wave the host runs (`lower.rs` `first_lane`:
+/// "the first lane of this host wave"; `v_readfirstlane_b32` is not among
+/// the instructions that make `Lower::new` require the console's waves).
+/// Exact where the value read is the same in every lane.
+#[test]
+#[ignore = "known: v_readfirstlane_b32 becomes WaveReadLaneFirst with no WaveSize; on host waves of 64, thread 32 stores 0x007fffff in v8, the console 0x807fffff (v1 is 0x80000000 there and 0 in thread 0, v2 is 0x007fffff)"]
+fn a_first_lane_read_on_waves_that_are_not_the_consoles() {
+    let f = fixtures().into_iter().find(|f| f.name == "first_lane").expect("the fixture");
+    let (module, shader, wave) = translate(&f);
+    assert_eq!(wave, None, "the translation now requires a wave size: this test can go");
+    for (round, world) in worlds(&f).iter().enumerate() {
+        let want = run_console(&f, world);
+        for lanes in [64, 1] {
+            let got = run_host(&module, &shader, world, lanes);
+            same(&format!("{} (dispatch {round}, host waves of {lanes})", f.name), world, &got, &want);
+        }
+    }
+}

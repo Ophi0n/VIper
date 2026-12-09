@@ -127,6 +127,9 @@ mod shader;
 mod threading;
 pub mod validator;
 mod wave;
+#[cfg(test)]
+#[path = "../../difftest/mod.rs"]
+mod difftest;
 
 use crate::dxbc::{Container, FourCC};
 use crate::native::{HwStage, NativeProgram, RootType};
