@@ -12,6 +12,7 @@ mod dump;
 mod isa;
 mod json;
 mod report;
+mod results;
 mod rga;
 mod strategy;
 #[cfg(test)]
@@ -158,6 +159,12 @@ enum Command {
         /// Folder to write `calibration.md` and `calibration.json` in.
         #[arg(long)]
         out: Option<PathBuf>,
+    },
+    /// The lab's records: import other tools' outputs, compare runs,
+    /// follow histories, report, plan experiments.
+    Results {
+        #[command(subcommand)]
+        command: results::Command,
     },
     /// One strategy of `translate`, in this process's environment.
     #[command(hide = true)]
@@ -331,6 +338,7 @@ fn main() -> Result<()> {
             isa_from,
             out,
         } => calibrate::run(&dirs, isa_from.as_deref(), out.as_deref()),
+        Command::Results { command } => results::run(command),
         Command::Worker {
             paths,
             out,

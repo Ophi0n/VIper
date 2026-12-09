@@ -46,7 +46,7 @@ use anyhow::{Context, Result};
 use crate::json::Json;
 
 /// `host.rs`, the frame line of a report.
-const FRAME: &str = "{} fps, {} ms/frame ({} ms preparing: copies {} ms {} MB; {} ms on the GPU; \
+pub(crate) const FRAME: &str = "{} fps, {} ms/frame ({} ms preparing: copies {} ms {} MB; {} ms on the GPU; \
                      {} ms copying back {} MB), {} draws/frame";
 /// `host.rs`, `intervals_line`.
 const PRESENTS: &str = "times between presents over {} frames: shortest {} ms, median {}, \
@@ -60,7 +60,7 @@ const HEAVIEST: &str =
 const DRAWS: &str = "; the draws of all pipelines by their last stage's program";
 const DRAWS_LIST: &str = " as ms a frame: ";
 /// What the names of the time between a queue's lists start with.
-const BETWEEN: &str = "between lists";
+pub(crate) const BETWEEN: &str = "between lists";
 const STAGES: [&str; 7] = [
     "vertex", "pixel", "compute", "mesh", "domain", "hull", "geometry",
 ];
@@ -68,7 +68,7 @@ const STAGES: [&str; 7] = [
 /// The numbers of `text` where `pattern` has `{}`, the rest of the pattern
 /// found in `text` as it is. A pattern that starts with `{}` starts at the
 /// word before its first text.
-fn scan(text: &str, pattern: &str) -> Option<Vec<f64>> {
+pub(crate) fn scan(text: &str, pattern: &str) -> Option<Vec<f64>> {
     let mut texts = pattern.split("{}");
     let first = texts.next()?;
     let mut at = text.find(first)? + first.len();
@@ -475,7 +475,7 @@ fn waits(line: &str) -> Option<Waits> {
 
 /// The numbers of a report, by `Summarize-Bench.ps1`'s names: six of the
 /// frame line, four of the times between presents, the card's two queues.
-const METRICS: [&str; 12] = [
+pub(crate) const METRICS: [&str; 12] = [
     "fps",
     "ms/frame",
     "ms preparing",
@@ -493,15 +493,15 @@ const METRICS: [&str; 12] = [
 /// The reports of one log, or of several: a sample of each number for
 /// every report kept that has it.
 #[derive(Default)]
-struct Samples {
+pub(crate) struct Samples {
     frame_lines: u64,
-    kept: u64,
+    pub(crate) kept: u64,
     /// By [`METRICS`]' names.
-    metrics: BTreeMap<&'static str, Vec<f64>>,
+    pub(crate) metrics: BTreeMap<&'static str, Vec<f64>>,
     /// By `<hash>.<stage>`.
-    programs: BTreeMap<String, Vec<f64>>,
+    pub(crate) programs: BTreeMap<String, Vec<f64>>,
     /// By the layer's name of the work ([`CardLine::zones`]).
-    zones: BTreeMap<String, Vec<f64>>,
+    pub(crate) zones: BTreeMap<String, Vec<f64>>,
     /// Entries left out for their name ([`plain`]).
     withheld: u64,
     /// By where a number is filed ([`SECTIONS`]) and its name: the lines
@@ -546,7 +546,7 @@ impl Samples {
         rows.entry(name.to_owned()).or_default().push(value);
     }
 
-    fn read(log: &str, min_draws: f64) -> Samples {
+    pub(crate) fn read(log: &str, min_draws: f64) -> Samples {
         let mut samples = Samples::default();
         let mut presents = None;
         let mut kept = false;
