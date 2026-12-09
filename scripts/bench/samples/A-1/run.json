@@ -1,0 +1,18 @@
+{
+  "label": "SYNTHETIC-samples",
+  "side": "A",
+  "run": 1,
+  "package": "C:\\synthetic\\larp-a",
+  "launcher": "series-s.cmd",
+  "env": {
+    "LARP_CARD_TIMES": "1"
+  },
+  "larpSha256": "AAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAAA",
+  "buildInfo": null,
+  "started": "2026-01-01T00:00:00.0000000Z",
+  "worldRunning": "2026-01-01T00:00:10.0000000Z",
+  "finished": "2026-01-01T00:00:20.0000000Z",
+  "seconds": 180,
+  "minDraws": 2000,
+  "ended": "window elapsed"
+}
