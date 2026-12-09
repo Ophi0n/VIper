@@ -84,6 +84,11 @@ fn translate(p: &Program, emit_to: Option<&Path>) -> Json {
         "dxil_bytes".to_owned(),
         Json::from(shader.dxil.len() as u64),
     )]);
+    // Scalars of the wave read outside the lanes that wrote them: such a program is not
+    // translated exactly (finding W1).
+    if let Some(class) = emit::scalar_class(&p.container) {
+        fields.insert("scalar_escapes".to_owned(), Json::from(class.scalar_escapes));
+    }
     // What the run that wrote the dump translated, where it lies beside.
     if let Ok(dumped) = std::fs::read(p.path.with_extension("dxil")) {
         fields.insert("matches_dump".to_owned(), Json::Bool(dumped == shader.dxil));

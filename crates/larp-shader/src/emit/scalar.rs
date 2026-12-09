@@ -93,6 +93,12 @@ pub struct ScalarClass {
     /// Of them: where lanes that went different ways meet. One number for the wave on the
     /// console, each lane's own in the translation.
     pub scalar_joins_split: u32,
+    /// Values of scalar class written where only some lanes of the wave run (in the region
+    /// of a branch each lane takes alone, a loop lanes leave one by one included) and read,
+    /// themselves or through joins, by an instruction outside that region: the console's
+    /// lanes all read what the wave wrote last, the translation's each what their own way
+    /// wrote ([`escapes`]). Such a program is not translated exactly.
+    pub scalar_escapes: u32,
     /// Scalar loads (`s_load_dword*`, `s_buffer_load_dword*`).
     pub scalar_loads: u32,
     /// Of them: proven uniform (uniform address, bytes that cannot change).
@@ -367,6 +373,47 @@ impl Facts<'_> {
     }
 }
 
+/// [`ScalarClass::scalar_escapes`]: the values of scalar class (`scalar`) that an
+/// instruction in the region of a per-lane branch writes ([`super::lower::lane_rounds`]:
+/// the blocks only some lanes run) and that an instruction outside that region reads, as
+/// they are or joined with others. A read inside the region is of the lanes that ran the
+/// write, which hold the wave's number; so are the lanes of a loop's next round. Counted
+/// from the program alone, so more than go wrong: a value every way writes alike is
+/// counted, and so is a join that only lanes of the region read. Lane masks are not of
+/// scalar class (VCC behind a loop lanes leave is such a value too, and is not counted).
+fn escapes(p: &Program, st: &Structured, scalar: &dyn Fn(Reg, Value) -> bool) -> u32 {
+    let Some(regions) = super::lower::lane_rounds(st) else {
+        return 0;
+    };
+    let (mut read_in, mut joined) = (HashMap::<Value, Vec<usize>>::new(), HashMap::<Value, Vec<Value>>::new());
+    for (b, block) in p.blocks.iter().enumerate() {
+        for phi in &block.phis {
+            phi.args.iter().for_each(|&a| joined.entry(a).or_default().push(phi.value));
+        }
+        for inst in &block.insts {
+            inst.reads.iter().for_each(|&(_, v)| read_in.entry(v).or_default().push(b));
+        }
+    }
+    let mut count = 0;
+    for (b, block) in p.blocks.iter().enumerate() {
+        let around: Vec<&Vec<bool>> = regions.iter().filter(|r| r.1[b]).map(|r| &r.1).collect();
+        if around.is_empty() {
+            continue;
+        }
+        let outside = |at: &usize| around.iter().any(|r| !r[*at]);
+        for &(_, v) in block.insts.iter().flat_map(|i| &i.writes).filter(|w| scalar(w.0, w.1)) {
+            let (mut seen, mut work) = (HashSet::from([v]), vec![v]);
+            let mut read = false;
+            while let Some(x) = work.pop().filter(|_| !read) {
+                read = read_in.get(&x).is_some_and(|blocks| blocks.iter().any(outside));
+                work.extend(joined.get(&x).into_iter().flatten().filter(|&&j| seen.insert(j)));
+            }
+            count += u32::from(read);
+        }
+    }
+    count
+}
+
 /// [`ScalarClass`] of a program and what [`classes`] proves of it.
 pub(crate) fn counts(p: &Program, st: &Structured, res: &Resources, c: &Classes) -> ScalarClass {
     let mask = |v: Value| st.masks.contains_key(&v) || st.highs.contains_key(&v);
@@ -378,7 +425,7 @@ pub(crate) fn counts(p: &Program, st: &Structured, res: &Resources, c: &Classes)
         .filter(|d| d.source.leaves().iter().any(|l| matches!(l, Source::Loaded { .. } | Source::Fetched { .. })))
         .map(|d| d.site)
         .collect();
-    let mut out = ScalarClass::default();
+    let mut out = ScalarClass { scalar_escapes: escapes(p, st, &scalar), ..ScalarClass::default() };
     let value = |out: &mut ScalarClass, reg: Reg, v: Value| {
         let proven = u32::from(c.uniform.contains(&v));
         if scalar(reg, v) {

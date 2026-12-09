@@ -1,7 +1,7 @@
 # Found by the campaign: 38 statements, 64 threads. Reduced by reduce.rs to 7.
 seed 0xd1aa
 passes 0
-verdict disagree: stores: thread 0 stores 0x00000000 in s16, the console 0x3f800000 (v1..v3 = 0x3f800000 0x0 0x0, s0..s3 = 0x0 0x0 0x0 0x0; dispatch 0, host waves of 32)
+verdict refused: the carry of a scalar operation
 wave 32
 threads 1
 constants 0 0 0 0

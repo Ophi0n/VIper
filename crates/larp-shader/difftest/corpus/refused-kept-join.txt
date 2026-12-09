@@ -1,0 +1,18 @@
+# A masked write over a join that one edge brings a value without a translation (the signed overflow of s_sub_i32 read by s_addc_u32): the write kept the join without reading it, the join took 0 over that edge, and thread 0 stored 0 where the console stores 1 (finding F3). Written by hand.
+passes default
+verdict refused: the carry of a scalar operation
+wave 32
+threads 1
+constants 0 0 0 0
+lane 0 0 0
+s_sub_i32 s18, 0, 0
+s_addc_u32 s17, 1, 0
+branch s_cmp_eq_u32 s0, 0 {
+  v_mov_b32 v1, s17
+} else {
+  v_mov_b32 v1, 5
+}
+mask v_cmp_ne_u32 v2, 0 {
+  v_mov_b32 v1, 0
+}
+store v1, 0

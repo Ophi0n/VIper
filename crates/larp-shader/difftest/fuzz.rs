@@ -61,10 +61,11 @@ const LIMIT: u32 = 4095;
 
 /// The kind of a finding whose console run made a first-lane read with
 /// EXEC empty: the console reads lane 0 of the wave, the translation the
-/// first lane that runs the block (`lower.rs` `first_lane`: "the read is
-/// not used"), which is another where lane 0 has left the loop or skipped
-/// the branch around the read. Kept apart from the other stores that
-/// differ, which it would hide in every table.
+/// first lane that runs the block, which is another where lane 0 has left
+/// the loop or skipped the branch around the read. The translator refuses
+/// a program that reads such a read outside its EXEC (`lower.rs`
+/// `no_lane`), so none should be left. Kept apart from the other stores
+/// that differ, which it would hide in every table.
 const NO_FIRST_LANE: &str = "stores behind a first-lane read of no lane";
 
 /// The time a translation may take.
@@ -606,6 +607,90 @@ mod tests {
         assert_eq!(class_of("known: a: b"), "known: a: b");
         assert_eq!(class_of(&Disagree(NO_FIRST_LANE, "thread 3 stores 0x1 in v1".into()).to_string()), format!("disagree: {NO_FIRST_LANE}"));
         assert_eq!(class_of("disagree: module: %127 in b4 has no value from b3 (dispatch 0, host waves of 1)"), "disagree: module: %N in bN has no value from bN");
+    }
+
+    /// A conditional branch to the next instruction (finding F1) is no branch: what a join
+    /// behind it holds comes over one edge, not two.
+    #[test]
+    fn a_branch_to_the_next_instruction_is_no_branch() {
+        for text in [
+            "if v_cmp_nlt_f32 0, v1 {\n  v_add_nc_u32 v6, 0, 0\n  branch s_cmp_le_i32 0, s1 {\n  }\n}\nstore v6, 5",
+            "branch s_cmp_eq_u32 s0, 0 {\n  v_add_nc_u32 v4, v1, 1\n  branch s_cmp_le_i32 0, s1 {\n  }\n}\nstore v4, 3",
+            "while v1 & 3 {\n  v_add_nc_u32 v4, v4, v2\n  if v_cmp_lt_u32 v2, v3 {\n    v_add_nc_u32 v4, v4, 1\n    branch s_cmp_eq_u32 s0, s1 {\n    }\n  }\n}\nstore v4, 3",
+        ] {
+            assert!(matches!(outcome(text), Agree | Known(DENORMALS)), "{text}\n{}", outcome(text));
+        }
+    }
+
+    /// A value without a translation that a partial write keeps a part of (finding F3) is
+    /// not zero: the program is refused where that part is stored, and translated where
+    /// nothing reads it.
+    #[test]
+    fn what_a_partial_write_keeps_is_not_zero() {
+        const LOST: &str = "s_sub_i32 s18, 0, 0\ns_addc_u32 s17, 1, 0\n";
+        for read in [
+            "v_mov_b32 v1, s17\nmask v_cmp_ne_u32 v2, 0 {\n  v_mov_b32 v1, 5\n}\nstore v1, 0",
+            "v_mov_b32 v1, s17\nv_cvt_f16_f32 v1, v2\nstore v1, 0",
+            "v_mov_b32 v1, s17\nmask v_cmp_ne_u32 v2, 0 {\n  v_mov_b32 v1, 5\n}\nmask v_cmp_ne_u32 v3, 0 {\n  v_add_nc_u32 v4, v1, 1\n  store v4, 0\n}",
+            "branch s_cmp_eq_u32 s0, 0 {\n  v_mov_b32 v1, s17\n} else {\n  v_mov_b32 v1, 5\n}\nmask v_cmp_ne_u32 v2, 0 {\n  v_mov_b32 v1, 0\n}\nstore v1, 0",
+        ] {
+            assert_eq!(outcome(&format!("{LOST}{read}")), Refused("the carry of a scalar operation".into()), "{read}");
+        }
+        for unread in [
+            "v_mov_b32 v1, s17\nmask v_cmp_ne_u32 v2, 0 {\n  v_mov_b32 v1, 5\n  store v1, 0\n}",
+            "v_mov_b32 v1, s17\nmask v_cmp_ne_u32 v2, 0 {\n  v_mov_b32 v1, 5\n  if v_cmp_ne_u32 v3, 0 {\n    v_add_nc_u32 v4, v1, 1\n    store v4, 0\n  }\n}",
+            "v_mov_b32 v1, s17\nv_cvt_f16_f32 v1, v2\nv_cvt_f32_f16 v4, v1\nstore v4, 0",
+            "v_mov_b32 v1, s17\nv_cvt_f16_f32 v1, v2\nv_and_b32 v4, 65535, v1\nstore v4, 0",
+            "v_mov_b32 v1, s17\nmask v_cmp_ne_u32 v2, 0 {\n  v_mov_b32 v1, 5\n}\nv_mov_b32 v1, v3\nstore v1, 0",
+        ] {
+            let now = outcome(&format!("{LOST}{unread}"));
+            assert!(matches!(now, Agree | Known(DENORMALS)), "{unread}\n{now}");
+        }
+    }
+
+    /// A first-lane read with no lane in EXEC reads lane 0 (finding F2). Where every lane
+    /// runs the block the translation reads it too; where lane 0 may have gone another way
+    /// the read is good for the lanes of EXEC alone, and a program that reads it elsewhere
+    /// is refused.
+    #[test]
+    fn a_first_lane_read_of_no_lane_is_of_lane_0() {
+        const ELSEWHERE: &str = "a first-lane read of no lane where lane 0 may be elsewhere";
+        let here = "mask v_cmp_ne_u32 v1, v1 {\n  v_readfirstlane_b32 s16, v2\n}\nv_mov_b32 v4, s16\nstore v4, 3";
+        assert_eq!(outcome(here), Known(FIRST_LANE));
+        for read in [
+            "if v_cmp_ne_u32 v1, 0 {\n  mask v_cmp_ne_u32 v2, v2 {\n    v_readfirstlane_b32 s16, v3\n  }\n  v_mov_b32 v4, s16\n}\nstore v4, 3",
+            "while v1 & 1 {\n  mask v_cmp_ne_u32 v2, 0 {\n    v_readfirstlane_b32 s16, v3\n    s_add_u32 s17, s16, 1\n  }\n  v_mov_b32 v4, s17\n}\nstore v4, 3",
+            "loop v1 & 3 {\n  mask v_cmp_gt_u32 s16, v2 {\n    v_readfirstlane_b32 s16, v3\n    v_max_i32 v5, 0, 1\n  }\n}\nstore v5, 4",
+        ] {
+            assert_eq!(outcome(read), Refused(ELSEWHERE.into()), "{read}");
+        }
+        for unread in [
+            "if v_cmp_ne_u32 v1, 0 {\n  mask v_cmp_ne_u32 v2, 0 {\n    v_readfirstlane_b32 s16, v3\n    v_mov_b32 v4, s16\n  }\n}\nstore v4, 3",
+            "if v_cmp_ne_u32 v1, 0 {\n  mask v_cmp_ne_u32 v2, 0 {\n    v_readfirstlane_b32 s16, v3\n    s_add_u32 s17, s16, 1\n    v_mov_b32 v4, s17\n  }\n}\nstore v4, 3",
+            "if v_cmp_ne_u32 v1, 0 {\n  v_readfirstlane_b32 s16, v3\n  v_mov_b32 v4, s16\n}\nstore v4, 3",
+        ] {
+            let now = outcome(unread);
+            assert!(matches!(now, Agree | Known(FIRST_LANE | DENORMALS)), "{unread}\n{now}");
+        }
+    }
+
+    /// The static count of finding W1 (`scalar.rs` `escapes`) on the corpus: one scalar in
+    /// each program that stores a scalar the wave wrote where only some lanes ran, none in
+    /// any other. VCC behind a loop lanes leave (`known-a3883824.txt`) is a lane mask, which
+    /// the count leaves out.
+    #[test]
+    fn the_scalars_read_outside_their_lanes_are_counted() {
+        for (name, file) in corpus() {
+            let case = &file.case;
+            let native = native_of(assemble(case), case.wave64, case.threads);
+            let p = crate::ir::build(&native.code, native.wave64, native.vgprs).expect("a program");
+            let st = crate::structure::structure(&p).expect("its structure");
+            let res = crate::resource::track(&p, &native.layout, native.stage, Some(&st)).expect("its resources");
+            let classes = super::super::super::scalar::classes(&p, &st, &res, &native.layout);
+            let counted = super::super::super::scalar::counts(&p, &st, &res, &classes).scalar_escapes;
+            let wave = ["known-6ea0914c.txt", "known-dd3d91df.txt"].contains(&name.as_str());
+            assert_eq!(counted, u32::from(wave), "corpus/{name}");
+        }
     }
 
     /// The comparison does see a difference: of a console run on other

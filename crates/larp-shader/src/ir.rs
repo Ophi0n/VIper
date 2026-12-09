@@ -137,6 +137,13 @@ pub fn build(code: &[u8], wave64: bool, vgprs: u16) -> Result<Program, ShaderErr
         let flow = gfx10::control(inst, code.len(), |at| {
             list[..list.partition_point(|i| i.offset < at)].last()
         })?;
+        // A conditional branch to the next instruction goes there either way: no branch,
+        // and no instruction below (a join behind it would have two edges from one block,
+        // and a block that only goes on behind `s_cbranch_execz` is a branch left out, `left`).
+        let flow = match flow {
+            Flow::Branch(t) if list.get(i + 1).is_some_and(|n| n.offset == t) && hollow(inst) => Flow::Next,
+            flow => flow,
+        };
         if let Flow::Jump(t) | Flow::Branch(t) = flow {
             leaders.push(t);
         }
@@ -198,6 +205,9 @@ pub fn build(code: &[u8], wave64: bool, vgprs: u16) -> Result<Program, ShaderErr
                 Flow::Stop => Exit::End,
             };
         }
+        if flow == Flow::Next && hollow(&machine) {
+            continue;
+        }
         if let Some((mut reads, writes)) = effects(&machine, &fields, name, lanes, vgprs)? {
             // Lanes disabled in EXEC keep the old value.
             for w in writes.iter().filter(|w| matches!(w, Reg::V(_))) {
@@ -224,6 +234,12 @@ pub fn build(code: &[u8], wave64: bool, vgprs: u16) -> Result<Program, ShaderErr
     split_irreducible(&mut blocks)?;
 
     Ok(rename(blocks, wave64, vgprs))
+}
+
+/// Whether `inst` is a conditional branch, which does nothing where its target is the next
+/// instruction.
+fn hollow(inst: &Instruction) -> bool {
+    inst.name().is_some_and(|n| n.starts_with("s_cbranch_"))
 }
 
 /// Scalar registers the compiler parked in lanes of a VGPR, as scalar moves.

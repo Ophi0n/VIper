@@ -1,7 +1,7 @@
 # Found by the campaign: 40 statements, 64 threads. Reduced by reduce.rs to 5.
 seed 0xe05
 passes default
-verdict disagree: stores behind a first-lane read of no lane: thread 1 stores 0x00000000 in v8, the console 0x00000001 (v1..v3 = 0x7f867c6c 0xfe0abdef 0x0, s0..s3 = 0x0 0x0 0x0 0x0; dispatch 0, host waves of 32), as each thread stores run alone
+verdict refused: a first-lane read of no lane where lane 0 may be elsewhere
 wave 32
 threads 2
 constants 0 0 0 0

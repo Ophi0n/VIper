@@ -474,6 +474,7 @@ fn a_dump_goes_through_to_the_same_report_twice() {
         );
         assert!(dxil.get("blocks").num() >= Some(1.0));
         assert!(dxil.at("max_live/total").num() >= Some(1.0));
+        assert_eq!(dxil.get("scalar_escapes").num(), Some(0.0));
         assert_eq!(p.at("potential/basis").str(), Some("dxil"));
         assert_eq!(p.at("waves_per_simd/console").num(), Some(16.0));
     }
