@@ -10,7 +10,10 @@
     "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "throughput", "per": "thread" },
     "ops_per_iteration": 1,
     "params": {
-      "path": ["nothing", "locks", "stands"],
+      "function": ["nothing", "locks", "stands"],
+      "value": ["t1/same/miss0/work0/writer0", "t1/16/miss0/work0/writer0", "t1/uniform/miss0/work0/writer0", "t2/same/miss0/work0/writer0", "t2/16/miss0/work0/writer0", "t2/uniform/miss0/work0/writer0", "t4/same/miss0/work0/writer0", "t4/16/miss0/work0/writer0", "t4/uniform/miss0/work0/writer0", "t8/same/miss0/work0/writer0", "t8/16/miss0/work0/writer0", "t8/uniform/miss0/work0/writer0", "t4/uniform/miss2/work0/writer0", "t4/uniform/miss10/work0/writer0", "t1/uniform/miss0/work0/writer1", "t4/uniform/miss0/work0/writer1", "t8/uniform/miss0/work0/writer1", "t1/uniform/miss2/work300/writer1", "t1/uniform/miss2/work3000/writer1", "t8/uniform/miss2/work300/writer1", "t8/uniform/miss2/work3000/writer1"]
+    },
+    "axes": {
       "threads": [1, 2, 4, 8],
       "dist": ["same", "16", "uniform"],
       "miss_pct": [0, 2, 10],

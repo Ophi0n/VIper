@@ -6,9 +6,10 @@ use std::hint::black_box;
 
 use criterion::{BatchSize, BenchmarkId, Criterion, criterion_group};
 use larp_shader::emit::lab::{self, Sample, Shape};
+use viper_bench::group;
 
 fn passes(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cpu.shader.passes");
+    let mut group = group(c, "cpu.shader.passes");
     for &(name, bits) in &lab::PASSES {
         let sizes = |shape: Shape| if name == "all" { shape.sizes().to_vec() } else { vec![shape.sizes()[1]] };
         for shape in Shape::ALL {

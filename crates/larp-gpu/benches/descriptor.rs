@@ -16,6 +16,7 @@ use std::sync::atomic::Ordering::Relaxed;
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use larp_gpu::descriptor::lab::{Records, Samplers};
 use viper_bench::sampler::{Dist, Path, SEQ, SLOTS, sequence, work};
+use viper_bench::group;
 use viper_bench::threads::per_thread;
 
 type Beside<'a> = Option<&'a (dyn Fn(&AtomicBool) + Sync)>;
@@ -70,7 +71,7 @@ fn sampler_lookup(c: &mut Criterion) {
         eprintln!("cpu.descriptor.sampler_lookup: no host device, skipped");
         return;
     };
-    let mut group = c.benchmark_group("cpu.descriptor.sampler_lookup");
+    let mut group = group(c, "cpu.descriptor.sampler_lookup");
     for case in cases() {
         let seq = sequence(case.dist);
         let write = writer(&samplers.records, &seq);
@@ -98,7 +99,7 @@ fn read_record(c: &mut Criterion) {
     let seq = sequence(Dist::Uniform);
     let write = writer(&records, &seq);
     let next = |word: u32, n: u64| seq[(word as usize ^ n as usize) & (SEQ - 1)];
-    let mut group = c.benchmark_group("cpu.descriptor.read_record");
+    let mut group = group(c, "cpu.descriptor.read_record");
     for written in [false, true] {
         let beside: Beside = written.then_some(&write);
         let id = |words| BenchmarkId::new(words, format!("writer{}", u8::from(written)));
@@ -131,7 +132,7 @@ fn read_record(c: &mut Criterion) {
 fn views(c: &mut Criterion) {
     let records = Records::new(SLOTS as u32);
     let seq = sequence(Dist::Uniform);
-    let mut group = c.benchmark_group("cpu.descriptor.views");
+    let mut group = group(c, "cpu.descriptor.views");
     for threads in [1, 2, 4, 8] {
         group.bench_function(BenchmarkId::from_parameter(format!("t{threads}")), |b| {
             b.iter_custom(|iters| {

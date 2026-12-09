@@ -7,12 +7,13 @@ use std::sync::LazyLock;
 use criterion::{BatchSize, BenchmarkId, Bencher, Criterion, criterion_group, criterion_main};
 use larp_shader::emit::lab::{self, Sample, Stages};
 use larp_shader::gfx10;
+use viper_bench::group;
 
 static CORPUS: LazyLock<Vec<Sample>> = LazyLock::new(lab::corpus);
 
 /// A group `id` over every program of the corpus.
 fn each(c: &mut Criterion, id: &str, mut f: impl FnMut(&mut Bencher, &Sample)) {
-    let mut group = c.benchmark_group(id);
+    let mut group = group(c, id);
     for s in CORPUS.iter() {
         group.bench_with_input(BenchmarkId::from_parameter(s.id()), s, |b, s| f(b, s));
     }
@@ -64,7 +65,7 @@ fn translate(c: &mut Criterion) {
 }
 
 fn proofs(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cpu.shader.proofs");
+    let mut group = group(c, "cpu.shader.proofs");
     for n in [64, 512, 4096] {
         group.bench_with_input(BenchmarkId::from_parameter(n), &n, |b, &n| {
             b.iter_batched(|| lab::legacy_products(n), |mut m| (m.prove(), m), BatchSize::LargeInput)

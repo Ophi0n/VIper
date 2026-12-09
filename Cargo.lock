@@ -585,6 +585,7 @@ dependencies = [
  "quote",
  "syn 2.0.119",
  "thiserror",
+ "viper-bench",
  "windows",
  "windows-sys",
  "zlib-rs",

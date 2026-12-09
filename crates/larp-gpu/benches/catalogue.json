@@ -10,7 +10,10 @@
     "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "throughput", "per": "thread" },
     "ops_per_iteration": 1,
     "params": {
-      "path": ["nothing", "locks", "stands"],
+      "function": ["nothing", "locks", "stands"],
+      "value": ["t1/same/work0/writer0", "t1/16/work0/writer0", "t1/uniform/work0/writer0", "t2/same/work0/writer0", "t2/16/work0/writer0", "t2/uniform/work0/writer0", "t4/same/work0/writer0", "t4/16/work0/writer0", "t4/uniform/work0/writer0", "t8/same/work0/writer0", "t8/16/work0/writer0", "t8/uniform/work0/writer0", "t1/uniform/work0/writer1", "t4/uniform/work0/writer1", "t8/uniform/work0/writer1", "t8/uniform/work300/writer1", "t8/uniform/work3000/writer1"]
+    },
+    "axes": {
       "threads": [1, 2, 4, 8],
       "dist": ["same", "16", "uniform"],
       "work": [0, 300, 3000],
@@ -35,7 +38,10 @@
     "harness": "criterion",
     "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
     "ops_per_iteration": 1,
-    "params": { "words": ["three", "whole"], "writer": [false, true] },
+    "params": {
+      "function": ["three", "whole"],
+      "value": ["writer0", "writer1"]
+    },
     "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
     "threshold_pct": 2.0,
     "floor": 0.5,
@@ -53,7 +59,9 @@
     "harness": "criterion",
     "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "throughput", "per": "thread" },
     "ops_per_iteration": 1,
-    "params": { "threads": [1, 2, 4, 8] },
+    "params": {
+      "value": ["t1", "t2", "t4", "t8"]
+    },
     "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
     "threshold_pct": 2.0,
     "floor": 1.0,

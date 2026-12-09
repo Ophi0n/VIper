@@ -50,7 +50,7 @@ diagnostics = []
 aftermath = []
 # The benches (`benches/`, `catalogue.json`) and the descriptor lookups one at a time
 # they measure (`descriptor::lab`): `cargo bench -p larp-gpu --features lab`, Windows.
-lab = ["dep:criterion", "dep:viper-bench"]
+lab = ["dep:criterion", "dep:viper-bench", "viper-bench/lab"]
 
 [[bench]]
 name = "descriptor"

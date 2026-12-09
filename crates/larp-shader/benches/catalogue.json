@@ -9,7 +9,9 @@
     "harness": "criterion",
     "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
     "ops_per_iteration": 1,
-    "params": { "program": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"] },
+    "params": {
+      "value": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"]
+    },
     "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
     "threshold_pct": 2.0,
     "floor": 100,
@@ -27,7 +29,9 @@
     "harness": "criterion",
     "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
     "ops_per_iteration": 1,
-    "params": { "program": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"] },
+    "params": {
+      "value": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"]
+    },
     "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
     "threshold_pct": 2.0,
     "floor": 500,
@@ -45,7 +49,9 @@
     "harness": "criterion",
     "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
     "ops_per_iteration": 1,
-    "params": { "program": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"] },
+    "params": {
+      "value": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"]
+    },
     "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
     "threshold_pct": 2.0,
     "floor": 500,
@@ -63,7 +69,9 @@
     "harness": "criterion",
     "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
     "ops_per_iteration": 1,
-    "params": { "program": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"] },
+    "params": {
+      "value": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"]
+    },
     "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
     "threshold_pct": 2.0,
     "floor": 500,
@@ -81,7 +89,9 @@
     "harness": "criterion",
     "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
     "ops_per_iteration": 1,
-    "params": { "program": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"] },
+    "params": {
+      "value": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"]
+    },
     "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
     "threshold_pct": 2.0,
     "floor": 500,
@@ -99,7 +109,9 @@
     "harness": "criterion",
     "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
     "ops_per_iteration": 1,
-    "params": { "products": [64, 512, 4096] },
+    "params": {
+      "value": ["64", "512", "4096"]
+    },
     "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
     "threshold_pct": 2.0,
     "floor": 500,
@@ -117,7 +129,9 @@
     "harness": "criterion",
     "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
     "ops_per_iteration": 1,
-    "params": { "program": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"] },
+    "params": {
+      "value": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"]
+    },
     "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
     "threshold_pct": 2.0,
     "floor": 500,
@@ -135,7 +149,9 @@
     "harness": "criterion",
     "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
     "ops_per_iteration": 1,
-    "params": { "program": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"] },
+    "params": {
+      "value": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"]
+    },
     "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
     "threshold_pct": 2.0,
     "floor": 10000,
@@ -154,8 +170,8 @@
     "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
     "ops_per_iteration": 1,
     "params": {
-      "pass": ["dead", "fold", "reuse", "facts", "loads", "fixed", "all"],
-      "program": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"]
+      "function": ["dead", "fold", "reuse", "facts", "loads", "fixed", "all"],
+      "value": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"]
     },
     "env": { "LARP_SHADER_OPT": "0" },
     "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
@@ -173,14 +189,16 @@
     "kind": "cpu",
     "bench": "memory",
     "harness": "count",
-    "metric": { "name": "bytes_allocated", "unit": "B", "better": "lower", "mode": "count" },
+    "metric": { "name": "bytes_allocated", "unit": "B", "better": "lower" },
     "secondary": [
       { "name": "blocks", "unit": "1", "better": "lower" },
       { "name": "peak_bytes", "unit": "B", "better": "lower" }
     ],
     "ops_per_iteration": 1,
-    "params": { "program": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"] },
-    "protocol": { "runs": 5, "summary": "min_max" },
+    "params": {
+      "program": ["random/1", "random/8", "random/32", "straight/64", "straight/512", "straight/4096", "nested/4", "nested/16", "nested/30", "loops/4", "loops/32", "loops/256", "registers/32", "registers/128", "registers/224"]
+    },
+    "protocol": { "warmup_s": 0.0, "processes": 1, "samples_per_process": 5, "order": "fixed" },
     "threshold_pct": 1.0,
     "floor": 10000,
     "deterministic": false,
@@ -195,10 +213,12 @@
     "kind": "cpu",
     "bench": "instructions",
     "harness": "gungraun",
-    "metric": { "name": "instructions", "unit": "Ir", "better": "lower", "mode": "count" },
+    "metric": { "name": "instructions", "unit": "Ir", "better": "lower" },
     "ops_per_iteration": 1,
-    "params": { "program": ["random/8", "straight/512", "nested/16", "loops/32", "registers/128"] },
-    "protocol": { "runs": 2, "summary": "both" },
+    "params": {
+      "program": ["random/8", "straight/512", "nested/16", "loops/32", "registers/128"]
+    },
+    "protocol": { "warmup_s": 0.0, "processes": 2, "samples_per_process": 1, "order": "fixed" },
     "threshold_pct": 0.5,
     "floor": 100000,
     "deterministic": false,
@@ -213,10 +233,12 @@
     "kind": "cpu",
     "bench": "instructions",
     "harness": "gungraun",
-    "metric": { "name": "instructions", "unit": "Ir", "better": "lower", "mode": "count" },
+    "metric": { "name": "instructions", "unit": "Ir", "better": "lower" },
     "ops_per_iteration": 1,
-    "params": { "program": ["random/8", "straight/512", "nested/16", "loops/32", "registers/128"] },
-    "protocol": { "runs": 2, "summary": "both" },
+    "params": {
+      "program": ["random/8", "straight/512", "nested/16", "loops/32", "registers/128"]
+    },
+    "protocol": { "warmup_s": 0.0, "processes": 2, "samples_per_process": 1, "order": "fixed" },
     "threshold_pct": 0.5,
     "floor": 1000,
     "deterministic": false,
@@ -231,10 +253,12 @@
     "kind": "cpu",
     "bench": "instructions",
     "harness": "gungraun",
-    "metric": { "name": "instructions", "unit": "Ir", "better": "lower", "mode": "count" },
+    "metric": { "name": "instructions", "unit": "Ir", "better": "lower" },
     "ops_per_iteration": 1,
-    "params": { "program": ["random/8", "straight/512", "nested/16", "loops/32", "registers/128"] },
-    "protocol": { "runs": 2, "summary": "both" },
+    "params": {
+      "program": ["random/8", "straight/512", "nested/16", "loops/32", "registers/128"]
+    },
+    "protocol": { "warmup_s": 0.0, "processes": 2, "samples_per_process": 1, "order": "fixed" },
     "threshold_pct": 0.5,
     "floor": 1000,
     "deterministic": false,

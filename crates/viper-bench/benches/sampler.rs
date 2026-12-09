@@ -9,6 +9,7 @@ use std::sync::atomic::Ordering::Relaxed;
 
 use criterion::{BenchmarkId, Criterion, criterion_group, criterion_main};
 use viper_bench::sampler::{Dist, Heap, Path, SEQ, sequence, work};
+use viper_bench::group;
 use viper_bench::threads::per_thread;
 
 #[derive(Clone, Copy)]
@@ -52,7 +53,7 @@ fn writer(heap: &Heap, seq: &[u32]) -> impl Fn(&AtomicBool) + Sync {
 }
 
 fn sampler_lookup(c: &mut Criterion) {
-    let mut group = c.benchmark_group("cpu.descriptor.sampler_lookup.model");
+    let mut group = group(c, "cpu.descriptor.sampler_lookup.model");
     for case in cases() {
         let heap = Heap::new(case.miss);
         let seq = sequence(case.dist);

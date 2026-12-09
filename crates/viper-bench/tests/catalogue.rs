@@ -3,14 +3,21 @@
 //! file that has its id, every bench file has a definition, and every id a bench file
 //! names is defined. Here, in a portable crate, so that the catalogue of `larp-gpu`, whose
 //! benches build on Windows only, is checked everywhere.
+//!
+//! The fields `viper-record`'s strict reader requires are required here too (`kind`,
+//! `metric` with a `mode` of `latency` or `throughput` where there is one, `protocol` with
+//! `warmup_s`, `processes`, `samples_per_process` and `order`). A Criterion bench's axes
+//! are `function` and `value`, the parameters `viper-lab results import criterion` gives
+//! its runs, their values the strings Criterion names them by.
 
 use std::collections::{BTreeMap, BTreeSet};
 use std::path::{Path, PathBuf};
 
 use serde_json::Value;
 
-const MODES: [&str; 3] = ["latency", "throughput", "count"];
+const MODES: [&str; 2] = ["latency", "throughput"];
 const HARNESSES: [&str; 3] = ["criterion", "gungraun", "count"];
+const CRITERION_AXES: [&str; 2] = ["function", "value"];
 
 /// The crates that have a catalogue, and their `benches` folders.
 fn catalogues() -> Vec<PathBuf> {
@@ -60,11 +67,17 @@ fn check(def: &Value) {
     let metric = &def["metric"];
     assert!(["name", "unit"].iter().all(|f| metric[f].as_str().is_some_and(|s| !s.is_empty())), "{id}: metric");
     assert!(["lower", "higher"].contains(&text(metric, "better")), "{id}: better");
-    assert!(MODES.contains(&text(metric, "mode")), "{id}: mode");
+    assert!(metric["mode"].is_null() || MODES.contains(&text(metric, "mode")), "{id}: mode");
     assert!(def["ops_per_iteration"].as_u64().is_some_and(|n| n >= 1), "{id}: ops_per_iteration");
     let params = def["params"].as_object().unwrap_or_else(|| panic!("{id}: params"));
     assert!(params.values().all(|axis| axis.as_array().is_some_and(|a| !a.is_empty())), "{id}: an empty axis");
-    assert!(def["protocol"].is_object(), "{id}: protocol");
+    if text(def, "harness") == "criterion" {
+        assert!(params.keys().all(|k| CRITERION_AXES.contains(&k.as_str())), "{id}: axes other than function and value");
+        assert!(params.values().flat_map(|a| a.as_array().unwrap()).all(Value::is_string), "{id}: a value that is no string");
+    }
+    let protocol = &def["protocol"];
+    assert!(protocol["warmup_s"].is_number() && protocol["order"].is_string(), "{id}: protocol");
+    assert!(["processes", "samples_per_process"].iter().all(|f| protocol[f].as_u64().is_some_and(|n| n >= 1)), "{id}: protocol");
     assert!(def["threshold_pct"].as_f64().is_some_and(|t| t > 0.0), "{id}: threshold_pct");
     assert!(def["floor"].as_f64().is_some_and(|f| f > 0.0), "{id}: floor");
     assert!(def["deterministic"].is_boolean(), "{id}: deterministic");

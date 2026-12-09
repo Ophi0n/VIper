@@ -24,6 +24,7 @@ windows = { workspace = true, optional = true, features = [
 # The benches (`benches/`), with the `lab` feature only: as dev-dependencies they would
 # double the cold build of the tests.
 criterion = { workspace = true, optional = true }
+viper-bench = { path = "../viper-bench", optional = true }
 
 # Instruction counts under Valgrind (`benches/instructions.rs`), on Linux.
 [target.'cfg(unix)'.dependencies]
@@ -60,7 +61,7 @@ host = ["dep:windows"]
 diagnostics = []
 # The benches (`benches/`, `catalogue.json`) and the translator's stages one at a time
 # they measure (`emit::lab`): `cargo bench -p larp-shader --features lab`.
-lab = ["dep:criterion", "dep:gungraun"]
+lab = ["dep:criterion", "dep:gungraun", "dep:viper-bench", "viper-bench/lab"]
 
 [[bench]]
 name = "translator"
