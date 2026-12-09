@@ -1,0 +1,50 @@
+# The program of seed 0x12e, whole: one that agrees on every dispatch of its seed.
+seed 0x12e
+passes default
+verdict agree
+wave 32
+threads 1
+s_xnor_b32 s19, s18, 0x33000000
+v_mul_hi_i32 v8, v8, s0
+while v8 & 1 {
+  v_xad_u32 v8, v5, v5, v8
+  loop v3 & 3 {
+    store v8, 12
+    v_readfirstlane_b32 s18, v7
+    while v6 & 3 {
+      break v_cmp_lt_i32 s0, v8
+      load v3, v6, 1
+      v_readfirstlane_b32 s16, v7
+      s_sext_i32_i16 s18, s16
+    }
+    v_cmp_nlt_f32 v6, v2
+  }
+  v_cmp_nle_f32 s17, s17
+}
+reload v2
+v_cndmask_b32 v3, v2, v5
+v_mul_u32_u24 v4, v3, v2
+flip v_cmp_le_u32 0xffc12345, v8 {
+  store v4, 12
+  v_cmp_le_f32 0x40000000, 0x40000000
+  repeat 1 {
+    v_cmp_ngt_f32 0x80000001, v3
+    v_cmp_le_u32 0x00010000, v4
+  }
+}
+v_rndne_f32 v4, v8
+s_ff1_i32_b32 s16, s17
+s_ff1_i32_b32 s16, s17
+v_ffbh_u32 v5, v4
+v_mad_u32_u24 v5, s2, 0x33000000, v5
+store v1, 0
+store v2, 1
+store v3, 2
+store v4, 3
+store v5, 4
+store v6, 5
+store v7, 6
+store v8, 7
+store s16, 8
+store s17, 9
+store s19, 11

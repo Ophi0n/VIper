@@ -31,7 +31,8 @@
 //! ```
 //!
 //! `mask` is an `if` without the branches that skip a side no lane takes,
-//! `flip` one as LLVM writes it (`gen.rs` `Shape`).
+//! `flip` one as LLVM writes it (`gen.rs` `Shape`); `loop` is a `while`
+//! that tests after its body, as LLVM writes it.
 //! `constants` and one `lane` a thread (`v1 v2 v3`) give the one dispatch
 //! the program is run on; without them it is run on the dispatches of its
 //! seed. `seed` is the seed the campaign made the program from, where it
@@ -106,8 +107,8 @@ fn list(out: &mut String, body: &[Stmt], indent: usize) {
                 list(out, body, indent + 1);
                 writeln!(out, "{pad}}}")
             }
-            Stmt::While { count, mask, body } => {
-                let _ = writeln!(out, "{pad}while v{count} & {mask} {{");
+            Stmt::While { count, mask, last, body } => {
+                let _ = writeln!(out, "{pad}{} v{count} & {mask} {{", if *last { "loop" } else { "while" });
                 list(out, body, indent + 1);
                 writeln!(out, "{pad}}}")
             }
@@ -254,9 +255,9 @@ fn block(lines: &mut Lines, inner: bool) -> Result<(Vec<Stmt>, bool), String> {
             _ if shape.is_some() => Stmt::If { cmp: instruction(rest).ok_or_else(fail)?, shape: shape.expect("checked"), then, els },
             "branch" => Stmt::Branch { cmp: instruction(rest).ok_or_else(fail)?, then, els: els.unwrap_or_default() },
             "repeat" => Stmt::Repeat { trips: number(rest).ok_or_else(fail)?, body: then },
-            "while" => {
+            "while" | "loop" => {
                 let (count, mask) = rest.split_once(" & ").ok_or_else(fail)?;
-                Stmt::While { count: register(count, 'v').ok_or_else(fail)?, mask: number(mask).ok_or_else(fail)?, body: then }
+                Stmt::While { count: register(count, 'v').ok_or_else(fail)?, mask: number(mask).ok_or_else(fail)?, last: word == "loop", body: then }
             }
             _ => return Err(fail()),
         });

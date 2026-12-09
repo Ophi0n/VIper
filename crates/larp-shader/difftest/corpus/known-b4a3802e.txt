@@ -1,4 +1,4 @@
-# Found by the campaign: 36 statements, 40 threads. Reduced by reduce.rs to 3.
+# Found by the campaign: 40 statements, 40 threads. Reduced by reduce.rs to 3.
 seed 0x27
 passes default
 verdict known: a scalar the wave writes under a branch each lane takes alone

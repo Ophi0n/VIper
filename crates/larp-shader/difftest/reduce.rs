@@ -90,10 +90,13 @@ fn simpler(s: &Stmt) -> Vec<Vec<Stmt>> {
             let fewer = [1, trips / 2, trips.saturating_sub(1)].into_iter().filter(|t| (1..*trips).contains(t));
             std::iter::once(body.clone()).chain(fewer.map(|trips| one(Stmt::Repeat { trips, body: body.clone() }))).collect()
         }
-        Stmt::While { count, mask, body } => {
+        Stmt::While { count, mask, last, body } => {
             let once: Vec<Stmt> = body.iter().filter(|s| !matches!(s, Stmt::Break(_))).cloned().collect();
-            let fewer = (*mask > 0).then(|| one(Stmt::While { count: *count, mask: mask >> 1, body: body.clone() }));
-            std::iter::once(once).chain(fewer).collect()
+            let same = |mask: u32, last: bool| one(Stmt::While { count: *count, mask, last, body: body.clone() });
+            let fewer = (*mask > 0).then(|| same(mask >> 1, *last));
+            // (a loop that tests last has no break to keep)
+            let first = last.then(|| same(*mask, false));
+            std::iter::once(once).chain(fewer).chain(first).collect()
         }
         Stmt::Load { .. } | Stmt::Reload { .. } | Stmt::Store { .. } => Vec::new(),
     }

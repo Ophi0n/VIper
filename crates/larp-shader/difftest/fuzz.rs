@@ -235,7 +235,9 @@ fn judge(case: &Case) -> Judged {
     }
     let native = native_of(code.clone(), case.wave64, case.threads);
     let (sent, made) = std::sync::mpsc::channel();
-    std::thread::spawn(move || sent.send(caught(|| translate_native(&native))));
+    std::thread::spawn(move || {
+        let _ = sent.send(caught(|| translate_native(&native)));
+    });
     let (module, shader, required) = match made.recv_timeout(BUDGET) {
         Ok(Ok(Ok(made))) => made,
         Ok(Ok(Err(crate::ShaderError::Unsupported { what, .. }))) => return Judged { outcome: Refused(what.into()), module: None },
@@ -457,10 +459,10 @@ type Lines = BTreeMap<u64, (String, String)>;
 /// `disagree`). Prints the verdicts by set of passes.
 ///
 /// The gate of a transformation behind a switch: `LARP_FUZZ_GATE` is its
-/// setting (`NAME=VALUE`, several with commas). The same seeds are judged
-/// with it too, every pass on, and the test fails where a program
-/// disagrees with the setting and not without it, or where no
-/// translation differs by it.
+/// setting (`NAME=VALUE`, several with commas; `LARP_SHADER_OPT=<every
+/// pass and the new one>` for a pass). The same seeds are judged with it
+/// too, every pass on, and the test fails where a program disagrees with
+/// the setting and not without it, or where no translation differs by it.
 #[test]
 #[ignore = "a campaign: LARP_FUZZ_SEEDS, LARP_FUZZ_START, LARP_FUZZ_SECONDS, LARP_FUZZ_GATE (difftest/README.md)"]
 fn campaign() {
@@ -474,8 +476,9 @@ fn campaign() {
         passes.split(',').map(|p| (p.to_string(), vec![("LARP_SHADER_OPT".into(), if p == "default" { all.clone() } else { p.into() })])).collect();
     let gate = std::env::var("LARP_FUZZ_GATE").ok();
     if let Some(gate) = &gate {
+        // (every pass, unless the setting is of the passes itself: a new pass's bit)
         let settings = gate.split(',').map(|s| s.split_once('=').expect("LARP_FUZZ_GATE: NAME=VALUE"));
-        let settings = settings.map(|(n, v)| (n.to_string(), v.to_string())).chain([("LARP_SHADER_OPT".into(), all.clone())]);
+        let settings = [("LARP_SHADER_OPT".to_string(), all.clone())].into_iter().chain(settings.map(|(n, v)| (n.to_string(), v.to_string())));
         sets.push((gate.clone(), settings.collect()));
     }
     let began = Instant::now();

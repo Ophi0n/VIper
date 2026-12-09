@@ -26,8 +26,10 @@
 //! Registers are few, so that a value written before a branch is written
 //! again inside it and read behind it; a source is often the register just
 //! written, the same register as the source before it, or a constant of
-//! [`POOL`]; masked regions nest, with and without the branch that skips
-//! them; a loop's exit differs by lane.
+//! [`POOL`]; an instruction, a load or a compare is made again further on
+//! (what the clean-up passes look for); masked regions nest, with and
+//! without the branch that skips them, in the fixtures' shape and in
+//! LLVM's; a loop's exit differs by lane.
 //!
 //! A scalar the console writes under a branch only some lanes take is the
 //! wave's, and the translation's is each lane's own (`structure.rs`). The
@@ -60,7 +62,7 @@ impl Rng {
 
     /// A number below `n`.
     pub(super) fn below(&mut self, n: u32) -> u32 {
-        ((self.next() >> 32) * u64::from(n) >> 32) as u32
+        (((self.next() >> 32) * u64::from(n)) >> 32) as u32
     }
 
     fn chance(&mut self, percent: u32) -> bool {
@@ -108,10 +110,15 @@ pub(super) enum Stmt {
     Branch { cmp: Inst, then: Vec<Stmt>, els: Vec<Stmt> },
     /// The wave runs `body` `trips` times (once where 0), counted in an SGPR.
     Repeat { trips: u32, body: Vec<Stmt> },
-    /// Each lane runs `body` `v<count> & mask` times, then leaves EXEC.
-    While { count: u8, mask: u32, body: Vec<Stmt> },
-    /// The lanes the compare holds in leave the loop: in a [`Stmt::While`]'s
-    /// own list only.
+    /// Each lane runs `body` `v<count> & mask` times, then leaves EXEC: the
+    /// test before the body and EXEC narrowed by it (`s_and`). Or, where
+    /// `last`, as LLVM writes a loop: the test after the body (so once at
+    /// least), the lanes that are done gathered in a mask (`s_or`) that
+    /// EXEC loses (`s_andn2`, `s_cbranch_execnz`) and gets back behind the
+    /// loop.
+    While { count: u8, mask: u32, last: bool, body: Vec<Stmt> },
+    /// The lanes the compare holds in leave the loop: in the own list of a
+    /// [`Stmt::While`] that tests first only.
     Break(Inst),
 }
 
@@ -476,6 +483,8 @@ const MASKS: [Masks; 2] = [
     Masks { mov: 0x04, and: 0x0F, or: 0x11, xor: 0x13, andn2: 0x15, saveexec: 0x24, or_saveexec: 0x25 },
 ];
 
+const V_CMP_LE_U32: u32 = 0xC3;
+const S_CBRANCH_EXECNZ: u32 = 0x09;
 const S_CBRANCH_SCC0: u32 = 0x04;
 const S_CBRANCH_SCC1: u32 = 0x05;
 
@@ -560,7 +569,18 @@ fn stmt(a: &mut Asm, s: &Stmt, m: &Masks, depth: usize) {
             inst(a, &plain("s_cmp_lt_u32", 0u32, &[Src::S(count as u8), Src::Imm(*trips)]));
             a.skip(S_CBRANCH_SCC1, head - a.len() as i32 - 1);
         }
-        Stmt::While { count, mask, body } => {
+        Stmt::While { count, mask, last: true, body } => {
+            let (saved, rounds, counted) = (SAVED + 2 * d, ROUNDS + 2 * depth as u8, ROUNDS + 2 * depth as u8 + 1);
+            inst(a, &plain("v_and_b32", rounds, &[Src::Imm(*mask), Src::V(*count)]));
+            a.vop1(V_MOV_B32, counted.into(), k(0)).sop1(m.mov, saved, k(0));
+            let head = a.len() as i32;
+            block(a, body, m, depth + 1);
+            a.vop2(V_ADD_NC_U32, counted.into(), k(1), counted.into()).vopc(V_CMP_LE_U32, v(rounds.into()), counted.into());
+            a.sop2(m.or, saved, VCC, saved).sop2(m.andn2, EXEC, EXEC, saved);
+            a.skip(S_CBRANCH_EXECNZ, head - a.len() as i32 - 1);
+            a.sop2(m.or, EXEC, EXEC, saved);
+        }
+        Stmt::While { count, mask, last: false, body } => {
             let (saved, rounds, counted) = (SAVED + 2 * d, ROUNDS + 2 * depth as u8, ROUNDS + 2 * depth as u8 + 1);
             inst(a, &plain("v_and_b32", rounds, &[Src::Imm(*mask), Src::V(*count)]));
             a.vop1(V_MOV_B32, counted.into(), k(0)).sop1(m.mov, saved, EXEC);
@@ -636,7 +656,7 @@ fn listed(body: &[Stmt], depth: usize, in_while: bool) -> bool {
         Stmt::If { cmp, then, els, .. } => compare(cmp, Vopc) && inner(then) && els.as_deref().is_none_or(inner),
         Stmt::Branch { cmp, then, els } => compare(cmp, Sopc) && inner(then) && inner(els),
         Stmt::Repeat { body, .. } => inner(body),
-        Stmt::While { count, body, .. } => *count <= *VGPRS.end() && depth + 1 < DEPTH && listed(body, depth + 1, true),
+        Stmt::While { count, last, body, .. } => *count <= *VGPRS.end() && depth + 1 < DEPTH && listed(body, depth + 1, !last),
         Stmt::Break(cmp) => in_while && compare(cmp, Vopc),
     })
 }
@@ -772,10 +792,21 @@ impl Alike {
                     self.wrote(SCC);
                     fine
                 }
-                Stmt::While { body, .. } => {
+                Stmt::While { last: false, body, .. } => {
                     self.before_while();
-                    let fine = self.round(|a| a.skipped(|a| a.list(body)));
+                    let fine = self.skipped(|a| a.round(|a| a.list(body)));
                     self.wrote(VCC_BIT);
+                    fine
+                }
+                Stmt::While { last: true, body, .. } => {
+                    let fine = self.skipped(|a| {
+                        a.round(|a| {
+                            let fine = a.list(body);
+                            a.after_round();
+                            fine
+                        })
+                    });
+                    self.after_loop();
                     fine
                 }
                 Stmt::Break(cmp) => {
@@ -788,15 +819,31 @@ impl Alike {
         fine
     }
 
-    /// The head's compare holds in every lane of the body (and in none
-    /// behind the loop).
+    /// A loop that tests first: the head's compare holds in every lane of
+    /// the body (and in none behind the loop).
     fn before_while(&mut self) {
         self.wrote(VCC_BIT);
         self.masked();
     }
 
+    /// A loop that tests last: its compare holds in no lane that goes round
+    /// again; behind the loop it is the last round's on the console and
+    /// each lane's own last in the translation.
+    fn after_round(&mut self) {
+        self.wrote(VCC_BIT);
+        self.masked();
+    }
+
+    fn after_loop(&mut self) {
+        self.ok &= !VCC_BIT;
+        self.dirty |= VCC_BIT;
+        self.masked();
+    }
+
     /// A loop's body, from a start whose scalars are every lane's at its
-    /// end too: the next round reads them.
+    /// end too: the next round reads them. (The lanes in a loop lanes leave
+    /// have all run every round before: what the body writes is not every
+    /// lane's only behind the loop, [`Self::skipped`] around this.)
     fn round(&mut self, body: impl Fn(&mut Self) -> bool) -> bool {
         loop {
             let mut after = *self;
@@ -838,6 +885,8 @@ struct Gen {
     a: Alike,
     /// The VGPR written last.
     last: u8,
+    /// The instructions, loads and stores made so far, to make again.
+    made: Vec<Stmt>,
 }
 
 impl Gen {
@@ -875,7 +924,35 @@ impl Gen {
         let o = self.rng.pick(&ops);
         let cmp = Inst { op: o.name, dst: 0, src: self.sources(o) };
         self.a.inst(&cmp);
+        self.made.push(Stmt::Op(cmp.clone()));
         cmp
+    }
+
+    /// A statement made before, once more (into another VGPR, where it
+    /// writes one): the same value twice, the same place read twice, a
+    /// region's own compare behind its branch. None where it would read a
+    /// scalar that is not every lane's here.
+    fn again(&mut self) -> Option<Stmt> {
+        let mut s = self.made.get(self.rng.below(self.made.len().max(1) as u32) as usize)?.clone();
+        match &mut s {
+            Stmt::Op(i) => {
+                if entry(i.op).and_then(|o| o.dst()) == Some('v') {
+                    i.dst = self.vgpr();
+                    self.last = i.dst;
+                }
+                let mut after = self.a;
+                if !after.inst(i) {
+                    return None;
+                }
+                self.a = after;
+            }
+            Stmt::Load { dst, .. } | Stmt::Reload { dst } => {
+                *dst = self.vgpr();
+                self.last = *dst;
+            }
+            _ => {}
+        }
+        Some(s)
     }
 
     /// An instruction, behind the compare it needs where the flag it reads
@@ -911,6 +988,7 @@ impl Gen {
     fn statement(&mut self, out: &mut Vec<Stmt>, i: Inst) {
         let fine = self.a.inst(&i);
         debug_assert!(fine, "{i:?} reads what is not every lane's");
+        self.made.push(Stmt::Op(i.clone()));
         out.push(Stmt::Op(i));
     }
 
@@ -934,12 +1012,16 @@ impl Gen {
     }
 
     /// A loop's list ([`Alike::round`]): made again, with fewer scalars to
-    /// read, until those it reads at its start are every lane's at its end.
-    fn round(&mut self, depth: usize, lanes_leave: bool) -> Vec<Stmt> {
+    /// read, until those it reads at its start are every lane's at its end
+    /// (`tested` there, where the loop tests last).
+    fn round(&mut self, depth: usize, breaks: bool, tested: bool) -> Vec<Stmt> {
         loop {
             let (rng, left, a, last) = (self.rng.clone(), self.left, self.a, self.last);
             let most = 1 + self.rng.below(5);
-            let body = if lanes_leave { self.region(|g| g.list(depth, most, true)) } else { self.list(depth, most, false) };
+            let body = self.list(depth, most, breaks);
+            if tested {
+                self.a.after_round();
+            }
             if a.ok & !self.a.ok == 0 || self.wave_scalars {
                 return body;
             }
@@ -979,31 +1061,41 @@ impl Gen {
                     out.push(Stmt::Branch { cmp, then, els });
                 }
                 15..19 if nest => {
-                    let body = self.round(depth + 1, false);
+                    let body = self.round(depth + 1, false, false);
                     self.a.wrote(SCC);
                     out.push(Stmt::Repeat { trips: 1 + self.rng.below(4), body });
                 }
                 19..25 if nest => {
-                    let (count, mask) = (self.vgpr(), self.rng.pick(&[1, 3, 3, 7]));
-                    self.a.before_while();
-                    let body = self.round(depth + 1, true);
-                    self.a.wrote(VCC_BIT);
-                    out.push(Stmt::While { count, mask, body });
+                    let (count, mask, last) = (self.vgpr(), self.rng.pick(&[1, 3, 3, 7]), self.rng.chance(45));
+                    if !last {
+                        self.a.before_while();
+                    }
+                    let body = self.region(|g| g.round(depth + 1, !last, last));
+                    match last {
+                        true => self.a.after_loop(),
+                        false => self.a.wrote(VCC_BIT),
+                    }
+                    out.push(Stmt::While { count, mask, last, body });
                 }
                 38..42 if breaks => {
                     let cmp = self.compare(Vopc);
                     self.a.masked();
                     out.push(Stmt::Break(cmp));
                 }
-                25..29 => {
+                25..34 => {
                     self.last = self.vgpr();
-                    out.push(Stmt::Load { dst: self.last, index: self.rng.below(9) as u8, column: self.rng.below(3) as u8 });
+                    let s = match self.rng.below(9) {
+                        0..4 => Stmt::Load { dst: self.last, index: self.rng.below(9) as u8, column: self.rng.below(3) as u8 },
+                        4..7 => Stmt::Store { src: Src::V(self.last), column: SCRATCH },
+                        _ => Stmt::Reload { dst: self.last },
+                    };
+                    self.made.push(s.clone());
+                    out.push(s);
                 }
-                29..32 => out.push(Stmt::Store { src: Src::V(self.vgpr()), column: SCRATCH }),
-                32..34 => {
-                    self.last = self.vgpr();
-                    out.push(Stmt::Reload { dst: self.last });
-                }
+                42..50 => match self.again() {
+                    Some(s) => out.push(s),
+                    None => self.op(&mut out),
+                },
                 // (a first-lane read is the wave's by its nature: not with the scalars that are)
                 34..38 if !self.wave_scalars => {
                     let i = Inst { op: "v_readfirstlane_b32", dst: 16 + self.rng.below(4) as u8, src: vec![Src::V(self.vgpr())] };
@@ -1022,7 +1114,7 @@ pub(super) fn generate(seed: u64) -> Case {
     let wave64 = rng.chance(35);
     let threads = if rng.chance(75) { 64 } else { rng.pick(&[1, 7, 33, 40]) };
     let left = 4 + rng.below(28);
-    let mut g = Gen { rng, wave_scalars: seed % WAVE_SCALARS == WAVE_SCALARS - 1, left, a: Alike { ok: EVERY, dirty: 0 }, last: 4 };
+    let mut g = Gen { rng, wave_scalars: seed % WAVE_SCALARS == WAVE_SCALARS - 1, left, a: Alike { ok: EVERY, dirty: 0 }, last: 4, made: Vec::new() };
     let mut body = g.list(0, u32::MAX, false);
     body.extend(VGPRS.map(|n| Stmt::Store { src: Src::V(n), column: n - 1 }));
     body.extend(SGPRS.filter(|&s| g.wave_scalars || g.a.holds(Src::S(s))).map(|s| Stmt::Store { src: Src::S(s), column: s - 8 }));

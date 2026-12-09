@@ -1,0 +1,54 @@
+# The program of seed 0x43, whole: one that agrees on every dispatch of its seed.
+seed 0x43
+passes default
+verdict agree
+wave 64
+threads 64
+v_cvt_f32_u32 v1, s16
+reload v6
+v_cvt_f32_ubyte0 v1, v6
+s_subb_u32 s16, s1, s3
+branch s_cmp_gt_u32 s16, s16 {
+  v_bfrev_b32 v1, s3
+  v_lshlrev_b32 v6, v7, v1
+  loop v6 & 7 {
+    s_ashr_i32 s17, s18, s18
+    flip v_cmp_gt_u32 v2, 0x40000000 {
+      s_cmp_le_i32 s17, s17
+      v_cmp_nlt_f32 v6, v6
+      s_cmp_eq_u32 s1, 16
+      v_bfi_b32 v5, v6, v7, v6
+    }
+    s_lshl3_add_u32 s19, 0x40000000, 16
+  }
+}
+v_bfi_b32 v8, v6, v7, v6
+store v8, 12
+v_cmp_ngt_f32 0x40000000, 0x40000000
+v_readfirstlane_b32 s17, v1
+s_cmp_gt_u32 s16, s16
+v_readfirstlane_b32 s17, v1
+flip v_cmp_lt_i32 v4, v4 {
+  v_trunc_f32 v6, s1
+  v_lshl_add_u32 v6, v2, v5, s1
+  branch s_cmp_eq_u32 2, s3 {
+    if v_cmp_u_f32 v3, v6 {
+      v_cmp_lt_u32 v6, s0
+    } else {
+      reload v4
+    }
+  } else {
+    load v8, v3, 2
+  }
+}
+store v1, 0
+store v2, 1
+store v3, 2
+store v4, 3
+store v5, 4
+store v6, 5
+store v7, 6
+store v8, 7
+store s16, 8
+store s17, 9
+store s18, 10
