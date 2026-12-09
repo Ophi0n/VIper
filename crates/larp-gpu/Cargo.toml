@@ -30,6 +30,9 @@ windows = { workspace = true, features = [
     "Win32_System_Threading",
     "Win32_UI_WindowsAndMessaging",
 ] }
+# The benches (`benches/`), with the `lab` feature only.
+criterion = { workspace = true, optional = true }
+viper-bench = { path = "../viper-bench", optional = true }
 
 # D3D12 Memory Allocator (`d3d12ma/`, `build.rs`).
 [build-dependencies]
@@ -45,6 +48,14 @@ syn = { version = "2", features = ["full"] }
 diagnostics = []
 # NVIDIA's Aftermath (`aftermath.rs`): off in every build unless asked for.
 aftermath = []
+# The benches (`benches/`, `catalogue.json`) and the descriptor lookups one at a time
+# they measure (`descriptor::lab`): `cargo bench -p larp-gpu --features lab`, Windows.
+lab = ["dep:criterion", "dep:viper-bench"]
+
+[[bench]]
+name = "descriptor"
+harness = false
+required-features = ["lab"]
 
 [lints]
 workspace = true
