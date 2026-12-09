@@ -1,11 +1,13 @@
 //! What a written module holds, for measuring the translator from outside
-//! the layer: its blocks, its instructions by kind, its calls by callee and
-//! an estimate of how many values are alive at once. Read-only: nothing
-//! here changes a translation.
+//! the layer: its blocks, its instructions by kind, its calls by callee,
+//! an estimate of how many values are alive at once, and what a driver's
+//! compiler could prove uniform of it (`divergence.rs`: a model).
+//! Read-only: nothing here changes a translation.
 
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
+pub use super::divergence::{Assumptions, Phis, Split};
 use super::{Module, Op, Term, TypeDef, V, for_each_operand};
 use crate::ShaderError;
 use crate::emit::HostShader;
@@ -25,6 +27,37 @@ pub struct Stats {
     pub calls: BTreeMap<String, u32>,
     /// The most values alive at one place of the program.
     pub max_live: Live,
+    /// What the divergence analysis predicts of the module.
+    pub divergence: Divergence,
+}
+
+/// The values, branches, phis and reads of a module by what the divergence
+/// analysis found of them.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Divergence {
+    /// Values every lane of a wave holds alike.
+    pub uniform: Values,
+    /// Values each lane holds of its own: where they are made, or where
+    /// they are read after a loop that lanes leave apart.
+    pub divergent: Values,
+    /// Conditional branches, by their condition.
+    pub branches: Split,
+    pub phis: Phis,
+    /// `dx.op` reads of constant buffers and views, by their handle and
+    /// address.
+    pub loads: Split,
+}
+
+/// Values by type.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Values {
+    /// Integers wider than one bit.
+    pub int: u32,
+    pub float: u32,
+    /// `i1`: lane conditions.
+    pub bool: u32,
+    /// Handles, aggregates and pointers.
+    pub other: u32,
 }
 
 /// Values alive at once, by what they are. Each class is its own maximum:
@@ -40,6 +73,12 @@ pub struct Live {
     pub bool: u32,
     /// Handles, aggregates and pointers.
     pub other: u32,
+    /// Values predicted in scalar registers: the uniform ones, and every
+    /// lane condition (a divergent one is a lane mask, one scalar).
+    pub scalar: u32,
+    /// Values predicted in vector registers: the divergent ones but lane
+    /// conditions.
+    pub vector: u32,
 }
 
 const INT: usize = 0;
@@ -48,28 +87,33 @@ const BOOL: usize = 2;
 const OTHER: usize = 3;
 
 thread_local! {
-    /// While [`translate`] runs on this thread: every container finished,
-    /// by its BLAKE3, with its module's counts.
-    static MADE: RefCell<Option<Vec<([u8; 32], Stats)>>> = const { RefCell::new(None) };
+    /// While [`translate`] runs on this thread: what it assumes, and every
+    /// container finished, by its BLAKE3, with its module's counts.
+    static MADE: RefCell<Option<(Assumptions, Vec<([u8; 32], Stats)>)>> =
+        const { RefCell::new(None) };
 }
 
 /// Keeps the counts of `m`, written as `container`, for the [`translate`]
 /// running on this thread; nothing without one.
 pub(crate) fn note(m: &Module, container: &[u8]) {
     MADE.with_borrow_mut(|made| {
-        if let Some(made) = made {
-            made.push((*blake3::hash(container).as_bytes(), m.stats()));
+        if let Some((assumed, made)) = made {
+            made.push((*blake3::hash(container).as_bytes(), m.stats(*assumed)));
         }
     });
 }
 
-/// [`crate::emit::translate`] with the counts of the module it wrote. A
-/// translation tries several forms of a program: the counts are those of
-/// the form returned, found by its bytes (`None` if none matches).
-pub fn translate(container: &[u8]) -> Result<(HostShader, Option<Stats>), ShaderError> {
-    MADE.set(Some(Vec::new()));
+/// [`crate::emit::translate`] with the counts of the module it wrote, its
+/// divergence under `assumed`. A translation tries several forms of a
+/// program: the counts are those of the form returned, found by its bytes
+/// (`None` if none matches).
+pub fn translate(
+    container: &[u8],
+    assumed: Assumptions,
+) -> Result<(HostShader, Option<Stats>), ShaderError> {
+    MADE.set(Some((assumed, Vec::new())));
     let shader = crate::emit::translate(container);
-    let made = MADE.take().unwrap_or_default();
+    let made = MADE.take().map(|(_, made)| made).unwrap_or_default();
     let shader = shader?;
     let key = *blake3::hash(&shader.dxil).as_bytes();
     let stats = made
@@ -81,13 +125,17 @@ pub fn translate(container: &[u8]) -> Result<(HostShader, Option<Stats>), Shader
 }
 
 impl Module {
-    pub(crate) fn stats(&self) -> Stats {
+    pub(crate) fn stats(&self, assumed: Assumptions) -> Stats {
         let written = self.live();
         let order = self.postorder();
+        let found = self.divergence(assumed, &written);
         let mut stats = Stats {
             blocks: order.len() as u32,
             ..Stats::default()
         };
+        stats.divergence.branches = found.branches;
+        stats.divergence.phis = found.phis;
+        stats.divergence.loads = found.loads;
         for &b in &order {
             let block = &self.blocks[b];
             for &i in block
@@ -101,9 +149,21 @@ impl Module {
                 if let Op::Call(f, args) = op {
                     *stats.calls.entry(self.callee(*f, args)).or_default() += 1;
                 }
+                let values = if found.per_lane[i as usize] {
+                    &mut stats.divergence.divergent
+                } else {
+                    &mut stats.divergence.uniform
+                };
+                match self.value_class(i) {
+                    Some(INT) => values.int += 1,
+                    Some(FLOAT) => values.float += 1,
+                    Some(BOOL) => values.bool += 1,
+                    Some(_) => values.other += 1,
+                    None => {}
+                }
             }
         }
-        stats.max_live = self.max_live(&order, &written);
+        stats.max_live = self.max_live(&order, &written, &found.per_lane);
         stats
     }
 
@@ -158,9 +218,11 @@ impl Module {
     /// from the instruction that makes it to the last that reads it, a
     /// join's operand to the end of the block it comes from. An estimate of
     /// the registers a compiler needs, before it schedules or folds
-    /// anything.
-    fn max_live(&self, order: &[usize], written: &[bool]) -> Live {
+    /// anything. `per_lane`: the values the divergence analysis found
+    /// divergent, which but lane conditions count as vector registers.
+    fn max_live(&self, order: &[usize], written: &[bool], per_lane: &[bool]) -> Live {
         // Values by a dense number: bit sets of that many bits per block.
+        // A value's class is its type, and 4 more where a vector holds it.
         let mut number = vec![u32::MAX; self.insts.len()];
         let mut classes = Vec::new();
         for &b in order {
@@ -173,7 +235,8 @@ impl Module {
             {
                 if let Some(class) = self.value_class(i) {
                     number[i as usize] = classes.len() as u32;
-                    classes.push(class);
+                    let vector = per_lane[i as usize] && class != BOOL;
+                    classes.push(class + 4 * usize::from(vector));
                 }
             }
         }
@@ -195,7 +258,7 @@ impl Module {
         }
         let words = classes.len().div_ceil(64);
         let mut live_in = vec![vec![0u64; words]; self.blocks.len()];
-        let mut max = [0u32; 5];
+        let mut max = Live::default();
         // To a fixed point without counting, then once more counting.
         let mut counting = false;
         loop {
@@ -215,7 +278,7 @@ impl Module {
                 {
                     live[v / 64] |= 1 << (v % 64);
                 }
-                let mut alive = [0u32; 4];
+                let mut alive = [0u32; 8];
                 if counting {
                     for (w, &bits) in live.iter().enumerate() {
                         let mut bits = bits;
@@ -260,21 +323,25 @@ impl Module {
             }
             counting = !changed;
         }
-        Live {
-            total: max[4],
-            int: max[INT],
-            float: max[FLOAT],
-            bool: max[BOOL],
-            other: max[OTHER],
-        }
+        max
     }
 }
 
-fn peak(max: &mut [u32; 5], alive: &[u32; 4]) {
-    for (m, &n) in max.iter_mut().zip(alive) {
-        *m = (*m).max(n);
+fn peak(max: &mut Live, alive: &[u32; 8]) {
+    let (scalar, vector) = alive.split_at(4);
+    let of = |class: usize| scalar[class] + vector[class];
+    let now = [
+        (&mut max.int, of(INT)),
+        (&mut max.float, of(FLOAT)),
+        (&mut max.bool, of(BOOL)),
+        (&mut max.other, of(OTHER)),
+        (&mut max.scalar, scalar.iter().sum()),
+        (&mut max.vector, vector.iter().sum()),
+        (&mut max.total, alive.iter().sum()),
+    ];
+    for (most, n) in now {
+        *most = (*most).max(n);
     }
-    max[4] = max[4].max(alive.iter().sum());
 }
 
 fn kind(op: &Op) -> &'static str {
@@ -336,7 +403,7 @@ mod tests {
 
     #[test]
     fn instructions_are_counted_by_kind_and_callee() {
-        let stats = counted_loop().stats();
+        let stats = counted_loop().stats(Assumptions::default());
         assert_eq!(stats.blocks, 3);
         let kinds: Vec<_> = stats.kinds.iter().map(|(k, n)| (*k, *n)).collect();
         assert_eq!(
@@ -366,7 +433,7 @@ mod tests {
     /// alive are a, n, j, x and c. In the exit, x and y are alive together.
     #[test]
     fn values_alive_at_once_are_counted_by_class() {
-        let live = counted_loop().stats().max_live;
+        let live = counted_loop().stats(Assumptions::default()).max_live;
         assert_eq!(
             live,
             Live {
@@ -374,7 +441,56 @@ mod tests {
                 int: 3,
                 float: 2,
                 bool: 1,
-                other: 0
+                other: 0,
+                scalar: 5,
+                vector: 0
+            }
+        );
+    }
+
+    /// `t = threadId(); u = f(1, 1); c = t < u; x = float(t); y = float(u);
+    /// s = c ? x : y; g(s, y)`: what follows from the thread's id is each
+    /// lane's own, in a vector but the condition, a lane mask. Alive at
+    /// once: c, x and u (two scalars, one vector).
+    #[test]
+    fn values_are_split_by_the_register_predicted() {
+        let mut m = Module::default();
+        let (i32t, float, void) = (m.int(32), m.float(), m.void());
+        let fty = m.func_ty(i32t, vec![i32t, i32t]);
+        let f = m.function("dx.op.binary.i32", fty, Some(Attr::ReadNone), false);
+        let id_ty = m.func_ty(i32t, vec![i32t]);
+        let id = m.function("dx.op.threadId.i32", id_ty, Some(Attr::ReadNone), false);
+        let gty = m.func_ty(void, vec![float, float]);
+        let g = m.function("dx.op.sink", gty, Some(Attr::NoUnwind), false);
+        let entry = m.new_block();
+        let one = m.i32(1);
+        let t = m.call(entry, id, vec![one]);
+        let u = m.call(entry, f, vec![one, one]);
+        let c = m.cmp(entry, pred::SLT, t, u);
+        let x = m.cast(entry, super::super::Cast::UiToFp, t, float);
+        let y = m.cast(entry, super::super::Cast::UiToFp, u, float);
+        let s = m.select(entry, c, x, y);
+        m.call(entry, g, vec![s, y]);
+        m.terminate(entry, Term::Ret);
+        let stats = m.stats(Assumptions::default());
+        let values = |int, float, bool| Values {
+            int,
+            float,
+            bool,
+            other: 0,
+        };
+        assert_eq!(stats.divergence.uniform, values(1, 1, 0));
+        assert_eq!(stats.divergence.divergent, values(1, 2, 1));
+        assert_eq!(
+            stats.max_live,
+            Live {
+                total: 3,
+                int: 2,
+                float: 2,
+                bool: 1,
+                other: 0,
+                scalar: 2,
+                vector: 1
             }
         );
     }
@@ -394,7 +510,7 @@ mod tests {
         let unread = m.phi(next, i32t);
         m.set_phi(unread, vec![(a, entry)]);
         m.terminate(next, Term::Ret);
-        let stats = m.stats();
+        let stats = m.stats(Assumptions::default());
         assert_eq!(stats.kinds.get("phi"), None);
         assert_eq!(stats.max_live, Live::default());
     }
@@ -404,7 +520,7 @@ mod tests {
         let m = counted_loop();
         note(&m, b"container");
         assert!(MADE.with_borrow(|made| made.is_none()));
-        assert!(translate(b"not a container").is_err());
+        assert!(translate(b"not a container", Assumptions::default()).is_err());
         assert!(MADE.with_borrow(|made| made.is_none()));
     }
 }

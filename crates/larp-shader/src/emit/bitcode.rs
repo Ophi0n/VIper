@@ -7,6 +7,7 @@
 
 use std::collections::HashMap;
 
+mod divergence;
 pub mod opt;
 mod pairs;
 pub mod stats;

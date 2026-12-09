@@ -76,6 +76,23 @@ fn measured<'a>(entry: Option<&&'a Json>) -> Option<&'a Json> {
     entry.copied().filter(|e| e.get("error").is_null())
 }
 
+/// Adds `entry` to `total`, number by number through its objects.
+fn add(total: &mut Json, entry: &Json) {
+    let Json::Obj(fields) = entry else {
+        if let Some(n) = entry.num() {
+            *total = Json::from(total.num().unwrap_or(0.0) as u64 + n as u64);
+        }
+        return;
+    };
+    if total.is_null() {
+        *total = Json::Obj(BTreeMap::new());
+    }
+    let Json::Obj(sums) = total else { return };
+    for (name, value) in fields {
+        add(sums.entry(name.clone()).or_insert(Json::Null), value);
+    }
+}
+
 /// The report: every program of `console`, `dxil` and `isa` (the lab's
 /// files, `Null` for one that is not there) with its factors, and the
 /// ranking. `times` are the card's milliseconds a frame by program.
@@ -96,6 +113,7 @@ pub fn build(
     let mut ranking: Vec<(bool, f64, &str)> = Vec::new();
     let mut totals: BTreeMap<String, [f64; 2]> = BTreeMap::new();
     let mut dxil_totals = [0.0; 3];
+    let mut divergence = Json::Null;
     let mut calls: BTreeMap<&str, u64> = BTreeMap::new();
     let mut counted = [0u64; 5];
     for &key in &keys {
@@ -142,6 +160,9 @@ pub fn build(
         }
         for (callee, n) in d.iter().flat_map(|d| d.get("calls").fields()) {
             *calls.entry(callee).or_default() += n.num().unwrap_or(0.0) as u64;
+        }
+        if let Some(d) = d {
+            add(&mut divergence, d.get("divergence"));
         }
         if let (Some(d), Some(n)) = (d, console_instructions) {
             dxil_totals[0] += n;
@@ -237,6 +258,7 @@ pub fn build(
                     "calls",
                     Json::obj(calls.into_iter().map(|(callee, n)| (callee, Json::from(n)))),
                 ),
+                ("divergence", divergence),
             ]),
         ),
     ]);
@@ -266,7 +288,8 @@ pub fn build(
 pub struct Thresholds {
     /// Instructions, in percent.
     pub instructions_pct: f64,
-    /// VGPRs, in registers.
+    /// VGPRs, in registers; also the DXIL's values alive at once, and
+    /// those of them the divergence model predicts in vector registers.
     pub vgprs: f64,
     /// The DXIL container's bytes, in percent.
     pub dxil_pct: f64,
@@ -288,7 +311,9 @@ fn translated(program: &Json) -> Option<bool> {
 
 /// `current` against `baseline`, two reports. Instructions and VGPRs are
 /// the host's where both reports have a host listing of the program, else
-/// the DXIL's instructions and its estimate of values alive at once.
+/// the DXIL's instructions and its estimate of values alive at once. The
+/// values alive that the divergence model predicts in vector registers are
+/// compared besides, where both reports have them.
 pub fn compare(baseline: &Json, current: &Json, limits: &Thresholds) -> Comparison {
     let (before, after) = (programs(baseline), programs(current));
     let removed = before
@@ -317,7 +342,7 @@ pub fn compare(baseline: &Json, current: &Json, limits: &Thresholds) -> Comparis
             _ => {}
         }
         // Each by the first of its fields both reports have.
-        let metrics: [(&[(&str, &str)], f64, bool); 3] = [
+        let metrics: [(&[(&str, &str)], f64, bool); 4] = [
             (
                 &[
                     ("host/instructions", "host instructions"),
@@ -331,6 +356,14 @@ pub fn compare(baseline: &Json, current: &Json, limits: &Thresholds) -> Comparis
                     ("host/vgprs", "host VGPRs"),
                     ("dxil/max_live/total", "DXIL values alive"),
                 ],
+                limits.vgprs,
+                false,
+            ),
+            (
+                &[(
+                    "dxil/max_live/vector",
+                    "DXIL values alive in vector registers (predicted)",
+                )],
                 limits.vgprs,
                 false,
             ),
@@ -479,19 +512,52 @@ pub fn markdown(report: &Json, top: usize, comparison: Option<&Comparison>) -> S
         writeln!(md, "| `{callee}`{name} | {n} |").unwrap();
     }
     writeln!(md).unwrap();
+    let found = dxil.get("divergence");
+    if !found.is_null() {
+        let n = |path: &str| found.at(path).num().unwrap_or(0.0);
+        let of =
+            |kind: &str| ["int", "float", "bool", "other"].map(|ty| n(&format!("{kind}/{ty}")));
+        let (uniform, divergent) = (of("uniform"), of("divergent"));
+        writeln!(
+            md,
+            "Divergence model of the DXIL (predicted, not measured: `README.md`): {} values uniform, {} divergent ({} \
+             integers, {} floats, {} lane conditions, {} others). Conditional branches: {} uniform, {} divergent. \
+             Phis: {} uniform, {} divergent by data, {} by sync dependence, {} by temporal divergence. `dx.op` \
+             loads: {} at a uniform address, {} at a divergent one.\n",
+            uniform.iter().sum::<f64>(),
+            divergent.iter().sum::<f64>(),
+            divergent[0],
+            divergent[1],
+            divergent[2],
+            divergent[3],
+            n("branches/uniform"),
+            n("branches/divergent"),
+            n("phis/uniform"),
+            n("phis/data"),
+            n("phis/sync"),
+            n("phis/temporal"),
+            n("loads/uniform"),
+            n("loads/divergent"),
+        )
+        .unwrap();
+    }
     writeln!(md, "## Ranking by optimisation potential\n").unwrap();
     writeln!(
         md,
         "Potential = weight x (factor - 1). The weight is the card's milliseconds a frame where a `play.log` gave \
          them (unit ms), else the instruction count. The factor is host over console instructions (basis isa), or \
          DXIL over console instructions where there is no host listing (basis dxil: a stand-in, DXIL instructions \
-         are not machine instructions). Waves a SIMD are theoretical, from constants to confirm (`report.rs`).\n"
+         are not machine instructions). Waves a SIMD are theoretical, from constants to confirm (`report.rs`). \
+         The last three columns are the divergence model's: the DXIL values alive at once it predicts in scalar and \
+         in vector registers, and the phis of uniform values it finds divergent (by sync dependence or temporal \
+         divergence).\n"
     )
     .unwrap();
     writeln!(
         md,
         "| # | program | potential | unit | basis | factor | console instr | host instr | DXIL instr | VGPR | SGPR | \
-         waves/SIMD | lane reads | max live |\n|---:|---|---:|---|---|---:|---:|---:|---:|---|---|---|---|---:|"
+         waves/SIMD | lane reads | max live | live scalar | live vector | parked joins \
+         |\n|---:|---|---:|---|---|---:|---:|---:|---:|---|---|---|---|---:|---:|---:|---:|"
     )
     .unwrap();
     let pair = |p: &Json, path: &str| {
@@ -509,7 +575,7 @@ pub fn markdown(report: &Json, top: usize, comparison: Option<&Comparison>) -> S
         let p = report.get("programs").get(key);
         writeln!(
             md,
-            "| {} | `{key}` | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} -> {} | {} | {} |",
+            "| {} | `{key}` | {} | {} | {} | {} | {} | {} | {} | {} | {} | {} -> {} | {} | {} | {} | {} | {} |",
             n + 1,
             cell(p.at("potential/value")),
             cell(p.at("potential/unit")),
@@ -524,6 +590,12 @@ pub fn markdown(report: &Json, top: usize, comparison: Option<&Comparison>) -> S
             cell(p.at("waves_per_simd/host")),
             pair(p, "classes/lane_read"),
             cell(p.at("dxil/max_live/total")),
+            cell(p.at("dxil/max_live/scalar")),
+            cell(p.at("dxil/max_live/vector")),
+            cell(&Json::from(
+                sum(p, &["dxil/divergence/phis/sync", "dxil/divergence/phis/temporal"])
+                    .map(|n| n as u64)
+            )),
         )
         .unwrap();
     }
@@ -871,6 +943,27 @@ mod tests {
             back.improvements
                 .contains(&"cccccccccccccccc.compute: now translates".to_owned())
         );
+    }
+
+    #[test]
+    fn values_predicted_vector_are_compared_besides() {
+        let with = |vector: u64| {
+            let live = Json::obj([("total", Json::from(40u64)), ("vector", Json::from(vector))]);
+            let mut b = dxil(400, 6000, 40);
+            if let Json::Obj(fields) = &mut b {
+                fields.insert("max_live".to_owned(), live);
+            }
+            report_with(listing(2700, 1800, 156, 256, 104), b, dxil(90, 2000, 12))
+        };
+        assert_eq!(compare(&with(10), &with(18), &LIMITS).unchanged, 3);
+        assert_eq!(
+            compare(&with(10), &with(19), &LIMITS).regressions,
+            [
+                "bbbbbbbbbbbbbbbb.pixel: DXIL values alive in vector registers (predicted) 10 -> 19 (+9.0)"
+            ]
+        );
+        // A baseline made before the model had the column: not compared.
+        assert_eq!(compare(&base(), &with(19), &LIMITS).unchanged, 3);
     }
 
     #[test]

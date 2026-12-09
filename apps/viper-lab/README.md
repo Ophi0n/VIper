@@ -88,7 +88,8 @@ The folders `D:\lab\dump` and `D:\lab\run` are examples.
    exits with 1 when a program got worse than `--max-instructions-pct` (1), `--max-vgprs` (8) or
    `--max-dxil-pct` (2) allow, and lists regressions and improvements. Instructions and VGPRs are
    the host's where both reports have a host listing, else the DXIL's instructions and its
-   estimate of values alive at once.
+   estimate of values alive at once. The values alive that the divergence model (below) predicts
+   in vector registers are compared besides, against `--max-vgprs`.
 
 ## Strategies
 
@@ -120,6 +121,58 @@ shell or in a strategy:
 | `LARP_HOST_MAX_WAVE` | 64 |
 | `LARP_VIEW_HEAP_LIMIT`, `LARP_VIEW_TITLE_LIMIT` | 999999, 606782 |
 | `LAB_NATIVE_HALF`, `LAB_NATIVE_HALF_OPS`, `LAB_NATIVE_MIN_MAX` | 0 |
+| `LAB_UNIFORM_READONLY_LOADS` (not the card's: an assumption of the divergence model) | 1 |
+
+## The divergence model
+
+On RDNA 2, translated programs were measured holding scalar values in vector registers (one
+program: 64 VGPRs on the console, 256 on the host). To estimate that without a card, each
+program's `dxil` entry carries what a divergence (uniformity) analysis of the DXIL predicts: which
+values a compiler can prove the same in every lane of a wave, and so keep in a scalar register.
+The analysis is `crates/larp-shader/src/emit/bitcode/divergence.rs`, after the published ones of
+LLVM and Mesa. It reads the module and changes nothing of it.
+
+| field of `dxil` | meaning |
+|---|---|
+| `divergence/uniform`, `divergence/divergent` | values by type (`int`, `float`, `bool`, and `other`: handles and aggregates): one for the wave, or each lane's own |
+| `divergence/branches` | conditional branches, by their condition |
+| `divergence/phis` | `uniform`, or divergent by `data` (a divergent value comes in), by `sync` (only uniform values come in, behind a branch lanes take apart: a scalar the console wrote in a region lanes skip, parked in a vector register) or by `temporal` (uniform in a loop, read after lanes left the loop at different iterations) |
+| `divergence/loads` | `dx.op` reads of constant buffers and views, by whether their handle and address are uniform |
+| `max_live/scalar`, `max_live/vector` | of the values alive at once (`max_live/total`), those predicted in scalar and in vector registers, each at its own peak |
+
+The report sums these over the programs, and its ranking lists `live scalar`, `live vector` and
+`parked joins` (the `sync` and `temporal` phis).
+
+What the model assumes, each of which AMD's Windows compiler may not do:
+
+- `uniform_readonly_loads`: a read of a read-only view (the host's tables, the title's buffers and
+  textures) through a uniform handle at a uniform address is uniform. Mesa's ACO and AMD's open
+  LLPC make such a read a scalar load. `LAB_UNIFORM_READONLY_LOADS=0`, in the shell or in a
+  strategy, counts every view read as divergent instead. Constant buffer reads follow their
+  address either way.
+- A handle marked non-uniform is divergent whatever its index.
+- A read of a writable view or of group memory follows its address until the program stores to
+  such memory with a lane's own handle, address or value; a thread's own variable is always
+  divergent.
+- Wave reductions (`waveReadLaneFirst`, `waveAnyTrue`, ...) are uniform; inputs, thread ids, lane
+  indices, atomics and any `dx.op` the analysis does not know are divergent.
+- A divergent `i1` is a lane mask, which RDNA holds in a scalar register: it counts as scalar.
+- One register a value, as `max_live/total`: no scheduling, no coalescing, no spilling.
+
+Calibration still owed. Nothing here has been compared with a compiler. Over your own dump, run
+`translate --emit`, `backend rga` and `report`, then compare `dxil/max_live/vector` with
+`host/vgprs` program by program, once for each value of `LAB_UNIFORM_READONLY_LOADS`. The
+assumption that tracks the host better is the one to keep; if neither does, the model does not
+predict this compiler and the columns should not be used to choose a strategy. Until then they
+compare strategies with each other and not with the card.
+
+The lab's own synthetic programs (`src/tests.rs`: a region under a lane mask, the same region
+under a branch of the whole wave, a loop each lane leaves on its own count, a first-lane read)
+as a dump, to try a run without a title:
+
+```
+VIPER_LAB_DUMP=<folder> cargo test -p viper-lab synthetic_programs_as_a_dump -- --ignored
+```
 
 ## What is not verified
 
@@ -134,3 +187,5 @@ No RGA, AMD card or game file was available where the lab was written.
   against AMD documentation.
 - The DXIL's "values alive at once" is an estimate over the DXIL, not the compiler's register
   allocation.
+- The divergence model's columns are predictions of a model that has met no compiler's output
+  (see "Calibration still owed").
