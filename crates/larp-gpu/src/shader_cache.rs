@@ -75,7 +75,8 @@ pub(crate) fn counts() -> (u64, u64) {
 /// slot and the end of the title's slots there (the caller probes them
 /// first), the wave forms, the BVH fences, the heap index forms, the
 /// programs marked non-uniform, every `LARP_` switch a translation reads
-/// (`larp_shader::SWITCHES`) and the clean-up passes.
+/// (`larp_shader::SWITCHES`) but `LARP_AMD_WIDEN`, which each program's key
+/// takes ([`cached`]), and the clean-up passes.
 fn host_values(hash: &mut blake3::Hasher) {
     hash.update(env!("CARGO_PKG_VERSION").as_bytes());
     hash.update(&larp_shader::emit::loop_limit().to_le_bytes());
@@ -114,7 +115,7 @@ fn host_values(hash: &mut blake3::Hasher) {
     // So are the switches a translation reads: without them here a
     // run with a translator switch set is served the translations an
     // earlier run of the same executable cached with the switch unset.
-    for name in larp_shader::SWITCHES {
+    for name in larp_shader::SWITCHES.iter().filter(|&&name| name != "LARP_AMD_WIDEN") {
         hash.update(name.as_bytes());
         hash.update(b"=");
         if let Some(value) = std::env::var_os(name) {
