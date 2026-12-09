@@ -6,6 +6,7 @@
 use std::time::{Duration, Instant};
 
 use larp_shader::emit::host::Host;
+use larp_shader::emit::{self, HostShader};
 use windows::Win32::Graphics::Direct3D::*;
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::Win32::Graphics::Dxgi::Common::*;
@@ -224,29 +225,58 @@ impl Pipeline {
             view(D3D12_ROOT_PARAMETER_TYPE_SRV),
             view(D3D12_ROOT_PARAMETER_TYPE_UAV),
         ];
-        let desc = D3D12_VERSIONED_ROOT_SIGNATURE_DESC {
-            Version: D3D_ROOT_SIGNATURE_VERSION_1_1,
-            Anonymous: D3D12_VERSIONED_ROOT_SIGNATURE_DESC_0 {
-                Desc_1_1: D3D12_ROOT_SIGNATURE_DESC1 {
-                    NumParameters: params.len() as u32,
-                    pParameters: params.as_ptr(),
-                    NumStaticSamplers: 0,
-                    pStaticSamplers: std::ptr::null(),
-                    Flags: D3D12_ROOT_SIGNATURE_FLAG_NONE,
+        let root_bytes = serialize(&params, D3D12_ROOT_SIGNATURE_FLAG_NONE)?;
+        Self::made(host, root_bytes, dxil)
+    }
+
+    /// The pipeline of a translated compute shader, with the root signature the layer
+    /// makes for it (`larp_shader::emit::host::Host::root_signature_for`, one stage): its
+    /// user data as root constants at `b0`, its root views after them by slot then kind,
+    /// the heaps directly indexed. Here so that RGA gets the same bytes (`--rs-bin`).
+    pub fn translated(host: &Host, shader: &HostShader) -> Result<Pipeline, String> {
+        if !shader.static_samplers.is_empty() {
+            return Err("a translated shader with immediate samplers".to_owned());
+        }
+        let mut params = vec![D3D12_ROOT_PARAMETER1 {
+            ParameterType: D3D12_ROOT_PARAMETER_TYPE_32BIT_CONSTANTS,
+            Anonymous: D3D12_ROOT_PARAMETER1_0 {
+                Constants: D3D12_ROOT_CONSTANTS {
+                    ShaderRegister: 0,
+                    RegisterSpace: emit::USER_DATA_SPACE,
+                    Num32BitValues: shader.user_data_dwords().max(1),
                 },
             },
-        };
-        let mut blob = None;
-        // SAFETY: `desc` points at `params`, which outlives the call; the out pointer is valid.
-        unsafe { D3D12SerializeVersionedRootSignature(&desc, &mut blob, None) }
-            .map_err(|e| format!("the root signature: {}", err(e)))?;
-        let blob: ID3DBlob = blob.ok_or("the root signature: no blob")?;
-        // SAFETY: the blob owns `GetBufferSize` bytes at `GetBufferPointer` while it lives;
-        // they are copied out before it is dropped.
-        let root_bytes = unsafe {
-            std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize())
-        }
-        .to_vec();
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+        }];
+        let mut views: Vec<(u8, u8)> = (shader.root_cbvs.iter().map(|&r| (r, 0)))
+            .chain(shader.root_srvs.iter().map(|&r| (r, 1)))
+            .chain(shader.root_uavs.iter().map(|&r| (r, 2)))
+            .collect();
+        views.sort_unstable();
+        views.dedup();
+        params.extend(views.into_iter().map(|(slot, kind)| D3D12_ROOT_PARAMETER1 {
+            ParameterType: [
+                D3D12_ROOT_PARAMETER_TYPE_CBV,
+                D3D12_ROOT_PARAMETER_TYPE_SRV,
+                D3D12_ROOT_PARAMETER_TYPE_UAV,
+            ][usize::from(kind)],
+            Anonymous: D3D12_ROOT_PARAMETER1_0 {
+                Descriptor: D3D12_ROOT_DESCRIPTOR1 {
+                    ShaderRegister: u32::from(slot),
+                    RegisterSpace: emit::ROOT_CBV_SPACE,
+                    Flags: D3D12_ROOT_DESCRIPTOR_FLAG_NONE,
+                },
+            },
+            ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+        }));
+        let flags = D3D12_ROOT_SIGNATURE_FLAG_ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT
+            | D3D12_ROOT_SIGNATURE_FLAG_CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED
+            | D3D12_ROOT_SIGNATURE_FLAG_SAMPLER_HEAP_DIRECTLY_INDEXED;
+        let root_bytes = serialize(&params, flags)?;
+        Self::made(host, root_bytes, &shader.dxil)
+    }
+
+    fn made(host: &Host, root_bytes: Vec<u8>, dxil: &[u8]) -> Result<Pipeline, String> {
         // SAFETY: a plain D3D12 call; the bytes are a serialized root signature.
         let root: ID3D12RootSignature = unsafe { host.device.CreateRootSignature(0, &root_bytes) }
             .map_err(|e| format!("the root signature: {}", err(e)))?;
@@ -259,6 +289,36 @@ impl Pipeline {
             root_bytes,
         })
     }
+}
+
+/// A root signature of `params`, serialized.
+fn serialize(
+    params: &[D3D12_ROOT_PARAMETER1],
+    flags: D3D12_ROOT_SIGNATURE_FLAGS,
+) -> Result<Vec<u8>, String> {
+    let desc = D3D12_VERSIONED_ROOT_SIGNATURE_DESC {
+        Version: D3D_ROOT_SIGNATURE_VERSION_1_1,
+        Anonymous: D3D12_VERSIONED_ROOT_SIGNATURE_DESC_0 {
+            Desc_1_1: D3D12_ROOT_SIGNATURE_DESC1 {
+                NumParameters: params.len() as u32,
+                pParameters: params.as_ptr(),
+                NumStaticSamplers: 0,
+                pStaticSamplers: std::ptr::null(),
+                Flags: flags,
+            },
+        },
+    };
+    let mut blob = None;
+    // SAFETY: `desc` points at `params`, which outlives the call; the out pointer is valid.
+    unsafe { D3D12SerializeVersionedRootSignature(&desc, &mut blob, None) }
+        .map_err(|e| format!("the root signature: {}", err(e)))?;
+    let blob: ID3DBlob = blob.ok_or("the root signature: no blob")?;
+    // SAFETY: the blob owns `GetBufferSize` bytes at `GetBufferPointer` while it lives;
+    // they are copied out before it is dropped.
+    Ok(unsafe {
+        std::slice::from_raw_parts(blob.GetBufferPointer().cast::<u8>(), blob.GetBufferSize())
+    }
+    .to_vec())
 }
 
 pub fn buffer(

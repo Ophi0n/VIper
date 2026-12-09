@@ -222,6 +222,7 @@ fn every_translator_form_gives_the_same_bits_and_names_its_switch() {
         assert!(source.contains(&switch), "{name}");
         assert!(switch.starts_with("LARP_"), "{name}");
         assert_eq!(w.settings()[0], ("translator", switch.clone()));
+        assert_eq!(w.translation(), Some(name));
     }
     let minabs = made("forms", r#"{"form": "minabs"}"#).kernel().source;
     assert!(minabs.contains("precise float x0") && minabs.contains("min(abs(x0), abs(m)) == 0.0f"));

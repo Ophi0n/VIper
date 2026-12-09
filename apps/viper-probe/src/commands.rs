@@ -25,7 +25,9 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::Semantic(args) => run_semantic(&args),
         Command::Experiment(args) => crate::experiment::run(&args),
         Command::Experiments => {
-            crate::lab::builtin::names().iter().for_each(|n| println!("{n}"));
+            crate::lab::builtin::names()
+                .iter()
+                .for_each(|n| println!("{n}"));
             Ok(())
         }
     }

@@ -153,6 +153,10 @@ pub trait Workload {
     fn settings(&self) -> Vec<(&'static str, String)> {
         Vec::new()
     }
+    /// The translator form the variant stands for, whose module `lab::translator` makes.
+    fn translation(&self) -> Option<&str> {
+        None
+    }
 }
 
 /// Parameters the session reads, not the workload.

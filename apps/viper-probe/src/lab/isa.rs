@@ -477,6 +477,15 @@ pub fn counters(listing: &Listing, observe: &[&str]) -> Vec<(String, f64)> {
     out
 }
 
+/// How many of each of `observe` the whole listing holds, as a record's numbers.
+pub fn totals(listing: &Listing, observe: &[&str]) -> Vec<(String, f64)> {
+    let count = |o: &str| f64::from(listing.count(&[o.to_owned()], None));
+    observe
+        .iter()
+        .map(|o| (format!("isa.all.{o}"), count(o)))
+        .collect()
+}
+
 #[cfg(test)]
 pub mod fixtures {
     /// A hand-written listing in RGA's `shader main` form (up to 2.14), of a loop of
@@ -675,6 +684,13 @@ mod tests {
         assert_eq!(c.get("isa.loop.valu"), Some(&4.0));
         assert_eq!(c.get("isa.loop.v_fmac_f32"), Some(&3.0));
         assert_eq!(c.get("isa.loop.v_rcp_f32"), Some(&0.0));
+        let all: BTreeMap<String, f64> = totals(&l, &["v_fmac_f32", "v_xor_b32"])
+            .into_iter()
+            .collect();
+        assert_eq!(
+            (all.get("isa.all.v_fmac_f32"), all.get("isa.all.v_xor_b32")),
+            (Some(&3.0), Some(&1.0))
+        );
         let straight = counters(&Listing::parse("  s_endpgm\n"), &["v_add_f32"]);
         assert_eq!(straight, vec![("isa.instructions".to_owned(), 1.0)]);
     }

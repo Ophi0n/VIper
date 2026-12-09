@@ -23,6 +23,7 @@ use crate::lab::record::{self, Fields, Run, Session, Status, num, text};
 use crate::lab::rga::{Compiled, Rga};
 use crate::lab::spec::{MAX_BLOCK_MS, Mode, Spec};
 use crate::lab::stats::{self, Progress, Stopping};
+use crate::lab::translator;
 use crate::lab::{builtin, out_dir};
 
 /// The reference kernel's groups and iterations: about 2 ms a dispatch on an RX 6700 XT
@@ -65,6 +66,8 @@ struct Lab {
     out: PathBuf,
     built: Vec<Result<Built, String>>,
     inputs: HashMap<String, (Vec<u32>, ID3D12Resource)>,
+    /// By translator form: what its translated module holds, as counters and settings.
+    translations: HashMap<String, (Vec<(String, f64)>, Fields)>,
 }
 
 fn write(path: &Path, text: impl AsRef<[u8]>) -> Result<(), String> {
@@ -126,6 +129,7 @@ pub fn run(args: &cli::Experiment) -> Result<(), String> {
         out,
         built: Vec::new(),
         inputs: HashMap::new(),
+        translations: HashMap::new(),
     };
     let result = lab.experiment(&design, args, started);
     if lab.bench.lost {
@@ -288,6 +292,11 @@ impl Lab {
             .collect();
         let mode = p.mode.as_ref().map_or(String::new(), |m| m.name());
         o.conditions.insert("mode".to_owned(), text(&mode));
+        if let Some(form) = w.translation() {
+            let (counters, settings) = self.translation(form);
+            o.counters.extend(counters);
+            o.settings.extend(settings);
+        }
         let d = Dispatch {
             kernel,
             groups: p.groups,
@@ -297,6 +306,59 @@ impl Lab {
         };
         let ready = self.ready(spec, w, &d, &mut o)?;
         Ok((o, ready))
+    }
+
+    /// The translator's own module for `form` (`lab::translator`), once a form: written as
+    /// `kernels/translator-<form>.dxil` with its root signature, made a pipeline on the
+    /// adapter, and read by RGA where it is given. What fails is said, not fatal: the
+    /// HLSL form is timed either way.
+    fn translation(&mut self, form: &str) -> (Vec<(String, f64)>, Fields) {
+        if let Some(known) = self.translations.get(form) {
+            return known.clone();
+        }
+        let mut counters = Vec::new();
+        let mut settings = Fields::new();
+        match self.translate(form, &mut counters) {
+            Ok(digest) => settings.insert("translator.settings_digest".to_owned(), text(&digest)),
+            Err(why) => settings.insert("translator.refused".to_owned(), text(&why)),
+        };
+        self.translations
+            .insert(form.to_owned(), (counters.clone(), settings.clone()));
+        (counters, settings)
+    }
+
+    fn translate(&self, form: &str, counters: &mut Vec<(String, f64)>) -> Result<String, String> {
+        let t = translator::translate(form)?;
+        counters.extend(t.counts.iter().cloned());
+        let name = format!("translator-{form}");
+        let dir = self.out.join("kernels");
+        let blob = dir.join(format!("{name}.dxil"));
+        write(&blob, &t.shader.dxil)?;
+        write(&dir.join(format!("{name}.settings.txt")), &t.settings)?;
+        let pipeline = Pipeline::translated(&self.bench.host, &t.shader);
+        counters.push((
+            "translator.pipeline".to_owned(),
+            f64::from(u8::from(pipeline.is_ok())),
+        ));
+        let pipeline = pipeline?;
+        let rootsig = blob.with_extension("rootsig");
+        write(&rootsig, &pipeline.root_bytes)?;
+        let Some(rga) = &self.rga else {
+            return Ok(t.digest);
+        };
+        let outcome = rga.compile(&blob, &rootsig, &self.out.join("verify").join(&name))?;
+        if outcome.compiled != Compiled::Yes {
+            return Err(format!(
+                "RGA on the translator's module: {:?}",
+                outcome.compiled
+            ));
+        }
+        let observe = kernels::workload("forms", &Default::default())?.observe();
+        let found = isa::counters(&outcome.listing, &observe)
+            .into_iter()
+            .chain(isa::totals(&outcome.listing, &observe));
+        counters.extend(found.map(|(k, v)| (format!("translator.{k}"), v)));
+        Ok(t.digest)
     }
 
     fn input(&mut self, w: &dyn Workload) -> Result<(), String> {

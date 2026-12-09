@@ -188,8 +188,12 @@ impl Workload for Forms {
     fn settings(&self) -> Vec<(&'static str, String)> {
         let switch = translator_form(&self.name).unwrap_or_default();
         vec![
-            ("translator", switch.to_owned()),
+            ("translator", switch),
             ("precise", self.precise.to_string()),
         ]
+    }
+
+    fn translation(&self) -> Option<&str> {
+        Some(&self.name)
     }
 }
