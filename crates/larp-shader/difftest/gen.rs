@@ -795,7 +795,7 @@ impl Alike {
                 Stmt::While { last: false, body, .. } => {
                     self.before_while();
                     let fine = self.skipped(|a| a.round(|a| a.list(body)));
-                    self.wrote(VCC_BIT);
+                    self.after_while(body);
                     fine
                 }
                 Stmt::While { last: true, body, .. } => {
@@ -820,10 +820,20 @@ impl Alike {
     }
 
     /// A loop that tests first: the head's compare holds in every lane of
-    /// the body (and in none behind the loop).
+    /// the body.
     fn before_while(&mut self) {
         self.wrote(VCC_BIT);
         self.masked();
+    }
+
+    /// Behind it the head's compare holds in no lane: but a lane that left
+    /// by a `break` has that compare's bit in the translation, where the
+    /// console has the last head's.
+    fn after_while(&mut self, body: &[Stmt]) {
+        match body.iter().any(|s| matches!(s, Stmt::Break(_))) {
+            true => (self.ok, self.dirty) = (self.ok & !VCC_BIT, self.dirty | VCC_BIT),
+            false => self.wrote(VCC_BIT),
+        }
     }
 
     /// A loop that tests last: its compare holds in no lane that goes round
@@ -1073,7 +1083,7 @@ impl Gen {
                     let body = self.region(|g| g.round(depth + 1, !last, last));
                     match last {
                         true => self.a.after_loop(),
-                        false => self.a.wrote(VCC_BIT),
+                        false => self.a.after_while(&body),
                     }
                     out.push(Stmt::While { count, mask, last, body });
                 }
@@ -1179,5 +1189,8 @@ mod tests {
         assert!(!of("while v1 & 3 {\n  s_add_u32 s16, s16, 1\n}\ns_bitset1_b32 s16, 8"));
         assert!(!of("repeat 2 {\n  v_mov_b32 v1, s16\n  if v_cmp_lt_u32 v1, v2 {\n    s_mov_b32 s16, 1\n  }\n}"));
         assert!(!of("if v_cmp_lt_u32 v1, v2 {\n  v_cmp_gt_u32 v1, v3\n}\nv_cndmask_b32 v4, v1, v2"));
+        assert!(of("while v1 & 3 {\n  reload v2\n}\nv_cndmask_b32 v4, v1, v2"));
+        assert!(!of("while v1 & 3 {\n  break v_cmp_gt_u32 v1, v3\n}\nv_cndmask_b32 v4, v1, v2"));
+        assert!(!of("loop v1 & 3 {\n  reload v2\n}\nv_cndmask_b32 v4, v1, v2"));
     }
 }
