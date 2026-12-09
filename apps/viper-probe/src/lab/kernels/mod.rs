@@ -92,7 +92,8 @@ pub fn seeded(mantissa: u32) -> Vec<u32> {
     let mut input = header();
     let shift = 23 - mantissa;
     input.extend(
-        (0..SEEDS).map(|_| 0x3F80_0000 | ((rng.next() as u32 & ((1 << mantissa) - 1)) << shift)),
+        (0..SEEDS)
+            .map(|_| 0x3F80_0000 | ((rng.next_u64() as u32 & ((1 << mantissa) - 1)) << shift)),
     );
     input
 }

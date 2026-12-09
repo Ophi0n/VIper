@@ -1,61 +1,43 @@
-//! Results as `viper.run/1` records (`docs/viper/lab/architecture.md`), one JSON line per
-//! (experiment, variant, repetition). Every write and check of the format is here, so
-//! that moving to `crates/viper-record` changes this file alone.
+//! Results as `viper.run/1` records of `crates/viper-record`, one JSON line per
+//! (experiment, variant, repetition). This is the one place the laboratory meets the
+//! format: the rest of the crate speaks `lab::json`.
 
 use std::collections::BTreeMap;
 use std::process::Command;
 
-use crate::lab::json::{self, Json};
-use crate::lab::stats::Summary;
+use serde_json::Value;
+use viper_record::{BenchRef, Host, PlanRef, Provenance, Record, Summary, Variant};
 
-pub const SCHEMA: &str = "viper.run/1";
+pub use viper_record::Status;
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub enum Status {
-    Ok,
-    Failed,
-    Refused,
-    Skipped,
-    Timeout,
-    Invalidated,
-}
+use crate::lab::json::Json;
 
-impl Status {
-    pub fn word(self) -> &'static str {
-        match self {
-            Status::Ok => "ok",
-            Status::Failed => "failed",
-            Status::Refused => "refused",
-            Status::Skipped => "skipped",
-            Status::Timeout => "timeout",
-            Status::Invalidated => "invalidated",
-        }
+pub type Fields = BTreeMap<String, Json>;
+pub type Counters = BTreeMap<String, f64>;
+
+pub fn word(status: Status) -> &'static str {
+    match status {
+        Status::Ok => "ok",
+        Status::Failed => "failed",
+        Status::Refused => "refused",
+        Status::Skipped => "skipped",
+        Status::Timeout => "timeout",
+        Status::Invalidated => "invalidated",
     }
 }
 
-const STATUSES: [&str; 6] = [
-    "ok",
-    "failed",
-    "refused",
-    "skipped",
-    "timeout",
-    "invalidated",
-];
-
-pub type Fields = BTreeMap<String, Json>;
-
 /// What every record of one run of the tool shares.
-#[derive(Debug, Clone, Default)]
+#[derive(Debug, Clone)]
 pub struct Session {
-    pub provenance: Fields,
-    pub host: Fields,
-    pub toolchain: Fields,
+    pub provenance: Provenance,
+    pub host: Host,
+    pub toolchain: BTreeMap<String, String>,
     pub conditions: Fields,
 }
 
 #[derive(Debug, Clone)]
 pub struct Run {
-    pub plan: Fields,
+    pub plan: Option<(String, u64, usize)>,
     pub bench_id: String,
     pub bench_version: u32,
     pub params: Fields,
@@ -65,8 +47,8 @@ pub struct Run {
     pub reason: Option<String>,
     pub unit: String,
     pub samples: Vec<f64>,
-    pub counters: Fields,
-    pub summary: Fields,
+    pub counters: Counters,
+    pub summary: Option<Summary>,
     /// Conditions of this record beyond the session's.
     pub conditions: Fields,
 }
@@ -79,161 +61,89 @@ pub fn num(n: impl Into<f64>) -> Json {
     Json::Num(n.into())
 }
 
-pub fn object<'a>(fields: impl IntoIterator<Item = (&'a str, Json)>) -> Json {
-    Json::Obj(fields.into_iter().map(|(k, v)| (k.to_owned(), v)).collect())
+pub fn value(j: &Json) -> Value {
+    match j {
+        Json::Null => Value::Null,
+        Json::Bool(b) => Value::Bool(*b),
+        Json::Num(n) if n.fract() == 0.0 && n.abs() < 9e15 => Value::from(*n as i64),
+        Json::Num(n) => serde_json::Number::from_f64(*n).map_or(Value::Null, Value::Number),
+        Json::Str(s) => Value::String(s.clone()),
+        Json::List(items) => Value::Array(items.iter().map(value).collect()),
+        Json::Obj(fields) => {
+            Value::Object(fields.iter().map(|(k, v)| (k.clone(), value(v))).collect())
+        }
+    }
 }
 
-pub fn summary(s: &Summary) -> Fields {
-    [
-        ("n", num(s.n as f64)),
-        ("min", num(s.min)),
-        ("max", num(s.max)),
-        ("median", num(s.median)),
-        ("mean", num(s.mean)),
-        ("stddev", num(s.stddev)),
-        ("mad", num(s.mad)),
-        ("q1", num(s.q1)),
-        ("q3", num(s.q3)),
-        ("ci95", Json::List(vec![num(s.ci95.0), num(s.ci95.1)])),
-        ("noise", num(s.noise)),
-        ("lag1", num(s.lag1)),
-    ]
-    .into_iter()
-    .map(|(k, v)| (k.to_owned(), v))
-    .collect()
+fn values(fields: &Fields) -> BTreeMap<String, Value> {
+    fields.iter().map(|(k, v)| (k.clone(), value(v))).collect()
 }
 
-/// FNV-1a, 64 bits: the content's fingerprint, to tell a record seen twice.
+impl Run {
+    pub fn record(&self, session: &Session) -> viper_record::Run {
+        let mut conditions = session.conditions.clone();
+        conditions.extend(self.conditions.clone());
+        viper_record::Run {
+            run_id: String::new(),
+            plan: self.plan.as_ref().map(|(id, seed, position)| PlanRef {
+                id: id.clone(),
+                seed: Some(*seed),
+                position: Some(*position),
+                round: None,
+            }),
+            bench: BenchRef {
+                id: self.bench_id.clone(),
+                version: self.bench_version,
+                params: values(&self.params),
+            },
+            variant: Variant {
+                name: self.variant.clone(),
+                settings: values(&self.settings),
+            },
+            provenance: session.provenance.clone(),
+            host: session.host.clone(),
+            toolchain: session.toolchain.clone(),
+            conditions: values(&conditions),
+            status: self.status,
+            reason: self.reason.clone(),
+            unit: self.unit.clone(),
+            samples: self.samples.clone(),
+            counters: self.counters.clone(),
+            summary: self.summary.clone(),
+        }
+        .sealed()
+    }
+
+    /// The record as one line of JSON, its `run_id` the digest of the rest.
+    pub fn line(&self, session: &Session) -> String {
+        Record::Run(Box::new(self.record(session))).line()
+    }
+}
+
+/// The run `line` holds, if it is a well-formed `viper.run/1` record whose `run_id` is
+/// the digest of its content and that gives a reason unless it is `ok`.
+pub fn check(line: &str) -> Result<viper_record::Run, String> {
+    let Record::Run(run) = Record::parse(line).map_err(|e| format!("{e:#}"))? else {
+        return Err("a record of another schema than viper.run/1".to_owned());
+    };
+    if run.clone().sealed().run_id != run.run_id {
+        return Err("`run_id` is not the digest of the record".to_owned());
+    }
+    if run.status != Status::Ok && run.reason.is_none() {
+        return Err(format!("a `{}` record gives no reason", word(run.status)));
+    }
+    if run.samples.iter().any(|s| !s.is_finite()) {
+        return Err("a sample is no finite number".to_owned());
+    }
+    Ok(*run)
+}
+
+/// FNV-1a, 64 bits: a fingerprint of the binary that ran.
 pub fn fingerprint(bytes: &[u8]) -> String {
     let hash = bytes.iter().fold(0xcbf2_9ce4_8422_2325u64, |h, &b| {
         (h ^ u64::from(b)).wrapping_mul(0x0100_0000_01b3)
     });
     format!("{hash:016x}")
-}
-
-impl Run {
-    fn body(&self, session: &Session) -> Fields {
-        let mut conditions = session.conditions.clone();
-        conditions.extend(self.conditions.clone());
-        let mut status = Fields::from([("kind".to_owned(), text(self.status.word()))]);
-        if let Some(reason) = &self.reason {
-            status.insert("reason".to_owned(), text(reason));
-        }
-        let mut body = Fields::new();
-        let mut put = |k: &str, v: Json| {
-            body.insert(k.to_owned(), v);
-        };
-        put("schema", text(SCHEMA));
-        if !self.plan.is_empty() {
-            put("plan", Json::Obj(self.plan.clone()));
-        }
-        put(
-            "bench",
-            object([
-                ("id", text(&self.bench_id)),
-                ("version", num(self.bench_version)),
-                ("params", Json::Obj(self.params.clone())),
-            ]),
-        );
-        put(
-            "variant",
-            object([
-                ("name", text(&self.variant)),
-                ("settings", Json::Obj(self.settings.clone())),
-            ]),
-        );
-        put("provenance", Json::Obj(session.provenance.clone()));
-        put("host", Json::Obj(session.host.clone()));
-        put("toolchain", Json::Obj(session.toolchain.clone()));
-        put("conditions", Json::Obj(conditions));
-        put("status", Json::Obj(status));
-        put("unit", text(&self.unit));
-        put(
-            "samples",
-            Json::List(self.samples.iter().map(|&s| num(s)).collect()),
-        );
-        put("counters", Json::Obj(self.counters.clone()));
-        put("summary", Json::Obj(self.summary.clone()));
-        body
-    }
-
-    /// The record as one line of JSON, its `run_id` the fingerprint of the rest.
-    pub fn line(&self, session: &Session) -> String {
-        let mut body = self.body(session);
-        let id = fingerprint(Json::Obj(body.clone()).write().as_bytes());
-        body.insert("run_id".to_owned(), text(&id));
-        Json::Obj(body).write()
-    }
-}
-
-fn field<'a>(record: &'a Json, key: &str) -> Result<&'a Json, String> {
-    record.get(key).ok_or(format!("no `{key}`"))
-}
-
-fn object_field<'a>(record: &'a Json, key: &str) -> Result<&'a Json, String> {
-    let value = field(record, key)?;
-    value
-        .as_obj()
-        .map(|_| value)
-        .ok_or(format!("`{key}` is no object"))
-}
-
-/// Whether `line` is a well-formed `viper.run/1` record: every field there, of its type;
-/// the status one of the six; the samples numbers; the fingerprint that of the content.
-pub fn check(line: &str) -> Result<Json, String> {
-    let record = json::parse(line)?;
-    if field(&record, "schema")?.as_str() != Some(SCHEMA) {
-        return Err(format!("the schema is not {SCHEMA}"));
-    }
-    for key in [
-        "provenance",
-        "host",
-        "toolchain",
-        "conditions",
-        "counters",
-        "summary",
-    ] {
-        object_field(&record, key)?;
-    }
-    let bench = object_field(&record, "bench")?;
-    field(bench, "id")?
-        .as_str()
-        .ok_or("`bench.id` is no string")?;
-    field(bench, "version")?
-        .as_u64()
-        .ok_or("`bench.version` is no whole number")?;
-    object_field(bench, "params")?;
-    let variant = object_field(&record, "variant")?;
-    field(variant, "name")?
-        .as_str()
-        .ok_or("`variant.name` is no string")?;
-    object_field(variant, "settings")?;
-    let status = object_field(&record, "status")?;
-    let kind = field(status, "kind")?.as_str().unwrap_or_default();
-    if !STATUSES.contains(&kind) {
-        return Err(format!("`{kind}` is no status"));
-    }
-    if kind != "ok" && field(status, "reason").is_err() {
-        return Err(format!("a `{kind}` record gives no reason"));
-    }
-    field(&record, "unit")?
-        .as_str()
-        .ok_or("`unit` is no string")?;
-    let samples = field(&record, "samples")?
-        .as_list()
-        .ok_or("`samples` is no list")?;
-    if samples.iter().any(|s| s.as_f64().is_none()) {
-        return Err("a sample is no number".to_owned());
-    }
-    let id = field(&record, "run_id")?
-        .as_str()
-        .ok_or("`run_id` is no string")?;
-    let mut rest = record.as_obj().cloned().unwrap_or_default();
-    rest.remove("run_id");
-    if fingerprint(Json::Obj(rest).write().as_bytes()) != id {
-        return Err("`run_id` is not the fingerprint of the record".to_owned());
-    }
-    Ok(record)
 }
 
 fn said(program: &str, args: &[&str]) -> Option<String> {
@@ -266,96 +176,90 @@ pub fn utc(unix_seconds: u64) -> String {
     )
 }
 
-/// Where the record comes from: the commit and whether the tree was clean (asked of git
+/// Where the records come from: the commit and whether the tree was clean (asked of git
 /// where the tool runs), the binary's fingerprint, the command line, when it began.
-pub fn provenance(start_unix: u64) -> Fields {
+pub fn provenance(start_unix: u64, duration_s: f64) -> Provenance {
     let binary = std::env::current_exe()
         .ok()
         .and_then(|p| std::fs::read(p).ok())
-        .map_or(Json::Null, |b| text(&fingerprint(&b)));
-    let commit = said("git", &["rev-parse", "HEAD"]).map_or(Json::Null, |c| text(&c));
-    let dirty = said("git", &["status", "--porcelain", "--untracked-files=no"]).is_some();
-    let command: Vec<Json> = std::env::args().map(|a| text(&a)).collect();
-    [
-        ("commit", commit),
-        ("dirty", Json::Bool(dirty)),
-        ("binary", binary),
-        ("tool", text("viper-probe")),
-        ("tool_version", text(env!("CARGO_PKG_VERSION"))),
-        ("command", Json::List(command)),
-        ("start", text(&utc(start_unix))),
-    ]
-    .into_iter()
-    .map(|(k, v)| (k.to_owned(), v))
-    .collect()
+        .map(|b| fingerprint(&b));
+    Provenance {
+        commit: said("git", &["rev-parse", "HEAD"]),
+        dirty: Some(said("git", &["status", "--porcelain", "--untracked-files=no"]).is_some()),
+        binary,
+        tool: "viper-probe".to_owned(),
+        tool_version: Some(env!("CARGO_PKG_VERSION").to_owned()),
+        command: Some(std::env::args().collect::<Vec<_>>().join(" ")),
+        started: Some(utc(start_unix)),
+        duration_s: Some(duration_s),
+        source: None,
+    }
 }
 
-/// The machine, as far as the environment tells it; the adapter is the caller's.
-pub fn host(adapter: Json) -> Fields {
-    let env = |k: &str| std::env::var(k).ok().map_or(Json::Null, |v| text(&v));
-    let os = if cfg!(windows) {
-        said("cmd", &["/c", "ver"])
-    } else {
-        said("uname", &["-sr"])
-    };
-    let cores = std::thread::available_parallelism().map_or(0, |n| n.get());
-    [
-        ("cpu", env("PROCESSOR_IDENTIFIER")),
-        ("logical_cores", num(cores as f64)),
-        ("os", os.map_or(text(std::env::consts::OS), |o| text(&o))),
-        ("machine", env("COMPUTERNAME")),
-        ("gpu", adapter),
-    ]
-    .into_iter()
-    .map(|(k, v)| (k.to_owned(), v))
-    .collect()
+/// The machine as `viper-record` detects it, and the adapter, which it does not.
+pub fn host(gpu: &str, driver: Option<&str>) -> Host {
+    Host {
+        gpu: Some(gpu.to_owned()),
+        driver: driver.map(str::to_owned),
+        ..Host::detect()
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::lab::stats;
 
     fn session() -> Session {
         Session {
-            provenance: provenance(1_765_238_400),
-            host: host(object([("name", text("WARP"))])),
-            toolchain: Fields::from([("dxc".to_owned(), text("1.8"))]),
-            conditions: Fields::from([("clock".to_owned(), text("normal"))]),
+            provenance: provenance(1_765_238_400, 1.5),
+            host: host("Microsoft Basic Render Driver", None),
+            toolchain: BTreeMap::from([("dxc".to_owned(), "1.8".to_owned())]),
+            conditions: Fields::from([("clocks".to_owned(), text("normal"))]),
         }
     }
 
     fn run() -> Run {
-        let samples = vec![1000.0, 1010.0, 990.0, 1005.0];
+        let samples = vec![1000.0, 1010.0, 990.0, 1005.0, 1001.0, 999.0];
         Run {
-            plan: Fields::from([("seed".to_owned(), num(7))]),
+            plan: Some(("L2".to_owned(), 7, 3)),
             bench_id: "gpu.lab.L2".to_owned(),
             bench_version: 1,
-            params: Fields::from([("chains".to_owned(), num(8))]),
+            params: Fields::from([
+                ("chains".to_owned(), num(8)),
+                ("op".to_owned(), text("fma")),
+            ]),
             variant: "chains=8".to_owned(),
             settings: Fields::new(),
             status: Status::Ok,
             reason: None,
             unit: "ns".to_owned(),
-            summary: summary(&stats::summary(&samples).expect("samples")),
+            summary: Summary::of(&samples),
             samples,
-            counters: Fields::from([("cs_invocations".to_owned(), num(256))]),
+            counters: Counters::from([("cs_invocations".to_owned(), 256.0)]),
             conditions: Fields::from([("mode".to_owned(), text("chained:8"))]),
         }
     }
 
     #[test]
-    fn a_record_is_well_formed_and_fingerprinted() {
+    fn a_record_is_well_formed_and_sealed() {
         let line = run().line(&session());
         assert!(!line.contains('\n'));
         let record = check(&line).unwrap_or_else(|why| panic!("{why}: {line}"));
-        let conditions = record.get("conditions").expect("conditions");
-        assert_eq!(conditions.get("clock"), Some(&text("normal")));
-        assert_eq!(conditions.get("mode"), Some(&text("chained:8")));
         assert_eq!(
-            record.get("summary").and_then(|s| s.get("n")),
-            Some(&num(4))
+            record.conditions.get("clocks"),
+            Some(&Value::from("normal"))
         );
+        assert_eq!(
+            record.conditions.get("mode"),
+            Some(&Value::from("chained:8"))
+        );
+        assert_eq!(record.bench.params.get("chains"), Some(&Value::from(8)));
+        assert_eq!(record.summary.as_ref().map(|s| s.n), Some(6));
+        assert_eq!(
+            record.host.gpu.as_deref(),
+            Some("Microsoft Basic Render Driver")
+        );
+        assert_eq!(record.plan.as_ref().and_then(|p| p.position), Some(3));
         assert_eq!(
             line,
             run().line(&session()),
@@ -367,14 +271,13 @@ mod tests {
     fn an_ill_formed_record_is_named() {
         let line = run().line(&session());
         let tampered = line.replace("\"chains=8\"", "\"chains=16\"");
-        assert!(check(&tampered).is_err_and(|e| e.contains("fingerprint")));
+        assert!(check(&tampered).is_err_and(|e| e.contains("digest")));
         let mut failed = run();
         failed.status = Status::Failed;
-        let line = failed.line(&session());
-        assert!(check(&line).is_err_and(|e| e.contains("no reason")));
+        assert!(check(&failed.line(&session())).is_err_and(|e| e.contains("no reason")));
         failed.reason = Some("dword 3 differs".to_owned());
         assert!(check(&failed.line(&session())).is_ok());
-        assert!(check(r#"{"schema": "viper.run/2"}"#).is_err_and(|e| e.contains("schema")));
+        assert!(check(r#"{"schema": "viper.run/2"}"#).is_err());
         assert!(check("{}").is_err());
     }
 
@@ -389,19 +292,22 @@ mod tests {
 
     #[test]
     fn the_provenance_names_the_tool_and_the_command() {
-        let p = provenance(0);
-        assert_eq!(p.get("tool"), Some(&text("viper-probe")));
-        assert!(
-            p.get("command")
-                .and_then(Json::as_list)
-                .is_some_and(|c| !c.is_empty())
-        );
-        assert_eq!(p.get("start"), Some(&text("1970-01-01T00:00:00Z")));
-        let h = host(Json::Null);
-        assert!(
-            h.get("logical_cores")
-                .and_then(Json::as_f64)
-                .is_some_and(|n| n >= 1.0)
+        let p = provenance(0, 2.0);
+        assert_eq!(p.tool, "viper-probe");
+        assert!(p.command.is_some_and(|c| !c.is_empty()));
+        assert_eq!(p.started.as_deref(), Some("1970-01-01T00:00:00Z"));
+        assert_eq!(p.duration_s, Some(2.0));
+        assert!(host("x", Some("1.2")).threads.is_some_and(|n| n >= 1));
+    }
+
+    #[test]
+    fn values_keep_their_kind() {
+        assert_eq!(value(&num(8)), Value::from(8));
+        assert_eq!(value(&num(0.5)), Value::from(0.5));
+        assert_eq!(value(&num(f64::NAN)), Value::Null);
+        assert_eq!(
+            value(&Json::List(vec![text("a"), Json::Bool(true)])),
+            serde_json::json!(["a", true])
         );
     }
 }

@@ -5,8 +5,9 @@
 
 use std::collections::BTreeMap;
 
-use crate::lab::json::Json;
-use crate::lab::record::{self, Fields, Run, Status, num, object, text};
+use viper_record::Summary;
+
+use crate::lab::record::{self, Counters, Fields, Run, Status, num, text};
 use crate::lab::spec::{Params, Spec};
 use crate::lab::stats;
 
@@ -29,7 +30,7 @@ pub struct Outcome {
     pub rounds: Vec<u32>,
     /// The queue's timestamp and `QueryPerformanceCounter` before each block.
     pub calibrations: Vec<(u64, u64)>,
-    pub counters: Fields,
+    pub counters: Counters,
     pub settings: Fields,
     pub conditions: Fields,
     /// Threads a dispatch, and the measured operations a thread makes an iteration.
@@ -49,7 +50,7 @@ impl Outcome {
             samples: Vec::new(),
             rounds: Vec::new(),
             calibrations: Vec::new(),
-            counters: Fields::new(),
+            counters: Counters::new(),
             settings: Fields::new(),
             conditions: Fields::new(),
             threads: 0,
@@ -62,7 +63,7 @@ impl Outcome {
         self.reason = Some(reason);
     }
 
-    pub fn counter(&mut self, key: &str, value: Json) {
+    pub fn counter(&mut self, key: &str, value: f64) {
         self.counters.insert(key.to_owned(), value);
     }
 }
@@ -118,19 +119,14 @@ pub fn drift_ppm(calibrations: &[(u64, u64)], gpu_hz: u64, cpu_hz: u64) -> Optio
     (!rates.is_empty()).then(|| stats::median(&rates))
 }
 
-fn plan_fields(spec: &Spec, repetition: u32, position: usize) -> Fields {
-    [
-        ("id", text(&spec.name)),
-        ("seed", num(spec.rounds.seed as f64)),
-        ("repetition", num(repetition)),
-        ("position", num(position as f64)),
-    ]
-    .into_iter()
-    .map(|(k, v)| (k.to_owned(), v))
-    .collect()
+fn conditions(o: &Outcome, repetition: u32) -> Fields {
+    let mut conditions = o.conditions.clone();
+    conditions.insert("repetition".to_owned(), num(repetition));
+    conditions
 }
 
-/// The record of one outcome, its samples screened by `deviations`.
+/// The record of one outcome, its samples screened by `deviations`; `clock` is the
+/// timestamp and counter frequencies.
 pub fn record(
     spec: &Spec,
     o: &Outcome,
@@ -141,28 +137,16 @@ pub fn record(
 ) -> Run {
     let (kept, flagged, discarded) = screen(&o.samples, &o.rounds, deviations);
     let mut counters = o.counters.clone();
-    counters.insert(
-        "reference".to_owned(),
-        object([
-            ("flagged", num(flagged as f64)),
-            ("discarded", num(discarded as f64)),
-        ]),
-    );
-    counters.insert("threads".to_owned(), num(o.threads as f64));
-    counters.insert("ops_per_iteration".to_owned(), num(o.ops as f64));
+    counters.insert("reference.flagged".to_owned(), flagged as f64);
+    counters.insert("reference.discarded".to_owned(), discarded as f64);
+    counters.insert("threads".to_owned(), o.threads as f64);
+    counters.insert("ops_per_iteration".to_owned(), o.ops as f64);
+    if kept.len() >= 2 {
+        counters.insert("noise".to_owned(), stats::noise(&kept));
+    }
     if let Some(drift) = drift_ppm(&o.calibrations, clock.0, clock.1) {
-        counters.insert("calibration_drift_ppm".to_owned(), num(drift));
+        counters.insert("calibration.drift_ppm".to_owned(), drift);
     }
-    if !o.calibrations.is_empty() {
-        let pairs = o
-            .calibrations
-            .iter()
-            .map(|&(g, c)| Json::List(vec![num(g as f64), num(c as f64)]));
-        counters.insert("calibrations".to_owned(), Json::List(pairs.collect()));
-    }
-    let summary = stats::summary(&kept)
-        .map(|s| record::summary(&s))
-        .unwrap_or_default();
     let (status, reason) = match (o.status, kept.is_empty()) {
         (Status::Ok | Status::Timeout, true) => (
             Status::Invalidated,
@@ -171,7 +155,7 @@ pub fn record(
         _ => (o.status, o.reason.clone()),
     };
     Run {
-        plan: plan_fields(spec, repetition, position),
+        plan: Some((spec.name.clone(), spec.rounds.seed, position)),
         bench_id: spec.id.clone(),
         bench_version: spec.version,
         params: o.params.clone(),
@@ -180,53 +164,48 @@ pub fn record(
         status,
         reason,
         unit: "ns".to_owned(),
+        summary: Summary::of(&kept),
         samples: kept,
         counters,
-        summary,
-        conditions: o.conditions.clone(),
+        conditions: conditions(o, repetition),
     }
 }
 
 /// A record per series with two work values or more: the line through each value's
-/// median. Over iterations, what an iteration and an operation cost; over groups, what a
-/// group costs; the intercept is the fixed cost either way.
+/// median, in counters (`fit.slope`, `fit.intercept`, `fit.r2`, `fit.worst`, the points as
+/// `fit.at.<work>`). Over iterations, also what one operation of a thread costs and how
+/// many operations the dispatch makes a nanosecond.
 pub fn fits(spec: &Spec, runs: &[Run], outcomes: &[Outcome], repetition: u32) -> Vec<Run> {
     let Some(work) = &spec.work else {
         return Vec::new();
     };
-    let mut series: BTreeMap<&str, Vec<(f64, &Run, &Outcome)>> = BTreeMap::new();
+    let mut series: BTreeMap<&str, Vec<(f64, f64, &Run, &Outcome)>> = BTreeMap::new();
     for (run, o) in runs.iter().zip(outcomes) {
-        let median = run.summary.get("median").and_then(Json::as_f64);
         let measured = matches!(run.status, Status::Ok | Status::Timeout);
-        if let (Some(x), Some(_), true) = (o.work, median, measured) {
-            series.entry(&o.series).or_default().push((x, run, o));
+        if let (Some(x), Some(s), true) = (o.work, &run.summary, measured) {
+            series
+                .entry(&o.series)
+                .or_default()
+                .push((x, s.median, run, o));
         }
     }
     series
         .into_iter()
         .filter(|(_, points)| points.len() >= 2)
         .map(|(name, points)| {
-            let line: Vec<(f64, f64)> = points
-                .iter()
-                .map(|(x, run, _)| {
-                    (
-                        *x,
-                        run.summary
-                            .get("median")
-                            .and_then(Json::as_f64)
-                            .unwrap_or(0.0),
-                    )
-                })
-                .collect();
-            let (_, first, o) = points[0];
+            let line: Vec<(f64, f64)> = points.iter().map(|&(x, y, _, _)| (x, y)).collect();
+            let (_, _, first, o) = points[0];
             let mut params = first.params.clone();
             params.remove(&work.axis);
             params.insert("fit_axis".to_owned(), text(&work.axis));
             let fit = stats::fit(&line);
-            let mut summary = Fields::new();
+            let mut counters = Counters::from([
+                ("threads".to_owned(), o.threads as f64),
+                ("ops_per_iteration".to_owned(), o.ops as f64),
+            ]);
             if let Some(f) = &fit {
                 let mut put = |k: &str, v: f64| {
-                    summary.insert(k.to_owned(), num(v));
+                    counters.insert(format!("fit.{k}"), v);
                 };
                 put("slope", f.slope);
                 put("intercept", f.intercept);
@@ -236,18 +215,12 @@ pub fn fits(spec: &Spec, runs: &[Run], outcomes: &[Outcome], repetition: u32) ->
                     put("ns_per_op", f.slope / o.ops as f64);
                     put("ops_per_ns", (o.threads * o.ops) as f64 / f.slope);
                 }
-                summary.insert(
-                    "points".to_owned(),
-                    Json::List(
-                        f.points
-                            .iter()
-                            .map(|&(x, y)| Json::List(vec![num(x), num(y)]))
-                            .collect(),
-                    ),
-                );
+                for &(x, y) in &f.points {
+                    put(&format!("at.{}", crate::lab::json::number(x)), y);
+                }
             }
             Run {
-                plan: plan_fields(spec, repetition, 0),
+                plan: Some((spec.name.clone(), spec.rounds.seed, 0)),
                 bench_id: spec.id.clone(),
                 bench_version: spec.version,
                 params,
@@ -263,30 +236,29 @@ pub fn fits(spec: &Spec, runs: &[Run], outcomes: &[Outcome], repetition: u32) ->
                     .then(|| "the work values do not differ".to_owned()),
                 unit: "ns".to_owned(),
                 samples: Vec::new(),
-                counters: Fields::from([
-                    ("threads".to_owned(), num(o.threads as f64)),
-                    ("ops_per_iteration".to_owned(), num(o.ops as f64)),
-                ]),
-                summary,
-                conditions: first.conditions.clone(),
+                counters,
+                summary: None,
+                conditions: conditions(o, repetition),
             }
         })
         .collect()
 }
 
-/// A line a record for people: the variant, its status, its median and noise.
+/// A line of a record for people: the variant, its status, its median and noise, or its
+/// fit.
 pub fn line(run: &Run) -> String {
-    let get = |k: &str| run.summary.get(k).and_then(Json::as_f64);
-    let measure = match (get("median"), get("noise"), get("slope")) {
-        (_, _, Some(slope)) => format!(
+    let counter = |k: &str| run.counters.get(k).copied();
+    let measure = match (&run.summary, counter("fit.slope")) {
+        (_, Some(slope)) => format!(
             "slope {slope:.3} ns, intercept {:.1} ns, r2 {:.4}",
-            get("intercept").unwrap_or(0.0),
-            get("r2").unwrap_or(0.0)
+            counter("fit.intercept").unwrap_or(0.0),
+            counter("fit.r2").unwrap_or(0.0)
         ),
-        (Some(m), Some(n), _) => format!(
-            "median {m:.1} ns, noise {:.2} %, n {}",
-            100.0 * n,
-            run.samples.len()
+        (Some(s), _) => format!(
+            "median {:.1} ns, noise {:.2} %, n {}",
+            s.median,
+            100.0 * counter("noise").unwrap_or(0.0),
+            s.n
         ),
         _ => String::new(),
     };
@@ -297,7 +269,7 @@ pub fn line(run: &Run) -> String {
     format!(
         "{:<48} {:<11} {measure}{reason}",
         run.variant,
-        run.status.word()
+        record::word(run.status)
     )
 }
 
@@ -307,8 +279,10 @@ mod tests {
     use crate::lab::record::Session;
 
     fn spec() -> Spec {
-        Spec::parse(r#"{"workload": "valu", "axes": {"chains": [1, 8]}, "work": {"axis": "iterations", "values": [100, 200, 400]}}"#)
-            .expect("a spec")
+        Spec::parse(
+            r#"{"workload": "valu", "axes": {"chains": [1, 8]}, "work": {"axis": "iterations", "values": [100, 200, 400]}}"#,
+        )
+        .expect("a spec")
     }
 
     fn outcome(chains: u32, iterations: f64, ns: f64) -> Outcome {
@@ -327,6 +301,15 @@ mod tests {
         o.threads = 1000;
         o.ops = 8;
         o
+    }
+
+    fn session() -> Session {
+        Session {
+            provenance: record::provenance(0, 1.0),
+            host: record::host("WARP", None),
+            toolchain: BTreeMap::new(),
+            conditions: Fields::new(),
+        }
     }
 
     #[test]
@@ -378,30 +361,20 @@ mod tests {
             .iter()
             .find(|f| f.variant == "chains=8/fit")
             .expect("a fit");
-        let slope = eight
-            .summary
-            .get("slope")
-            .and_then(Json::as_f64)
-            .expect("a slope");
-        assert!((slope - 80.0).abs() < 1e-6, "{slope}");
-        let intercept = eight
-            .summary
-            .get("intercept")
-            .and_then(Json::as_f64)
-            .expect("an intercept");
-        assert!((intercept - 5000.0).abs() < 1e-6, "{intercept}");
-        assert_eq!(
-            eight.summary.get("ns_per_op").and_then(Json::as_f64),
-            Some(10.0)
-        );
+        let counter = |k: &str| eight.counters.get(k).copied().expect(k);
+        assert!((counter("fit.slope") - 80.0).abs() < 1e-6);
+        assert!((counter("fit.intercept") - 5000.0).abs() < 1e-6);
+        assert!((counter("fit.ns_per_op") - 10.0).abs() < 1e-9);
+        assert!((counter("fit.at.200") - 21000.0).abs() < 1e-6);
         assert_eq!(eight.params.get("fit_axis"), Some(&text("iterations")));
         assert!(!eight.params.contains_key("iterations"));
-        let session = Session::default();
+        let session = session();
         for run in runs.iter().chain(&fits) {
             record::check(&run.line(&session)).unwrap_or_else(|e| panic!("{e}"));
         }
         assert!(line(eight).contains("slope 80.000 ns"));
         assert!(line(&runs[0]).contains("median 6000.0 ns"));
+        assert!(runs[0].counters.get("noise").is_some_and(|&n| n > 0.0));
     }
 
     #[test]

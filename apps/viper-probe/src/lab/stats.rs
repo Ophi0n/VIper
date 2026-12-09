@@ -1,140 +1,18 @@
-//! Statistics of the samples: robust summaries, the fit that removes a dispatch's fixed
-//! cost, and NVBench's `stdrel` stopping rule (`recherche-gpu.md`, 9 and 12.3).
+//! The fit that removes a dispatch's fixed cost, and NVBench's `stdrel` stopping rule
+//! (`recherche-gpu.md`, 9 and 12.3). The descriptive statistics are `viper-record`'s.
 
-#[derive(Debug, Clone, PartialEq)]
-pub struct Summary {
-    pub n: usize,
-    pub min: f64,
-    pub max: f64,
-    pub median: f64,
-    pub mean: f64,
-    pub stddev: f64,
-    pub mad: f64,
-    pub q1: f64,
-    pub q3: f64,
-    pub ci95: (f64, f64),
-    /// Relative standard deviation, NVBench's noise.
-    pub noise: f64,
-    /// Rank autocorrelation of neighbouring samples, in the order they were taken.
-    pub lag1: f64,
-}
+pub use viper_record::stats::{mean, median, std_dev};
 
-fn sorted(samples: &[f64]) -> Vec<f64> {
-    let mut sorted = samples.to_vec();
-    sorted.sort_by(f64::total_cmp);
-    sorted
-}
-
-/// The `q` quantile of sorted values, by linear interpolation.
-pub fn quantile(sorted: &[f64], q: f64) -> f64 {
-    if sorted.is_empty() {
-        return f64::NAN;
-    }
-    let at = q.clamp(0.0, 1.0) * (sorted.len() - 1) as f64;
-    let (low, high) = (at.floor() as usize, at.ceil() as usize);
-    sorted[low] + (sorted[high] - sorted[low]) * (at - low as f64)
-}
-
-pub fn median(samples: &[f64]) -> f64 {
-    quantile(&sorted(samples), 0.5)
-}
-
-pub fn mean(samples: &[f64]) -> f64 {
-    samples.iter().sum::<f64>() / samples.len() as f64
-}
-
-pub fn stddev(samples: &[f64]) -> f64 {
+/// Relative standard deviation, NVBench's noise; infinite where the mean is zero.
+pub fn noise(samples: &[f64]) -> f64 {
     if samples.len() < 2 {
         return 0.0;
     }
     let m = mean(samples);
-    let sum: f64 = samples.iter().map(|x| (x - m).powi(2)).sum();
-    (sum / (samples.len() - 1) as f64).sqrt()
-}
-
-/// Relative standard deviation; infinite where the mean is zero.
-pub fn noise(samples: &[f64]) -> f64 {
-    let m = mean(samples);
     if m == 0.0 {
         return f64::INFINITY;
     }
-    stddev(samples) / m.abs()
-}
-
-/// A distribution-free 95 % interval of the median: the order statistics at
-/// n/2 ± 1.96·√n/2.
-fn median_interval(sorted: &[f64]) -> (f64, f64) {
-    let n = sorted.len() as f64;
-    let half = 1.96 * n.sqrt() / 2.0;
-    let low = ((n / 2.0 - half).floor() as isize).clamp(0, sorted.len() as isize - 1);
-    let high = ((n / 2.0 + half).ceil() as isize).clamp(0, sorted.len() as isize - 1);
-    (sorted[low as usize], sorted[high as usize])
-}
-
-fn ranks(samples: &[f64]) -> Vec<f64> {
-    let mut order: Vec<usize> = (0..samples.len()).collect();
-    order.sort_by(|&a, &b| samples[a].total_cmp(&samples[b]));
-    let mut ranks = vec![0.0; samples.len()];
-    let mut start = 0;
-    while start < order.len() {
-        let mut end = start;
-        while end + 1 < order.len() && samples[order[end + 1]] == samples[order[start]] {
-            end += 1;
-        }
-        let rank = (start + end) as f64 / 2.0;
-        for &at in &order[start..=end] {
-            ranks[at] = rank;
-        }
-        start = end + 1;
-    }
-    ranks
-}
-
-fn correlation(x: &[f64], y: &[f64]) -> f64 {
-    let (mx, my) = (mean(x), mean(y));
-    let (mut sxy, mut sxx, mut syy) = (0.0, 0.0, 0.0);
-    for (a, b) in x.iter().zip(y) {
-        sxy += (a - mx) * (b - my);
-        sxx += (a - mx).powi(2);
-        syy += (b - my).powi(2);
-    }
-    if sxx == 0.0 || syy == 0.0 {
-        return 0.0;
-    }
-    sxy / (sxx * syy).sqrt()
-}
-
-/// Spearman correlation of each sample with the next: near zero for independent
-/// samples, positive under a drift.
-pub fn lag1(samples: &[f64]) -> f64 {
-    if samples.len() < 3 {
-        return 0.0;
-    }
-    let r = ranks(samples);
-    correlation(&r[..r.len() - 1], &r[1..])
-}
-
-pub fn summary(samples: &[f64]) -> Option<Summary> {
-    if samples.is_empty() {
-        return None;
-    }
-    let sorted = sorted(samples);
-    let median = quantile(&sorted, 0.5);
-    let deviations: Vec<f64> = samples.iter().map(|x| (x - median).abs()).collect();
-    Some(Summary {
-        n: samples.len(),
-        min: sorted[0],
-        max: sorted[sorted.len() - 1],
-        median,
-        mean: mean(samples),
-        stddev: stddev(samples),
-        mad: self::median(&deviations),
-        q1: quantile(&sorted, 0.25),
-        q3: quantile(&sorted, 0.75),
-        ci95: median_interval(&sorted),
-        noise: noise(samples),
-        lag1: lag1(samples),
-    })
+    std_dev(samples) / m.abs()
 }
 
 /// A least-squares line t = intercept + slope · work: the slope is the cost of a unit of
@@ -259,7 +137,7 @@ impl Stopping {
             return false;
         }
         let recent = &self.noises[n - NOISE_HISTORY..];
-        stddev(recent) < NOISE_OF_NOISE * mean(recent)
+        std_dev(recent) < NOISE_OF_NOISE * mean(recent)
     }
 
     pub fn progress(&self) -> Progress {
@@ -283,29 +161,6 @@ mod tests {
 
     fn close(a: f64, b: f64) -> bool {
         (a - b).abs() <= 1e-9 * a.abs().max(b.abs()).max(1.0)
-    }
-
-    #[test]
-    fn a_summary_holds_the_order_statistics() {
-        let s = summary(&[5.0, 1.0, 4.0, 2.0, 3.0]).expect("five samples");
-        assert_eq!((s.n, s.min, s.max, s.median), (5, 1.0, 5.0, 3.0));
-        assert_eq!((s.q1, s.q3, s.mad), (2.0, 4.0, 1.0));
-        assert!(close(s.mean, 3.0) && close(s.stddev, 2.5f64.sqrt()));
-        assert!(close(s.noise, 2.5f64.sqrt() / 3.0));
-        assert!(s.ci95.0 <= s.median && s.median <= s.ci95.1);
-        assert_eq!(summary(&[]), None);
-        let one = summary(&[7.0]).expect("one sample");
-        assert_eq!((one.median, one.stddev, one.ci95), (7.0, 0.0, (7.0, 7.0)));
-    }
-
-    #[test]
-    fn a_drift_shows_in_the_rank_autocorrelation() {
-        let drift: Vec<f64> = (0..100).map(f64::from).collect();
-        assert!(lag1(&drift) > 0.9);
-        let mut rng = Rng::new(3);
-        let independent: Vec<f64> = (0..2000).map(|_| rng.unit()).collect();
-        assert!(lag1(&independent).abs() < 0.1, "{}", lag1(&independent));
-        assert_eq!(lag1(&[1.0, 1.0, 1.0, 1.0]), 0.0);
     }
 
     #[test]

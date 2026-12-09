@@ -5,40 +5,8 @@
 use crate::lab::json::Json;
 use crate::lab::spec::{Params, Spec};
 
-/// SplitMix64: small, seeded, the same on every machine.
-#[derive(Debug, Clone)]
-pub struct Rng(u64);
-
-impl Rng {
-    pub fn new(seed: u64) -> Rng {
-        Rng(seed)
-    }
-
-    pub fn next(&mut self) -> u64 {
-        self.0 = self.0.wrapping_add(0x9E37_79B9_7F4A_7C15);
-        let mut z = self.0;
-        z = (z ^ (z >> 30)).wrapping_mul(0xBF58_476D_1CE4_E5B9);
-        z = (z ^ (z >> 27)).wrapping_mul(0x94D0_49BB_1331_11EB);
-        z ^ (z >> 31)
-    }
-
-    /// A number below `n` (not zero).
-    pub fn below(&mut self, n: u64) -> u64 {
-        ((u128::from(self.next()) * u128::from(n)) >> 64) as u64
-    }
-
-    /// A number in [0, 1).
-    pub fn unit(&mut self) -> f64 {
-        (self.next() >> 11) as f64 / (1u64 << 53) as f64
-    }
-
-    pub fn shuffle<T>(&mut self, items: &mut [T]) {
-        for i in (1..items.len()).rev() {
-            let j = self.below(i as u64 + 1) as usize;
-            items.swap(i, j);
-        }
-    }
-}
+/// The laboratory's one generator: every choice from a recorded seed.
+pub use viper_record::rng::SplitMix64 as Rng;
 
 #[derive(Debug, Clone, PartialEq)]
 pub struct Variant {
@@ -257,10 +225,10 @@ mod tests {
     #[test]
     fn the_generator_is_seeded_and_uniform_enough() {
         let (mut a, mut b) = (Rng::new(42), Rng::new(42));
-        assert_eq!(a.next(), b.next());
+        assert_eq!(a.next_u64(), b.next_u64());
         let mut counts = [0; 8];
         for _ in 0..8000 {
-            counts[Rng::below(&mut a, 8) as usize] += 1;
+            counts[a.below(8)] += 1;
         }
         assert!(
             counts.iter().all(|&c| (850..1150).contains(&c)),
