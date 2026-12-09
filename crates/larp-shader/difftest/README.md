@@ -35,7 +35,7 @@ The known areas, and how each is handled:
 
 - **Denormals.** Both interpreters keep them. A program whose console run read or made one in a float operation agrees under that choice only: `known: float operations on denormals`. Most programs with float arithmetic are of this kind; they are compared exactly all the same.
 - **First-lane reads on host waves that are not the console's.** A translation that requires no wave size and has wave operations must agree on the console's wave size; it is run on the others too, and a difference there, in a program with a `v_readfirstlane_b32`, is `known`.
-- **A scalar the wave writes under a branch each lane takes alone** (`structure.rs`; `docs/viper/translator-information-loss.md`, 1.1). The generator reads no such scalar (`gen.rs` `alike` checks any program for it), but in one seed of eight, on purpose. There a difference is `known` where the translation stores what the console stores when each thread is a wave of its own.
+- **A scalar the wave writes under a branch each lane takes alone** (`structure.rs`; `docs/viper/03-traducteur.md`, 3.2.1). The generator reads no such scalar (`gen.rs` `alike` checks any program for it), but in one seed of eight, on purpose. There a difference is `known` where the translation stores what the console stores when each thread is a wave of its own.
 - **The loop limit.** The generator makes no loop that long. A program written by hand with one (`corpus/known-loop-limit.txt`) is `known`.
 
 Not generated at all, because the host may choose the result and `dxil.rs` then gives none: fused products (`v_fma_f32`), floats to integers, reciprocals and roots.

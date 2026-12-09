@@ -46,7 +46,7 @@ const DENORMALS: &str = "float operations on denormals (kept here; a console tha
 const FIRST_LANE: &str = "a first-lane read on host waves that are not the console's";
 /// A branch the console takes for the wave is each lane's own in the
 /// translation, and so is every scalar written under it (`structure.rs`;
-/// `docs/viper/translator-information-loss.md`, 1.1). Told where the
+/// `docs/viper/03-traducteur.md`, 3.2.1). Told where the
 /// program reads such a scalar (`gen.rs` `alike` says it does) and the
 /// translation stores what the console stores when each thread is a wave
 /// of its own; with a first-lane read, which no thread alone has, the

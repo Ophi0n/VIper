@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Runs the A/B/A/B benchmark of docs/viper/RAPPORT-PERF.md, section 5.
+Runs the A/B/A/B benchmark of docs/viper/07-protocole-de-mesure.md, step 4.
 
 .DESCRIPTION
 Starts a release package's launcher once per run, A then B, -Runs times, with each side's
