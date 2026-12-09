@@ -194,7 +194,16 @@ impl Lab {
             runs.extend(analysis::fits(spec, &made, &taken, repetition));
             runs.extend(made);
             taken_reference.counter("rounds", f64::from(ends));
-            runs.push(record((taken.len(), &taken_reference)));
+            let unscreened = BTreeMap::new();
+            let n = taken.len();
+            runs.push(analysis::record(
+                spec,
+                &taken_reference,
+                &unscreened,
+                repetition,
+                n,
+                clock,
+            ));
         }
         let session = Session {
             provenance: record::provenance(started.0, started.1.elapsed().as_secs_f64()),
