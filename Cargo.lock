@@ -698,6 +698,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "viper-trace"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+]
+
+[[package]]
 name = "walkdir"
 version = "2.5.1"
 source = "registry+https://github.com/rust-lang/crates.io-index"
