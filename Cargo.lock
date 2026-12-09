@@ -735,6 +735,9 @@ dependencies = [
  "blake3",
  "clap",
  "larp-shader",
+ "serde",
+ "serde_json",
+ "viper-record",
 ]
 
 [[package]]
