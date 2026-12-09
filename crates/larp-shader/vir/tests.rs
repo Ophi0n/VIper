@@ -637,6 +637,12 @@ fn the_containers_hold_what_the_proof_of_concept_runs() {
                 // (the wave-operations feature bit, declared exactly where the module has one)
                 let features = u64::from_le_bytes(c.part(FourCC::SFI0).expect("SFI0").data.try_into().expect("eight bytes"));
                 assert_eq!(features & 0x4000 != 0, backend == Backend::Wave, "{name}, {form}: the wave-operations feature");
+                // (a compute program of shader model 6.6, and the wave size it requires: the
+                // fewest and the most lanes in `PSV0`'s runtime info)
+                let program = crate::dxil::DxilProgram::parse(c.part(FourCC::DXIL).expect("DXIL").data).unwrap_or_else(|e| panic!("{name}, {form}: {e}"));
+                assert_eq!((program.kind, program.shader_model), (crate::dxil::ShaderKind::Compute, (6, 6)), "{name}, {form}");
+                let lanes = |at: usize| u32::from_le_bytes(c.part(FourCC::PSV0).expect("PSV0").data[at..at + 4].try_into().expect("a dword"));
+                assert_eq!((lanes(20), lanes(24)), wave.map_or((0, u32::MAX), |n| (n, n)), "{name}, {form}: the wave size");
                 #[cfg(windows)]
                 match crate::emit::validator::Validator::load(crate::emit::validator::Validator::default_path().as_deref()) {
                     Ok(mut v) => v.validate(&mut bytes.clone()).unwrap_or_else(|e| panic!("{name}, {form}, wave size {wave:?}: the validator refuses the container: {e}")),
