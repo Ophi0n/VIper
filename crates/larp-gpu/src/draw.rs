@@ -39,7 +39,7 @@ enum Root {
 }
 
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct VertexView {
     address: u64,
     size: u32,
@@ -47,11 +47,25 @@ pub(crate) struct VertexView {
 }
 
 #[repr(C)]
-#[derive(Debug, Clone, Copy, Default)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct IndexView {
     address: u64,
     size: u32,
     format: u32,
+}
+
+/// Stores each of `views` in its slot (those past the last are dropped, as
+/// the title's are); whether a slot changed. A set that changes none leaves
+/// the host list's recording of them standing ([`InputKey`]): the recording
+/// was made from these very views, and what else it rests on is in its key.
+/// `LARP_OPT_INPUT_SAME=0`: every set empties the recording, as before.
+fn store_views<T: Copy + PartialEq>(slots: &mut [T], views: impl IntoIterator<Item = T>) -> bool {
+    let mut changed = false;
+    for (slot, view) in slots.iter_mut().zip(views) {
+        changed |= *slot != view;
+        *slot = view;
+    }
+    changed
 }
 
 /// What a depth view does with its texture ([`depth_state`]): writes it
@@ -2475,24 +2489,27 @@ impl State {
     }
 
     pub(crate) fn set_vertex_buffers(&mut self, start: u32, views: &[VertexView]) {
-        self.input_vertex = None;
-        for (i, v) in views.iter().enumerate() {
-            if let Some(slot) = self.vertex.get_mut(start as usize + i) {
-                *slot = *v;
-            }
+        let slots = self.vertex.get_mut(start as usize..).unwrap_or_default();
+        if store_views(slots, views.iter().copied()) || !crate::perf_flags::opt_input_same() {
+            self.input_vertex = None;
         }
     }
 
     pub(crate) fn clear_vertex_buffers(&mut self, start: u32, count: u32) {
-        self.input_vertex = None;
-        for slot in self.vertex.iter_mut().skip(start as usize).take(count as usize) {
-            *slot = VertexView::default();
+        let slots = self.vertex.get_mut(start as usize..).unwrap_or_default();
+        if store_views(slots, std::iter::repeat_n(VertexView::default(), count as usize))
+            || !crate::perf_flags::opt_input_same()
+        {
+            self.input_vertex = None;
         }
     }
 
     pub(crate) fn set_index_buffer(&mut self, view: Option<&IndexView>) {
-        self.input_index = None;
-        self.index = view.copied().unwrap_or_default();
+        if store_views(std::slice::from_mut(&mut self.index), [view.copied().unwrap_or_default()])
+            || !crate::perf_flags::opt_input_same()
+        {
+            self.input_index = None;
+        }
     }
 
     /// Render targets and depth, set on the host list at once.
@@ -7339,5 +7356,30 @@ mod tests {
         assert!(picks.contains_key(&kept), "another heap's picks must stay");
         drop(guard);
         forget_heap_at(kept);
+    }
+
+    /// The title's set of the views a slot has changes nothing, so the host
+    /// list's recording of them stands; any other set, and a clear of a set
+    /// slot, is a change. Views past the last slot are dropped.
+    #[test]
+    fn a_set_of_the_same_views_changes_nothing() {
+        let view = |address| VertexView { address, size: 0x100, stride: 16 };
+        let mut slots = [VertexView::default(); 4];
+        assert!(store_views(&mut slots[1..], [view(0x1000), view(0x2000)]));
+        assert_eq!(slots, [VertexView::default(), view(0x1000), view(0x2000), VertexView::default()]);
+        assert!(!store_views(&mut slots[1..], [view(0x1000), view(0x2000)]), "the same views");
+        assert!(!store_views(&mut slots[2..], [view(0x2000)]), "one of them");
+        assert!(!store_views(&mut slots[3..], [VertexView::default(); 8]), "a clear of unset slots, some past the last");
+        assert!(store_views(&mut slots[1..], [view(0x1000), VertexView { stride: 20, ..view(0x2000) }]), "a stride");
+        assert!(store_views(&mut slots[1..], [VertexView { size: 0x80, ..view(0x1000) }]), "a size");
+        assert!(store_views(&mut slots[1..], std::iter::repeat_n(VertexView::default(), 1)), "a clear of a set slot");
+        assert!(!store_views(&mut slots[4..], [view(0x3000)]), "past the last slot");
+        assert_eq!(slots[1], VertexView::default());
+        assert_eq!(slots[2], VertexView { stride: 20, ..view(0x2000) });
+
+        let mut index = IndexView { address: 0x4000, size: 0x60, format: 57 };
+        assert!(!store_views(std::slice::from_mut(&mut index), [IndexView { address: 0x4000, size: 0x60, format: 57 }]));
+        assert!(store_views(std::slice::from_mut(&mut index), [IndexView { address: 0x4000, size: 0x60, format: 42 }]));
+        assert!(store_views(std::slice::from_mut(&mut index), [IndexView::default()]), "no index buffer");
     }
 }
