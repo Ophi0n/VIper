@@ -154,6 +154,11 @@ pub fn rules() -> Vec<(Rule, bool)> {
         (rule("wrong: a factor that is never zero leaves no test at all", 2, legacy(), product(), vec![NeverTiny(0)]), false),
         (rule("wrong: a non-negative factor by a finite one needs the first's test only", 2, legacy(), one_compare(a()), vec![Clean(0), Finite(1)]), false),
         (rule("wrong: a positive factor never zero by a non-negative one needs no test, infinite or not", 2, legacy(), product(), vec![NeverTiny(0), Clean(0), Clean(1)]), false),
+        // `LARP_FAST_LEGACY_MUL=guarded` (the plain product where no factor comes from
+        // an operation that makes infinities): of finite factors, the legacy product
+        // but for the sign of a zero; of any factors, not even that (0 x inf).
+        (rule("guarded: the plain product of finite factors is the legacy one but for a zero's sign", 2, Expr::Un(Un::FAbs, Box::new(legacy())), abs(product()), vec![Finite(0), Finite(1)]), true),
+        (rule("wrong: guarded: the plain product is the legacy one but for a zero's sign", 2, Expr::Un(Un::FAbs, Box::new(legacy())), abs(product()), vec![]), false),
         // `LARP_FMA_FORM`: a product then a sum (`split`, and what a driver that does not
         // fuse makes of `fmad`) is not the console's fused multiply-add.
         (rule("wrong: a fused multiply-add is a product then a sum", 3, fused(), bin(Bin::FAdd, product(), c()), vec![]), false),

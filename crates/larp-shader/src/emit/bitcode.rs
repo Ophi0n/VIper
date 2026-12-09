@@ -241,11 +241,11 @@ pub(crate) struct Module {
     named: Vec<(String, Vec<Md>)>,
     /// The legacy products kept for `proofs.rs` (`LARP_LEGACY_MUL_PROOFS`), the maxima
     /// and minima whose zeros the lowering ordered, each with its plain FMax or FMin,
-    /// and what became of the products: without a test, with one compare for two tests,
-    /// as they were.
+    /// and what became of the products: proved to need no test, left one compare for two
+    /// tests, as they were, made plain by the guarded mode.
     legacy_products: Vec<proofs::LegacyProduct>,
     min_max: HashMap<u32, V>,
-    pub(crate) legacy_proofs: [u32; 3],
+    pub(crate) legacy_proofs: [u32; 4],
 }
 
 impl Module {
@@ -406,6 +406,31 @@ impl Module {
             },
             _ => None,
         }
+    }
+
+    /// Whether `v` comes, through bitcasts, negation (`0 - x`) and `FAbs`, from an
+    /// operation that makes an infinity or a NaN of finite numbers: a division (a
+    /// reciprocal among them) or `dx.op.unary` exp, log, square root or reciprocal
+    /// square root (21, 23, 24, 25). What `LARP_FAST_LEGACY_MUL=guarded` keeps a legacy
+    /// product's zero test for (missionaryj/lisan-al-gaib 829deddac).
+    pub fn from_inf_source(&self, mut v: V) -> bool {
+        for _ in 0..8 {
+            let V::Inst(i) = v else { return false };
+            match &self.insts[i as usize].op {
+                Op::Cast(Cast::Bitcast, x) => v = *x,
+                Op::Bin(Bin::SDiv | Bin::UDiv, ..) => return true,
+                Op::Bin(Bin::Sub, z, x) if self.float_value(*z).is_some_and(|f| f == 0.0) => v = *x,
+                Op::Call(f, args) if self.funcs[*f as usize].name.starts_with("dx.op.unary.") => {
+                    match args.first().and_then(|&a| self.int_value(a)) {
+                        Some(6) => v = args[1],
+                        Some(21 | 23 | 24 | 25) => return true,
+                        _ => return false,
+                    }
+                }
+                _ => return false,
+            }
+        }
+        false
     }
 
     /// The value of an f32 constant, or of an `i32` constant's bits read as

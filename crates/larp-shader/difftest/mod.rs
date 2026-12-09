@@ -767,13 +767,13 @@ fn legacy_products_of_known_factors_match_the_console() {
 /// loads and by a constant ([`fixtures`]) keeps what it has.
 fn proved_products_match_the_console() {
     let loads = (fixtures().swap_remove(0), [0, 0, 2]);
-    for (f, proofs) in legacy_products().into_iter().chain([loads]) {
+    for (f, [none, one, kept]) in legacy_products().into_iter().chain([loads]) {
         let plain = translate(&f).0;
-        assert_eq!(plain.legacy_proofs, [0; 3], "{}", f.name);
+        assert_eq!(plain.legacy_proofs, [0; 4], "{}", f.name);
         let was = super::lower::TEST_LEGACY_MUL_PROOFS.replace(Some(true));
         let proved = translate(&f).0;
-        assert_eq!(proved.legacy_proofs, proofs, "{}", f.name);
-        assert_eq!(proved.size() < plain.size(), proofs[0] + proofs[1] > 0, "{}", f.name);
+        assert_eq!(proved.legacy_proofs, [none, one, kept, 0], "{}", f.name);
+        assert_eq!(proved.size() < plain.size(), none + one > 0, "{}", f.name);
         matches_console(&f);
         super::lower::TEST_LEGACY_MUL_PROOFS.set(was);
     }
@@ -796,6 +796,72 @@ fn plain_proved_legacy_products_match_the_console_in_both_forms() {
     proved_products_match_the_console();
     super::set_host_rdna4(true);
     proved_products_match_the_console();
+}
+
+/// Legacy products with a factor from an operation that makes infinities of finite
+/// numbers: a reciprocal, and a square root behind a bitcast and a magnitude's sign.
+/// Translated only (the interpreters run neither).
+fn legacy_products_of_infinities() -> Fixture {
+    Fixture {
+        name: "legacy_of_infinities",
+        wave64: false,
+        s0: None,
+        body: |a| {
+            a.vop1(V_RCP_F32, 4, v(1)).vop2(V_MUL_LEGACY_F32, 8, v(4), 2);
+            a.vop1(V_SQRT_F32, 5, v(2)).vop2(V_MUL_LEGACY_F32, 9, v(3), 5);
+        },
+    }
+}
+
+/// `LARP_FAST_LEGACY_MUL=guarded` is not exact, and differs from the console exactly
+/// where it is said to: a zero factor by an infinity or a NaN gives NaN, and by a
+/// number of the other sign -0, where the console has +0; every other pair of special
+/// values stores the console's bits. A factor from a reciprocal or a root keeps its
+/// test. With `LARP_LEGACY_MUL_PROOFS` too, the proofs come first: a product proved to
+/// need no test is theirs, every other one the mode makes plain, and the products of
+/// counts, all proved, still store what the console stores.
+#[test]
+fn the_guarded_legacy_product_differs_by_zeros_signs_and_zeros_by_infinities() {
+    if !alone("emit::difftest::the_guarded_legacy_product_differs_by_zeros_signs_and_zeros_by_infinities", &[("LARP_FAST_LEGACY_MUL", "guarded")]) {
+        return;
+    }
+    let loads = Fixture { name: "legacy_mul_registers", wave64: false, s0: None, body: |a| {
+        a.vop2(V_MUL_LEGACY_F32, 8, v(1), 2);
+    } };
+    let (module, shader, _) = translate(&loads);
+    assert_eq!(module.legacy_proofs, [0, 0, 0, 1]);
+    let (n, mut signs, mut nans, mut same) = (THREADS as usize, 0, 0, 0);
+    for world in worlds(&loads) {
+        let (want, got) = (run_console(&loads, &world), run_host(&module, &shader, &world, 64));
+        for lane in 0..n {
+            let (a, b) = (f32::from_bits(dword(&world.input, lane)), f32::from_bits(dword(&world.input, n + lane)));
+            let (want, got) = (dword(&want.output, lane), dword(&got.output, lane));
+            let (zero, other) = if a == 0.0 { (a, b) } else { (b, a) };
+            match got {
+                _ if got == want => same += 1,
+                0x8000_0000 if want == 0 && zero == 0.0 && other.is_finite() && zero.is_sign_negative() != other.is_sign_negative() => signs += 1,
+                _ if want == 0 && zero == 0.0 && !other.is_finite() && f32::from_bits(got).is_nan() => nans += 1,
+                _ => panic!("{a:e} x {b:e}: {got:#010x}, the console {want:#010x}"),
+            }
+        }
+    }
+    println!("guarded: {same} products as the console's, {signs} are -0 for +0, {nans} are NaN for +0");
+    assert!(signs > 0 && nans > 0 && same > signs + nans);
+    let with_proofs = |f: &Fixture| {
+        let was = super::lower::TEST_LEGACY_MUL_PROOFS.replace(Some(true));
+        let proofs = translate(f).0.legacy_proofs;
+        super::lower::TEST_LEGACY_MUL_PROOFS.set(was);
+        proofs
+    };
+    // (a product that keeps its test is counted only where the proofs look at it)
+    let infinities = legacy_products_of_infinities();
+    assert_eq!((translate(&infinities).0.legacy_proofs, with_proofs(&infinities)), ([0; 4], [0, 0, 2, 0]));
+    for (f, [none, one, kept]) in legacy_products() {
+        assert_eq!(translate(&f).0.legacy_proofs, [0, 0, 0, none + one + kept], "{}", f.name);
+        assert_eq!(with_proofs(&f), [none, 0, 0, one + kept], "{}", f.name);
+    }
+    super::lower::TEST_LEGACY_MUL_PROOFS.set(Some(true));
+    matches_console(&legacy_products().swap_remove(0).0);
 }
 
 /// The sets of passes tried: each alone, constants with dead code, and all.

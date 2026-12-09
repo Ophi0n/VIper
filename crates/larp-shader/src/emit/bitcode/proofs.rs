@@ -20,6 +20,10 @@
 //! Facts go forward through the blocks in reverse postorder, so a value that goes
 //! round a loop is unknown, as is everything no rule below is certain of: loads,
 //! inputs, fused products, roots, flagged arithmetic.
+//!
+//! `LARP_FAST_LEGACY_MUL=guarded` comes after the proofs and proves nothing: it takes
+//! the plain product wherever no factor comes from an operation that makes an infinity
+//! of finite numbers (`Module::from_inf_source`), which is not exact.
 
 use std::collections::HashSet;
 
@@ -173,19 +177,21 @@ pub(crate) fn tests(a: Fact, b: Fact) -> (bool, bool) {
 
 /// A legacy product as the lowering wrote it: the plain `product` of `a` and `b`, the
 /// zero test (the instructions between the two) and `result`, the select of +0 or the
-/// product on it. `tests`: which factors the test asks about.
+/// product on it. `tests`: which factors the test asks about. `plain`: the guarded mode
+/// takes the plain product whatever is proved.
 pub(super) struct LegacyProduct {
     a: V,
     b: V,
     product: V,
     result: V,
     tests: (bool, bool),
+    plain: bool,
 }
 
 impl Module {
     /// Keeps a legacy product ([`LegacyProduct`]) for [`Self::prove_legacy_products`].
-    pub fn legacy_product(&mut self, a: V, b: V, product: V, result: V, tests: (bool, bool)) {
-        self.legacy_products.push(LegacyProduct { a, b, product, result, tests });
+    pub fn legacy_product(&mut self, a: V, b: V, product: V, result: V, tests: (bool, bool), plain: bool) {
+        self.legacy_products.push(LegacyProduct { a, b, product, result, tests, plain });
     }
 
     /// For the facts, `fixed` is `plain`: the FMax or FMin `plain` with its zeros
@@ -261,36 +267,44 @@ impl Module {
         facts
     }
 
-    /// `LARP_LEGACY_MUL_PROOFS`: rewrites each legacy product the lowering kept with the
-    /// zero tests it needs ([`tests`]) where those are fewer than it has: the plain
+    /// Rewrites each legacy product the lowering kept with fewer zero tests than it has.
+    /// With `proofs` (`LARP_LEGACY_MUL_PROOFS`), those it needs ([`tests`]): the plain
     /// product in the select's place, or one compare of a factor in the place of the
-    /// test's last instruction. Counts in [`Self::legacy_proofs`] the products left
-    /// without a test, with one compare where there were two tests, and as they were.
-    pub fn prove_legacy_products(&mut self) {
+    /// test's last instruction. Then, of a product the guarded mode takes plain
+    /// ([`LegacyProduct`]), the plain product whatever tests are left. Counts in
+    /// [`Self::legacy_proofs`] the products proved to need no test, those left one
+    /// compare where there were two tests, those as they were, and those the guarded
+    /// mode made plain.
+    pub fn prove_legacy_products(&mut self, proofs: bool) {
         if self.legacy_products.is_empty() {
             return;
         }
-        let facts = self.facts();
+        let facts = if proofs { self.facts() } else { Vec::new() };
         let mut gone = HashSet::new();
         for p in std::mem::take(&mut self.legacy_products) {
             let (V::Inst(product), V::Inst(result)) = (p.product, p.result) else { continue };
             let Op::Select(V::Inst(test), zero, _) = self.insts[result as usize].op else { continue };
             debug_assert_eq!(test + 1, result, "a zero test ends before its select");
-            // (a value by itself: the plain product, as `legacy_mul` has it)
-            let needs = if p.a == p.b { (false, false) } else { tests(self.fact_of(&facts, p.a), self.fact_of(&facts, p.b)) };
-            match (p.tests.0 && needs.0, p.tests.1 && needs.1) {
-                left if left == p.tests => self.legacy_proofs[2] += 1,
-                (false, false) => {
-                    self.insts[result as usize] = self.insts[product as usize].clone();
-                    gone.extend(product..result);
-                    self.legacy_proofs[0] += 1;
-                }
-                (of_a, _) => {
-                    self.insts[test as usize].op = Op::Cmp(pred::OEQ, if of_a { p.a } else { p.b }, zero);
-                    gone.extend(product + 1..test);
-                    self.legacy_proofs[1] += 1;
-                }
+            let needs = match proofs {
+                false => (true, true),
+                // (a value by itself: the plain product, as `legacy_mul` has it)
+                true if p.a == p.b => (false, false),
+                true => tests(self.fact_of(&facts, p.a), self.fact_of(&facts, p.b)),
+            };
+            let left = (p.tests.0 && needs.0, p.tests.1 && needs.1);
+            if left == (false, false) || p.plain {
+                self.insts[result as usize] = self.insts[product as usize].clone();
+                gone.extend(product..result);
+                self.legacy_proofs[if left == (false, false) { 0 } else { 3 }] += 1;
+                continue;
             }
+            if left == p.tests {
+                self.legacy_proofs[2] += 1;
+                continue;
+            }
+            self.insts[test as usize].op = Op::Cmp(pred::OEQ, if left.0 { p.a } else { p.b }, zero);
+            gone.extend(product + 1..test);
+            self.legacy_proofs[1] += 1;
         }
         for block in &mut self.blocks {
             block.body.retain(|i| !gone.contains(i));
@@ -590,6 +604,33 @@ mod tests {
         }
     }
 
+    /// What the guarded mode keeps a test for: a quotient, an exp, a log and the roots,
+    /// behind bitcasts, a magnitude and `0 - x`; nothing else.
+    #[test]
+    fn the_operations_that_make_infinities_are_told() {
+        let (mut m, b, load, _) = module();
+        let (f32t, i32t) = (m.float(), m.int(32));
+        let x = m.call(b, load, vec![]);
+        let one = m.f32(0x3F80_0000);
+        let quotient = m.bin(b, Bin::SDiv, one, x);
+        for code in [21, 23, 24, 25] {
+            let made = call(&mut m, b, "dx.op.unary.f32", code, &[x]);
+            assert!(m.from_inf_source(made), "{code}");
+        }
+        let dword = m.cast(b, Cast::Bitcast, quotient, i32t);
+        let back = m.cast(b, Cast::Bitcast, dword, f32t);
+        let abs = call(&mut m, b, "dx.op.unary.f32", 6, &[back]);
+        let minus_zero = m.f32(0x8000_0000);
+        let negated = m.bin(b, Bin::Sub, minus_zero, abs);
+        assert!(m.from_inf_source(quotient) && m.from_inf_source(negated));
+        let (sum, product) = (m.bin(b, Bin::Add, quotient, x), m.bin(b, Bin::Mul, x, x));
+        let floor = call(&mut m, b, "dx.op.unary.f32", 27, &[quotient]);
+        let max = call(&mut m, b, "dx.op.binary.f32", 35, &[quotient, x]);
+        for other in [x, one, sum, product, floor, max] {
+            assert!(!m.from_inf_source(other), "{other:?}");
+        }
+    }
+
     /// The zero test of a legacy product as `legacy_mul` writes it: the minimum of the
     /// magnitudes compared with zero, or a compare of each factor.
     fn legacy(m: &mut Module, b: usize, x: V, y: V, minimum: bool) -> V {
@@ -604,7 +645,7 @@ mod tests {
             m.bin(b, Bin::Or, zx, zy)
         };
         let result = m.select(b, test, zero, product);
-        m.legacy_product(x, y, product, result, (true, true));
+        m.legacy_product(x, y, product, result, (true, true), false);
         result
     }
 
@@ -626,8 +667,8 @@ mod tests {
             let other = legacy(&mut m, b, never_zero, x, minimum);
             let kept = legacy(&mut m, b, x, count, minimum);
             let all = m.blocks[b].body.len() - before;
-            m.prove_legacy_products();
-            assert_eq!(m.legacy_proofs, [2, 2, 1]);
+            m.prove_legacy_products(true);
+            assert_eq!(m.legacy_proofs, [2, 2, 1, 0]);
             let op = |v: V| match v {
                 V::Inst(i) => m.insts[i as usize].op.clone(),
                 _ => unreachable!(),

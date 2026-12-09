@@ -52,6 +52,8 @@ pub const V_CVT_F32_U32: u32 = 0x06;
 pub const V_CVT_F16_F32: u32 = 0x0A;
 pub const V_CVT_F32_F16: u32 = 0x0B;
 pub const V_CVT_F32_UBYTE0: u32 = 0x11;
+pub const V_RCP_F32: u32 = 0x2A;
+pub const V_SQRT_F32: u32 = 0x33;
 
 pub const V_CMP_LT_F32: u32 = 0x01;
 pub const V_CMP_NEQ_F32: u32 = 0x0D;

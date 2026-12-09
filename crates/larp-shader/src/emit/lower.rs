@@ -2179,6 +2179,18 @@ pub(super) fn fast_legacy_mul() -> bool {
     }
 }
 
+/// `LARP_FAST_LEGACY_MUL=guarded` (missionaryj/lisan-al-gaib 829deddac): a legacy
+/// product is the plain product unless a factor comes straight from a division, exp,
+/// log, a square root or a reciprocal square root
+/// ([`super::bitcode::Module::from_inf_source`]), where it keeps its zero test
+/// (`x * rcp(y)` with `x = y = 0` stays 0). Not exact: `0 * inf` and `0 * NaN` are NaN
+/// where the infinity or the NaN is a load's or an overflow's, and a zero factor by a
+/// factor of the other sign gives -0. Opt-in; measured by others on an RX 7700 XT.
+pub(super) fn guarded_legacy_mul() -> bool {
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| std::env::var("LARP_FAST_LEGACY_MUL").is_ok_and(|v| v.trim() == "guarded"))
+}
+
 /// The form a console legacy product (`0 × anything = 0`) is emitted in when
 /// `LARP_LEGACY_MUL_FORM` names one, to find out under the host's compiler
 /// which idiom it folds back into its own legacy multiply (each open compiler
@@ -5590,7 +5602,9 @@ impl<'a> Lower<'a> {
     /// flushes or not); everywhere else the legacy product is the plain one.
     ///
     /// With `LARP_LEGACY_MUL_PROOFS` the module keeps the product, and at the end leaves
-    /// out the zero tests its factors are proved not to need (`bitcode/proofs.rs`).
+    /// out the zero tests its factors are proved not to need (`bitcode/proofs.rs`); with
+    /// `LARP_FAST_LEGACY_MUL=guarded` ([`guarded_legacy_mul`]), then every test of a
+    /// product no factor of which comes from an operation that makes infinities.
     fn legacy_mul(&mut self, inst: &Inst, a: V, b: V) -> V {
         let c = self.cur;
         if self.same_fsrc(inst, 0, 1) {
@@ -5648,8 +5662,9 @@ impl<'a> Lower<'a> {
             self.s.m.cmp(c, pred::OEQ, min_ab, zero)
         };
         let r = self.s.m.select(c, z, zero, m);
-        if legacy_mul_proofs() {
-            self.s.m.legacy_product(a, b, m, r, (!a_const, !b_const));
+        let plain = guarded_legacy_mul() && !self.s.m.from_inf_source(a) && !self.s.m.from_inf_source(b);
+        if plain || legacy_mul_proofs() {
+            self.s.m.legacy_product(a, b, m, r, (!a_const, !b_const), plain);
         }
         r
     }
