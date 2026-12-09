@@ -83,6 +83,11 @@ pub(crate) struct HostHeap {
     /// so all 8 recording threads do not serialize on one global mutex.
     made_locks: Box<[MadeStripe]>,
     made: Box<[std::sync::atomic::AtomicU64]>,
+    /// Sampler heaps: per slot, the record ([`HostHeap::made`]'s key) of the
+    /// sampler its host descriptor was written from, 0 while it shows none
+    /// or is being made. Written under `made_locks`, read without it
+    /// ([`HostHeap::sampler_stands`]). Empty for a view heap.
+    stands: Box<[std::sync::atomic::AtomicU64]>,
     /// Per-slot null descriptor kind (protected by `made_locks[index & 63]`)
     /// so repeated `By::Write` buffer views skip redundant `null_for` driver calls.
     null_kind: Box<[std::sync::atomic::AtomicU8]>,
@@ -143,6 +148,16 @@ pub(crate) struct HostHeap {
 /// and no record of another kind can: their generations carry the kind's
 /// bits), and not 0, which is a slot that shows nothing.
 const REMADE_AWAY: u64 = u32::MAX as u64;
+
+/// [`HostHeap::stands`]' word for a record's index and generation: the key
+/// [`HostHeap::made`] keeps for a table entry's record, and a word no slot
+/// stands under ([`u64::MAX`]) for a record that names no table entry.
+fn stands_key(i: u32, generation: u32) -> u64 {
+    if generation == 0 || generation >> super::KIND_SHIFT != 0 {
+        return u64::MAX;
+    }
+    u64::from(generation) << 32 | u64::from(i)
+}
 
 /// Who makes a title slot's host slot ([`HostHeap::mirror_by`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -545,6 +560,9 @@ impl HostHeap {
             heap_view: Default::default(),
             made_locks: (0..MADE_STRIPES).map(|_| MadeStripe(Mutex::new(()))).collect(),
             made: (0..count as usize)
+                .map(|_| std::sync::atomic::AtomicU64::new(0))
+                .collect(),
+            stands: (0..if sampler { count as usize } else { 0 })
                 .map(|_| std::sync::atomic::AtomicU64::new(0))
                 .collect(),
             null_kind: (0..count as usize)
@@ -1679,6 +1697,32 @@ impl HostHeap {
         let _ = self.make_from(index, handle, by, true);
     }
 
+    /// Whether a draw's [`HostHeap::mirror`] of sampler slot `index` would
+    /// find it made from the record at `handle` and change nothing, asked
+    /// with no lock: the slot's host descriptor was written from that very
+    /// record ([`HostHeap::stands`]). A sampler's table entry is of no
+    /// resource and is never freed (`super::Views`), so the record names
+    /// the same sampler for as long as it holds these words, and the
+    /// making that wrote it was judged under the lock as every making is.
+    /// Each draw asked this of every sampler it reads: two locks, one of
+    /// them the views table's own, and a copy of the view, for nothing
+    /// (`LARP_OPT_SAMPLER_STANDS=0`: as before).
+    pub(crate) fn sampler_stands(&self, index: u32, handle: u64) -> bool {
+        let Some(stands) = self.stands.get(index as usize) else {
+            return false;
+        };
+        let [tag, i, generation] = super::read_record::<3>(handle);
+        tag == VIEW_TAG && stands.load(std::sync::atomic::Ordering::Acquire) == stands_key(i, generation)
+    }
+
+    /// Sampler slot `index` shows the sampler of record `key` (0: none, or
+    /// one is being made). Under the slot's `made_locks`.
+    fn set_stands(&self, index: u32, key: u64) {
+        if let Some(stands) = self.stands.get(index as usize) {
+            stands.store(key, std::sync::atomic::Ordering::Release);
+        }
+    }
+
     /// [`HostHeap::mirror_by`] for a draw (`for_draw`), else as at the
     /// title's write of the record.
     pub(crate) fn mirror(&self, index: u32, handle: u64, for_draw: bool) -> Option<View> {
@@ -1845,6 +1889,7 @@ impl HostHeap {
                         });
                     }
                 }
+                self.set_stands(index, 0);
                 self.made[index as usize].store(0, std::sync::atomic::Ordering::Relaxed);
                 self.null_kind[index as usize].store(
                     if self.sampler { NULL_KIND_OTHER } else { NULL_KIND_DEFAULT_SRV },
@@ -1947,6 +1992,7 @@ impl HostHeap {
                 }
             }
             let later = !for_draw && (view.is_buffer() || waiting.is_some());
+            self.set_stands(index, 0);
             self.made[index as usize].store(if later { 0 } else { key }, std::sync::atomic::Ordering::Relaxed);
             #[cfg(feature = "diagnostics")]
             let _making = for_draw.then(|| {
@@ -2021,6 +2067,7 @@ impl HostHeap {
                 }
             }
             self.set_shift(index, kept.as_ref().map_or(0, |k| k.1));
+            let made_sampler = kept.is_some() && matches!(view, View::Sampler(_) | View::ConsoleSampler(_));
             let kept = kept.map(|k| k.0);
             // A title slot keeps why it reads nothing for the draws that
             // read it later; a texture not copied yet is copied by then.
@@ -2028,6 +2075,10 @@ impl HostHeap {
             self.set_null_why(index, Some(crate::nullviews::last()).filter(|&w| w != crate::nullviews::NOT_FILLED).unwrap_or(0));
             if !skip_keep_none {
                 self.keep(index, kept.flatten());
+            }
+            // Last: the host descriptor is written.
+            if made_sampler {
+                self.set_stands(index, key);
             }
         }
         Some(view)
@@ -4557,5 +4608,76 @@ mod tests {
         assert_eq!((count, old), (1, vec![5]));
         let old = give_back(&next, &kept, 2, 4, 9, 1, |_| panic!("nothing to give back"));
         assert!(old.is_empty());
+    }
+
+    /// A slot stands under the key `made` keeps for a table entry's record,
+    /// and under none for the records no made sampler has: generation 0 (no
+    /// record; [`REMADE_AWAY`]'s key) and views named whole.
+    #[test]
+    fn a_sampler_slot_stands_under_a_table_entrys_key_only() {
+        assert_eq!(stands_key(7, 3), 3 << 32 | 7);
+        assert_eq!(stands_key(u32::MAX, 0), u64::MAX, "generation 0: REMADE_AWAY's key");
+        assert_eq!(stands_key(0, 0), u64::MAX, "a slot that stands under nothing holds 0");
+        for kind in 1..4u32 {
+            assert_eq!(stands_key(7, kind << crate::descriptor::KIND_SHIFT | 3), u64::MAX, "a view named whole");
+        }
+    }
+
+    /// What the check without a lock rests on: a sampler's entry is of no
+    /// resource and is not one the table frees to make room, so its record
+    /// names it for good.
+    #[test]
+    fn a_samplers_entry_is_never_freed() {
+        let sampler = || View::Sampler([0x5A; 13]);
+        let [i, generation] = crate::descriptor::words_for(sampler());
+        assert_eq!(generation >> crate::descriptor::KIND_SHIFT, 0, "a table entry");
+        assert_eq!(crate::descriptor::words_for(sampler()), [i, generation], "one entry per sampler");
+        assert!(matches!(view_at(i, generation), Some(View::Sampler(w)) if w == [0x5A; 13]));
+        assert_eq!(stands_key(i, generation), u64::from(generation) << 32 | u64::from(i));
+    }
+
+    /// A draw's look at one sampler slot that stands, on 8 threads as the
+    /// recording threads: the slot's stripe lock and the views table's lock
+    /// with a copy of the view ([`HostHeap::make_from`]'s first lines),
+    /// against the loads of [`HostHeap::sampler_stands`].
+    /// `cargo test -p larp-gpu --release benchmark_sampler_stands -- --ignored --nocapture`
+    #[test]
+    #[ignore = "benchmark"]
+    fn benchmark_sampler_stands_vs_mirror_locks() {
+        use std::sync::atomic::{AtomicU64, Ordering};
+        use std::time::Instant;
+        const THREADS: usize = 8;
+        const LOOKS: usize = 1_000_000;
+        const SLOTS: usize = 16;
+        let records: Vec<[u32; 2]> =
+            (0..SLOTS).map(|n| crate::descriptor::words_for(View::Sampler([0xB000 + n as u32; 13]))).collect();
+        let stripes: Vec<MadeStripe> = (0..MADE_STRIPES).map(|_| MadeStripe(Mutex::new(()))).collect();
+        let stands: Vec<AtomicU64> = records.iter().map(|&[i, g]| AtomicU64::new(stands_key(i, g))).collect();
+        let run = |look: &(dyn Fn(usize) -> bool + Sync)| {
+            let begun = Instant::now();
+            std::thread::scope(|s| {
+                for t in 0..THREADS {
+                    s.spawn(move || {
+                        let found = (0..LOOKS).filter(|n| look((n + t) % SLOTS)).count();
+                        assert_eq!(std::hint::black_box(found), LOOKS);
+                    });
+                }
+            });
+            begun.elapsed().as_nanos() as f64 / (THREADS * LOOKS) as f64
+        };
+        let locked = run(&|slot| {
+            let _stripe = stripes[slot & (MADE_STRIPES - 1)].0.lock().unwrap();
+            let [i, generation] = records[slot];
+            view_at(i, generation).is_some()
+        });
+        let free = run(&|slot| {
+            let [i, generation] = records[slot];
+            stands[slot].load(Ordering::Acquire) == stands_key(i, generation)
+        });
+        println!(
+            "a look at a sampler slot that stands, {THREADS} threads: {locked:.1} ns with the two locks, {free:.1} ns \
+             without ({:.0}x)",
+            locked / free
+        );
     }
 }

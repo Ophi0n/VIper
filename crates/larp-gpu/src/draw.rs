@@ -4897,6 +4897,9 @@ impl State {
         let (Some(host), Some(index)) = (heap.host(), heap.index(handle)) else {
             return;
         };
+        if crate::perf_flags::opt_sampler_stands() && host.sampler_stands(index, handle) {
+            return;
+        }
         #[cfg(feature = "diagnostics")]
         crate::nullviews::clear();
         if let Some(view) = host.mirror(index, handle, true) {
