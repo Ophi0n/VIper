@@ -1,6 +1,6 @@
 # 8. Feuille de route vers la performance native
 
-Objectif à long terme fixé par le propriétaire : 60 FPS natifs sur RX 6700 XT à 1080p, sans génération d'images ni perte de qualité. Ce document dit ce qui sépare l'état actuel de cet objectif, dans quel ordre lever les inconnues, puis quelles étapes d'ingénierie suivre. État : tête de `dev` à `523465e`, après la première campagne de mesure.
+Objectif à long terme fixé par le propriétaire : 60 FPS natifs sur RX 6700 XT à 1080p, sans génération d'images ni perte de qualité. Ce document dit ce qui sépare l'état actuel de cet objectif, dans quel ordre lever les inconnues, puis quelles étapes d'ingénierie suivre. État : tête de `dev` à `1c02f5a`, après la première campagne de mesure.
 
 **Ce que dit le modèle, honnêtement** ([02-modele-de-performance.md](02-modele-de-performance.md)) : 60 FPS demandent à la fois `T_gpu ≤ 16,67 ms` et `T_cpu ≤ 16,67 ms`. Côté GPU, il faut ramener le surcoût total `k` à 1,55 ou moins dans le régime de calcul (×2,17 mesuré sur douze programmes, environ 2,3 estimé sur la scène), et la partie limitée par la mémoire est hors d'atteinte par la seule bande passante (×1,71 < ×2), sauf aide de l'Infinity Cache ou marge de la console. Côté CPU, il faut `c_d ≤ ~1,8 µs` par draw à 8 000 draws, contre 2,5 à 3 µs mesurés par d'autres. Personne n'a publié 60 FPS natifs sur cette classe de carte. L'objectif n'est donc ni démontré atteignable ni démontré impossible.
 

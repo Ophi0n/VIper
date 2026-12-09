@@ -221,7 +221,7 @@ Jugement : faisable pour le cas `At` seulement, au prix d'un test de sorte par e
 
 ## 3.5 Ce qui est implémenté, et derrière quel commutateur
 
-Tout ce qui suit est dans `dev` (à `523465e`). « Vérifié ici » signifie : par des tests unitaires ou différentiels sans GPU, par le portail du fuzzer, et par la CI Windows sans carte ; **jamais sur une carte** sauf mention (m).
+Tout ce qui suit est dans `dev` (à `1c02f5a`). « Vérifié ici » signifie : par des tests unitaires ou différentiels sans GPU, par le portail du fuzzer, et par la CI Windows sans carte ; **jamais sur une carte** sauf mention (m).
 
 | Élément | Commutateur (défaut) | Exact ? | Statut de preuve |
 |---|---|---|---|
@@ -341,7 +341,7 @@ Le LLVM 3.7 du DXIL n'a pas de drapeau pour la seule contraction. Le vérificate
 | F3 : une valeur sans traduction devenait 0 là où une écriture partielle garde le reste du registre | `54886a9` : la partie gardée est lue ou, si elle n'a pas de forme, le programme est refusé | — |
 | W1 : un scalaire écrit sous un masque et lu hors de lui | non corrigé ; compté (`cbae156`, `scalar_escapes` par programme dans `dxil.json`) | présence dans le titre : à compter ([15](15-campagne-cache-chaud.md), étape 4) |
 
-Sur 60 000 graines, les désaccords du fuzzer passent de 9 à 0 (rapport d'ingénierie). Un programme refusé n'est pas dessiné par la couche (sauf remplacement) : la campagne suivante liste donc les programmes que `base` refuse à `523465e` et que le build `bd18db8` traduisait, avec leur temps de carte.
+Sur 60 000 graines, les désaccords du fuzzer passent de 9 à 0 (rapport d'ingénierie). Un programme refusé n'est pas dessiné par la couche (sauf remplacement) : la campagne suivante liste donc les programmes que `base` refuse à `1c02f5a` et que le build `bd18db8` traduisait, avec leur temps de carte.
 
 ## 3.6 Étapes suivantes, dans l'ordre
 

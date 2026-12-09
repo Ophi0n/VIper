@@ -250,7 +250,7 @@ La preuve de concept s'écrit maintenant en conteneurs : `VIR_EMIT_DUMP=<dossier
 | `fd855bb` | les cinq corrections de l'analyse d'uniformité |
 | `0fe51a6` | modèle de divergence, IR typée |
 
-Depuis, chaque état intégré dans `dev` jusqu'à `1f079d6` a construit et passé ses tests sous Windows ; le passage de la tête actuelle (`523465e`) est **en cours** à la date de ce document. Aucune de ces vérifications n'a touché une carte. Sur la machine du propriétaire, au commit `bd18db8`, la suite de l'espace de travail a passé avec 544 tests réussis, 0 échec et 32 ignorés, et les tests ignorés qui demandent une carte ont tourné un par un : seul `half_probe` a un échec (`native_half_rounds_intermediate_results_on_rdna2`), qui est un constat sur la carte, pas sur le code ([03-traducteur.md](03-traducteur.md), 3.5) (`results/01-tests.md`).
+Depuis, chaque état intégré dans `dev` jusqu'à `1f079d6` a construit et passé ses tests sous Windows ; le passage de la tête actuelle (`1c02f5a`) est **en cours** à la date de ce document. Aucune de ces vérifications n'a touché une carte. Sur la machine du propriétaire, au commit `bd18db8`, la suite de l'espace de travail a passé avec 544 tests réussis, 0 échec et 32 ignorés, et les tests ignorés qui demandent une carte ont tourné un par un : seul `half_probe` a un échec (`native_half_rounds_intermediate_results_on_rdna2`), qui est un constat sur la carte, pas sur le code ([03-traducteur.md](03-traducteur.md), 3.5) (`results/01-tests.md`).
 
 **Ce qu'elle peut dire.** Que le code compile sous Windows avec le vrai compilateur C++ et que les tests sans carte passent. **Ce qu'elle ne peut pas dire.** Rien sur la performance ni sur le rendu ; rien sur les tests ignorés.
 

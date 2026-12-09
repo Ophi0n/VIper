@@ -4,7 +4,7 @@ Ce document prépare la seconde campagne de mesure de VIper sur le PC du propri�
 
 **Pourquoi une seconde campagne.** La session en jeu de la première a tourné pendant que 26 576 à 36 557 pipelines restaient en compilation, avec l'instrumentation active : ce n'est pas une référence ([01-etat-des-lieux.md](01-etat-des-lieux.md)). Le build mesuré (`bd18db8`) n'avait ni l'élargissement par défaut de `39f0e9aeb156a61c`, ni les preuves du produit legacy, ni le mode gardé, ni le tas mappé, ni la section du chemin critique de `cardtimes`. Et la grandeur qui décide entre les deux fronts de la feuille de route, W, n'a pas été mesurée ([08-feuille-de-route.md](08-feuille-de-route.md), 8.2).
 
-**Code mesuré : `dev` au commit `523465e27dd87f47154ffffd821d6be399c81bd6`** (tête de `dev` à la rédaction). Chaque état intégré jusqu'à `1f079d6` a construit et passé ses tests sous Windows ; le passage de CI de `523465e` était en cours à la rédaction. **Si le passage de CI de ce commit n'est pas vert, l'agent s'arrête et le signale.** Les changements de documentation ultérieurs ne touchent pas au code (la CI ignore `docs/**` et `**.md`).
+**Code mesuré : `dev` au commit `1c02f5ad1e6994b5c85e06efbcd028d3edd8b2cc`** (tête de `dev` à la rédaction). Chaque état intégré jusqu'à `1f079d6` a construit et passé ses tests sous Windows ; le passage de CI de `1c02f5a` était en cours à la rédaction. **Si le passage de CI de ce commit n'est pas vert, l'agent s'arrête et le signale.** Les changements de documentation ultérieurs ne touchent pas au code (la CI ignore `docs/**` et `**.md`).
 
 **Ce qui n'a jamais tourné.** Les mécanismes arrivés après `bd18db8` n'ont tourné ni sur une carte ni à travers un compilateur de pilote : `LARP_AMD_WIDEN` (mesuré ailleurs), `LARP_LEGACY_MUL_PROOFS`, `LARP_FAST_LEGACY_MUL=guarded` (mesuré ailleurs), `LARP_FMA_FORM`, `LARP_WAVE_FLOW`, `LARP_FED_GPU_UPLOAD`, la section « Critical path » de `viper-lab cardtimes`, la section « Partition invariance » de `viper-lab report`. Les scripts de banc n'ont, à notre connaissance, jamais été exécutés. Comme à la première campagne, la première exécution de chaque outil est un test : une erreur d'outil est un résultat à consigner.
 
@@ -46,11 +46,11 @@ INPUTS (given by the owner)
 
 REPOSITORY
   GitHub: Ophi0n/VIper (private). Branch dev, pinned commit:
-  523465e27dd87f47154ffffd821d6be399c81bd6
+  1c02f5ad1e6994b5c85e06efbcd028d3edd8b2cc
   If the CI run of this commit is not green, stop and report.
   Clone it into a folder of its own (not inside PKG, GAME or WORK):
     gh repo clone Ophi0n/VIper $REPO
-    git -C $REPO checkout 523465e27dd87f47154ffffd821d6be399c81bd6
+    git -C $REPO checkout 1c02f5ad1e6994b5c85e06efbcd028d3edd8b2cc
   Build and run everything from that commit. Read before starting, they are the reference for
   every command below: docs/viper/15-campagne-cache-chaud.md and docs/viper/14-soumission-anticipee.md
   (French), apps/viper-lab/README.md, apps/viper-probe/README.md, scripts/bench/README.md,
@@ -130,7 +130,7 @@ STEP 0. Environment, packages, warm-up
   owner), CPU, RAM, Windows build, rustc -Vv, cargo -V, git -C $REPO rev-parse HEAD.
   larp.exe: first check the CI run of the pinned commit; if it is not "success", stop the
   campaign and report.
-    gh run list -R Ophi0n/VIper --workflow CI --commit 523465e27dd87f47154ffffd821d6be399c81bd6
+    gh run list -R Ophi0n/VIper --workflow CI --commit 1c02f5ad1e6994b5c85e06efbcd028d3edd8b2cc
     gh run download <run id> -R Ophi0n/VIper -n larp-release -D $W\ci2\larp-release
   (else a local build: cargo build --locked --release -p larp, bin\ content = target\release\larp.exe
   and target\shader-replace, as .github/workflows/ci.yml packages it).
