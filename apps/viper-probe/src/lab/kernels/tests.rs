@@ -219,9 +219,9 @@ fn every_translator_form_gives_the_same_bits_and_names_its_switch() {
         let source = w.kernel().source;
         well_formed(&source);
         let switch = translator_form(name).expect("a switch");
-        assert!(source.contains(switch), "{name}");
+        assert!(source.contains(&switch), "{name}");
         assert!(switch.starts_with("LARP_"), "{name}");
-        assert_eq!(w.settings()[0], ("translator", switch.to_owned()));
+        assert_eq!(w.settings()[0], ("translator", switch.clone()));
     }
     let minabs = made("forms", r#"{"form": "minabs"}"#).kernel().source;
     assert!(minabs.contains("precise float x0") && minabs.contains("min(abs(x0), abs(m)) == 0.0f"));

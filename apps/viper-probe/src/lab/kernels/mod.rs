@@ -16,6 +16,8 @@ use crate::lab::json::Json;
 use crate::lab::plan::Rng;
 use crate::lab::spec::Params;
 
+pub use forms::switch;
+
 pub struct Kernel {
     pub source: String,
     pub profile: String,

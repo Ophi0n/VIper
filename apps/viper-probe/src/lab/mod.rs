@@ -13,6 +13,7 @@ pub mod record;
 pub mod rga;
 pub mod spec;
 pub mod stats;
+pub mod translator;
 
 /// Where an experiment writes when no folder is given.
 pub fn out_dir(experiment: &str) -> std::path::PathBuf {

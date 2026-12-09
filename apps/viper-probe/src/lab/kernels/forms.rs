@@ -1,13 +1,7 @@
 //! L4: the forms `crates/larp-shader` emits for a console legacy product (`0 × anything
 //! = 0`) and for a console fused multiply-add, written as the HLSL that compiles to the
-//! same DXIL operations, in chains that time them.
-//!
-//! This file is the only place that knows the translator's strategies. Today they are
-//! environment switches read once per process (`LARP_LEGACY_MUL_FORM`, `LARP_FMA_FORM`,
-//! `LARP_FAST_LEGACY_MUL`, `emit/lower.rs`), so the forms are reproduced here by hand;
-//! once the translator takes its options as a value (branch `viper/autolab-options`),
-//! [`translator_form`] is what to replace by a translation of a small console program
-//! under each option.
+//! same DXIL operations, in chains that time them. `lab::translator` makes the
+//! translator's own module for each form beside it, under the same switch.
 
 use super::valu::MULTIPLY_ADDS;
 use super::*;
@@ -32,34 +26,36 @@ enum Form {
     MulAddSplit,
 }
 
-const FORMS: [(&str, Form, &str); 8] = [
-    (
-        "minabs",
-        Form::MinAbs,
-        "LARP_LEGACY_MUL_FORM=minabs (the default on RDNA 2)",
-    ),
-    (
-        "or",
-        Form::Or,
-        "LARP_LEGACY_MUL_FORM=or (the default on RDNA 4)",
-    ),
-    ("masked", Form::Masked, "LARP_LEGACY_MUL_FORM=masked"),
-    ("plain", Form::Plain, "LARP_FAST_LEGACY_MUL=1"),
-    ("fast", Form::Fast, "LARP_LEGACY_MUL_FORM=fast"),
-    ("fmad", Form::FMad, "LARP_FMA_FORM=fmad (the default)"),
-    ("mul-add-fast", Form::MulAddFast, "LARP_FMA_FORM=fast"),
-    ("mul-add-split", Form::MulAddSplit, "LARP_FMA_FORM=split"),
+/// Each form, and the translator switch that makes it (`emit/lower.rs`): `minabs` is the
+/// default on RDNA 2, `or` on RDNA 4, `fmad` everywhere.
+const FORMS: [(&str, Form, &str, &str); 8] = [
+    ("minabs", Form::MinAbs, "LARP_LEGACY_MUL_FORM", "minabs"),
+    ("or", Form::Or, "LARP_LEGACY_MUL_FORM", "or"),
+    ("masked", Form::Masked, "LARP_LEGACY_MUL_FORM", "masked"),
+    ("plain", Form::Plain, "LARP_FAST_LEGACY_MUL", "1"),
+    ("fast", Form::Fast, "LARP_LEGACY_MUL_FORM", "fast"),
+    ("fmad", Form::FMad, "LARP_FMA_FORM", "fmad"),
+    ("mul-add-fast", Form::MulAddFast, "LARP_FMA_FORM", "fast"),
+    ("mul-add-split", Form::MulAddSplit, "LARP_FMA_FORM", "split"),
 ];
 
-/// The translator switch a form stands for.
-pub fn translator_form(name: &str) -> Option<&'static str> {
-    FORMS
-        .iter()
-        .find(|(n, _, _)| *n == name)
-        .map(|(_, _, s)| *s)
+/// The translator switch a form stands for, and whether the form is one of a legacy
+/// product (else of a multiply-add).
+pub fn switch(name: &str) -> Option<(&'static str, &'static str, bool)> {
+    let &(_, form, var, value) = FORMS.iter().find(|f| f.0 == name)?;
+    Some((var, value, form.legacy()))
+}
+
+/// `VARIABLE=value` of a form's switch.
+pub fn translator_form(name: &str) -> Option<String> {
+    switch(name).map(|(var, value, _)| format!("{var}={value}"))
 }
 
 impl Form {
+    fn legacy(self) -> bool {
+        !matches!(self, Form::FMad | Form::MulAddFast | Form::MulAddSplit)
+    }
+
     /// Whether the translator's DXIL carries no fast-math flag for this form: then the
     /// HLSL is `precise`.
     fn precise(self) -> bool {
@@ -96,8 +92,8 @@ impl Forms {
 
     pub fn new(args: &Args) -> Result<Forms, String> {
         let name = args.text("form", "minabs")?;
-        let Some(&(_, form, _)) = FORMS.iter().find(|(n, _, _)| *n == name) else {
-            let names: Vec<&str> = FORMS.iter().map(|(n, _, _)| *n).collect();
+        let Some(&(_, form, _, _)) = FORMS.iter().find(|f| f.0 == name) else {
+            let names: Vec<&str> = FORMS.iter().map(|f| f.0).collect();
             return Err(format!("`{name}` is no form: {}", names.join(", ")));
         };
         Ok(Forms {
