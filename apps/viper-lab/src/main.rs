@@ -73,9 +73,13 @@ enum Command {
         /// Also write each translation as `<out>/<strategy>/<hash>.<stage>.dxil`.
         #[arg(long)]
         emit: bool,
-        /// Threads of each worker (default: every logical core).
+        /// Threads of each strategy (default: every logical core).
         #[arg(long)]
         jobs: Option<usize>,
+        /// Each strategy in a process of its own, so that a crash in the
+        /// translator loses that strategy alone (default: all in this one).
+        #[arg(long)]
+        isolate: bool,
     },
     /// Statistics of machine-code listings as text: `larp shader-info
     /// --disasm` output, or Radeon GPU Analyzer's `--isa` files.
@@ -243,6 +247,7 @@ fn main() -> Result<()> {
             strategies_file,
             emit,
             jobs,
+            isolate,
         } => {
             if strategies.is_empty() {
                 strategies.push("base".to_owned());
@@ -254,6 +259,7 @@ fn main() -> Result<()> {
                 &out,
                 emit,
                 jobs.unwrap_or_else(cores),
+                isolate,
             )
         }
         Command::Isa { files, out } => isa::run(&files, out.as_deref()),

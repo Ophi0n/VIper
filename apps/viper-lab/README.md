@@ -39,9 +39,11 @@ The folders `D:\lab\dump` and `D:\lab\run` are examples.
    viper-lab translate D:\lab\dump --out D:\lab\run --strategy base --strategy no-loop-exit --emit
    ```
 
-   Each strategy runs in a process of its own and writes `D:\lab\run\<strategy>\dxil.json`. The
-   summary line says how many translations are byte for byte the dump's own `.dxil`: if `base`
-   does not match, the host model below is not your card's.
+   Every strategy is translated in this one process, under its own options, and writes
+   `D:\lab\run\<strategy>\dxil.json` (with `--isolate`, each in a process of its own, so that a
+   crash in the translator loses that strategy alone). The summary line says how many
+   translations are byte for byte the dump's own `.dxil`: if `base` does not match, the host
+   model below is not your card's.
 
 4. Root signatures for RGA (optional, not tried by the lab's author). One per program, named
    `<hash>.<stage>.rootsig` beside the `.dxil`:
@@ -170,12 +172,14 @@ per-lane-heap: LARP_HEAP_FIRST_LANE=0
 rdna4: LAB_HOST_RDNA2=0 LAB_HOST_RDNA4=1
 ```
 
-A worker inherits the environment of the shell and the strategy's variables come on top, so
-unset the translator's `LARP_*` switches before a run you want to compare with another.
+A strategy's translator switches are its own: the `LARP_*` switches the translator reads
+(`larp_shader::SWITCHES`) are not taken from the shell, and the run names those it leaves there.
+`dxil.json` records the settings the translator took (`settings`, every switch and host field
+resolved, `docs/viper/lab/options.md`) and their BLAKE3 (`settings_digest`).
 
 ## The host model
 
-A worker tells the translator which card it translates for, as the layer does at start-up. The
+A strategy tells the translator which card it translates for, as the layer does at start-up. The
 defaults stand for an RX 6700 XT; `dxil.json` records them. Check them against your `play.log`
 (`host device: wave lanes`, `host shader probes`, `host view heaps`) and set what differs in the
 shell or in a strategy:
