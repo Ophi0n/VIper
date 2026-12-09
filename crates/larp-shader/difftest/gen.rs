@@ -27,7 +27,8 @@
 //! again inside it and read behind it; a source is often the register just
 //! written, the same register as the source before it, or a constant of
 //! [`POOL`]; an instruction, a load or a compare is made again further on
-//! (what the clean-up passes look for); masked regions nest, with and
+//! (what the clean-up passes look for); the flags are read often, as they
+//! stand (`v_cndmask_b32`, `s_cselect_b32`, the carries); masked regions nest, with and
 //! without the branch that skips them, in the fixtures' shape and in
 //! LLVM's; a loop's exit differs by lane.
 //!
@@ -965,12 +966,17 @@ impl Gen {
         Some(s)
     }
 
-    /// An instruction, behind the compare it needs where the flag it reads
-    /// is not every lane's.
-    fn op(&mut self, out: &mut Vec<Stmt>) {
+    /// Any instruction but a first-lane read: one in five a scalar one.
+    fn any(&mut self) -> &'static Op {
         let scalar = self.rng.chance(22);
         let ops: Vec<&Op> = OPS.iter().filter(|o| o.scalar() == scalar && o.name != "v_readfirstlane_b32").collect();
-        let o = self.rng.pick(&ops);
+        self.rng.pick(&ops)
+    }
+
+    /// The instruction `name`, behind the compare it needs where the flag
+    /// it reads is not every lane's.
+    fn op(&mut self, out: &mut Vec<Stmt>, name: &str) {
+        let o = entry(name).expect("an instruction of OPS");
         if o.reads_scc() && self.a.ok & SCC == 0 {
             out.push(Stmt::Op(self.compare(Sopc)));
         }
@@ -1104,14 +1110,28 @@ impl Gen {
                 }
                 42..50 => match self.again() {
                     Some(s) => out.push(s),
-                    None => self.op(&mut out),
+                    None => {
+                        let o = self.any();
+                        self.op(&mut out, o.name);
+                    }
                 },
+                // What reads the flags the others leave: VCC as it stands (a compare's
+                // under whatever mask it ran), SCC as it stands (a carry, a result's not
+                // being zero).
+                50..58 => self.op(&mut out, "v_cndmask_b32"),
+                58..63 => {
+                    let name = self.rng.pick(&["s_cselect_b32", "s_cselect_b32", "s_addc_u32", "s_subb_u32"]);
+                    self.op(&mut out, name);
+                }
                 // (a first-lane read is the wave's by its nature: not with the scalars that are)
                 34..38 if !self.wave_scalars => {
                     let i = Inst { op: "v_readfirstlane_b32", dst: 16 + self.rng.below(4) as u8, src: vec![Src::V(self.vgpr())] };
                     self.statement(&mut out, i);
                 }
-                _ => self.op(&mut out),
+                _ => {
+                    let o = self.any();
+                    self.op(&mut out, o.name);
+                }
             }
         }
         out
@@ -1171,6 +1191,42 @@ mod tests {
             assert_eq!(assemble(&case), assemble(&generate(seed)));
         }
         assert_ne!(generate(1).body, generate(2).body);
+    }
+
+    /// Every instruction of the table and every kind of statement is made
+    /// by some seed.
+    #[test]
+    fn every_instruction_and_statement_is_made() {
+        fn names(body: &[Stmt], out: &mut std::collections::BTreeSet<String>) {
+            for s in body {
+                let (name, inner): (String, Vec<&[Stmt]>) = match s {
+                    Stmt::Op(i) => (i.op.into(), vec![]),
+                    Stmt::Load { .. } => ("load".into(), vec![]),
+                    Stmt::Reload { .. } => ("reload".into(), vec![]),
+                    Stmt::Store { .. } => ("store".into(), vec![]),
+                    Stmt::Break(cmp) => (format!("break {}", cmp.op), vec![]),
+                    Stmt::If { cmp, shape, then, els } => (format!("{shape:?} {} else {}", cmp.op, els.is_some()), vec![then, els.as_deref().unwrap_or(&[])]),
+                    Stmt::Branch { cmp, then, els } => (format!("branch {}", cmp.op), vec![then, els]),
+                    Stmt::Repeat { body, .. } => ("repeat".into(), vec![body]),
+                    Stmt::While { last, body, .. } => (format!("while {last}"), vec![body]),
+                };
+                out.insert(name);
+                inner.into_iter().for_each(|l| names(l, out));
+            }
+        }
+        let mut made = std::collections::BTreeSet::new();
+        (0..4000).for_each(|seed| names(&generate(seed).body, &mut made));
+        let missing: Vec<&str> = OPS.iter().map(|o| o.name).filter(|n| !made.iter().any(|m| m.split(' ').any(|word| word == *n))).collect();
+        assert!(missing.is_empty(), "never made: {missing:?}");
+        for kind in ["load", "reload", "store", "repeat", "while false", "while true"] {
+            assert!(made.contains(kind), "never made: {kind}");
+        }
+        for shape in ["Mask", "If", "Flip"] {
+            for els in [true, false] {
+                assert!(made.iter().any(|m| m.starts_with(shape) && m.ends_with(&format!("else {els}"))), "never made: {shape}, else {els}");
+            }
+        }
+        assert!(made.iter().any(|m| m.starts_with("break ")) && made.iter().any(|m| m.starts_with("branch ")));
     }
 
     /// The generator reads no scalar that is the wave's alone, but in the
