@@ -36,6 +36,9 @@ use std::fmt::Write as _;
 
 use super::*;
 
+#[path = "dxil_smt.rs"]
+pub(crate) mod smt;
+
 thread_local! {
     static CAPTURING: Cell<bool> = const { Cell::new(false) };
     static CAPTURED: RefCell<Option<Module>> = const { RefCell::new(None) };
