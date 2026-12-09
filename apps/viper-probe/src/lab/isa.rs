@@ -293,7 +293,6 @@ fn matches(pattern: &str, mnemonic: &str) -> bool {
 pub enum Cmp {
     Eq,
     AtLeast,
-    AtMost,
 }
 
 impl Cmp {
@@ -301,7 +300,6 @@ impl Cmp {
         match self {
             Cmp::Eq => got == value,
             Cmp::AtLeast => got >= value,
-            Cmp::AtMost => got <= value,
         }
     }
 
@@ -309,7 +307,6 @@ impl Cmp {
         match self {
             Cmp::Eq => "==",
             Cmp::AtLeast => ">=",
-            Cmp::AtMost => "<=",
         }
     }
 }

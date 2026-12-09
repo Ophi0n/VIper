@@ -1,7 +1,7 @@
 //! The measurement session: one device, one direct queue, its allocator, list and fence,
 //! a timestamp query heap and a pipeline-statistics query, kept for the whole run. A
 //! block of samples is one command list; the GPU's timestamps are resolved into a
-//! read-back buffer mapped once. Waits are on an event, not by polling.
+//! read-back buffer. Waits are on an event, not by polling.
 //!
 //! Timing shapes (`recherche-gpu.md` 1.2): `Isolated` puts a UAV barrier, a timestamp, the
 //! dispatch and a timestamp (a dispatch's latency, fixed cost included); `Chained` a
@@ -24,7 +24,9 @@ use crate::text::Adapter;
 
 /// Timestamps the heap holds: a pair a sample, blocks of up to 1,024 samples.
 const STAMPS: u32 = 2 * 1024 + 2;
-const STATISTICS_BYTES: u64 = size_of::<D3D12_QUERY_DATA_PIPELINE_STATISTICS>() as u64;
+/// The pipeline statistics: eleven counts, the compute invocations last.
+const STATISTICS: usize = size_of::<D3D12_QUERY_DATA_PIPELINE_STATISTICS>() / 8;
+const CS_INVOCATIONS: usize = STATISTICS - 1;
 /// How long a command list may take before the run is given up (a list is planned
 /// under 200 ms; Windows resets the GPU after 2 s).
 const PATIENCE: Duration = Duration::from_secs(30);
@@ -57,7 +59,6 @@ pub struct Bench {
     stamps: ID3D12QueryHeap,
     statistics: ID3D12QueryHeap,
     back: ID3D12Resource,
-    mapped: *const u8,
     /// Ticks a second of the queue's timestamps.
     pub frequency: u64,
     /// Ticks a second of `QueryPerformanceCounter`.
@@ -149,15 +150,10 @@ impl Bench {
         let statistics = query_heap(device, D3D12_QUERY_HEAP_TYPE_PIPELINE_STATISTICS, 1)?;
         let back = gpu::buffer(
             device,
-            u64::from(STAMPS) * 8 + STATISTICS_BYTES,
+            8 * (u64::from(STAMPS) + STATISTICS as u64),
             D3D12_HEAP_TYPE_READBACK,
             D3D12_RESOURCE_STATE_COPY_DEST,
         )?;
-        let mut at = std::ptr::null_mut();
-        // SAFETY: a read-back buffer may stay mapped; it is read only after the fence
-        // says the GPU has written it.
-        unsafe { back.Map(0, None, Some(&mut at)) }
-            .map_err(|e| format!("mapping the timestamps: {}", err(e)))?;
         // SAFETY: plain calls on a live queue.
         let frequency = unsafe { queue.GetTimestampFrequency() }
             .map_err(|e| format!("the timestamp frequency: {}", err(e)))?;
@@ -177,7 +173,6 @@ impl Bench {
             stamps,
             statistics,
             back,
-            mapped: at.cast(),
             frequency,
             qpc_frequency: qpc as u64,
             lost: false,
@@ -341,9 +336,7 @@ impl Bench {
             )
         };
         self.submit()?;
-        // SAFETY: the GPU has written 2 × samples ticks at the start of the mapped buffer.
-        let ticks =
-            unsafe { std::slice::from_raw_parts(self.mapped.cast::<u64>(), 2 * samples as usize) };
+        let ticks = self.read(0, 2 * samples as usize)?;
         let ns = 1e9 / self.frequency as f64;
         Ok(ticks
             .chunks_exact(2)
@@ -401,14 +394,31 @@ impl Bench {
             std::mem::forget((output, read));
             return Err(why);
         }
-        // SAFETY: the GPU has written the statistics after the timestamps.
-        let statistics = unsafe {
-            self.mapped
-                .add(STAMPS as usize * 8)
-                .cast::<D3D12_QUERY_DATA_PIPELINE_STATISTICS>()
-                .read_unaligned()
+        let statistics = self.read(STAMPS as usize, STATISTICS)?;
+        Ok((
+            gpu::read_back(&read, out_dwords)?,
+            statistics[CS_INVOCATIONS],
+        ))
+    }
+
+    /// `count` resolved queries from the read-back buffer, from query `at`: mapped for the
+    /// reading alone, so that what the GPU wrote is what the CPU sees.
+    fn read(&self, at: usize, count: usize) -> Result<Vec<u64>, String> {
+        let range = D3D12_RANGE {
+            Begin: 8 * at,
+            End: 8 * (at + count),
         };
-        Ok((gpu::read_back(&read, out_dwords)?, statistics.CSInvocations))
+        let mut mapped = std::ptr::null_mut();
+        // SAFETY: the queue has finished writing the range, which lies inside the buffer;
+        // it is copied out before `Unmap`, which says nothing was written.
+        unsafe {
+            self.back
+                .Map(0, Some(&range), Some(&mut mapped))
+                .map_err(|e| format!("mapping the queries: {}", err(e)))?;
+            let values = std::slice::from_raw_parts(mapped.cast::<u64>().add(at), count).to_vec();
+            self.back.Unmap(0, Some(&D3D12_RANGE::default()));
+            Ok(values)
+        }
     }
 
     /// `dwords` in a default-heap buffer (a raw view's bytes), copied there through an

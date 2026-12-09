@@ -23,6 +23,11 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::RunDxil(args) => run_dxil(&args),
         Command::WaveLayout(args) => wave_layout(&args),
         Command::Semantic(args) => run_semantic(&args),
+        Command::Experiment(args) => crate::experiment::run(&args),
+        Command::Experiments => {
+            crate::lab::builtin::names().iter().for_each(|n| println!("{n}"));
+            Ok(())
+        }
     }
 }
 

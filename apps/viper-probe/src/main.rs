@@ -14,6 +14,8 @@ mod cli;
 #[cfg(windows)]
 mod commands;
 mod dxc;
+#[cfg(windows)]
+mod experiment;
 #[cfg(test)]
 mod fixtures;
 #[cfg(windows)]
