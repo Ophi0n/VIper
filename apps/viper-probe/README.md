@@ -150,10 +150,14 @@ on a real program. The `any` containers leave the wave size to the driver.
   driver's, not the console's.
 - "Under load" is this process keeping the same device busy with another compute pipeline
   on a second queue and thread. Whether the two met on the card is not measured, and no
-  graphics work or other process takes part.
+  graphics work or other process takes part. No load is put on a software adapter (two
+  threads on one WARP device have hung the repository's GPU tests), so this path first runs
+  on the card, never in the CI.
 - A root view has no bound: a shader that stores past `--out-dwords` writes outside the
   buffer, and one that reads past `--input` reads outside it.
-- A uniform variant's result is thread 0's; the other 63 are not compared.
+- A uniform variant's result is thread 0's; the other 63 are not compared. Its rows share
+  one output buffer in one command list: a dispatch that stored nothing would read as the
+  row before it.
 - The first-lane variant (33) is held against waves of consecutive threads, of the first
   lane count of the adapter's range that fits: it assumes what `wave-layout` asks.
 - A container dxc left unhashed (no `dxil.dll` beside it) gets the translator's own hash.

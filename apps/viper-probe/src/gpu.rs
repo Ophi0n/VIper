@@ -343,23 +343,25 @@ fn transition(
     }
 }
 
-/// Waits for everything `queue` was given; an error where the device is removed or the
-/// work does not end.
-fn wait(device: &ID3D12Device, queue: &ID3D12CommandQueue) -> Result<(), String> {
-    // SAFETY: plain D3D12 calls on live objects.
-    let fence: ID3D12Fence = unsafe { device.CreateFence(0, D3D12_FENCE_FLAG_NONE) }
-        .map_err(|e| format!("a fence: {}", err(e)))?;
-    // SAFETY: as above.
-    unsafe { queue.Signal(&fence, 1) }.map_err(|e| format!("signalling the fence: {}", err(e)))?;
+/// Waits for everything `queue` was given, by `fence` (new, at zero); an error where the
+/// device is removed or the work does not end.
+fn wait(
+    device: &ID3D12Device,
+    queue: &ID3D12CommandQueue,
+    fence: &ID3D12Fence,
+) -> Result<(), String> {
+    // SAFETY: a plain D3D12 call on live objects.
+    unsafe { queue.Signal(fence, 1) }.map_err(|e| format!("signalling the fence: {}", err(e)))?;
     let start = Instant::now();
     loop {
-        // (a removed device completes every fence: asked first)
+        // SAFETY: as above.
+        let done = unsafe { fence.GetCompletedValue() } >= 1;
+        // (a removed device completes every fence: asked after the fence, each time)
         // SAFETY: as above.
         if let Err(e) = unsafe { device.GetDeviceRemovedReason() } {
             return Err(format!("the device was removed: {}", err(e)));
         }
-        // SAFETY: as above.
-        if unsafe { fence.GetCompletedValue() } >= 1 {
+        if done {
             return Ok(());
         }
         if start.elapsed() > PATIENCE {
@@ -413,7 +415,10 @@ pub fn run(
         ..Default::default()
     };
     // SAFETY: plain D3D12 creation calls on a live device with valid descriptions.
-    let (queue, allocator, list) = unsafe {
+    let (queue, allocator, list, fence) = unsafe {
+        let fence: ID3D12Fence = device
+            .CreateFence(0, D3D12_FENCE_FLAG_NONE)
+            .map_err(|e| format!("a fence: {}", err(e)))?;
         let queue: ID3D12CommandQueue = device
             .CreateCommandQueue(&queue_desc)
             .map_err(|e| format!("a command queue: {}", err(e)))?;
@@ -423,7 +428,7 @@ pub fn run(
         let list: ID3D12GraphicsCommandList = device
             .CreateCommandList(0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None)
             .map_err(|e| format!("a command list: {}", err(e)))?;
-        (queue, allocator, list)
+        (queue, allocator, list, fence)
     };
     // SAFETY: what the list names (the pipeline, its root signature, the three buffers)
     // and the allocator it records into live until the queue's work has ended (`wait`
@@ -453,7 +458,7 @@ pub fn run(
             .map_err(|e| format!("closing the command list: {}", err(e)))?;
         queue.ExecuteCommandLists(&[Some(list.cast().map_err(err)?)]);
     }
-    if let Err(why) = wait(device, &queue) {
+    if let Err(why) = wait(device, &queue, &fence) {
         // (what the card may still be using is never released)
         std::mem::forget((
             source,
@@ -462,6 +467,7 @@ pub fn run(
             allocator,
             list,
             queue,
+            fence,
             pipeline.root.clone(),
             pipeline.state.clone(),
         ));

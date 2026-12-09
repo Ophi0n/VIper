@@ -248,7 +248,8 @@ impl Session {
     }
 
     /// The read-backs of variant `v` of the wave-layout probe at `source`, a dispatch
-    /// after the other; under `load` where the variant asks for it.
+    /// after the other, each into a buffer of its own (a dispatch that stores nothing
+    /// then shows); under `load` where the variant asks for it.
     pub fn layout_variant(
         &self,
         source: &Path,
@@ -262,12 +263,18 @@ impl Session {
                 "the adapter runs waves of {fewest} to {most} lanes"
             ));
         }
+        // (two threads on one WARP device have hung `larp-shader`'s GPU tests, and a
+        // software adapter's waves under load are nobody's question)
+        if v.load && self.adapter.software {
+            return Err("no load is put on a software adapter".to_owned());
+        }
         let pipeline = self.pipeline(source, &v.defines(), &v.build())?;
-        let dispatches = [Dispatch {
+        let dispatch = Dispatch {
             constants: [layout::GROUPS[0], 0, 0, 0],
             groups: [layout::GROUPS[0], layout::GROUPS[1], 1],
-        }; layout::REPEATS];
-        let work = || gpu::run(&self.host, &pipeline, &[], v.dwords(), &dispatches);
+        };
+        let once = || Ok(gpu::run(&self.host, &pipeline, &[], v.dwords(), &[dispatch])?.remove(0));
+        let work = || (0..layout::REPEATS).map(|_| once()).collect();
         if !v.load {
             return work();
         }

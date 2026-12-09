@@ -184,7 +184,7 @@ const LIGHT: Dispatch = Dispatch {
 };
 
 /// The wave-layout probe on waves of the adapter's smallest size, one variant under
-/// load. Asserted: the records are well-formed. Printed: whether the adapter's waves
+/// load (on a card). Asserted: the records are well-formed. Printed: whether the adapter's waves
 /// are consecutive runs of the group (on WARP this is not the project's question).
 #[test]
 fn the_wave_layout_probe_stores_well_formed_records() {
@@ -210,7 +210,8 @@ fn the_wave_layout_probe_stores_well_formed_records() {
         for (threads, diverge, under_load) in [
             ([64, 1], false, false),
             ([8, 4], true, false),
-            ([8, 8], true, true),
+            // (under load on a card only: see `Session::layout_variant`)
+            ([8, 8], true, !session.adapter.software),
         ] {
             let v = Variant {
                 wave,
