@@ -1,0 +1,15 @@
+{
+  "id": "gpu.lab.L10.dispatch",
+  "name": "L10-dispatch-barriers",
+  "version": 1,
+  "hypothesis": "H10 between dispatches: a UAV barrier between small dispatches costs a drain and a ramp (a few us); without one the driver overlaps them.",
+  "workload": "empty",
+  "fixed": {"group": 64, "iterations": 1},
+  "axes": {"mode": ["chained:16", "chained-barrier:16"]},
+  "work": {"axis": "groups", "values": [1, 16, 64, 256]},
+  "mode": "chained:16",
+  "warmup": {"runs": 5, "ms": 500},
+  "stop": {"noise": 0.01, "min_samples": 32, "min_time_s": 0.01, "timeout_s": 10},
+  "rounds": {"seed": 12, "block_ms": 10, "max_block": 32},
+  "smoke": {"work": [1, 2]}
+}

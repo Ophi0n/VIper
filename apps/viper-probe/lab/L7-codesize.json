@@ -1,0 +1,15 @@
+{
+  "id": "gpu.lab.L7",
+  "name": "L7-codesize",
+  "version": 1,
+  "hypothesis": "H7: the throughput falls once the loop body outgrows the instruction cache (32 KiB a WGP on RDNA 1; not published for RDNA 2). ISA_SIZE in RGA says where the body crosses it.",
+  "workload": "codesize",
+  "fixed": {"chains": 8, "group": 64, "groups": 2560},
+  "axes": {"n": [1024, 2048, 4096, 8192, 16384, 32768, 65536]},
+  "work": {"axis": "iterations", "values": [2, 4, 8]},
+  "mode": "chained:2",
+  "warmup": {"runs": 3, "ms": 500},
+  "stop": {"noise": 0.005, "min_samples": 10, "min_time_s": 0.05, "timeout_s": 10},
+  "rounds": {"seed": 8, "block_ms": 50, "max_block": 32},
+  "smoke": {"fixed": {"groups": 2}, "axes": {"n": [64, 128]}, "work": [1, 2]}
+}

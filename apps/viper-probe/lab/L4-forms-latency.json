@@ -1,0 +1,17 @@
+{
+  "id": "gpu.lab.L4.latency",
+  "name": "L4-forms-latency",
+  "version": 1,
+  "hypothesis": "H4a and H4b on one dependent chain: the cycles a step of each translator form adds to a chain of dependent products.",
+  "workload": "forms",
+  "fixed": {"chains": 1, "unroll": 16, "group": 64, "groups": 1},
+  "axes": {
+    "form": ["minabs", "or", "masked", "plain", "fast", "fmad", "mul-add-fast", "mul-add-split"]
+  },
+  "work": {"axis": "iterations", "values": [256, 512, 1024]},
+  "mode": "isolated",
+  "warmup": {"runs": 3, "ms": 500},
+  "stop": {"noise": 0.005, "min_samples": 20, "min_time_s": 0.05, "timeout_s": 10},
+  "rounds": {"seed": 5, "block_ms": 50, "max_block": 64},
+  "smoke": {"axes": {"form": ["minabs", "fmad"]}, "work": [2, 4]}
+}

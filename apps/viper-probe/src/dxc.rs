@@ -90,11 +90,25 @@ impl Dxc {
         defines: &[(String, String)],
         to: &Path,
     ) -> Result<Vec<u8>, String> {
+        self.compile_with(source, entry, profile, defines, &[], to)
+    }
+
+    /// [`Dxc::compile`] with `args` before the source (`-enable-16bit-types`).
+    pub fn compile_with(
+        &self,
+        source: &Path,
+        entry: &str,
+        profile: &str,
+        defines: &[(String, String)],
+        args: &[String],
+        to: &Path,
+    ) -> Result<Vec<u8>, String> {
         let mut command = Command::new(&self.path);
         command.args(["-nologo", "-T", profile, "-E", entry]);
         for (name, value) in defines {
             command.arg("-D").arg(format!("{name}={value}"));
         }
+        command.args(args);
         let run = command
             .arg(source)
             .arg("-Fo")

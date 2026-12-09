@@ -1,0 +1,19 @@
+{
+  "id": "gpu.lab.L8",
+  "name": "L8-memory",
+  "version": 1,
+  "hypothesis": "H8a: steps near 16 KiB (L0), 128 KiB (L1), 3 MiB (L2) and 96 MiB (Infinity Cache). H8b: latencies close to Navi 21's (L2 about 66 ns, Infinity Cache about 156 ns, VRAM about 226 ns; scalar 17.4 ns). H8c: a sequential walk overestimates hits past a capacity, hence the random cycle. One lane follows the chain; the slope over the iterations, divided by the unroll, is the latency of one access.",
+  "workload": "chase",
+  "fixed": {"stride": 128, "unroll": 8, "groups": 1},
+  "axes": {
+    "footprint_kib": [4, 8, 16, 32, 64, 128, 256, 512, 1024, 2048, 3072, 4096, 8192, 16384, 32768, 65536, 98304, 131072],
+    "path": ["vector", "scalar"],
+    "pattern": ["random", "sequential"]
+  },
+  "work": {"axis": "iterations", "values": [128, 256, 512]},
+  "mode": "isolated",
+  "warmup": {"runs": 3, "ms": 200},
+  "stop": {"noise": 0.01, "min_samples": 10, "min_time_s": 0.02, "timeout_s": 10},
+  "rounds": {"seed": 9, "block_ms": 50, "max_block": 32},
+  "smoke": {"axes": {"footprint_kib": [4, 16]}, "work": [2, 4]}
+}

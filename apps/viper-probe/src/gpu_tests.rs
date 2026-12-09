@@ -350,3 +350,144 @@ fn a_shader_dxc_refuses_is_an_error_with_its_message() {
         .expect_err("refused");
     assert!(refused.starts_with("dxc refused"), "{refused}");
 }
+
+/// The measurement session on WARP: timestamps resolve, a pair alone and a dispatch take
+/// some time or none (never a negative one), the calibration moves forward, and a
+/// validation dispatch stores what the CPU reference says. Plumbing, never timing.
+#[test]
+fn the_measurement_session_times_and_counts_on_warp() {
+    use crate::bench::{Bench, Binding, Shape};
+    use crate::lab::kernels::{self, SENTINEL, ZERO};
+    let _one = alone();
+    let Ok(dxc) = Dxc::find() else {
+        say!("no dxc; skipped");
+        return;
+    };
+    let mut bench = match Bench::open(Choice::Warp) {
+        Ok(bench) => bench,
+        Err(why) => {
+            say!("no WARP session ({why}); skipped");
+            return;
+        }
+    };
+    say!(
+        "WARP: timestamps at {} Hz, the counter at {} Hz",
+        bench.frequency,
+        bench.qpc_frequency
+    );
+    assert!(bench.frequency > 0 && bench.qpc_frequency > 0);
+    let w = kernels::workload("valu", &kernels::reference()).expect("the reference kernel");
+    let dir = std::env::temp_dir().join(format!("viper-probe-bench-{}", std::process::id()));
+    std::fs::create_dir_all(&dir).expect("a folder");
+    std::fs::write(dir.join("k.hlsl"), w.kernel().source).expect("the source");
+    let dxil = dxc
+        .compile(
+            &dir.join("k.hlsl"),
+            "main",
+            "cs_6_6",
+            &[],
+            &dir.join("k.dxil"),
+        )
+        .expect("compiled");
+    let pipeline = Pipeline::new(&bench.host, &dxil, 0).expect("a pipeline");
+    let data = w.input();
+    let input = bench.upload(&data).expect("the input");
+    let output = bench.output(w.out_dwords(2)).expect("the output");
+    let b = Binding {
+        pipeline: &pipeline,
+        input: &input,
+        output: &output,
+        constants: [2, ZERO, SENTINEL, w.param()],
+        groups: [2, 1, 1],
+    };
+    let (got, invocations) = bench.validate(&b, w.out_dwords(2)).expect("validated");
+    assert_eq!(got, w.expected(&data, 2, 2));
+    say!("WARP: {invocations} compute invocations counted for 512 threads");
+    let before = bench.calibration().expect("a calibration");
+    for shape in [
+        Shape::Stamps,
+        Shape::Isolated,
+        Shape::Chained {
+            n: 3,
+            barrier: false,
+        },
+        Shape::Chained {
+            n: 3,
+            barrier: true,
+        },
+    ] {
+        let samples = bench.measure(&b, shape, 4).expect("timed");
+        assert_eq!(samples.len(), 4);
+        assert!(
+            samples.iter().all(|ns| ns.is_finite() && *ns >= 0.0),
+            "{shape:?}: {samples:?}"
+        );
+        say!("WARP: {shape:?}: {samples:?} ns");
+    }
+    bench.warm(&b, 2).expect("warmed");
+    let after = bench.calibration().expect("a calibration");
+    assert!(after.1 > before.1, "{before:?} {after:?}");
+    let _ = std::fs::remove_dir_all(&dir);
+}
+
+/// Every built-in experiment in its smoke form on WARP, end to end: kernels built,
+/// validated against their CPU reference, timed in rounds, written as records. Asserted:
+/// every record is a well-formed `viper.run/1` line, none failed its CPU reference, and
+/// each experiment measured something. Its times are WARP's and mean nothing.
+#[test]
+fn every_experiment_runs_in_smoke_mode_on_warp() {
+    use crate::lab::{builtin, record};
+    let _one = alone();
+    if Dxc::find().is_err() || gpu::open(Choice::Warp).is_err() {
+        say!("no dxc or no WARP device with shader model 6.6; skipped");
+        return;
+    }
+    let root = std::env::temp_dir().join(format!("viper-probe-lab-{}", std::process::id()));
+    let mut wrong = Vec::new();
+    for name in builtin::names() {
+        let out = root.join(name);
+        let args = crate::cli::Experiment {
+            spec: name.to_owned(),
+            adapter: Choice::Warp,
+            out: Some(out.clone()),
+            smoke: true,
+            plan_only: false,
+            rga: None,
+            asic: "gfx1031".to_owned(),
+            amdxc: None,
+            clock: "normal".to_owned(),
+            conditions: vec![("ci".to_owned(), "warp-smoke".to_owned())],
+            seed: None,
+        };
+        if let Err(why) = crate::experiment::run(&args) {
+            wrong.push(format!("{name}: {why}"));
+            continue;
+        }
+        let text = std::fs::read_to_string(out.join("records.jsonl")).expect("records.jsonl");
+        let mut measured = 0;
+        for line in text.lines() {
+            let run = match record::check(line) {
+                Ok(run) => run,
+                Err(why) => {
+                    wrong.push(format!("{name}: {why}: {line}"));
+                    continue;
+                }
+            };
+            let reason = run.reason.clone().unwrap_or_default();
+            say!(
+                "{name}: {}: {} {reason}",
+                run.variant.name,
+                record::word(run.status)
+            );
+            if run.status == record::Status::Failed {
+                wrong.push(format!("{name}: {}: {reason}", run.variant.name));
+            }
+            measured += usize::from(!run.samples.is_empty());
+        }
+        if measured == 0 {
+            wrong.push(format!("{name}: nothing was measured"));
+        }
+    }
+    let _ = std::fs::remove_dir_all(&root);
+    assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+}

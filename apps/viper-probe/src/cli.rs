@@ -88,6 +88,10 @@ pub enum Command {
     Semantic(Semantic),
     /// Replays a captured dispatch package under its translation and variants, judged.
     Replay(crate::replay::Replay),
+    /// Runs a GPU experiment: interleaved rounds, timestamps, `viper.run/1` records.
+    Experiment(Experiment),
+    /// The built-in experiments.
+    Experiments,
 }
 
 #[derive(Debug, Args)]
@@ -156,6 +160,48 @@ pub struct Semantic {
     /// The folder of the compiled variants, `semantic-results.txt` and `semantic.json`.
     #[arg(long, default_value = "viper-probe-out")]
     pub out: PathBuf,
+}
+
+fn clock(text: &str) -> Result<String, String> {
+    match text {
+        "normal" | "dev-stable" => Ok(text.to_owned()),
+        _ => Err(format!("`{text}` is no clock mode: normal or dev-stable")),
+    }
+}
+
+#[derive(Debug, Args)]
+pub struct Experiment {
+    /// A spec file, or a built-in experiment by name or prefix (`L2`; `experiments` lists them).
+    pub spec: String,
+    #[arg(long, default_value = "hardware", value_parser = choice)]
+    pub adapter: Choice,
+    /// The folder of the records, the kernels and RGA's files (`viper-lab-out/<experiment>`).
+    #[arg(long)]
+    pub out: Option<PathBuf>,
+    /// Tiny sizes and a few samples: the plumbing, on a software adapter; no time to read.
+    #[arg(long)]
+    pub smoke: bool,
+    /// Writes the plan and the kernels and runs nothing (any system).
+    #[arg(long)]
+    pub plan_only: bool,
+    /// Radeon GPU Analyzer: every kernel's machine code is checked before it is timed.
+    #[arg(long)]
+    pub rga: Option<PathBuf>,
+    /// The target RGA compiles for.
+    #[arg(long, default_value = "gfx1031")]
+    pub asic: String,
+    /// The `amdxc64.dll` RGA compiles with (`--offline --amdxc`), else its own choice.
+    #[arg(long)]
+    pub amdxc: Option<PathBuf>,
+    /// `normal` (recorded, not set) or `dev-stable` (SetStablePowerState, developer mode only).
+    #[arg(long, default_value = "normal", value_parser = clock)]
+    pub clock: String,
+    /// KEY=VALUE written in every record's conditions (`clocks=rdp-stable`, `chill=off`).
+    #[arg(long = "condition", value_name = "KEY=VALUE", value_parser = define)]
+    pub conditions: Vec<(String, String)>,
+    /// The seed of the rounds' order, in place of the spec's.
+    #[arg(long)]
+    pub seed: Option<u64>,
 }
 
 #[cfg(test)]
@@ -254,6 +300,32 @@ mod tests {
             (semantic.adapter, semantic.rows, semantic.out),
             (Choice::Hardware, "expected.txt".into(), "results".into())
         );
+        let Ok(Command::Experiment(e)) = parse(
+            "viper-probe experiment L2 --adapter warp --smoke --rga rga.exe --amdxc a.dll --clock dev-stable --condition clocks=rdp-stable --condition chill=off --seed 9 --out o",
+        ) else {
+            panic!("experiment")
+        };
+        assert_eq!(
+            (e.spec.as_str(), e.adapter, e.smoke, e.plan_only),
+            ("L2", Choice::Warp, true, false)
+        );
+        assert_eq!(
+            (e.rga, e.amdxc, e.asic.as_str()),
+            (Some("rga.exe".into()), Some("a.dll".into()), "gfx1031")
+        );
+        assert_eq!(
+            (e.clock.as_str(), e.seed, e.out),
+            ("dev-stable", Some(9), Some("o".into()))
+        );
+        assert_eq!(e.conditions[1], ("chill".to_owned(), "off".to_owned()));
+        assert!(
+            parse("viper-probe experiment L2 --clock peak")
+                .is_err_and(|e| e.contains("no clock mode"))
+        );
+        assert!(matches!(
+            parse("viper-probe experiments"),
+            Ok(Command::Experiments)
+        ));
         let Ok(Command::RunDxil(run)) = parse(
             "viper-probe run-dxil vir-eligible-wave-any.compute.dxil --cases vir-eligible.cases.txt --adapter warp",
         ) else {

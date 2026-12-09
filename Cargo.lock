@@ -1113,7 +1113,9 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "larp-shader",
+ "serde_json",
  "viper-capture",
+ "viper-record",
  "windows",
 ]
 

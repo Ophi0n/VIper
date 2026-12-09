@@ -1,0 +1,18 @@
+{
+  "id": "gpu.lab.L9",
+  "name": "L9-divergence",
+  "version": 1,
+  "hypothesis": "H9a: a wave64 half of whose lanes are inactive costs as much as a wave32. H9b: a divergent if/else costs the sum of both paths. The branch must stay a branch: s_cbranch_execz in RGA.",
+  "workload": "diverge",
+  "fixed": {"chains": 4, "unroll": 8, "group": 64, "groups": 2560},
+  "axes": {
+    "pattern": ["uniform", "even", "half16", "half32", "one-in-64"],
+    "wave": [32, 64]
+  },
+  "work": {"axis": "iterations", "values": [32, 64, 128]},
+  "mode": "chained:4",
+  "warmup": {"runs": 3, "ms": 500},
+  "stop": {"noise": 0.005, "min_samples": 10, "min_time_s": 0.05, "timeout_s": 10},
+  "rounds": {"seed": 10, "block_ms": 50, "max_block": 32},
+  "smoke": {"fixed": {"groups": 2}, "axes": {"wave": [0]}, "work": [2, 4]}
+}

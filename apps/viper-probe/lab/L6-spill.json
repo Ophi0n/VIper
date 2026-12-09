@@ -1,0 +1,20 @@
+{
+  "id": "gpu.lab.L6",
+  "name": "L6-spill",
+  "version": 1,
+  "hypothesis": "H6: scratch costs in proportion to its bytes, close to L0/L1 hits; a kernel that spills costs more than the occupancy it would lose by not spilling. The spilling variants must show SCRATCH_MEM > 0 in RGA, the other 0.",
+  "workload": "pressure",
+  "fixed": {"group": 256, "groups": 2560, "unroll": 4, "body": "alu", "chains": 8, "wave": 32},
+  "variants": [
+    {"name": "fits-240", "params": {"live": 240}},
+    {"name": "spills-320", "params": {"live": 320, "spill": true}},
+    {"name": "spills-400", "params": {"live": 400, "spill": true}},
+    {"name": "spills-480", "params": {"live": 480, "spill": true}}
+  ],
+  "work": {"axis": "iterations", "values": [8, 16, 32]},
+  "mode": "isolated",
+  "warmup": {"runs": 3, "ms": 500},
+  "stop": {"noise": 0.01, "min_samples": 10, "min_time_s": 0.05, "timeout_s": 10},
+  "rounds": {"seed": 7, "block_ms": 50, "max_block": 32},
+  "smoke": {"fixed": {"groups": 2, "wave": 0}, "work": [1, 2]}
+}
