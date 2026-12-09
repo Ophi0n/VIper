@@ -1,0 +1,19 @@
+{
+  "id": "gpu.lab.L2",
+  "name": "L2-valu-throughput",
+  "version": 1,
+  "hypothesis": "H2a: simple FP32 runs at one instruction a cycle a SIMD once chains x waves per SIMD >= 5. H2b: transcendentals (v_rcp_f32, v_sqrt_f32) at a quarter. H2c: the 32-bit integer multiply at a quarter. H2d: wave64 and wave32 have the same throughput a lane.",
+  "workload": "valu",
+  "fixed": {"unroll": 8, "group": 256, "groups": 2560},
+  "axes": {
+    "op": ["fma", "add", "mul", "rcp", "sqrt", "mul_u32"],
+    "chains": [1, 2, 4, 5, 8, 16],
+    "wave": [32, 64]
+  },
+  "work": {"axis": "iterations", "values": [32, 64, 128]},
+  "mode": "chained:4",
+  "warmup": {"runs": 3, "ms": 1000},
+  "stop": {"noise": 0.005, "min_samples": 10, "min_time_s": 0.05, "timeout_s": 10},
+  "rounds": {"seed": 2, "block_ms": 50, "max_block": 32},
+  "smoke": {"fixed": {"groups": 2}, "axes": {"wave": [0]}, "work": [2, 4]}
+}

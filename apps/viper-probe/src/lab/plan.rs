@@ -107,6 +107,7 @@ pub fn variants(spec: &Spec) -> Vec<Variant> {
                 let mut params = spec.fixed.clone();
                 params.extend(own.clone());
                 params.extend(combination.iter().cloned());
+                params.extend(spec.overrides.clone());
                 let (full, work) = match (value, &spec.work) {
                     (Some(v), Some(w)) => {
                         params.insert(w.axis.clone(), v.clone());

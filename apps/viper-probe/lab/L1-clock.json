@@ -1,0 +1,14 @@
+{
+  "id": "gpu.lab.L1",
+  "name": "L1-clock",
+  "version": 1,
+  "hypothesis": "H1a: under the normal clock mode the reference kernel varies by more than 3 % over its run, under a stable mode by less than 0.5 %. H1b: its throughput matches the core clock times 2560 lanes times 2 FLOP within 2 %, so it can stand for the clock. H1c: SetStablePowerState fixes the clock on this card. Run once per clock mode, the mode named with --clock or --condition.",
+  "workload": "valu",
+  "fixed": {"op": "fma", "chains": 8, "unroll": 8, "group": 256, "groups": 2560},
+  "work": {"axis": "iterations", "values": [128, 256, 512]},
+  "mode": "chained:4",
+  "warmup": {"runs": 20, "ms": 3000},
+  "stop": {"noise": 1.0, "min_samples": 200, "min_time_s": 20, "timeout_s": 90},
+  "rounds": {"seed": 1, "block_ms": 50, "max_block": 32, "max_rounds": 100000},
+  "smoke": {"fixed": {"groups": 2}, "work": [2, 4]}
+}

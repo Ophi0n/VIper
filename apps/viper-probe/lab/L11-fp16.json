@@ -1,0 +1,15 @@
+{
+  "id": "gpu.lab.L11",
+  "name": "L11-fp16",
+  "version": 1,
+  "hypothesis": "H11: the driver takes -enable-16bit-types (Native16BitShaderOpsSupported) and emits v_pk_fma_f16, two FMAs an instruction: twice the FP32 throughput. The FP16 probe failed on this driver before.",
+  "workload": "valu",
+  "fixed": {"unroll": 8, "group": 256, "groups": 2560},
+  "axes": {"op": ["fma", "fma16"], "chains": [4, 8], "wave": [32, 64]},
+  "work": {"axis": "iterations", "values": [32, 64, 128]},
+  "mode": "chained:4",
+  "warmup": {"runs": 3, "ms": 500},
+  "stop": {"noise": 0.005, "min_samples": 10, "min_time_s": 0.05, "timeout_s": 10},
+  "rounds": {"seed": 13, "block_ms": 50, "max_block": 32},
+  "smoke": {"fixed": {"groups": 2}, "axes": {"wave": [0], "chains": [4]}, "work": [2, 4]}
+}

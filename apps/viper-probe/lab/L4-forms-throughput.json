@@ -1,0 +1,17 @@
+{
+  "id": "gpu.lab.L4.throughput",
+  "name": "L4-forms-throughput",
+  "version": 1,
+  "hypothesis": "H4a: the driver fuses fmul + fadd carrying the fast flag into v_fmac_f32, not without it nor under precise. H4b: the legacy guard (min(|a|,|b|) == 0 ? 0 : a*b) costs at least 3 VALU instructions, is not folded into v_mul_legacy_f32, and its throughput is under a third of a plain product's. Each form is the translator's (its switch is named in the kernel), as HLSL compiling to the same DXIL operations; the translator's own module for the form is recorded beside it.",
+  "workload": "forms",
+  "fixed": {"chains": 8, "unroll": 4, "group": 256, "groups": 2560},
+  "axes": {
+    "form": ["minabs", "or", "masked", "plain", "fast", "fmad", "mul-add-fast", "mul-add-split"]
+  },
+  "work": {"axis": "iterations", "values": [32, 64, 128]},
+  "mode": "chained:4",
+  "warmup": {"runs": 3, "ms": 1000},
+  "stop": {"noise": 0.005, "min_samples": 10, "min_time_s": 0.05, "timeout_s": 10},
+  "rounds": {"seed": 4, "block_ms": 50, "max_block": 32},
+  "smoke": {"fixed": {"groups": 2}, "axes": {"form": ["minabs", "fast", "fmad", "mul-add-split"]}, "work": [2, 4]}
+}

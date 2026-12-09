@@ -100,6 +100,8 @@ pub struct Spec {
     pub workload: String,
     pub mode: Mode,
     pub fixed: Params,
+    /// Parameters over every variant's own: the smoke spec's.
+    pub overrides: Params,
     pub variants: Vec<(String, Params)>,
     pub axes: Vec<(String, Vec<Json>)>,
     pub work: Option<Work>,
@@ -244,6 +246,7 @@ impl Spec {
             hypothesis: text(&doc, "hypothesis")?.unwrap_or_default(),
             mode: Mode::parse(&text(&doc, "mode")?.unwrap_or("isolated".to_owned()))?,
             fixed: params(object(&doc, "fixed")?),
+            overrides: Params::new(),
             variants: variants(&doc)?,
             axes: axes(object(&doc, "axes")?)?,
             work: work(&doc)?,
@@ -300,7 +303,7 @@ impl Spec {
     pub fn smoke(&self) -> Result<Spec, String> {
         let smoke = self.smoke.clone().unwrap_or(Json::Obj(BTreeMap::new()));
         let mut spec = self.clone();
-        spec.fixed.extend(params(object(&smoke, "fixed")?));
+        spec.overrides = params(object(&smoke, "fixed")?);
         let own = axes(object(&smoke, "axes")?)?;
         for (key, values) in &mut spec.axes {
             match own.iter().find(|(k, _)| k == key) {
@@ -470,7 +473,7 @@ mod tests {
         let smoke = Spec::parse(L2)
             .and_then(|s| s.smoke())
             .expect("a smoke spec");
-        assert_eq!(smoke.fixed.get("groups"), Some(&Json::Num(2.0)));
+        assert_eq!(smoke.overrides.get("groups"), Some(&Json::Num(2.0)));
         assert_eq!(smoke.axes[0].1.len(), 2);
         assert_eq!(smoke.axes[1].1, vec![Json::Str("fma".into())]);
         assert_eq!(

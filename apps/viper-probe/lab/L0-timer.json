@@ -1,0 +1,30 @@
+{
+  "id": "gpu.lab.L0",
+  "name": "L0-timer",
+  "version": 1,
+  "hypothesis": "H0a: the timestamp frequency is constant and readable. H0b: a pair of timestamps alone costs under 1 us; an isolated empty dispatch a few us. H0c: the CPU-GPU calibration drifts when the GPU idles, not under load.",
+  "workload": "empty",
+  "fixed": {"group": 64, "iterations": 1},
+  "variants": [
+    {"name": "stamps", "params": {"dispatch": false}},
+    {"name": "isolated", "params": {"mode": "isolated"}},
+    {"name": "chained", "params": {"mode": "chained:16"}},
+    {"name": "chained-barrier", "params": {"mode": "chained-barrier:16"}},
+    {"name": "idle", "params": {"mode": "isolated", "idle_ms": 100}}
+  ],
+  "work": {"axis": "groups", "values": [1, 64, 1024, 4096]},
+  "skip": [
+    {"dispatch": false, "groups": 64},
+    {"dispatch": false, "groups": 1024},
+    {"dispatch": false, "groups": 4096},
+    {"idle_ms": 100, "groups": 64},
+    {"idle_ms": 100, "groups": 1024},
+    {"idle_ms": 100, "groups": 4096}
+  ],
+  "mode": "isolated",
+  "warmup": {"runs": 5, "ms": 500},
+  "stop": {"noise": 0.01, "min_samples": 64, "min_time_s": 0.01, "timeout_s": 20},
+  "rounds": {"seed": 1, "block_ms": 5, "max_block": 32},
+  "validate": {"iterations": 1, "groups": 2},
+  "smoke": {"work": [1, 2]}
+}

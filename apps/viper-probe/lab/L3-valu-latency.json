@@ -1,0 +1,18 @@
+{
+  "id": "gpu.lab.L3",
+  "name": "L3-valu-latency",
+  "version": 1,
+  "hypothesis": "H3a: about 5 cycles per dependent FP32 operation. H3b: transcendentals longer. H3c: in wave64 the latency per instruction is longer than in wave32 (two passes). One dependent chain a thread, one group: the slope over the iterations, divided by the unroll, is one step's latency.",
+  "workload": "valu",
+  "fixed": {"chains": 1, "unroll": 16, "group": 64, "groups": 1},
+  "axes": {
+    "op": ["fma", "add", "mul", "rcp", "sqrt", "mul_u32"],
+    "wave": [32, 64]
+  },
+  "work": {"axis": "iterations", "values": [256, 512, 1024, 2048]},
+  "mode": "isolated",
+  "warmup": {"runs": 3, "ms": 500},
+  "stop": {"noise": 0.005, "min_samples": 20, "min_time_s": 0.05, "timeout_s": 10},
+  "rounds": {"seed": 3, "block_ms": 50, "max_block": 64},
+  "smoke": {"axes": {"wave": [0]}, "work": [2, 4]}
+}

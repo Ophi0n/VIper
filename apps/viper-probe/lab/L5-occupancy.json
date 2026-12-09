@@ -1,0 +1,25 @@
+{
+  "id": "gpu.lab.L5",
+  "name": "L5-occupancy",
+  "version": 1,
+  "hypothesis": "H5a: a kernel of dependent loads (memory latency) takes a time proportional to 1/waves until the bandwidth saturates. H5b: an ALU kernel with ILP >= 5 is insensitive from 32 to 256 VGPRs. The VGPRs are RGA's, never the HLSL's; the occupancy recorded is the one they allow.",
+  "workload": "pressure",
+  "fixed": {"group": 256, "groups": 2560, "unroll": 4, "wave": 32},
+  "variants": [
+    {"name": "alu", "params": {"body": "alu", "chains": 8}},
+    {"name": "chase-l2", "params": {"body": "chase", "footprint_kib": 1024}},
+    {"name": "chase-ic", "params": {"body": "chase", "footprint_kib": 65536}},
+    {"name": "chase-vram", "params": {"body": "chase", "footprint_kib": 524288}}
+  ],
+  "axes": {"live": [16, 48, 80, 112, 144, 176, 208, 240]},
+  "work": {"axis": "iterations", "values": [8, 16, 32]},
+  "mode": "isolated",
+  "warmup": {"runs": 3, "ms": 1000},
+  "stop": {"noise": 0.01, "min_samples": 10, "min_time_s": 0.05, "timeout_s": 10},
+  "rounds": {"seed": 6, "block_ms": 50, "max_block": 32},
+  "smoke": {
+    "fixed": {"groups": 2, "wave": 0, "footprint_kib": 16},
+    "axes": {"live": [8, 40]},
+    "work": [1, 2]
+  }
+}
