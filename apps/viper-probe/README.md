@@ -72,6 +72,20 @@ of `--out-dwords` dwords at `u0`, dispatches once, and writes `u0` in hexadecima
 dwords a line, with `<out>.json` (the rows again, the adapter, dxc's version), `<out>.dxil`
 and `<out>.rootsig` beside it. These three bindings, all in space 0, are all it knows.
 
+## GPU experiments
+
+`experiment` runs a timed experiment from a JSON spec (or a built-in one, which
+`experiments` lists: L0 to L11) on a persistent D3D12 session: timestamps, interleaved
+rounds with a reference kernel, a stopping rule, kernels checked by RGA when `--rga` is
+given and validated against a CPU reference, results as `viper.run/1` records.
+`--plan-only` writes the plan and the kernels on any system; `--smoke` is the plumbing on
+WARP. Everything is in `docs/viper/lab/laboratoire-gpu.md`, with the commands of the first
+validation on the card.
+
+```powershell
+& $P experiment L2 --rga $RGA --amdxc $AMDXC --condition clocks=normal --out $W\L2
+```
+
 ## The listing check is not made here
 
 The runner cannot see which instruction the driver emitted. A semantic row says something of
@@ -169,11 +183,14 @@ on a real program. The `any` containers leave the wave size to the driver.
 
 `cargo test -p viper-probe` runs everywhere: the command line, the text formats, the
 wave-layout predicate and verdict on synthetic read-backs, the comparison with the table and
-the N2 summary. On Windows it also runs, on the hardware adapter and WARP (those there are):
+the N2 summary, and the laboratory's portable half (specs, plans, statistics, workloads and
+their CPU references, the RGA listing checker, records, the L4 translations). On Windows it
+also runs, on the hardware adapter and WARP (those there are):
 the adapter list; a trivial shader that exercises the three bindings; `wave_layout.hlsl` on
 the adapter's smallest wave, asserting well-formed records and printing the layout; a few
-semantic rows, asserting the integer variants and printing the float ones; and the eligible
-program's two containers against the console's stores. No device, no shader model 6.6 or no
+semantic rows, asserting the integer variants and printing the float ones; the eligible
+program's two containers against the console's stores; and, on WARP, the measurement
+session and every experiment in `--smoke` form. No device, no shader model 6.6 or no
 dxc: said, skipped. What these tests find goes to standard error as `viper-probe: ..` lines,
 past the harness's capture, so that a CI log has it without `--nocapture`.
 
