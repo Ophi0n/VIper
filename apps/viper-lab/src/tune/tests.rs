@@ -288,6 +288,24 @@ fn the_front_the_margin_and_the_hard_rejections() {
             .filter(|c| c.points[0] != 0 && c.translation.feasible())
             .all(|c| c.state == State::Awaiting)
     );
+
+    let to_game = |found: &[rank::Candidate], eta| {
+        let kept = super::plan::promoted(found, eta);
+        kept.iter().map(|c| c.points[0]).collect::<Vec<_>>()
+    };
+    assert_eq!(to_game(&found, 1), [1, 2], "the front, then the margin");
+    assert_eq!(to_game(&found, 3), [1], "one in three, the first");
+    let mut twice = tried.clone();
+    twice.insert(10, ok("x2"));
+    let mut same = isas.clone();
+    same.insert("x2".into(), isa("X", [90.0, 50.0, 64.0, 0.0, 8.0]));
+    let found = rank::candidates(&space, &twice, &same, 0.02);
+    assert_eq!(to_game(&found, 1), [1, 2], "one ISA is measured once");
+    assert_eq!(
+        to_game(&without, 1).len(),
+        7,
+        "no ISA: every distinct DXIL but base's"
+    );
 }
 
 #[test]

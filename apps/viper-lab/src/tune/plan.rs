@@ -193,9 +193,10 @@ fn spreads(runs: &[Run]) -> BTreeMap<String, f64> {
         .collect()
 }
 
-/// The candidates of a program that go to the game: promoted at L2, else (no ISA)
-/// distinct DXILs on a prior gain; one per ISA, at most one in `eta`.
-fn promoted(found: &[Candidate], eta: usize) -> Vec<&Candidate> {
+/// The candidates of a program that go to the game, the last rung of the halving:
+/// promoted at L2 (else, with no ISA at all, the distinct DXILs on a prior gain), one
+/// per ISA, the first one in `eta` of them.
+pub(super) fn promoted(found: &[Candidate], eta: usize) -> Vec<&Candidate> {
     let compiled = found
         .iter()
         .any(|c| c.state.promoted() || c.state == State::Dominated);
@@ -206,7 +207,7 @@ fn promoted(found: &[Candidate], eta: usize) -> Vec<&Candidate> {
         .filter(wanted)
         .filter(|c| c.isa.as_ref().is_none_or(|i| isas.insert(i.isa.clone())))
         .collect();
-    kept.truncate(found.len().div_ceil(eta.max(1)).max(1));
+    kept.truncate(kept.len().div_ceil(eta.max(1)));
     kept
 }
 
@@ -249,6 +250,15 @@ pub fn plan(args: &PlanArgs) -> Result<()> {
     let label = |n: usize| space.label(&space.points[n]);
     let mut by_point: BTreeMap<usize, Vec<Target>> = BTreeMap::new();
     let mut skipped: Vec<(String, String)> = Vec::new();
+    let untimed = known
+        .programs
+        .keys()
+        .filter(|k| !weights.contains_key(*k))
+        .count();
+    if untimed > 0 {
+        let why = "no time in the logs: they take what a global side decides";
+        skipped.push((format!("{untimed} programs"), why.to_owned()));
+    }
     for (key, tried) in &known.programs {
         let Some(&ms) = weights.get(key) else {
             continue;
