@@ -138,3 +138,13 @@ pub(crate) fn sparse_idle_us() -> u64 {
     static US: OnceLock<u64> = OnceLock::new();
     *US.get_or_init(|| env_number("LARP_SPARSE_IDLE_MS", 2_000, 0) * 1_000)
 }
+
+/// Host lists that may stand sent ahead before the submitting thread waits
+/// for the card (`crate::host`, `late_most`): 256, or `LARP_LATE_MOST` (64 or
+/// more). larp-amd pull request 832 makes it 512, its profile's frames holding
+/// 219 to 264 lists in the air; whether a frame here reaches 256 is the count
+/// "lists in the air" of the line "submissions sent ahead per frame".
+pub(crate) fn late_most() -> usize {
+    static MOST: OnceLock<usize> = OnceLock::new();
+    *MOST.get_or_init(|| env_number("LARP_LATE_MOST", 256, 64) as usize)
+}
