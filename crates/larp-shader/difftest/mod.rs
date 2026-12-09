@@ -41,7 +41,9 @@
 
 mod asm;
 mod console;
+mod r#gen;
 mod synthetic;
+mod text;
 
 use std::collections::HashMap;
 
