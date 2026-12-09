@@ -37,6 +37,11 @@
 //! generator keeps count of the scalars (SCC and VCC among them) every lane
 //! holds alike and reads no other: but one seed in [`WAVE_SCALARS`] reads
 //! them all, for the difference that is known (`fuzz.rs`).
+//!
+//! One seed in [`KNOWN`] starts with legacy products of factors the
+//! translator is certain of something of (`bitcode/proofs.rs`): the other
+//! statements meet such a factor too seldom to try what
+//! `LARP_LEGACY_MUL_PROOFS` leaves out.
 
 use super::asm::*;
 use super::{AT, IN, OUT};
@@ -708,6 +713,10 @@ const POOL: [u32; 40] = [
 /// under a branch only some lanes take.
 pub(super) const WAVE_SCALARS: u64 = 8;
 
+/// One seed in this many (those that leave 1, which no file of the corpus
+/// has) starts with [`Gen::known_products`].
+pub(super) const KNOWN: u64 = 5;
+
 /// The scalars every lane holds alike, as bits: `s16` to `s19`, then SCC
 /// and VCC.
 const SCC: u8 = 1 << 4;
@@ -1008,6 +1017,38 @@ impl Gen {
         out.push(Stmt::Op(i));
     }
 
+    /// Two to four legacy products, each of two factors ([`Self::factor`]) in
+    /// neighbouring registers.
+    fn known_products(&mut self, out: &mut Vec<Stmt>) {
+        for _ in 0..2 + self.rng.below(3) {
+            let first = self.vgpr();
+            let src = vec![self.factor(out, first), self.factor(out, first % 8 + 1)];
+            self.last = self.vgpr();
+            self.statement(out, Inst { op: "v_mul_legacy_f32", dst: self.last, src });
+        }
+    }
+
+    /// A factor made in `dst`, or one that needs no instruction. Certain of
+    /// its sign and finite: a count (an integer made a float); never zero:
+    /// a count plus a constant, the larger of a constant and a register (it
+    /// may be infinite); nothing certain: a signed count, a register as it
+    /// is; and a constant of either sign.
+    fn factor(&mut self, out: &mut Vec<Stmt>, dst: u8) -> Src {
+        let from = Src::V(self.vgpr());
+        let k = Src::Imm(self.rng.pick(&[0x3F00_0000, 0x3F80_0000, 0x4000_0000, 0x4080_0000]));
+        let made = match self.rng.below(8) {
+            0 => return from,
+            1 => return Src::Imm(self.rng.pick(&FLOATS)),
+            2 => vec![plain("v_cvt_f32_i32", dst, &[from])],
+            3 => vec![plain("v_max_f32", dst, &[k, from])],
+            4 => vec![plain("v_cvt_f32_u32", dst, &[from]), plain("v_add_f32", dst, &[k, Src::V(dst)])],
+            5 => vec![plain(self.rng.pick(&["v_cvt_f32_ubyte0", "v_cvt_f32_ubyte2"]), dst, &[from])],
+            _ => vec![plain("v_cvt_f32_u32", dst, &[from])],
+        };
+        made.into_iter().for_each(|i| self.statement(out, i));
+        Src::V(dst)
+    }
+
     /// A side of a masked region.
     fn side(&mut self, depth: usize, shape: Shape) -> Vec<Stmt> {
         let most = 1 + self.rng.below(5);
@@ -1145,7 +1186,11 @@ pub(super) fn generate(seed: u64) -> Case {
     let threads = if rng.chance(75) { 64 } else { rng.pick(&[1, 7, 33, 40]) };
     let left = 4 + rng.below(28);
     let mut g = Gen { rng, wave_scalars: seed % WAVE_SCALARS == WAVE_SCALARS - 1, left, a: Alike { ok: EVERY, dirty: 0 }, last: 4, made: Vec::new() };
-    let mut body = g.list(0, u32::MAX, false);
+    let mut body = Vec::new();
+    if seed % KNOWN == 1 {
+        g.known_products(&mut body);
+    }
+    body.extend(g.list(0, u32::MAX, false));
     body.extend(VGPRS.map(|n| Stmt::Store { src: Src::V(n), column: n - 1 }));
     body.extend(SGPRS.filter(|&s| g.wave_scalars || g.a.holds(Src::S(s))).map(|s| Stmt::Store { src: Src::S(s), column: s - 8 }));
     Case { seed, wave64, threads, body, input: None }
