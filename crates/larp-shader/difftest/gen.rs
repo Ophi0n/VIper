@@ -557,6 +557,11 @@ impl Op {
 
     /// Its class ([`Features`]).
     pub(super) fn class(&self) -> u64 {
+        static CLASSES: LazyLock<HashMap<&'static str, u64>> = LazyLock::new(|| OPS.iter().map(|o| (o.name, o.classify())).collect());
+        CLASSES[base(self.name)]
+    }
+
+    fn classify(&self) -> u64 {
         const LOGIC: [&str; 11] = ["and", "or", "not", "bfrev", "ffb", "bfe", "bfi", "alignbit", "bcnt", "shl", "shr"];
         let name = base(self.name);
         let logic = !name.contains("add") && name.split('_').any(|w| LOGIC.iter().any(|l| w.contains(l)));

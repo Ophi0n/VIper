@@ -801,7 +801,8 @@ fn campaign() {
     if let Some(plain) = sets.iter().position(|(set, _)| set == "0") {
         row("translations that differ from those without passes", cells(&|l| differ(l, &lines[plain])));
     }
-    let made: BTreeMap<u64, census::Made> = lines.iter().flat_map(|l| l.keys()).map(|&seed| (seed, census::made(&generate(seed)))).collect();
+    let seeds: BTreeSet<u64> = lines.iter().flat_map(|l| l.keys()).copied().collect();
+    let made: BTreeMap<u64, census::Made> = seeds.into_iter().map(|seed| (seed, census::made(&generate(seed)))).collect();
     let accounts: Vec<Account> = lines
         .iter()
         .map(|l| {
