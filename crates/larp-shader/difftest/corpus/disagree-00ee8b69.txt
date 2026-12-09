@@ -1,0 +1,16 @@
+# Found by the campaign: 43 statements, 64 threads. Reduced by reduce.rs to 5.
+seed 0x41f9
+passes default
+verdict disagree: stores behind a first-lane read of no lane: thread 1 stores 0x0000001f in v3, the console 0x00000000 (v1..v3 = 0x7f800001 0x1f 0x0, s0..s3 = 0x0 0x0 0x0 0x0; dispatch 0, host waves of 32), as each thread stores run alone
+wave 32
+threads 2
+constants 0 0 0 0
+lane 0 0 0
+lane 0x7f800001 31 0
+while v1 & 1 {
+  mask v_cmp_nlt_f32 0, 1 {
+    v_readfirstlane_b32 s16, v5
+  }
+  v_alignbit_b32 v3, 0, s16, 0
+}
+store v3, 2

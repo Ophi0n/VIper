@@ -1,0 +1,13 @@
+# Found by the campaign: 40 statements, 64 threads. Reduced by reduce.rs to 4.
+seed 0x17
+passes default
+verdict refused: a lane mask read as data
+wave 32
+threads 1
+constants 0 0 0 0
+lane 0 0 0
+mask v_cmp_nle_f32 0, 0 {
+}
+s_cselect_b32 s16, 0, 0
+v_cndmask_b32 v1, s16, 0
+store v1, 0

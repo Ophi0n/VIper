@@ -262,11 +262,21 @@ fn the_derived_interpreter_and_the_hand_written_one_agree() {
 /// AMD's guide (sections 7.2.1 and 12.6) and gem5 (`smem.cc`) both drop the two low bits of
 /// a scalar load's address; `difftest/console.rs` reads the bytes at the address as given.
 /// No fixture loads from an unaligned address.
+///
+/// And finding N2, open: `v_min_f32` and `v_max_f32` of two NaNs. The table gives the
+/// second operand's bits where the first is a NaN (a quiet and a signalling NaN give
+/// 0x7f800001), `difftest/console.rs` gives a quiet NaN of its own (0x7fc00000, and
+/// 0xffffffff where EXEC is the source). Which the console gives depends on the IEEE bit
+/// of MODE, which neither interpreter models: a probe on the card settles it.
 const INTERPRETER_FINDINGS: &[&str] = &[
     "s_load_dword (unaligned): the result",
     "s_load_dwordx2 (unaligned): the result",
     "s_load_dwordx4 (unaligned): the result",
     "s_load_dwordx8 (unaligned): the result",
+    "v_max_f32 (exec source): the result",
+    "v_max_f32 (registers): the result",
+    "v_min_f32 (exec source): the result",
+    "v_min_f32 (registers): the result",
 ];
 
 /// What a proof of `b` may rest on: the root parameters as inputs, the regions resource

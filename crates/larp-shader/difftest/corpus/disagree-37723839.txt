@@ -1,0 +1,16 @@
+# Found by the campaign: 38 statements, 64 threads. Reduced by reduce.rs to 7.
+seed 0xd1aa
+passes 0
+verdict disagree: stores: thread 0 stores 0x00000000 in s16, the console 0x3f800000 (v1..v3 = 0x3f800000 0x0 0x0, s0..s3 = 0x0 0x0 0x0 0x0; dispatch 0, host waves of 32)
+wave 32
+threads 1
+constants 0 0 0 0
+lane 0x3f800000 0 0
+while v4 & 0 {
+  s_add_i32 s17, 0, 0
+  v_ffbh_i32 v1, s19
+  s_subb_u32 s19, 0, 0
+}
+v_cvt_f16_f32 v1, 0
+v_readfirstlane_b32 s16, v1
+store s16, 8

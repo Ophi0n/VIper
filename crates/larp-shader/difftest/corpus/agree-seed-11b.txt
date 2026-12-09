@@ -1,0 +1,44 @@
+# The program of seed 0x11b, whole: one that agrees on every dispatch of its seed.
+seed 0x11b
+passes default
+verdict agree
+wave 32
+threads 64
+v_cvt_f32_i32 v6, s16
+flip v_cmp_gt_u32 0x007fffff, v6 {
+  v_cndmask_b32 v2, s1, v6
+  v_and_or_b32 v1, s3, s3, s3
+  load v1, v5, 1
+  v_cmp_eq_i32 v7, v2
+}
+while v1 & 3 {
+  v_cndmask_b32 v1, v1, v1
+  v_or3_b32 v1, v7, v8, v1
+  v_cvt_f16_f32 v1, v6
+}
+flip v_cmp_gt_f32 0xffc12345, 0 {
+  v_cmp_gt_f32 s16, v1
+  v_cmp_lg_f32 v1, v2
+  v_cndmask_b32 v3, s1, v6
+  if v_cmp_u_f32 0xbf800000, v1 {
+    if v_cmp_lt_i32 v4, v3 {
+      store v1, 12
+    } else {
+      v_cmp_gt_f32 s2, v3
+    }
+  }
+} else {
+  s_cmp_le_u32 s2, s2
+  s_cselect_b32 s18, s16, 0xfffffff0
+}
+store v1, 0
+store v2, 1
+store v3, 2
+store v4, 3
+store v5, 4
+store v6, 5
+store v7, 6
+store v8, 7
+store s16, 8
+store s17, 9
+store s19, 11

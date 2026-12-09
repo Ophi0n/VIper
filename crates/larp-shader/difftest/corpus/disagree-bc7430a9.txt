@@ -1,0 +1,14 @@
+# From a masked write over a value without a translation (the signed overflow of s_sub_i32 read by s_addc_u32), written by hand after the campaign found the same of a 16-bit write: 6 statements, 2 threads. Reduced by reduce.rs to 6.
+passes default
+verdict disagree: stores: thread 0 stores 0x00000000 in v1, the console 0x00000001 (v1..v3 = 0x0 0x0 0x0, s0..s3 = 0x0 0x0 0x0 0x0; dispatch 0, host waves of 1)
+wave 32
+threads 1
+constants 0 0 0 0
+lane 0 0 0
+s_sub_i32 s18, 0, 0
+s_addc_u32 s17, 1, 0
+v_mov_b32 v1, s17
+mask v_cmp_ne_u32 0, 0 {
+  v_mov_b32 v1, 0
+}
+store v1, 0

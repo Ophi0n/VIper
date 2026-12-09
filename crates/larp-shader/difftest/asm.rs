@@ -21,6 +21,8 @@ pub const fn minus(n: u32) -> u32 {
 }
 /// The inline float 2.0.
 pub const TWO: u32 = 244;
+/// The dword after the instruction ([`Asm::literal`]).
+pub const LIT: u32 = 255;
 
 pub const V_CNDMASK_B32: u32 = 0x01;
 pub const V_ADD_F32: u32 = 0x03;
@@ -104,6 +106,36 @@ impl Asm {
         self.words.push(0xBE80_0000 | sdst << 16 | op << 8 | src0);
         self
     }
+    /// `op src0, src1` (SCC).
+    pub fn sopc(&mut self, op: u32, src0: u32, src1: u32) -> &mut Self {
+        self.words.push(0xBF00_0000 | op << 16 | src1 << 8 | src0);
+        self
+    }
+    /// `op sdst, imm`.
+    pub fn sopk(&mut self, op: u32, sdst: u32, imm: u16) -> &mut Self {
+        self.words.push(0xB000_0000 | op << 23 | sdst << 16 | u32::from(imm));
+        self
+    }
+    /// The literal of the instruction before, one of whose sources is [`LIT`].
+    pub fn literal(&mut self, x: u32) -> &mut Self {
+        self.words.push(x);
+        self
+    }
+    /// A branch `op` over the next `words` words (back, where negative).
+    pub fn skip(&mut self, op: u32, words: i32) -> &mut Self {
+        self.words.push(0xBF80_0000 | op << 16 | u32::from(words as u16));
+        self
+    }
+    /// The words so far.
+    pub fn len(&self) -> usize {
+        self.words.len()
+    }
+    /// Code assembled apart, its labels its own (branches are relative).
+    pub fn append(&mut self, mut part: Asm) -> &mut Self {
+        part.resolve();
+        self.words.append(&mut part.words);
+        self
+    }
     /// A branch `op` to `label`.
     pub fn branch(&mut self, op: u32, label: &'static str) -> &mut Self {
         self.branches.push((self.words.len(), label));
@@ -140,10 +172,13 @@ impl Asm {
     /// The code, ended by `s_endpgm`, as bytes.
     pub fn finish(&mut self) -> Vec<u8> {
         self.words.push(0xBF81_0000);
-        for &(at, label) in &self.branches {
+        self.resolve();
+        self.words.iter().flat_map(|w| w.to_le_bytes()).collect()
+    }
+    fn resolve(&mut self) {
+        for (at, label) in std::mem::take(&mut self.branches) {
             let to = *self.labels.get(label).unwrap_or_else(|| panic!("no label {label}"));
             self.words[at] |= (to as i64 - at as i64 - 1) as u16 as u32;
         }
-        self.words.iter().flat_map(|w| w.to_le_bytes()).collect()
     }
 }

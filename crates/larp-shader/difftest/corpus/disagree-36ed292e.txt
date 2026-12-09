@@ -1,0 +1,13 @@
+# From a scalar branch over nothing at the end of a masked region, as the generator left them before it gave every list a statement (seed 0x10a then): 8 statements, 64 threads. Reduced by reduce.rs to 4.
+passes default
+verdict disagree: module: %71 in b2 has no value from b1 (dispatch 0, host waves of 1)
+wave 32
+threads 1
+constants 0 0 0 0
+lane 0 0 0
+if v_cmp_nlt_f32 0, v1 {
+  v_add_nc_u32 v6, 0, 0
+  branch s_cmp_le_i32 0, s1 {
+  }
+}
+store v6, 5

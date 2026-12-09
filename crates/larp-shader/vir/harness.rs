@@ -208,6 +208,9 @@ pub fn run_console(body: &[u32], wave64: bool, world: &World) -> World {
         sgprs,
         memory: (TABLE.into(), enc::bytes(&table(world))),
         buffers: vec![world.output.clone(), world.input.clone()],
+        alone: false,
+        denormals: false,
+        no_first_lane: false,
     };
     c.run(&program(body));
     let input = c.buffers.pop().expect("the input");
@@ -252,7 +255,7 @@ impl Built {
         let c = crate::dxbc::Container { digest: [0; 16], version: (0, 0), size: 0, parts: Vec::new(), raw: &[] };
         let (made, module) = capture(|| crate::emit::emit_program(&c, &self.native, &self.p, &self.st, &io, &self.res));
         let (shader, wave) = made.expect("emit_program");
-        (module, shader, wave)
+        (module.expect("a module was captured"), shader, wave)
     }
 }
 

@@ -1,0 +1,11 @@
+# From the fixture `first_lane` of mod.rs (first-lane reads of every lane, under a mask, and used behind it): 9 statements, 64 threads. Reduced by reduce.rs to 3.
+passes default
+verdict known: a first-lane read on host waves that are not the console's
+wave 32
+threads 2
+constants 0 0 0 0
+lane 0 0 0
+lane 0x80000000 0 0
+v_readfirstlane_b32 s16, v1
+v_add_nc_u32 v4, s16, 0
+store v4, 3

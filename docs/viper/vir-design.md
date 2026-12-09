@@ -211,6 +211,7 @@ For each: what was seen, and which side is believed wrong.
 **Derived interpreter against the hand-written one.**
 
 - N1. `s_load_dword*` at an address that is not dword-aligned: the table drops the two low bits, `console.rs` reads the bytes as addressed (`0x00000000` against `0x05000000` at offset 6 of the harness table). AMD's guide (7.2.1, 12.6) and gem5 (`smem.cc`) both drop them: `console.rs` is wrong there. No fixture does it. Not fixed (the file is another branch's); recorded in `INTERPRETER_FINDINGS`.
+- N2 (open). `v_min_f32` / `v_max_f32` of two NaNs. Found when the fuzzer's extension of `console.rs` (min/max added there after `lower.rs`) met the table: for a quiet NaN and the signalling NaN 0x7f800001 the table gives 0x7f800001 (the second operand where the first is a NaN), `console.rs` gives 0x7fc00000; with EXEC as a source, 0x7fc00000 against 0xffffffff. The console's answer depends on the IEEE bit of MODE, which neither models. Neither side was changed; recorded in `INTERPRETER_FINDINGS`; a probe on the card settles it (min/max of NaN pairs).
 
 **Table against public sources, and sources against each other.**
 

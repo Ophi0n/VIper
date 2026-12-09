@@ -1,0 +1,622 @@
+//! The differential tests of random programs (`gen.rs`): each is run by
+//! the console interpreter and, translated by the real translator with the
+//! passes this process runs, by the DXIL interpreter, on several
+//! dispatches; what they store is compared dword by dword ([`judge`]).
+//!
+//! What becomes of a program ([`Outcome`]):
+//!
+//! - `agree`;
+//! - `disagree`: a finding. The stores differ (apart, those behind a
+//!   first-lane read of no lane, [`NO_FIRST_LANE`]); or the translation
+//!   stores a value the host may choose, does not run, or the translator
+//!   panicked or did not finish in [`BUDGET`];
+//! - `known`: a difference the translator's documentation has, told from a
+//!   finding as said at each of [`DENORMALS`], [`FIRST_LANE`],
+//!   [`WAVE_SCALAR`] and [`LOOP_LIMIT`];
+//! - `refused`: the translator does not take the program
+//!   (`ShaderError::Unsupported`), by the construct it names;
+//! - `unsupported`: the DXIL interpreter lacks an operation the translation
+//!   calls, by its name: work for `dxil.rs`, not a finding.
+//!
+//! [`random_programs_match_the_console`] holds a fixed run of seeds to
+//! this on every test run; [`campaign`] is the search, and the gate of a
+//! new transformation; [`the_corpus_keeps_its_verdicts`] replays what was
+//! kept (`README.md`).
+
+use std::cell::Cell;
+use std::collections::{BTreeMap, BTreeSet};
+use std::path::PathBuf;
+use std::time::{Duration, Instant};
+
+use super::super::bitcode::opt;
+use super::r#gen::{COLUMNS, Case, Input, Rng, SGPRS, Stmt, VGPRS, alike, assemble, generate, hollow};
+use super::reduce::reduce;
+use super::text::{File, program};
+use super::{ALONE, PLAIN, SPECIAL, THREADS, World, alone, bytes, child, console_run, dword, host_run, native_of, translate_native};
+
+/// Agrees where the console keeps denormals, as both interpreters do; a
+/// float operation of the console run read or made one, so a console whose
+/// MODE flushes them stores something else. Told by the console
+/// interpreter (`Console::denormals`).
+const DENORMALS: &str = "float operations on denormals (kept here; a console that flushes them differs)";
+/// `v_readfirstlane_b32` becomes `WaveReadLaneFirst` without a wave size
+/// (`mod.rs` `a_first_lane_read_on_waves_that_are_not_the_consoles`). Told
+/// where the program has such a read, the translation requires no wave
+/// size, the stores agree on the console's waves and differ on others.
+const FIRST_LANE: &str = "a first-lane read on host waves that are not the console's";
+/// A branch the console takes for the wave is each lane's own in the
+/// translation, and so is every scalar written under it (`structure.rs`;
+/// `docs/viper/translator-information-loss.md`, 1.1). Told where the
+/// program reads such a scalar (`gen.rs` `alike` says it does) and the
+/// translation stores what the console stores when each thread is a wave
+/// of its own; with a first-lane read, which no thread alone has, the
+/// second is not asked.
+const WAVE_SCALAR: &str = "a scalar the wave writes under a branch each lane takes alone";
+/// `mod.rs` `a_loop_past_the_limit_is_cut`. Told where the stores differ
+/// and a loop lanes leave may run more rounds than the limit; the
+/// generator makes none (a loop the wave counts in an SGPR up to a
+/// constant has no limit).
+const LOOP_LIMIT: &str = "a loop past the iteration limit";
+const LIMIT: u32 = 4095;
+
+/// The kind of a finding whose console run made a first-lane read with
+/// EXEC empty: the console reads lane 0 of the wave, the translation the
+/// first lane that runs the block (`lower.rs` `first_lane`: "the read is
+/// not used"), which is another where lane 0 has left the loop or skipped
+/// the branch around the read. Kept apart from the other stores that
+/// differ, which it would hide in every table.
+const NO_FIRST_LANE: &str = "stores behind a first-lane read of no lane";
+
+/// The time a translation may take.
+const BUDGET: Duration = Duration::from_secs(20);
+
+#[derive(Debug, Clone, PartialEq)]
+enum Outcome {
+    Agree,
+    Known(&'static str),
+    /// A finding: its kind (`stores`, [`NO_FIRST_LANE`], `undefined`,
+    /// `module`, `panic`, `hang`) and what was seen.
+    Disagree(&'static str, String),
+    Refused(String),
+    Unsupported(String),
+    /// The console interpreter does not run the program: the generator's fault.
+    Invalid(String),
+}
+use Outcome::*;
+
+impl std::fmt::Display for Outcome {
+    fn fmt(&self, f: &mut std::fmt::Formatter) -> std::fmt::Result {
+        match self {
+            Agree => write!(f, "agree"),
+            Known(area) => write!(f, "known: {area}"),
+            Disagree(kind, seen) => write!(f, "disagree: {kind}: {seen}"),
+            Refused(what) => write!(f, "refused: {what}"),
+            Unsupported(what) => write!(f, "unsupported: {what}"),
+            Invalid(why) => write!(f, "invalid: {why}"),
+        }
+    }
+}
+
+impl Outcome {
+    fn class(&self) -> String {
+        class_of(&self.to_string())
+    }
+}
+
+/// The class of a verdict: what a reduction keeps, and what a file of the
+/// corpus is held to. Of stores that differ, their kind; of another
+/// finding, what was seen without its numbers and its dispatch; else the
+/// whole verdict.
+fn class_of(verdict: &str) -> String {
+    if !verdict.starts_with("disagree") {
+        return verdict.into();
+    }
+    if let Some((kind, _)) = verdict.split_once(": thread ") {
+        return kind.into();
+    }
+    let seen = verdict.split(" (dispatch").next().unwrap_or(verdict);
+    let mut class = String::new();
+    for c in seen.chars() {
+        match c.is_ascii_digit() {
+            true if class.ends_with('N') => {}
+            true => class.push('N'),
+            false => class.push(c),
+        }
+    }
+    class
+}
+
+thread_local! {
+    static QUIET: Cell<bool> = const { Cell::new(false) };
+}
+
+/// Runs `f`: a panic of it is its message, and prints nothing.
+fn caught<T>(f: impl FnOnce() -> T) -> Result<T, String> {
+    static HOOK: std::sync::Once = std::sync::Once::new();
+    HOOK.call_once(|| {
+        let default = std::panic::take_hook();
+        std::panic::set_hook(Box::new(move |info| {
+            if !QUIET.get() {
+                default(info);
+            }
+        }));
+    });
+    let was = QUIET.replace(true);
+    let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(f));
+    QUIET.set(was);
+    r.map_err(|p| p.downcast_ref::<String>().cloned().or_else(|| p.downcast_ref::<&str>().map(|s| s.to_string())).unwrap_or_else(|| "a panic".into()))
+}
+
+/// The dispatches of the case: its own, else four of its seed: special
+/// values in every column; special values with counts below 64 in `v3`
+/// and root constants below 8; pseudo-random dwords; and those with `v2`
+/// and `v3` below 64 and `s1` 0.
+fn inputs(case: &Case) -> Vec<Input> {
+    if let Some(input) = &case.input {
+        return vec![input.clone()];
+    }
+    let mut rng = Rng::new(case.seed ^ 0x5EED_5EED);
+    (0..4)
+        .map(|round| {
+            let mut dword = |special: bool, small: bool| match (special, small) {
+                (_, true) => rng.below(64),
+                (true, _) => rng.pick(&SPECIAL),
+                _ => rng.next() as u32,
+            };
+            let lanes = (0..case.threads).map(|_| [dword(round < 2, false), dword(round < 2, round == 3), dword(round < 2, round % 2 == 1)]).collect();
+            let mut constants: [u32; 4] = std::array::from_fn(|_| dword(round == 0, false));
+            match round {
+                1 => constants = constants.map(|c| c & 7),
+                3 => constants[1] = 0,
+                _ => {}
+            }
+            Input { constants, lanes }
+        })
+        .collect()
+}
+
+fn world(input: &Input) -> World {
+    let n = THREADS as usize;
+    let mut columns = vec![0; 3 * n];
+    for (lane, dwords) in input.lanes.iter().enumerate() {
+        for (column, &d) in dwords.iter().enumerate() {
+            columns[column * n + lane] = d;
+        }
+    }
+    World { constants: input.constants, input: bytes(&columns), output: bytes(&vec![0xDEAD_BEEF; COLUMNS * n]) }
+}
+
+fn statements(body: &[Stmt]) -> Vec<&Stmt> {
+    body.iter()
+        .flat_map(|s| {
+            let inner: Vec<&[Stmt]> = match s {
+                Stmt::If { then, els, .. } => vec![then, els.as_deref().unwrap_or(&[])],
+                Stmt::Branch { then, els, .. } => vec![then, els],
+                Stmt::Repeat { body, .. } | Stmt::While { body, .. } => vec![body],
+                _ => Vec::new(),
+            };
+            std::iter::once(s).chain(inner.into_iter().flat_map(statements))
+        })
+        .collect()
+}
+
+/// The first dword `got` and `want` differ in.
+fn difference(input: &Input, got: &World, want: &World, lanes: usize, round: usize) -> String {
+    let n = THREADS as usize;
+    let at = (0..COLUMNS * n).find(|&at| dword(&got.output, at) != dword(&want.output, at)).expect("the outputs differ");
+    let (thread, column) = (at % n, (at / n) as u8);
+    let place = match column {
+        c if c < *VGPRS.end() => format!("v{}", c + 1),
+        c if c < *VGPRS.end() + 4 => format!("s{}", c - VGPRS.end() + SGPRS.start()),
+        _ => "the scratch column".into(),
+    };
+    let hex = |d: &[u32]| d.iter().map(|x| format!("{x:#x}")).collect::<Vec<_>>().join(" ");
+    format!(
+        "thread {thread} stores {:#010x} in {place}, the console {:#010x} (v1..v3 = {}, s0..s3 = {}; dispatch {round}, host waves of {lanes})",
+        dword(&got.output, at),
+        dword(&want.output, at),
+        hex(&input.lanes[thread]),
+        hex(&input.constants)
+    )
+}
+
+/// What became of a program, and its translation's text as a digest.
+struct Judged {
+    outcome: Outcome,
+    module: Option<u64>,
+}
+
+fn fnv(text: &str) -> u64 {
+    text.bytes().fold(0xCBF2_9CE4_8422_2325, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3))
+}
+
+/// Runs the case on the console's waves and, translated, on the host's:
+/// what became of it. A translation that requires a wave size is run on
+/// that; one without wave operations on waves of 1, 32 and 64 (no lane
+/// can tell); another on the console's, and on the others for what is
+/// known of first-lane reads.
+fn judge(case: &Case) -> Judged {
+    let code = assemble(case);
+    let inputs = inputs(case);
+    let worlds: Vec<World> = inputs.iter().map(world).collect();
+    let console = |alone: bool, world: &World| caught(|| console_run(&code, case.wave64, case.threads, alone, world));
+    let mut wants = Vec::new();
+    for world in &worlds {
+        match console(false, world) {
+            Ok(want) => wants.push(want),
+            Err(why) => return Judged { outcome: Invalid(why), module: None },
+        }
+    }
+    let native = native_of(code.clone(), case.wave64, case.threads);
+    let (sent, made) = std::sync::mpsc::channel();
+    std::thread::spawn(move || {
+        let _ = sent.send(caught(|| translate_native(&native)));
+    });
+    let (module, shader, required) = match made.recv_timeout(BUDGET) {
+        Ok(Ok(Ok(made))) => made,
+        Ok(Ok(Err(crate::ShaderError::Unsupported { what, .. }))) => return Judged { outcome: Refused(what.into()), module: None },
+        Ok(Ok(Err(other))) => return Judged { outcome: Refused(other.to_string()), module: None },
+        Ok(Err(panic)) => return Judged { outcome: Disagree("panic", format!("the translator panicked: {panic}")), module: None },
+        Err(_) => return Judged { outcome: Disagree("hang", format!("the translator did not finish in {BUDGET:?}")), module: None },
+    };
+    let digest = Some(fnv(&module.text()));
+    let judged = |outcome| Judged { outcome, module: digest };
+    let all = statements(&case.body);
+    let first_lane = all.iter().any(|s| matches!(s, Stmt::Op(i) if i.op == "v_readfirstlane_b32"));
+    let wave = !alike(&case.body);
+    let long = all.iter().any(|s| matches!(s, Stmt::While { mask, .. } if *mask > LIMIT));
+    // The host waves the stores must agree on, and those a first-lane read may differ on.
+    let own = if case.wave64 { 64 } else { 32 };
+    let sizes: Vec<(usize, bool)> = match required {
+        Some(n) => vec![(n as usize, true)],
+        None if module.usage().wave_ops => [own, 1, 32, 64].into_iter().enumerate().filter(|&(k, n)| k == 0 || n != own).map(|(k, n)| (n, k == 0)).collect(),
+        None => vec![(1, true), (32, true), (64, true)],
+    };
+    let mut known = None;
+    for (round, (world, (want, denormals, no_first_lane))) in worlds.iter().zip(&wants).enumerate() {
+        if *denormals {
+            known = known.or(Some(DENORMALS));
+        }
+        for &(lanes, must) in &sizes {
+            let got = match caught(|| host_run(&module, &shader, world, lanes, case.threads)) {
+                Ok(got) => got,
+                Err(why) => {
+                    return judged(match why.split_once(" is not supported") {
+                        Some((what, _)) => Unsupported(what.into()),
+                        None if why.contains("undefined") => Disagree("undefined", format!("{why} (dispatch {round}, host waves of {lanes})")),
+                        None => Disagree("module", format!("{why} (dispatch {round}, host waves of {lanes})")),
+                    });
+                }
+            };
+            if got == *want {
+                continue;
+            }
+            let alone = || console(true, world).is_ok_and(|(alone, ..)| alone == got);
+            known = Some(if !must && first_lane {
+                FIRST_LANE
+            } else if must && long {
+                LOOP_LIMIT
+            } else if must && wave && (first_lane || alone()) {
+                WAVE_SCALAR
+            } else {
+                let kind = if *no_first_lane { NO_FIRST_LANE } else { "stores" };
+                // (a hint: the difference is of what the wave's lanes share)
+                let hint = if alone() { ", as each thread stores run alone" } else { "" };
+                return judged(Disagree(kind, format!("{}{hint}", difference(&inputs[round], &got, want, lanes, round))));
+            });
+        }
+    }
+    judged(known.map_or(Agree, Known))
+}
+
+fn corpus_dir() -> PathBuf {
+    PathBuf::from(env!("CARGO_MANIFEST_DIR")).join("difftest/corpus")
+}
+
+/// The files of the corpus by name.
+fn corpus() -> Vec<(String, File)> {
+    let mut names: Vec<String> = std::fs::read_dir(corpus_dir()).expect("difftest/corpus").map(|e| e.expect("an entry").file_name().to_string_lossy().into_owned()).collect();
+    names.sort();
+    let read = |name: String| {
+        let text = std::fs::read_to_string(corpus_dir().join(&name)).expect("a file of the corpus");
+        let file = File::parse(&text).unwrap_or_else(|e| panic!("corpus/{name}: {e}"));
+        (name, file)
+    };
+    names.into_iter().filter(|n| n.ends_with(".txt")).map(read).collect()
+}
+
+/// The tests a reduction may make.
+const TESTS: usize = 3000;
+
+/// The least of `case` with `outcome`'s class, kept in the corpus under a
+/// name made of its text; the name, and the statements before and after.
+fn keep(case: &Case, outcome: &Outcome, origin: &str, seed: Option<u64>) -> Option<(String, usize, usize)> {
+    let class = outcome.class();
+    // Not by way of a failure of another kind that the case is free of: a scalar
+    // of the wave read (`alike`), a branch over nothing (`hollow`).
+    let (wave, over_nothing) = (!alike(&case.body), hollow(&case.body));
+    let mut fails = |c: &Case| (wave || alike(&c.body)) && (over_nothing || !hollow(&c.body)) && judge(c).outcome.class() == class;
+    // On the first of its dispatches that fails alone, where one does.
+    let pinned = inputs(case).into_iter().map(|input| Case { input: Some(input), ..case.clone() }).find(|c| fails(c));
+    let least = reduce(pinned.as_ref().unwrap_or(case), TESTS, &mut fails)?;
+    let (before, after) = (statements(&case.body).len(), statements(&least.body).len());
+    let passes = super::super::shader_opt();
+    let file = File {
+        notes: vec![format!("{origin}: {before} statements, {} threads. Reduced by reduce.rs to {after}.", case.threads)],
+        seed,
+        passes: (passes != opt::ALL).then_some(passes),
+        verdict: judge(&least).outcome.to_string(),
+        case: least,
+    };
+    let word = class.split(':').next().unwrap_or("kept");
+    let name = format!("{word}-{:08x}.txt", fnv(&program(&file.case)) as u32);
+    let path = corpus_dir().join(&name);
+    if !path.exists() {
+        std::fs::write(path, file.print()).expect("the corpus is written");
+    }
+    Some((name, before, after))
+}
+
+fn variable(name: &str) -> Option<u64> {
+    let text = std::env::var(name).ok()?;
+    match text.strip_prefix("0x") {
+        Some(hex) => u64::from_str_radix(hex, 16).ok(),
+        None => text.parse().ok(),
+    }
+}
+
+/// Seeds [`random_programs_match_the_console`] runs.
+const SEEDS: u64 = 300;
+
+/// Judges the seeds from 0: every finding must be one the corpus holds a
+/// counterexample of from the same seed (a file with the seed whose
+/// verdict is `disagree`), and half the programs at least must have been
+/// compared.
+fn quick() {
+    let held: BTreeSet<u64> = corpus().iter().filter(|(_, f)| f.verdict.starts_with("disagree")).filter_map(|(_, f)| f.seed).collect();
+    let mut compared = 0;
+    let mut new = Vec::new();
+    for seed in 0..SEEDS {
+        match judge(&generate(seed)).outcome {
+            Agree | Known(_) => compared += 1,
+            Refused(_) | Unsupported(_) => {}
+            Disagree(..) if held.contains(&seed) => {}
+            outcome => new.push(format!("seed {seed}: {outcome}")),
+        }
+    }
+    assert!(
+        new.is_empty(),
+        "{} findings the corpus does not hold (reduce and keep them: LARP_FUZZ_START=<seed> LARP_FUZZ_SEEDS=1, see difftest/README.md):\n{}",
+        new.len(),
+        new.join("\n")
+    );
+    assert!(compared >= SEEDS / 2, "only {compared} of {SEEDS} programs were compared");
+}
+
+/// What the translator makes of random programs stores what the console
+/// stores, with the passes this process runs.
+#[test]
+fn random_programs_match_the_console() {
+    quick();
+}
+
+/// The same of the modules as the lowering makes them.
+#[test]
+fn plain_random_programs_match_the_console() {
+    if alone("emit::difftest::fuzz::plain_random_programs_match_the_console", PLAIN) {
+        assert_eq!(super::super::shader_opt(), 0);
+        quick();
+    }
+}
+
+/// Every file of the corpus has the verdict it says, with the passes it
+/// says: a file whose verdict is `disagree` fails here once the translator
+/// is right, and is then to say `agree` (`README.md`).
+#[test]
+fn the_corpus_keeps_its_verdicts() {
+    let files = corpus();
+    let sets: BTreeSet<u32> = files.iter().map(|(_, f)| f.passes.unwrap_or(opt::ALL)).collect();
+    for set in sets {
+        if !alone("emit::difftest::fuzz::the_corpus_keeps_its_verdicts", &[("LARP_SHADER_OPT", &set.to_string())]) {
+            continue;
+        }
+        // (the process started for one set: its own)
+        let mine = super::super::shader_opt();
+        let mut wrong = Vec::new();
+        for (name, file) in files.iter().filter(|(_, f)| f.passes.unwrap_or(opt::ALL) == mine) {
+            let now = judge(&file.case).outcome;
+            if now.class() != class_of(&file.verdict) {
+                wrong.push(format!("corpus/{name} says `{}` and is now `{now}`", file.verdict));
+            }
+        }
+        assert!(wrong.is_empty(), "{}\n(a file that now agrees: the fault is mended, write `verdict agree`; difftest/README.md)", wrong.join("\n"));
+        return;
+    }
+}
+
+/// The corpus's files are written as [`File::print`] writes them.
+#[test]
+fn the_corpus_is_in_its_own_form() {
+    for (name, file) in corpus() {
+        let text = std::fs::read_to_string(corpus_dir().join(&name)).expect("a file of the corpus");
+        assert_eq!(file.print(), text, "corpus/{name}");
+    }
+}
+
+/// A campaign's process for one set of passes: judges its seeds, a line
+/// each, and reduces and keeps the first findings.
+fn worker() {
+    let (start, seconds) = (variable("LARP_FUZZ_START").unwrap_or(0), variable("LARP_FUZZ_SECONDS"));
+    let seeds = variable("LARP_FUZZ_SEEDS").unwrap_or(if seconds.is_some() { u64::MAX } else { 1000 });
+    let mut reductions = variable("LARP_FUZZ_REDUCE").unwrap_or(16);
+    let kept = std::env::var("LARP_FUZZ_KEEP").unwrap_or("disagree".into());
+    let began = Instant::now();
+    for seed in (start..start.saturating_add(seeds)).take_while(|_| seconds.is_none_or(|s| began.elapsed() < Duration::from_secs(s))) {
+        let case = generate(seed);
+        let judged = judge(&case);
+        println!("FUZZ\t{seed}\t{:016x}\t{}", judged.module.unwrap_or(0), judged.outcome);
+        if !judged.outcome.to_string().starts_with(&kept) || reductions == 0 {
+            continue;
+        }
+        reductions -= 1;
+        if let Some((name, before, after)) = keep(&case, &judged.outcome, "Found by the campaign", Some(seed)) {
+            println!("KEPT\t{seed}\t{name}\t{before}\t{after}");
+        }
+    }
+}
+
+/// One process's lines: by seed, the module's digest and the verdict.
+type Lines = BTreeMap<u64, (String, String)>;
+
+/// The search: `LARP_FUZZ_SEEDS` programs (1000) from seed
+/// `LARP_FUZZ_START` (0), or those judged in `LARP_FUZZ_SECONDS`, by a
+/// process for each set of passes (`LARP_FUZZ_PASSES`, a list such as
+/// `default,0,4`: by default every pass, none, and each alone). The first
+/// `LARP_FUZZ_REDUCE` (16) findings of each process are reduced and kept
+/// in `corpus/` (`LARP_FUZZ_KEEP`: another verdict's first words than
+/// `disagree`). Prints the verdicts by set of passes.
+///
+/// The gate of a transformation behind a switch: `LARP_FUZZ_GATE` is its
+/// setting (`NAME=VALUE`, several with commas; `LARP_SHADER_OPT=<every
+/// pass and the new one>` for a pass). The same seeds are judged with it
+/// too, every pass on, and the test fails where a program disagrees with
+/// the setting and not without it, or where no translation differs by it.
+#[test]
+#[ignore = "a campaign: LARP_FUZZ_SEEDS, LARP_FUZZ_START, LARP_FUZZ_SECONDS, LARP_FUZZ_GATE (difftest/README.md)"]
+fn campaign() {
+    const NAME: &str = "emit::difftest::fuzz::campaign";
+    if std::env::var(ALONE).is_ok_and(|n| n == NAME) {
+        return worker();
+    }
+    let all = opt::ALL.to_string();
+    let passes = std::env::var("LARP_FUZZ_PASSES").unwrap_or("default,0,1,2,4,8,16,32,64".into());
+    let mut sets: Vec<(String, Vec<(String, String)>)> =
+        passes.split(',').map(|p| (p.to_string(), vec![("LARP_SHADER_OPT".into(), if p == "default" { all.clone() } else { p.into() })])).collect();
+    let gate = std::env::var("LARP_FUZZ_GATE").ok();
+    if let Some(gate) = &gate {
+        // (every pass, unless the setting is of the passes itself: a new pass's bit)
+        let settings = gate.split(',').map(|s| s.split_once('=').expect("LARP_FUZZ_GATE: NAME=VALUE"));
+        let settings = [("LARP_SHADER_OPT".to_string(), all.clone())].into_iter().chain(settings.map(|(n, v)| (n.to_string(), v.to_string())));
+        sets.push((gate.clone(), settings.collect()));
+    }
+    let began = Instant::now();
+    let children: Vec<_> = sets
+        .iter()
+        .map(|(_, settings)| {
+            let settings: Vec<(&str, &str)> = settings.iter().map(|(n, v)| (n.as_str(), v.as_str())).collect();
+            let child = child(NAME, &settings);
+            std::thread::spawn(move || child.wait_with_output().expect("the test binary runs"))
+        })
+        .collect();
+    let mut lines: Vec<Lines> = Vec::new();
+    let mut kept = BTreeSet::new();
+    for ((set, _), child) in sets.iter().zip(children) {
+        let out = child.join().expect("a process's output");
+        let text = String::from_utf8_lossy(&out.stdout);
+        assert!(out.status.success(), "the process of passes {set}:\n{}", String::from_utf8_lossy(&out.stderr));
+        let fields = |l: &str| l.split('\t').map(str::to_string).collect::<Vec<_>>();
+        lines.push(text.lines().filter(|l| l.starts_with("FUZZ\t")).map(fields).map(|f| (f[1].parse().expect("a seed"), (f[2].clone(), f[3].clone()))).collect());
+        kept.extend(text.lines().filter(|l| l.starts_with("KEPT\t")).map(fields).map(|f| format!("corpus/{} (seed {}, {} statements to {})", f[2], f[1], f[3], f[4])));
+    }
+    let seconds = began.elapsed().as_secs_f64();
+    let judged: usize = lines.iter().map(|l| l.len()).sum();
+    println!("\n{judged} programs judged in {seconds:.1} s ({:.0} a second), {} sets of passes\n", judged as f64 / seconds, sets.len());
+    let classes: BTreeSet<String> = lines.iter().flat_map(|l| l.values().map(|(_, verdict)| class_of(verdict))).collect();
+    let row = |name: &str, cells: Vec<String>| println!("{:>9}  {name}", cells.join(" "));
+    let cells = |f: &dyn Fn(&Lines) -> usize| lines.iter().map(|l| format!("{:>7}", f(l))).collect::<Vec<_>>();
+    row("passes (LARP_SHADER_OPT)", sets.iter().map(|(set, _)| format!("{:>7}", if set.len() > 7 { "gate" } else { set })).collect());
+    row("programs", cells(&|l| l.len()));
+    for class in &classes {
+        row(class, cells(&|l| l.values().filter(|(_, verdict)| class_of(verdict) == *class).count()));
+    }
+    // The translations a set of passes (or the gate's setting) changes.
+    let differ = |a: &Lines, b: &Lines| a.iter().filter(|(seed, (module, _))| b.get(seed).is_some_and(|(other, _)| other != module && module != "0000000000000000")).count();
+    if let Some(plain) = sets.iter().position(|(set, _)| set == "0") {
+        row("translations that differ from those without passes", cells(&|l| differ(l, &lines[plain])));
+    }
+    let found = |l: &Lines| l.iter().filter(|(_, (_, verdict))| verdict.starts_with("disagree") || verdict.starts_with("invalid")).map(|(seed, _)| *seed).collect::<BTreeSet<u64>>();
+    for ((set, _), l) in sets.iter().zip(&lines) {
+        let seeds: Vec<String> = found(l).iter().take(24).map(|s| s.to_string()).collect();
+        if !seeds.is_empty() {
+            println!("findings with passes {set}: seeds {}", seeds.join(" "));
+        }
+    }
+    kept.iter().for_each(|k| println!("kept: {k}"));
+    let Some(gate) = gate else { return };
+    let (with, without) = (lines.last().expect("the gate's process"), &lines[sets.iter().position(|(set, _)| set == "default").expect("LARP_FUZZ_PASSES has default")]);
+    let fired = differ(with, without);
+    let new: Vec<u64> = found(with).difference(&found(without)).copied().collect();
+    println!("\ngate {gate}: {} programs, {fired} translations differ by it, {} findings it adds", with.len(), new.len());
+    assert!(new.is_empty(), "{gate} is rejected: seeds {new:?} disagree with it and not without it");
+    assert!(fired > 0, "{gate} changed no translation of {} programs: nothing was tested", with.len());
+}
+
+/// Prints the program of seed `LARP_FUZZ_START` (or of the file
+/// `LARP_FUZZ_FILE` names): its text, its console code, its translation
+/// and its verdict.
+#[test]
+#[ignore = "a tool: LARP_FUZZ_START=<seed> or LARP_FUZZ_FILE=<a program as text> (difftest/README.md)"]
+fn the_program_of_a_seed() {
+    let case = match std::env::var("LARP_FUZZ_FILE") {
+        Ok(path) => File::parse(&std::fs::read_to_string(path).expect("the file")).expect("a program").case,
+        Err(_) => generate(variable("LARP_FUZZ_START").unwrap_or(0)),
+    };
+    println!("{}", program(&case));
+    let code = assemble(&case);
+    for i in crate::gfx10::decode(&code).expect("console code") {
+        println!("{:#06x}  {:<24} {:08x?}", i.offset, i.name().unwrap_or("?"), i.words);
+    }
+    if let Ok(Ok((module, _, wave))) = caught(|| translate_native(&native_of(code, case.wave64, case.threads))) {
+        println!("wave size {wave:?}\n{}", module.text());
+    }
+    println!("{}", judge(&case).outcome);
+}
+
+/// Reduces the program of the file `LARP_FUZZ_FILE` names to the least
+/// with its verdict's class, and keeps it in the corpus.
+#[test]
+#[ignore = "a tool: LARP_FUZZ_FILE=<a program as text> (difftest/README.md)"]
+fn the_least_of_a_file() {
+    let path = std::env::var("LARP_FUZZ_FILE").expect("LARP_FUZZ_FILE");
+    let file = File::parse(&std::fs::read_to_string(&path).expect("the file")).expect("a program");
+    let outcome = judge(&file.case).outcome;
+    println!("{path}: {outcome}");
+    let origin = format!("From {}", file.notes.first().map_or("a program written by hand", |n| n.as_str()));
+    let (name, before, after) = keep(&file.case, &outcome, &origin, file.seed).expect("it has its verdict");
+    println!("corpus/{name}: {before} statements to {after}");
+}
+
+mod tests {
+    use super::*;
+
+    /// A program the translation must store the console's stores of, on
+    /// each of the seed's dispatches.
+    fn outcome(text: &str) -> Outcome {
+        judge(&File::parse(text).expect("a program").case).outcome
+    }
+
+    #[test]
+    fn verdicts_are_told_apart() {
+        assert_eq!(outcome("v_add_nc_u32 v4, v1, v2\nstore v4, 3"), Agree);
+        assert_eq!(outcome("v_add_f32 v4, v1, v2\nstore v4, 3"), Known(DENORMALS));
+        assert_eq!(outcome("repeat 5000 {\n  v_add_nc_u32 v4, v4, 1\n}\nstore v4, 3"), Agree);
+        assert_eq!(outcome("while v1 & 8191 {\n  v_add_nc_u32 v4, v4, 1\n}\nstore v4, 3"), Known(LOOP_LIMIT));
+        assert_eq!(outcome("v_readfirstlane_b32 s16, v1\nstore s16, 8"), Known(FIRST_LANE));
+        assert_eq!(class_of("disagree: stores: thread 1: a, b"), "disagree: stores");
+        assert_eq!(class_of("known: a: b"), "known: a: b");
+        assert_eq!(class_of(&Disagree(NO_FIRST_LANE, "thread 3 stores 0x1 in v1".into()).to_string()), format!("disagree: {NO_FIRST_LANE}"));
+        assert_eq!(class_of("disagree: module: %127 in b4 has no value from b3 (dispatch 0, host waves of 1)"), "disagree: module: %N in bN has no value from bN");
+    }
+
+    /// The comparison does see a difference: of a console run on other
+    /// constants than the translation's.
+    #[test]
+    fn a_difference_is_seen() {
+        let case = File::parse("v_add_nc_u32 v4, s0, v2\nstore v4, 3").expect("a program").case;
+        let input = &inputs(&case)[2];
+        let (mut got, want) = (world(input), world(input));
+        got.output[4 * (3 * THREADS as usize + 5)] ^= 1;
+        let text = difference(input, &got, &want, 32, 2);
+        assert!(text.starts_with("thread 5 stores 0xdeadbeee in v4, the console 0xdeadbeef (v1..v3 = 0x"), "{text}");
+    }
+}

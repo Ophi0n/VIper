@@ -1,0 +1,14 @@
+# VCC is such a scalar: behind a loop a lane left by a break, the console has the last head's compare, the lane its break's. Found by the campaign while gen.rs took VCC there for every lane's (seed 0x5f73 then): 30 statements, 7 threads. Reduced by reduce.rs to 5.
+passes default
+verdict known: a scalar the wave writes under a branch each lane takes alone
+wave 32
+threads 2
+constants 0 0 0 0
+lane 0xdbc02b26 0 0
+lane 0x007ce4d6 0 0x3f7bd7ab
+while v4 & 3 {
+  break v_cmp_ge_i32 0, v6
+}
+v_cndmask_b32 v1, 0, 1
+v_max_i32 v2, v1, 0
+store v2, 1
