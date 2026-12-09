@@ -711,3 +711,24 @@ fn the_synthetic_programs_as_a_dump() {
         println!("{} {name}", dump_program(&dir, &code));
     }
 }
+
+/// The constant factors of the legacy products, by kind: an inline integer
+/// 1-64 is a denormal float (docs/viper/lab/preuves-smt.md).
+#[test]
+fn legacy_constant_factors_are_counted_by_kind() {
+    const V_MAD_LEGACY_F32: u32 = 0x140;
+    const INLINE_ONE_F32: u32 = 242;
+    let mut legacy = prologue();
+    legacy.push(vop2(V_MUL_LEGACY_F32, 6, inline(1), V + 3));
+    legacy.extend(vop3(V_MAD_LEGACY_F32, 6, V + 1, inline(0), INLINE_ONE_F32));
+    legacy.extend(STORE);
+    let (dir, _) = dump_dir("legacy-constants", &[legacy]);
+    console::legacy_constants(&[dir.join("dump")], Some(&dir)).unwrap();
+    let doc = read(&dir.join("legacy_constants.json"));
+    assert_eq!(doc.get("legacy_products").num(), Some(2.0));
+    assert_eq!(doc.get("programs_with_denormal_constants").num(), Some(1.0));
+    let factors = doc.get("constant_factors");
+    for (kind, n) in [("inline integer 1 to 64", 1.0), ("inline zero", 1.0), ("inline float", 1.0)] {
+        assert_eq!(factors.get(kind).num(), Some(n), "{kind}");
+    }
+}

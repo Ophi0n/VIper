@@ -50,6 +50,10 @@ enum Command {
         /// encoding class and opcode number, count, share.
         #[arg(long)]
         opcodes: bool,
+        /// Count how the legacy products write their constant factors
+        /// instead (`legacy_constants.json` with `--out`).
+        #[arg(long, conflicts_with = "opcodes")]
+        legacy_constants: bool,
         /// With `--opcodes`: only the opcodes the decoder gives these names,
         /// found or not.
         #[arg(
@@ -252,7 +256,14 @@ fn main() -> Result<()> {
             out,
             opcodes: true,
             mnemonics,
+            ..
         } => console::opcodes(&paths, &mnemonics, out.as_deref()),
+        Command::Console {
+            paths,
+            out,
+            legacy_constants: true,
+            ..
+        } => console::legacy_constants(&paths, out.as_deref()),
         Command::Console { paths, out, .. } => console::run(&paths, out.as_deref()),
         Command::Translate {
             paths,

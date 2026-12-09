@@ -6,7 +6,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result};
-use larp_shader::gfx10::{self, Encoding, Instruction};
+use larp_shader::gfx10::{self, Encoding, Instruction, Operand};
 use larp_shader::{NativeProgram, ShaderError};
 
 use crate::dump;
@@ -245,6 +245,94 @@ pub fn opcodes(paths: &[PathBuf], only: &[String], out: Option<&Path>) -> Result
     ]);
     std::fs::create_dir_all(out)?;
     let path = out.join("opcodes.json");
+    std::fs::write(&path, doc.write()).with_context(|| format!("writing {}", path.display()))?;
+    println!("wrote {}", path.display());
+    Ok(())
+}
+
+/// How the console's legacy products (`v_mul_legacy_f32`, `v_mac_legacy_f32`,
+/// `v_mad_legacy_f32`) write their constant factors. Inline integers 1-64 and
+/// denormal literals are denormal floats, which the title's MODE flushes: the
+/// open question of docs/viper/lab/preuves-smt.md.
+#[derive(Default)]
+pub struct LegacyConstants {
+    products: u64,
+    kinds: BTreeMap<&'static str, u64>,
+    programs_with_denormals: u64,
+}
+
+const DENORMAL_KINDS: [&str; 2] = ["inline integer 1 to 64", "literal denormal"];
+
+fn constant_kind(operand: &Operand) -> Option<&'static str> {
+    match *operand {
+        Operand::Const(128) => Some("inline zero"),
+        Operand::Const(129..=192) => Some(DENORMAL_KINDS[0]),
+        Operand::Const(193..=208) => Some("inline integer -1 to -16"),
+        Operand::Const(240..=248) => Some("inline float"),
+        Operand::Literal(bits) => Some(literal_kind(bits)),
+        _ => None,
+    }
+}
+
+fn literal_kind(bits: u32) -> &'static str {
+    match ((bits >> 23) & 0xff, bits & 0x7f_ffff) {
+        (0, 0) => "literal zero",
+        (0, _) => DENORMAL_KINDS[1],
+        (0xff, _) => "literal infinity or NaN",
+        _ => "literal normal",
+    }
+}
+
+impl LegacyConstants {
+    pub fn add(&mut self, code: &[Instruction]) {
+        let mut denormal = false;
+        for inst in code {
+            if !inst.name().is_some_and(|name| name.contains("_legacy_")) {
+                continue;
+            }
+            let gfx10::Fields::Valu(valu) = inst.fields(false) else { continue };
+            self.products += 1;
+            for kind in valu.src.iter().filter_map(constant_kind) {
+                *self.kinds.entry(kind).or_default() += 1;
+                denormal |= DENORMAL_KINDS.contains(&kind);
+            }
+        }
+        self.programs_with_denormals += u64::from(denormal);
+    }
+}
+
+/// `viper-lab console --legacy-constants`: the constant factors of the legacy
+/// products under `paths`, each program counted once; with `out`, also as
+/// `legacy_constants.json` there.
+pub fn legacy_constants(paths: &[PathBuf], out: Option<&Path>) -> Result<()> {
+    let mut counted = LegacyConstants::default();
+    let (mut programs, mut undecoded) = (0u64, 0u64);
+    for p in dump::programs(paths)? {
+        match gfx10::decode(&p.native.code) {
+            Ok(code) => counted.add(&code),
+            Err(_) => undecoded += 1,
+        }
+        programs += 1;
+    }
+    println!(
+        "{programs} programs, {undecoded} of them not decoded, {} legacy products, {} programs with a denormal constant factor",
+        counted.products, counted.programs_with_denormals
+    );
+    for (kind, n) in &counted.kinds {
+        println!("{kind:<28} {n:>10}");
+    }
+    let Some(out) = out else { return Ok(()) };
+    let kinds = counted.kinds.iter().map(|(kind, n)| (*kind, Json::from(*n)));
+    let doc = Json::obj([
+        ("kind", Json::from("legacy_constants")),
+        ("programs", Json::from(programs)),
+        ("not_decoded", Json::from(undecoded)),
+        ("legacy_products", Json::from(counted.products)),
+        ("programs_with_denormal_constants", Json::from(counted.programs_with_denormals)),
+        ("constant_factors", Json::obj(kinds)),
+    ]);
+    std::fs::create_dir_all(out)?;
+    let path = out.join("legacy_constants.json");
     std::fs::write(&path, doc.write()).with_context(|| format!("writing {}", path.display()))?;
     println!("wrote {}", path.display());
     Ok(())
