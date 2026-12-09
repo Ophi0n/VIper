@@ -117,6 +117,7 @@ mod lower;
 mod loop_exit_tests;
 mod made;
 mod own_bits;
+pub mod partition;
 mod rect;
 mod sampler;
 mod scalar;
@@ -809,6 +810,25 @@ pub fn scalar_class(container: &[u8]) -> Option<ScalarClass> {
     .ok()?;
     let res = resource::track(&p, &native.layout, native.stage, Some(&st)).ok()?;
     Some(scalar::counts(&p, &st, &res, &scalar::classes(&p, &st, &res, &native.layout)))
+}
+
+/// Whether what `container`'s compute program stores depends on how its invocations are
+/// grouped into waves ([`partition`]): the verdict, its first reason, and the counts of
+/// values by class and of the regions a wave may take together. Of the program as it is
+/// built, as [`scalar_class`]. `None` for a program that does not build, structure or trace.
+pub fn partition(container: &[u8]) -> Option<partition::Partition> {
+    let c = Container::parse(container).ok()?;
+    let native = translated_program(&c).ok()?;
+    let p = crate::spill::build(&native).ok()?;
+    let lanes = |f: &dyn Fn() -> Option<structure::Structured>| match native.stage {
+        HwStage::Ps => f(),
+        _ => structure::without_live_quads(f),
+    };
+    let st = lanes(&|| structure::structure(&p).ok())?;
+    let res = resource::track(&p, &native.layout, native.stage, Some(&st)).ok()?;
+    let io = io::raise(&p, &native).ok()?;
+    let stw = lanes(&|| partition::wave_form(&p, &st));
+    Some(partition::prove(&native, &p, &st, stw.as_ref(), &io, &res).report)
 }
 
 /// [`translate_built`] of one structurisation.

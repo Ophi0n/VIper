@@ -2659,7 +2659,7 @@ pub(super) fn with_lane_pairs<R>(f: impl FnOnce() -> R) -> R {
 
 /// Whether an instruction of this name samples with implicit derivatives, which the console
 /// takes from the lanes of a quad (in a compute program: [`Lower::quad_lanes`]).
-fn implicit_derivatives(name: &str) -> bool {
+pub(super) fn implicit_derivatives(name: &str) -> bool {
     matches!(name, "image_sample" | "image_sample_o" | "image_sample_cl" | "image_sample_b" | "image_sample_b_cl")
 }
 
