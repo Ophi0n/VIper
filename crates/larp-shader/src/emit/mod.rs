@@ -118,6 +118,10 @@ mod made;
 mod own_bits;
 mod rect;
 mod sampler;
+mod scalar;
+/// The rules of [`scalar`], on synthetic console programs.
+#[cfg(test)]
+mod scalar_tests;
 mod shader;
 mod threading;
 pub mod validator;
@@ -133,6 +137,7 @@ pub use lower::{
     set_host_amd, set_host_max_wave, set_host_rdna2, set_host_rdna4,
 };
 pub use rect::rect_list_gs;
+pub use scalar::ScalarClass;
 pub use shader::{
     BYTES_IN_HEAP, CONSTANTS_IN_HEAP, CONSTANTS_REACH, MEMORY_FAULTS, MEMORY_PAGES, ROOT_CBV_SPACE, SAMPLER_SPACE, SLOT_FAULTS, SLOT_MEMORY, SHIFT_STRUCTURE, SLOT_SHIFTS, SLOT_STRIDES,
     SLOT_STRIDES_COUNT, SLOT_TABLES, USER_DATA_SPACE, USER_GROUP_BASE, USER_MEMORY_BASE, USER_QUAD_MASK,
@@ -735,6 +740,25 @@ pub fn lane_reads(container: &[u8]) -> [usize; 3] {
     let Ok(native) = translated_program(&c) else { return [0; 3] };
     let Ok(p) = crate::spill::build(&native) else { return [0; 3] };
     lower::lane_reads(&p, native.stage, native.wave64)
+}
+
+/// The console register classes of `container`'s program against what the translation
+/// keeps of them ([`ScalarClass`]): how many values the console held once for the wave, how
+/// many of them are proven the same in every invocation ([`scalar`]), and which scalar
+/// loads and joins the translation makes each lane's own. Of the program as it is built,
+/// before any other form of it ([`emit`]'s retries). `None` for a program that does not
+/// build, structure or trace.
+pub fn scalar_class(container: &[u8]) -> Option<ScalarClass> {
+    let c = Container::parse(container).ok()?;
+    let native = translated_program(&c).ok()?;
+    let p = crate::spill::build(&native).ok()?;
+    let st = match native.stage {
+        HwStage::Ps => structure::structure(&p),
+        _ => structure::without_live_quads(|| structure::structure(&p)),
+    }
+    .ok()?;
+    let res = resource::track(&p, &native.layout, native.stage, Some(&st)).ok()?;
+    Some(scalar::counts(&p, &st, &res, &scalar::classes(&p, &st, &res, &native.layout)))
 }
 
 /// [`translate_built`] of one structurisation.
