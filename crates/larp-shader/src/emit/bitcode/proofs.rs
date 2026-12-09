@@ -614,7 +614,7 @@ mod tests {
         let (x, w) = (m.call(b, load, vec![]), m.call(b, word, vec![]));
         let count = m.cast(b, Cast::UiToFp, w, f32t);
         let (denormal, zero) = (m.f32(1), m.f32(0));
-        let mut product = |m: &mut Module, other: V| {
+        let product = |m: &mut Module, other: V| {
             let product = m.bin(b, Bin::Mul, denormal, other);
             let test = m.cmp(b, pred::OEQ, other, zero);
             let result = m.select(b, test, zero, product);
