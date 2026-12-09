@@ -52,8 +52,9 @@ pub const SOURCES: &str = env!("LARP_SHADER_SOURCES");
 /// How many files [`SOURCES`] is the digest of.
 pub const SOURCE_FILES: &str = env!("LARP_SHADER_SOURCE_FILES");
 
-/// The switches the translation of a shader reads (`LARP_...`), every one:
-/// part of what a kept translation was made with.
+/// The switches the translation of a shader reads (`LARP_...`), every one
+/// ([`emit::Options`] reads these and no other): part of what a kept
+/// translation was made with.
 pub const SWITCHES: &[&str] = &[
     "LARP_AMD_WIDEN",
     "LARP_BVH_FENCES",
