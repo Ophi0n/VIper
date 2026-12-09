@@ -877,8 +877,8 @@ pub(super) fn alike(body: &[Stmt]) -> bool {
 
 /// Whether a `branch` of the program has nothing on either side: a
 /// conditional branch to the next instruction, which no compiler writes
-/// and the generator does not make. The translator fails on it (the corpus
-/// has one).
+/// and the generator does not make. The translator made an ill-formed
+/// module of one (the corpus has it, mended).
 pub(super) fn hollow(body: &[Stmt]) -> bool {
     body.iter().any(|s| match s {
         Stmt::Branch { then, els, .. } => then.is_empty() && els.is_empty() || hollow(then) || hollow(els),

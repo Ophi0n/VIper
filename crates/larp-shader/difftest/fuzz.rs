@@ -608,6 +608,19 @@ mod tests {
         assert_eq!(class_of("disagree: module: %127 in b4 has no value from b3 (dispatch 0, host waves of 1)"), "disagree: module: %N in bN has no value from bN");
     }
 
+    /// A conditional branch to the next instruction (finding F1) is no branch: what a join
+    /// behind it holds comes over one edge, not two.
+    #[test]
+    fn a_branch_to_the_next_instruction_is_no_branch() {
+        for text in [
+            "if v_cmp_nlt_f32 0, v1 {\n  v_add_nc_u32 v6, 0, 0\n  branch s_cmp_le_i32 0, s1 {\n  }\n}\nstore v6, 5",
+            "branch s_cmp_eq_u32 s0, 0 {\n  v_add_nc_u32 v4, v1, 1\n  branch s_cmp_le_i32 0, s1 {\n  }\n}\nstore v4, 3",
+            "while v1 & 3 {\n  v_add_nc_u32 v4, v4, v2\n  if v_cmp_lt_u32 v2, v3 {\n    v_add_nc_u32 v4, v4, 1\n    branch s_cmp_eq_u32 s0, s1 {\n    }\n  }\n}\nstore v4, 3",
+        ] {
+            assert!(matches!(outcome(text), Agree | Known(DENORMALS)), "{text}\n{}", outcome(text));
+        }
+    }
+
     /// The comparison does see a difference: of a console run on other
     /// constants than the translation's.
     #[test]
