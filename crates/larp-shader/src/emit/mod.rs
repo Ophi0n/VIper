@@ -116,6 +116,7 @@ mod lower;
 #[cfg(all(test, windows))]
 mod loop_exit_tests;
 mod made;
+mod options;
 mod own_bits;
 pub mod partition;
 mod rect;
@@ -134,11 +135,15 @@ mod difftest;
 #[cfg(test)]
 #[path = "../../vir/mod.rs"]
 mod vir;
+#[cfg(test)]
+#[path = "../../options_tests.rs"]
+mod options_tests;
 
 use crate::dxbc::{Container, FourCC};
 use crate::native::{HwStage, NativeProgram, RootType};
 use crate::{ShaderError, io, ir, resource, structure};
 
+pub use options::{HostModel, Options, with_options};
 pub use sampler::StaticSampler;
 pub use lower::{
     bvh_fences_enabled, defer_pixel_discards, heap_first_lane, heap_nonuniform_programs, host_is_rdna4, host_max_wave, host_uses_wave32,
@@ -166,6 +171,9 @@ pub const DEFAULT_LOOP_LIMIT: u32 = lower::LOOP_LIMIT;
 /// such loops are what makes a frame slow. The value is part of the
 /// translation, so the shader cache must key on it (`larp-gpu`'s does).
 pub fn loop_limit() -> u32 {
+    if let Some(limit) = options::scoped(|o| o.loop_limit) {
+        return limit;
+    }
     static LIMIT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *LIMIT.get_or_init(|| {
         if cfg!(feature = "diagnostics") {
@@ -189,6 +197,9 @@ pub fn loop_limit() -> u32 {
 /// ([`crate::SWITCHES`]); a pixel program with it writes a view, which the
 /// card may run without early depth tests.
 pub fn loop_report() -> bool {
+    if let Some(on) = options::scoped(|o| o.loop_report) {
+        return on;
+    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
         cfg!(feature = "diagnostics") && std::env::var_os("LARP_LOOP_REPORT").is_some_and(|v| v != "0")
@@ -240,6 +251,9 @@ fn windows_switch(name: &str) -> bool {
 /// `0` / `1` say otherwise. Part of the translation: the shader cache keys on it
 /// ([`crate::SWITCHES`], and its value as this host takes it). Ported from cool_fox 6becc5fc2.
 pub fn loop_exit() -> bool {
+    if let Some(on) = options::scoped(Options::loop_exit) {
+        return on;
+    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| windows_switch("LARP_LOOP_EXIT"))
 }
@@ -253,6 +267,9 @@ pub fn loop_exit() -> bool {
 /// translation: the shader cache keys on it ([`crate::SWITCHES`], and its value as this host
 /// takes it). Ported from cool_fox 1e316adbe.
 pub fn join_edges() -> bool {
+    if let Some(on) = options::scoped(Options::join_edges) {
+        return on;
+    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| windows_switch("LARP_JOIN_EDGES"))
 }
@@ -289,6 +306,9 @@ pub fn scalar_memory() -> bool {
     if let Some(on) = TEST_SCALAR_MEMORY.get() {
         return on;
     }
+    if let Some(on) = options::scoped(|o| o.scalar_memory) {
+        return on;
+    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("LARP_SCALAR_MEMORY").is_ok_and(|v| v.trim() == "1"))
 }
@@ -305,6 +325,9 @@ pub fn scalar_memory() -> bool {
 /// Off by default (never measured on a card); `proven` turns it on. Part of the translation:
 /// the shader cache keys on it ([`crate::SWITCHES`], and its value as this host takes it).
 pub fn wave_flow() -> bool {
+    if let Some(on) = options::scoped(|o| o.wave_flow) {
+        return on;
+    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var("LARP_WAVE_FLOW").is_ok_and(|v| v.trim() == "proven"))
 }
@@ -327,6 +350,9 @@ pub fn wave_flow() -> bool {
 /// Part of the translation: the shader cache keys on it (`larp-gpu`'s
 /// does).
 pub fn shader_opt() -> u32 {
+    if let Some(passes) = options::scoped(|o| o.shader_opt) {
+        return passes;
+    }
     static PASSES: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *PASSES.get_or_init(|| parse_shader_opt(std::env::var("LARP_SHADER_OPT").ok().as_deref()))
 }
@@ -618,6 +644,9 @@ pub fn set_learned_no_live_quads(mut programs: Vec<u64>) {
 }
 
 fn learned(hash: u64) -> bool {
+    if let Some(learned) = options::scoped(|o| o.host.learned_no_live_quads.binary_search(&hash).is_ok()) {
+        return learned;
+    }
     LEARNED_NO_LIVE_QUADS.get().is_some_and(|l| l.binary_search(&hash).is_ok())
 }
 
@@ -630,7 +659,7 @@ pub fn host_is_amd_now() -> bool {
 }
 
 pub fn learned_takes(container: &[u8]) -> bool {
-    *no_live_quads() == NoLiveQuads::ByHost
+    no_live_quads() == NoLiveQuads::ByHost
         && lower::host_is_amd()
         && Container::parse(container).is_ok_and(|c| {
             let h = by_hash::hash(&c);
@@ -707,9 +736,12 @@ impl NoLiveQuads {
     }
 }
 
-fn no_live_quads() -> &'static NoLiveQuads {
+fn no_live_quads() -> NoLiveQuads {
+    if let Some(asked) = options::scoped(|o| o.no_live_quads.clone()) {
+        return asked;
+    }
     static ASKED: std::sync::OnceLock<NoLiveQuads> = std::sync::OnceLock::new();
-    ASKED.get_or_init(|| parse_no_live_quads(std::env::var("LARP_NO_LIVE_QUADS").ok().as_deref()))
+    ASKED.get_or_init(|| parse_no_live_quads(std::env::var("LARP_NO_LIVE_QUADS").ok().as_deref())).clone()
 }
 
 /// `LARP_NO_LIVE_QUADS` as it comes out on this host ([`NoLiveQuads`]), for the translation
@@ -741,7 +773,7 @@ fn translate_built(c: &Container, native: &NativeProgram, p: &ir::Program) -> Re
     }
     let h = by_hash::hash(c);
     let takes = no_live_quads().takes(lower::host_is_amd(), h)
-        || (*no_live_quads() == NoLiveQuads::ByHost && lower::host_is_amd() && learned(h));
+        || (no_live_quads() == NoLiveQuads::ByHost && lower::host_is_amd() && learned(h));
     if takes && !structure::live_quad_sources(p).is_empty() {
         return structure::without_live_quads(|| translate_structured(c, native, p));
     }
@@ -1322,6 +1354,9 @@ fn widen_after(
 
 /// `LARP_MESH_EDGE_FLAGS=1` ([`corner_index_mask`]), read once.
 pub(crate) fn mesh_edge_flags() -> bool {
+    if let Some(on) = options::scoped(|o| o.mesh_edge_flags) {
+        return on;
+    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| std::env::var_os("LARP_MESH_EDGE_FLAGS").is_some_and(|v| v == "1"))
 }

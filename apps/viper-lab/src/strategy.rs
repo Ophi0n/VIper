@@ -114,9 +114,11 @@ mod tests {
         assert_eq!(products[0].env, [set("LARP_LEGACY_MUL_PROOFS", "1")]);
         assert_eq!(products[2].env, [set("LARP_LEGACY_MUL_PROOFS", "1"), set("LARP_FAST_LEGACY_MUL", "guarded")]);
         assert_eq!(products[4].env, [set("LARP_FMA_FORM", "split")]);
-        // Each switch they set is one the shader cache keys on.
-        for (key, _) in products.iter().flat_map(|s| &s.env) {
-            assert!(larp_shader::SWITCHES.contains(&key.as_str()), "{key}");
+        // Each variable a built-in strategy sets is a switch the translator reads or a
+        // field of the lab's host model.
+        for (key, _) in parse(BUILT_IN).unwrap().iter().flat_map(|s| &s.env) {
+            let host = crate::translate::HOST.iter().any(|(name, _)| name == key);
+            assert!(larp_shader::SWITCHES.contains(&key.as_str()) || host, "{key}");
         }
     }
 

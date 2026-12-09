@@ -52,16 +52,17 @@ pub const SOURCES: &str = env!("LARP_SHADER_SOURCES");
 /// How many files [`SOURCES`] is the digest of.
 pub const SOURCE_FILES: &str = env!("LARP_SHADER_SOURCE_FILES");
 
-/// The switches the translation of a shader reads (`LARP_...`): part of
-/// what a kept translation was made with.
+/// The switches the translation of a shader reads (`LARP_...`), every one
+/// ([`emit::Options`] reads these and no other): part of what a kept
+/// translation was made with.
 pub const SWITCHES: &[&str] = &[
+    "LARP_AMD_WIDEN",
     "LARP_BVH_FENCES",
     "LARP_DEFER_DISCARDS",
     "LARP_FAST_LEGACY_MUL",
     "LARP_FMA_FORM",
     "LARP_HEAP_FIRST_LANE",
     "LARP_HEAP_NONUNIFORM",
-    "LARP_HOST_WAVE",
     "LARP_JOIN_EDGES",
     "LARP_LEGACY_MUL_FORM",
     "LARP_LEGACY_MUL_PROOFS",
@@ -70,6 +71,7 @@ pub const SWITCHES: &[&str] = &[
     "LARP_MESH_COUNTS",
     "LARP_MESH_EDGE_FLAGS",
     "LARP_NATIVE_HALF_OPS",
+    "LARP_NO_LIVE_QUADS",
     "LARP_SCALAR_MEMORY",
     "LARP_SHADER_LOOP_LIMIT",
     "LARP_SHADER_OPT",

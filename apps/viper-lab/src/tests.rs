@@ -8,7 +8,7 @@ use std::path::{Path, PathBuf};
 use larp_shader::gfx10;
 
 use crate::json::Json;
-use crate::{console, dump, report, translate};
+use crate::{console, dump, report, strategy, translate};
 
 const VCC: u32 = 106;
 const EXEC_LO: u32 = 126;
@@ -613,6 +613,88 @@ fn the_partition_verdicts_are_reported_by_gpu_time() {
     assert_eq!(row("invariant", "").get("gpu_ms").num(), Some(of("uniform").2));
     let page = report::markdown(&report, 10, None);
     assert!(page.contains("## Partition invariance") && page.contains(&format!("| needs console waves | {escape} | 2 |")), "{page}");
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// A strategy's switches are its own: one the shell sets is not taken, and the
+/// strategy's comes first. The host model comes from the strategy, else the
+/// shell; the settings recorded are those the translator takes.
+#[test]
+fn a_strategy_takes_its_switches_from_itself_alone() {
+    let s = strategy::Strategy {
+        name: "mine".into(),
+        env: vec![
+            ("LARP_FMA_FORM".into(), "split".into()),
+            ("LAB_HOST_AMD".into(), "0".into()),
+        ],
+    };
+    let shell = |key: &str| {
+        let set = [
+            ("LARP_SHADER_OPT", "0"),
+            ("LARP_FMA_FORM", "fast"),
+            ("LARP_HOST_MAX_WAVE", "32"),
+            ("LAB_HOST_AMD", "1"),
+        ];
+        set.iter().find(|(k, _)| *k == key).map(|(_, v)| (*v).to_owned())
+    };
+    let vars = translate::strategy_vars(&s, shell);
+    assert_eq!(vars("LARP_FMA_FORM").as_deref(), Some("split"));
+    assert_eq!(vars("LARP_SHADER_OPT"), None);
+    assert_eq!(vars("LARP_HOST_MAX_WAVE").as_deref(), Some("32"));
+    assert_eq!(vars("LAB_HOST_AMD").as_deref(), Some("0"));
+    let v = translate::variant(Some("mine"), &vars);
+    let settings: std::collections::BTreeMap<_, _> = v.options.settings().into_iter().collect();
+    assert_eq!(settings["LARP_FMA_FORM"], "split");
+    assert_eq!(settings["LARP_SHADER_OPT"], "127");
+    assert_eq!(settings["host.max_wave"], "32");
+    assert_eq!(settings["host.amd"], "0");
+    assert_eq!(v.switches, Json::obj([("LARP_FMA_FORM", Json::from("split"))]));
+}
+
+/// Where the worker of [`strategies_in_this_process_write_what_their_own_processes_write`]
+/// reads its dump and writes its `dxil.json`.
+const WORKER_DUMP: &str = "VIPER_LAB_TEST_DUMP";
+const WORKER_OUT: &str = "VIPER_LAB_TEST_OUT";
+
+/// One strategy's own process, as `translate --isolate` starts `worker`.
+#[test]
+#[ignore = "the worker process of strategies_in_this_process_write_what_their_own_processes_write"]
+fn a_strategy_in_its_own_process() {
+    let (Some(dump), Some(out)) = (std::env::var_os(WORKER_DUMP), std::env::var_os(WORKER_OUT)) else {
+        return;
+    };
+    translate::worker(&[PathBuf::from(dump)], Path::new(&out), false, 2).unwrap();
+}
+
+/// The strategies translated in this process, each in a scope of its options, write
+/// the very `dxil.json` each one's own process writes with the environment
+/// `--isolate` gives it.
+#[test]
+fn strategies_in_this_process_write_what_their_own_processes_write() {
+    let mut code: Vec<_> = programs().into_iter().map(|(_, code)| code).collect();
+    code.push(words(8));
+    let (dir, _) = dump_dir("isolate", &code);
+    let dump = dir.join("dump");
+    let names = ["base", "opt-0", "legacy-or", "fma-split", "amd-widen-all", "wave-flow-proven", "wave32"];
+    let names = names.map(String::from);
+    translate::run(std::slice::from_ref(&dump), &names, None, &dir.join("here"), false, 2, false).unwrap();
+    let exe = std::env::current_exe().unwrap();
+    for s in strategy::resolve(&names, None).unwrap() {
+        let mut worker = std::process::Command::new(&exe);
+        worker.args(["tests::a_strategy_in_its_own_process", "--exact", "--ignored", "--test-threads=1"]);
+        translate::worker_env(&mut worker, &s);
+        worker.env(WORKER_DUMP, &dump).env(WORKER_OUT, dir.join("own").join(&s.name));
+        let out = worker.output().unwrap();
+        assert!(out.status.success(), "{}: {}", s.name, String::from_utf8_lossy(&out.stdout));
+        let here = std::fs::read(dir.join("here").join(&s.name).join("dxil.json")).unwrap();
+        let own = std::fs::read(dir.join("own").join(&s.name).join("dxil.json")).unwrap();
+        assert!(here == own, "{}: this process and its own write otherwise", s.name);
+    }
+    let settings = |name: &str| read(&dir.join("here").join(name).join("dxil.json"));
+    assert_eq!(settings("opt-0").at("settings/LARP_SHADER_OPT").str(), Some("0"));
+    assert_eq!(settings("wave32").at("settings/host.max_wave").str(), Some("32"));
+    assert_eq!(settings("base").at("settings/host.max_wave").str(), Some("64"));
+    assert_ne!(settings("base").get("settings_digest"), settings("opt-0").get("settings_digest"));
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

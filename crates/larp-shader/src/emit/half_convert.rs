@@ -5,9 +5,9 @@ use std::sync::atomic::{AtomicBool, Ordering::Relaxed};
 use super::bitcode::{Attr, Bin, Cast, Term, V};
 use super::shader::{Shader, flags};
 
-static NATIVE: AtomicBool = AtomicBool::new(false);
-static NATIVE_OPS: AtomicBool = AtomicBool::new(false);
-static NATIVE_MIN_MAX: AtomicBool = AtomicBool::new(false);
+pub(super) static NATIVE: AtomicBool = AtomicBool::new(false);
+pub(super) static NATIVE_OPS: AtomicBool = AtomicBool::new(false);
+pub(super) static NATIVE_MIN_MAX: AtomicBool = AtomicBool::new(false);
 
 /// Select native instructions after the device probe. Part of the shader cache key.
 pub fn set_native(on: bool) {
@@ -15,6 +15,9 @@ pub fn set_native(on: bool) {
 }
 
 pub fn native() -> bool {
+    if let Some(on) = super::options::scoped(|o| o.host.native_half) {
+        return on;
+    }
     NATIVE.load(Relaxed)
 }
 
@@ -26,6 +29,9 @@ pub fn set_native_ops(on: bool) {
 }
 
 pub fn native_ops() -> bool {
+    if let Some(on) = super::options::scoped(super::Options::native_half_ops) {
+        return on;
+    }
     match std::env::var("LARP_NATIVE_HALF_OPS").ok().as_deref().map(str::trim) {
         Some("1") => true,
         Some("0") => false,
@@ -40,6 +46,9 @@ pub fn set_native_min_max(on: bool) {
 }
 
 pub fn native_min_max() -> bool {
+    if let Some(on) = super::options::scoped(|o| o.host.native_min_max) {
+        return on;
+    }
     NATIVE_MIN_MAX.load(Relaxed)
 }
 impl Shader {
