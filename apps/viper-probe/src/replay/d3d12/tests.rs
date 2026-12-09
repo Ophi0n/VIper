@@ -1,0 +1,308 @@
+//! Replays of synthetic packages on the hardware adapter and WARP, those there are (a CI
+//! runner has WARP alone): the proof of concept's program in its two forms against what
+//! the console interpreter stores, HLSL variants that write otherwise or bind otherwise,
+//! a table of buffer views, and textures. One test, its parts in turn: several GPU tests
+//! at once on WARP have hung `larp-shader`'s.
+
+use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
+
+use larp_shader::emit::host::Host;
+use viper_capture::synthetic::{self, Layout, Synthetic, Written};
+use viper_capture::*;
+
+use super::super::tests::{fixture_package, folder};
+use super::super::{Variant, base};
+use super::{Replayer, replay};
+use crate::cli::Choice;
+use crate::dxc::Dxc;
+use crate::{fixtures, gpu, text};
+
+fn say(text: &str) {
+    use std::io::Write as _;
+    let _ = writeln!(std::io::stderr(), "viper-probe replay: {text}");
+}
+
+fn devices() -> Vec<(Host, String)> {
+    let mut found = Vec::new();
+    for (label, choice) in [("hardware", Choice::Hardware), ("warp", Choice::Warp)] {
+        match gpu::open(choice) {
+            Ok((host, adapter)) => found.push((host, adapter.name)),
+            Err(why) => say(&format!("no {label} device ({why}); skipped")),
+        }
+    }
+    found
+}
+
+fn compile(dxc: &Dxc, dir: &Path, name: &str, hlsl: &str) -> Vec<u8> {
+    std::fs::create_dir_all(dir).expect("a folder");
+    let source = dir.join(format!("{name}.hlsl"));
+    std::fs::write(&source, hlsl).expect("the source");
+    dxc.compile(
+        &source,
+        "main",
+        "cs_6_6",
+        &[],
+        &dir.join(format!("{name}.dxil")),
+    )
+    .unwrap_or_else(|why| panic!("{name}: {why}"))
+}
+
+fn variant(p: &Package, name: &str, dxil: Vec<u8>) -> Variant {
+    Variant {
+        name: name.to_owned(),
+        refused: bindings::check(&dxil, &p.manifest.root).err(),
+        dxil,
+        settings_digest: None,
+    }
+}
+
+fn verdict(host: &Host, adapter: &str, p: &Package, v: &Variant) -> Verdict {
+    let replayer = Replayer::new(host, p).unwrap_or_else(|why| panic!("{adapter}: {why}"));
+    let r = replay(&replayer, p, v, adapter);
+    say(&format!("{adapter}: {}", super::super::line(&r)));
+    r.verdict
+}
+
+const OTHER_WRITES: &str = "
+cbuffer C : register(b0, space0) { uint4 k; }
+ByteAddressBuffer input : register(t0, space1);
+RWByteAddressBuffer output : register(u0, space1);
+[numthreads(64, 1, 1)]
+void main(uint i : SV_DispatchThreadID) { output.Store(i * 4, input.Load(i * 4) ^ 0x5a5a5a5a); }
+";
+
+const OTHER_BINDS: &str = "
+RWByteAddressBuffer output : register(u3, space0);
+[numthreads(64, 1, 1)]
+void main(uint i : SV_DispatchThreadID) { output.Store(i * 4, i); }
+";
+
+const SUM: &str = "
+cbuffer C : register(b0, space0) { uint n; uint3 unused; }
+ByteAddressBuffer a : register(t0, space0);
+ByteAddressBuffer b : register(t1, space0);
+RWByteAddressBuffer o : register(u0, space0);
+[numthreads(64, 1, 1)]
+void main(uint i : SV_DispatchThreadID) { if (i < n) o.Store(i * 4, a.Load(i * 4) + b.Load(i * 4) * 3); }
+";
+
+const TEXELS: &str = "
+Texture2D<uint> src : register(t0, space0);
+RWTexture2D<uint> dst : register(u0, space0);
+[numthreads(8, 8, 1)]
+void main(uint2 p : SV_DispatchThreadID) { dst[p] = src.Load(int3(p, 0)) * 2 + src.Load(int3(p / 2, 1)); }
+";
+
+fn dwords(values: impl IntoIterator<Item = u32>) -> Vec<u8> {
+    values.into_iter().flat_map(u32::to_le_bytes).collect()
+}
+
+/// Two inputs summed into an output through a table of raw views.
+fn table_package(dxil: &[u8]) -> Package {
+    let a: Vec<u32> = (0..256).map(|i| i * 7 + 1).collect();
+    let b: Vec<u32> = (0..256).map(|i| i ^ 0xff).collect();
+    let n = 200;
+    let expected = (0..256).map(|i| {
+        if i < n {
+            a[i].wrapping_add(b[i].wrapping_mul(3))
+        } else {
+            0
+        }
+    });
+    let dir = folder("table-replay");
+    synthetic::write(
+        &dir,
+        &Synthetic {
+            program: "sum",
+            dxil,
+            layout: Layout::Table,
+            constants: vec![n as u32, 0, 0, 0],
+            inputs: vec![dwords(a.iter().copied()), dwords(b.iter().copied())],
+            outputs: vec![Written {
+                initial: vec![0; 1024],
+                expected: dwords(expected),
+            }],
+            dispatch: [4, 1, 1],
+        },
+    )
+    .expect("written");
+    Package::open(&dir).expect("read")
+}
+
+/// An 8x8 texture of two mips read, an 8x8 texture written, through a table.
+fn texture_package(dxil: &[u8]) -> Package {
+    const R32_UINT: u32 = 42;
+    let mip0: Vec<u32> = (0..64).map(|i| i * 3 + 5).collect();
+    let mip1: Vec<u32> = (0..16).map(|i| 1000 + i).collect();
+    let expected = (0..64u32).map(|i| {
+        let (x, y) = (i % 8, i / 8);
+        mip0[i as usize] * 2 + mip1[(y / 2 * 4 + x / 2) as usize]
+    });
+    let dir = folder("texture-replay");
+    let mut w = Writer::create(&dir).expect("a package");
+    let sub = |w: &mut Writer, texels: &[u32], side: u32| Subresource {
+        row_bytes: 4 * side,
+        rows: side,
+        slices: 1,
+        blob: Some(w.blob(&dwords(texels.iter().copied())).expect("a blob")),
+    };
+    let input = Resource::Texture {
+        dimension: TextureDimension::Two,
+        format: R32_UINT,
+        width: 8,
+        height: 8,
+        layers: 1,
+        mips: 2,
+        uav: false,
+        subresources: vec![sub(&mut w, &mip0, 8), sub(&mut w, &mip1, 4)],
+    };
+    let output = Resource::Texture {
+        dimension: TextureDimension::Two,
+        format: R32_UINT,
+        width: 8,
+        height: 8,
+        layers: 1,
+        mips: 1,
+        uav: true,
+        subresources: vec![Subresource {
+            row_bytes: 32,
+            rows: 8,
+            slices: 1,
+            blob: None,
+        }],
+    };
+    let range = |kind, offset| Range {
+        kind,
+        register: 0,
+        space: 0,
+        count: 1,
+        offset,
+        flags: 0,
+    };
+    let manifest = Manifest {
+        schema: SCHEMA.to_owned(),
+        program: Program {
+            hash: "texels".to_owned(),
+            stage: "compute".to_owned(),
+        },
+        translation: Translation {
+            settings: BTreeMap::new(),
+            settings_digest: String::new(),
+            translator: "synthetic".to_owned(),
+            diagnostics: false,
+            interface: None,
+            dxil: w.blob(dxil).expect("a blob"),
+            console: None,
+        },
+        root: RootLayout {
+            flags: 0,
+            parameters: vec![Parameter::Table {
+                ranges: vec![range(RangeKind::Srv, 0), range(RangeKind::Uav, 1)],
+            }],
+            static_samplers: Vec::new(),
+        },
+        resources: vec![input, output],
+        heap: ViewHeap {
+            size: 2,
+            views: vec![
+                HeapView {
+                    slot: 0,
+                    view: View::SrvTexture {
+                        resource: 0,
+                        format: R32_UINT,
+                        dimension: ViewDimension::Two,
+                        mapping: 0,
+                        mips: [0, 2],
+                        slices: [0, 1],
+                        plane: 0,
+                        min_lod: 0.0,
+                    },
+                },
+                HeapView {
+                    slot: 1,
+                    view: View::UavTexture {
+                        resource: 1,
+                        format: R32_UINT,
+                        dimension: ViewDimension::Two,
+                        mip: 0,
+                        slices: [0, 1],
+                        plane: 0,
+                    },
+                },
+            ],
+        },
+        samplers: SamplerHeap {
+            size: 0,
+            samplers: Vec::new(),
+        },
+        arguments: vec![Argument::Table(0)],
+        dispatch: [1, 1, 1],
+        outputs: vec![Output {
+            resource: 1,
+            hash: output_hash([&dwords(expected)[..]]),
+        }],
+        capture: BTreeMap::new(),
+    };
+    w.finish(&manifest).expect("finished");
+    Package::open(&dir).expect("read")
+}
+
+#[test]
+fn synthetic_packages_replay_to_their_verdicts() {
+    let cases = text::cases(fixtures::CASES).expect("the cases");
+    let dxc = Dxc::find()
+        .map_err(|why| say(&format!("{why}; the HLSL variants are skipped")))
+        .ok();
+    let dir: PathBuf = folder("hlsl");
+    for (host, adapter) in devices() {
+        for (n, case) in cases.iter().take(3).enumerate() {
+            let p = fixture_package(&format!("fixture-{n}"), case, fixtures::WAVE_FAITHFUL);
+            assert_eq!(
+                verdict(&host, &adapter, &p, &base(&p).unwrap()),
+                Verdict::Ok,
+                "{adapter}, case {n}, wave-faithful"
+            );
+            let per_lane = variant(&p, "per-lane", fixtures::PER_LANE.to_vec());
+            assert_eq!(
+                verdict(&host, &adapter, &p, &per_lane),
+                Verdict::Ok,
+                "{adapter}, case {n}, per-lane"
+            );
+        }
+        let Some(dxc) = &dxc else { continue };
+        let p = fixture_package("variants", &cases[0], fixtures::WAVE_FAITHFUL);
+        let writes = variant(
+            &p,
+            "other-writes",
+            compile(dxc, &dir, "other-writes", OTHER_WRITES),
+        );
+        assert_eq!(
+            verdict(&host, &adapter, &p, &writes),
+            Verdict::OutputMismatch,
+            "{adapter}"
+        );
+        let binds = variant(
+            &p,
+            "other-binds",
+            compile(dxc, &dir, "other-binds", OTHER_BINDS),
+        );
+        assert_eq!(
+            verdict(&host, &adapter, &p, &binds),
+            Verdict::IncompatibleBinding,
+            "{adapter}"
+        );
+        let table = table_package(&compile(dxc, &dir, "sum", SUM));
+        assert_eq!(
+            verdict(&host, &adapter, &table, &base(&table).unwrap()),
+            Verdict::Ok,
+            "{adapter}, table"
+        );
+        let textures = texture_package(&compile(dxc, &dir, "texels", TEXELS));
+        assert_eq!(
+            verdict(&host, &adapter, &textures, &base(&textures).unwrap()),
+            Verdict::Ok,
+            "{adapter}, textures"
+        );
+    }
+}

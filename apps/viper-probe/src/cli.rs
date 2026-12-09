@@ -14,7 +14,7 @@ pub enum Choice {
     Index(u32),
 }
 
-fn choice(text: &str) -> Result<Choice, String> {
+pub fn choice(text: &str) -> Result<Choice, String> {
     match text {
         "hardware" => Ok(Choice::Hardware),
         "warp" => Ok(Choice::Warp),
@@ -86,6 +86,8 @@ pub enum Command {
     WaveLayout(WaveLayout),
     /// Runs `semantic_probe.hlsl` over the table's rows (`VIR_PROBES_DUMP`).
     Semantic(Semantic),
+    /// Replays a captured dispatch package under its translation and variants, judged.
+    Replay(crate::replay::Replay),
 }
 
 #[derive(Debug, Args)]

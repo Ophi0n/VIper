@@ -10,6 +10,7 @@ publish.workspace = true
 [dependencies]
 larp-shader.workspace = true
 clap.workspace = true
+viper-capture = { workspace = true, features = ["shader"] }
 
 # Devices and pipelines come from `larp_shader::emit::host`.
 [target.'cfg(windows)'.dependencies]

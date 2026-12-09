@@ -19,6 +19,7 @@ mod gpu;
 #[cfg(all(test, windows))]
 mod gpu_tests;
 mod layout;
+mod replay;
 mod semantic;
 mod text;
 
