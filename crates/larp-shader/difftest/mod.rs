@@ -42,6 +42,7 @@
 mod asm;
 mod console;
 mod r#gen;
+mod reduce;
 mod synthetic;
 mod text;
 
