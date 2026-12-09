@@ -2248,6 +2248,63 @@ pub(super) fn legacy_mul_proofs() -> bool {
     *ON.get_or_init(|| std::env::var("LARP_LEGACY_MUL_PROOFS").is_ok_and(|v| v.trim() == "1"))
 }
 
+/// The form a console fused multiply-add (`v_fma_f32`, `v_fmac_f32` and the others
+/// [`Lower::fmad`] lowers) is emitted in, to find out under the host's compiler which
+/// one it compiles to its own fused instruction. The console rounds `a × b + c` once.
+/// No form is certain to: DXIL's LLVM 3.7 has no flag that allows contraction alone
+/// (its fast-math flags are unsafe algebra, no NaNs, no infinities, no signed zeros and
+/// allow reciprocal, [`FMF_FAST`] all five), so there is no `contract` form.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum FmaForm {
+    /// `dx.op` FMad, which a driver may fuse or not. Exact where it does; where it
+    /// does not (a product, then a sum: two roundings) the last bit may differ.
+    FMad,
+    /// `fmul` then `fadd`, each with every fast-math flag: the driver may contract
+    /// them. Not exact: fused or not is the driver's choice, and with an infinite or
+    /// NaN operand or result, or a zero's sign, the flags leave the value undefined.
+    Fast,
+    /// `fmul` then `fadd` without a flag: never fused, two roundings. Not exact (the
+    /// last bit may differ from the console's); the reference for an unfused result.
+    Split,
+}
+
+pub(super) fn parse_fma_form(value: Option<&str>) -> FmaForm {
+    match value.map(str::trim) {
+        Some("fast") => FmaForm::Fast,
+        Some("split") => FmaForm::Split,
+        _ => FmaForm::FMad,
+    }
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests on this thread: [`fma_form`] as given, whatever the environment says.
+    pub(crate) static TEST_FMA_FORM: std::cell::Cell<Option<FmaForm>> = const { std::cell::Cell::new(None) };
+}
+
+/// `LARP_FMA_FORM` ([`FmaForm`]); unset or unknown: `fmad`, as before the switch.
+pub(super) fn fma_form() -> FmaForm {
+    #[cfg(test)]
+    if let Some(form) = TEST_FMA_FORM.get() {
+        return form;
+    }
+    static FORM: std::sync::OnceLock<FmaForm> = std::sync::OnceLock::new();
+    *FORM.get_or_init(|| parse_fma_form(std::env::var("LARP_FMA_FORM").ok().as_deref()))
+}
+
+#[cfg(test)]
+#[test]
+fn a_multiply_add_form_is_named_exactly_or_is_fmad() {
+    use FmaForm::*;
+    for (name, form) in [("fmad", FMad), ("fast", Fast), ("split", Split)] {
+        assert_eq!(parse_fma_form(Some(name)), form);
+        assert_eq!(parse_fma_form(Some(&format!(" {name}\n"))), form);
+    }
+    for other in [None, Some(""), Some("1"), Some("FAST"), Some("contract")] {
+        assert_eq!(parse_fma_form(other), FMad, "{other:?}");
+    }
+}
+
 #[cfg(test)]
 #[test]
 fn a_legacy_product_form_is_named_exactly_or_not_at_all() {
@@ -5370,15 +5427,16 @@ impl<'a> Lower<'a> {
         fixed
     }
 
+    /// `a × b + c` where the console fuses it, in the form `LARP_FMA_FORM` names
+    /// ([`FmaForm`]): `dx.op` FMad unless it names another.
     fn fmad(&mut self, a: V, b: V, c: V) -> V {
-        self.s.op(
-            self.cur,
-            "tertiary.f32",
-            Attr::ReadNone,
-            self.s.t.f32,
-            46,
-            &[a, b, c],
-        )
+        let flags = match fma_form() {
+            FmaForm::FMad => return self.s.op(self.cur, "tertiary.f32", Attr::ReadNone, self.s.t.f32, 46, &[a, b, c]),
+            FmaForm::Fast => FMF_FAST,
+            FmaForm::Split => 0,
+        };
+        let product = self.s.m.bin_flags(self.cur, Bin::Mul, a, b, flags);
+        self.s.m.bin_flags(self.cur, Bin::Add, product, c, flags)
     }
 
     /// `f` narrowed to an f16 in the low bits as the console's 16-bit float results are:

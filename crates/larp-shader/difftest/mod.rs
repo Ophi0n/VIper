@@ -864,6 +864,34 @@ fn the_guarded_legacy_product_differs_by_zeros_signs_and_zeros_by_infinities() {
     matches_console(&legacy_products().swap_remove(0).0);
 }
 
+/// `LARP_FMA_FORM`: `fmad` is the translation without the switch; `split` and `fast`
+/// write a product and a sum in the place of the FMad of [`multiply_adds`] (one after
+/// the clean-up: its two are one value), `fast` with its flags, so that the clean-up
+/// does not take its product for `v_mad_f32`'s. `split` stores what this interpreter's
+/// FMad stores, which is not fused either: the form is what a driver that does not
+/// fuse makes of `fmad`. None is checked against the console, whose fused result no
+/// interpreter here has (`vir/rules.rs` has the counterexample).
+#[test]
+fn a_multiply_add_takes_the_form_that_is_named() {
+    use super::lower::{FmaForm, TEST_FMA_FORM};
+    let f = multiply_adds();
+    let translated = |form: Option<FmaForm>| {
+        let was = TEST_FMA_FORM.replace(form);
+        let made = translate(&f);
+        TEST_FMA_FORM.set(was);
+        made
+    };
+    let fused = |module: &Module| module.text().matches("dx.op.tertiary.f32(46").count();
+    let (unset, shader, _) = translated(None);
+    let (fmad, split, fast) = (translated(Some(FmaForm::FMad)), translated(Some(FmaForm::Split)), translated(Some(FmaForm::Fast)));
+    assert_eq!((fused(&unset), fused(&fmad.0), fused(&split.0), fused(&fast.0)), (1, 1, 0, 0));
+    assert_eq!(fmad.1.dxil, shader.dxil);
+    assert!(split.0.size() < fast.0.size() && split.1.dxil != fast.1.dxil && split.1.dxil != shader.dxil);
+    for world in worlds(&f) {
+        assert!(run_host(&split.0, &split.1, &world, 64) == run_host(&unset, &shader, &world, 64));
+    }
+}
+
 /// The sets of passes tried: each alone, constants with dead code, and all.
 const PASS_SETS: [u32; 8] = [opt::DEAD, opt::FOLD, opt::REUSE, opt::FACTS, opt::LOADS, opt::FIXED, opt::FOLD | opt::DEAD, opt::MODULE];
 
