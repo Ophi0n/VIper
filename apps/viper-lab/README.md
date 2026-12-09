@@ -72,6 +72,20 @@ The folders `D:\lab\dump` and `D:\lab\run` are examples.
    `D:\lab\run\base\isa.json`. A program RGA refuses is recorded with its error. To read listings
    you made yourself: `viper-lab isa <files> --out <folder>`.
 
+   Which compiler: RGA's own choice by default. To compile with the installed driver's, give its
+   `amdxc64.dll` (usually in the driver's folder under
+   `C:\Windows\System32\DriverStore\FileRepository\`; not checked where the lab was written):
+
+   ```powershell
+   viper-lab backend rga D:\lab\run\base --rga "C:\RGA\rga.exe" --amdxc "C:\...\amdxc64.dll"
+   ```
+
+   The lab then adds `--offline --amdxc <DLL>` to RGA's line, as RGA's help asks for the two
+   together. Any other RGA argument goes through as it is, once for each:
+   `--rga-arg=--debug-layer --rga-arg=--dxc --rga-arg "C:\dxc"`. `isa.json` records the mode
+   (`rga-default` or `amdxc`), the DLL's size and the first sixteen hex digits of its BLAKE3 (not
+   its path), and the arguments passed through; the report repeats the mode and the digest.
+
 6. The report:
 
    ```powershell
@@ -90,6 +104,39 @@ The folders `D:\lab\dump` and `D:\lab\run` are examples.
    the host's where both reports have a host listing, else the DXIL's instructions and its
    estimate of values alive at once. The values alive that the divergence model (below) predicts
    in vector registers are compared besides, against `--max-vgprs`.
+
+## A play.log alone
+
+```powershell
+viper-lab cardtimes D:\lab\dump\play.log --out D:\lab\cardtimes
+viper-lab cardtimes bench\A-1\play.log bench\A-2\play.log --programs 7a071f906f98311b,39f0e9aeb156a61c --min-draws 2000 --top 10
+```
+
+It needs no dump. For each log (`log 1`, `log 2`, ... in the order given) and for all of them
+together it prints, and with `--out` writes as `cardtimes.md` and `cardtimes.json`: samples,
+median, mean, 5th and 95th percentile of fps, ms/frame, ms preparing, copies ms and MB,
+draws/frame, the times between presents (median, 95th, 99th, longest) and the card's two queue
+sums; then, from the `LARP_CARD_TIMES` lines, the card's milliseconds a frame of each program
+(those of `--programs` first, found or not, then the `--top` heaviest others), of the layer's
+own work, and of the time between lists with its parts ("a submission sent and not begun", ...).
+A sample is one 5-second report; reports whose frame line has fewer than `--min-draws`
+draws/frame (menus, loading) are left out, as `scripts\bench\Summarize-Bench.ps1` does, whose
+names and percentiles these are. Only numbers, program hashes and the layer's own names of its
+work are written, never a line of the log.
+
+## Opcode counts of the console code
+
+```powershell
+viper-lab console D:\lab\dump --opcodes --out D:\lab\run
+viper-lab console D:\lab\dump --opcodes --mnemonics v_mac_legacy_f32,v_mad_legacy_f32,v_fma_f32,v_fmac_f32
+```
+
+One row an opcode over all the programs given (each program once, however often the title runs
+it): the decoder's mnemonic, the encoding class and opcode number as the code has them, the
+count and its share of all instructions, the most frequent first; `opcodes.json` with `--out`.
+With `--mnemonics`, a row for every opcode the decoder gives one of those names, zero where it
+does not occur: `v_mac_legacy_f32` is VOP2 `0x6` and VOP3 `0x106`, `v_mad_legacy_f32` VOP3
+`0x140`. The class and number stand whatever the right name of the opcode is.
 
 ## Strategies
 
@@ -160,11 +207,25 @@ What the model assumes, each of which AMD's Windows compiler may not do:
 - One register a value, as `max_live/total`: no scheduling, no coalescing, no spilling.
 
 Calibration still owed. Nothing here has been compared with a compiler. Over your own dump, run
-`translate --emit`, `backend rga` and `report`, then compare `dxil/max_live/vector` with
-`host/vgprs` program by program, once for each value of `LAB_UNIFORM_READONLY_LOADS`. The
-assumption that tracks the host better is the one to keep; if neither does, the model does not
-predict this compiler and the columns should not be used to choose a strategy. Until then they
-compare strategies with each other and not with the card.
+`translate --emit` and `backend rga`, once for each value of `LAB_UNIFORM_READONLY_LOADS` (a
+strategy `ro-divergent: LAB_UNIFORM_READONLY_LOADS=0` of your own), then:
+
+```powershell
+viper-lab calibrate D:\lab\run --isa-from D:\lab\run\base --out D:\lab\calibration
+```
+
+A folder given is a strategy's (`dxil.json` and `isa.json`), or holds such folders. A strategy
+without an `isa.json` is joined with that of `--isa-from`, which is right only where it changes
+the model and not the DXIL (as `ro-divergent` against `base`), and left out without the option.
+For each strategy, `max_live/vector` against the host's VGPRs and `max_live/scalar` against its
+SGPRs, over the programs that have both: how many, Pearson's and Spearman's correlation, the
+mean and median of predicted over host, the ten programs furthest over and under, and a
+verdict: "usable as an ordering" from a Spearman of 0.8, "not predictive" under 0.5,
+"inconclusive" between, none under ten programs. The thresholds are provisional constants of
+`src/calibrate.rs`, set before any real data. The assumption that tracks the host better is the
+one to keep; if neither does, the model does not predict this compiler and the columns should
+not be used to choose a strategy. Until then they compare strategies with each other and not
+with the card.
 
 The lab's own synthetic programs (`src/tests.rs`: a region under a lane mask, the same region
 under a branch of the whole wave, a loop each lane leaves on its own count, a first-lane read)
@@ -180,9 +241,17 @@ No RGA, AMD card or game file was available where the lab was written.
 
 - `backend rga` and the reading of RGA's listings and statistics follow RGA's public sources and
   AMD's published samples; they have never met real RGA output.
+- `--amdxc` follows the option's text in RGA's public source (`kc_parse_cmd_line.cpp`); it has
+  never been passed to a real RGA, and which compiler RGA picks without it (the installed
+  driver's or the one bundled with RGA) has not been observed.
 - The reading of `larp shader-info --disasm` listings follows the code that prints them.
-- The `LARP_CARD_TIMES` reader follows the format strings of `larp-gpu`'s `cardzones.rs`; it has
-  not read a real `play.log`.
+- `cardtimes` and the `LARP_CARD_TIMES` reader follow the format strings of `larp-gpu`'s
+  `host.rs` and `cardzones.rs`, and agree with `Summarize-Bench.ps1`'s self-test on its
+  synthetic samples; they have not read a real `play.log`.
+- `calibrate` is arithmetic checked by hand on invented numbers; its inputs have never held a
+  real compiler's statistics.
+- `console --opcodes` counts what larp-shader's decoder reaches from offset 0 of each program;
+  it has only met the lab's synthetic programs.
 - Waves a SIMD are computed from three constants in `src/report.rs` that must be confirmed
   against AMD documentation.
 - The DXIL's "values alive at once" is an estimate over the DXIL, not the compiler's register
