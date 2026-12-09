@@ -59,3 +59,9 @@ pub(crate) fn opt_input_same() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     env_bool(&ON, "LARP_OPT_INPUT_SAME", "vertex and index buffers set again with the same views kept as recorded")
 }
+
+#[inline]
+pub(crate) fn opt_draw_tally() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_bool(&ON, "LARP_OPT_DRAW_TALLY", "draws counted per list and added to the total in batches")
+}

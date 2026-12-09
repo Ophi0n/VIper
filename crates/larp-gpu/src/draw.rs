@@ -513,6 +513,8 @@ pub(crate) struct State {
     /// the copy, the address and bytes asked): a draw that records nothing
     /// again still notes its use of each ([`crate::shadow::Shadow::used_by`]).
     input_copies: Vec<(bool, std::sync::Arc<crate::shadow::Shadow>, u64, u64)>,
+    /// The draws counted and not yet added to the totals.
+    tally: Tally,
 }
 
 /// What a recording of the vertex buffers or the index buffer on a host list
@@ -1503,7 +1505,6 @@ fn table_constants(
     {
         if let Some(units) = host.heap_view(address, size) {
             shadow.refresh(list, address, u64::from(size), Ask::sized(Who::TableCbv, u64::from(size)));
-            crate::host::CONSTANTS_IN_PLACE.fetch_add(1, Ordering::Relaxed);
             #[cfg(feature = "diagnostics")]
             drawstat::add(drawstat::CONSTANTS_OFF_256, u64::from(!address.is_multiple_of(256)));
             return Some(Constants::InHeap(units));
@@ -1609,9 +1610,54 @@ fn program_of(pipeline: usize, t: &crate::pipeline::Translated) -> String {
 /// Draws recorded on the host GPU since the last frame line.
 static DRAWN: AtomicU64 = AtomicU64::new(0);
 
-/// Draws run on the host so far.
+/// Draws run on the host so far: every draw of the lists the title closed,
+/// and of a list still being recorded all but its last few ([`Tally`]).
 pub(crate) fn drawn() -> u64 {
     DRAWN.load(Ordering::Relaxed)
+}
+
+/// The draws a list counts for itself before it adds them to [`DRAWN`].
+const TALLY_MOST: u32 = 256;
+
+/// What a list's recording counted and has not added to the totals yet:
+/// its draws ([`DRAWN`]) and its tables' constant views read in the heap
+/// view (`crate::host::CONSTANTS_IN_PLACE`). Every recording thread added
+/// to the two totals at each draw and view: one line of memory written by
+/// all of them. A list's state is its own, so it counts here and adds at
+/// [`TALLY_MOST`] draws, when the title closes the list and at its reset.
+/// The totals then hold every draw of every closed list, which is what a
+/// present reads (`crate::capture::frame_drew`: a submitted list is
+/// closed), and are short by under [`TALLY_MOST`] draws for each list
+/// still being recorded. `LARP_OPT_DRAW_TALLY=0`: added at every draw.
+#[derive(Default)]
+struct Tally {
+    drawn: u32,
+    in_place: u32,
+}
+
+impl Tally {
+    /// One more draw; whether the counts are due.
+    fn drew(&mut self) -> bool {
+        self.drawn += 1;
+        self.drawn >= TALLY_MOST
+    }
+
+    /// The draws and the views counted, and none left.
+    fn take(&mut self) -> [u64; 2] {
+        let Tally { drawn, in_place } = std::mem::take(self);
+        [drawn.into(), in_place.into()]
+    }
+
+    /// The counts added to the totals.
+    fn tell(&mut self) {
+        let [drawn, in_place] = self.take();
+        if drawn > 0 {
+            DRAWN.fetch_add(drawn, Ordering::Relaxed);
+        }
+        if in_place > 0 {
+            crate::host::CONSTANTS_IN_PLACE.fetch_add(in_place, Ordering::Relaxed);
+        }
+    }
 }
 
 /// The draws traced since the last present (diagnostics builds, with
@@ -2174,6 +2220,7 @@ impl State {
             input_vertex,
             input_index,
             input_copies,
+            tally,
         } = self;
         for &(heap, first, n) in dynamic.iter() {
             crate::descriptor::release_dynamic(heap, first, n);
@@ -2242,6 +2289,19 @@ impl State {
         *input_vertex = None;
         *input_index = None;
         input_copies.reuse();
+        tally.tell();
+    }
+
+    /// A draw was recorded on the host list.
+    fn drew(&mut self) {
+        if self.tally.drew() || !crate::perf_flags::opt_draw_tally() {
+            self.tally.tell();
+        }
+    }
+
+    /// The title closed the list: its draws are all in the totals.
+    pub(crate) fn closed(&mut self) {
+        self.tally.tell();
     }
 
     /// The list handed `[at, at + len)` out to the title (`list.rs`,
@@ -4879,7 +4939,7 @@ impl State {
                     self.cells_after(list, cells);
                     #[cfg(feature = "diagnostics")]
                     self.note_views(list, false, None);
-                    DRAWN.fetch_add(1, Ordering::Relaxed);
+                    self.drew();
                     true
                 }
                 Err(_) => false,
@@ -5948,6 +6008,7 @@ impl State {
             // raw loads (`larp_shader::emit::SLOT_TABLES`).
             Some(View::Constant(address, size)) => match table_constants(list, host, &mut self.memo, address, size) {
                 Some(Constants::InHeap(units)) => {
+                    self.tally.in_place += 1;
                     count(constant_kind);
                     // Diagnostics: the bytes kept for the compare once the
                     // list has run (`crate::constcheck`); and an entry the
@@ -6257,7 +6318,7 @@ impl State {
             self.cells_after(list, cells);
             #[cfg(feature = "diagnostics")]
             self.note_views(list, false, None);
-            DRAWN.fetch_add(1, Ordering::Relaxed);
+            self.drew();
         }
         self.queried(list, ran);
         if !ran {
@@ -6431,7 +6492,7 @@ impl State {
             self.cells_after(list, cells);
             #[cfg(feature = "diagnostics")]
             self.note_views(list, false, None);
-            DRAWN.fetch_add(1, Ordering::Relaxed);
+            self.drew();
         }
         self.queried(list, ran);
         if !ran {
@@ -6665,7 +6726,7 @@ impl State {
         if kind == DISPATCH {
             DISPATCHED.fetch_add(1, Ordering::Relaxed);
         } else {
-            DRAWN.fetch_add(1, Ordering::Relaxed);
+            self.drew();
         }
         true
     }
@@ -7381,5 +7442,20 @@ mod tests {
         assert!(!store_views(std::slice::from_mut(&mut index), [IndexView { address: 0x4000, size: 0x60, format: 57 }]));
         assert!(store_views(std::slice::from_mut(&mut index), [IndexView { address: 0x4000, size: 0x60, format: 42 }]));
         assert!(store_views(std::slice::from_mut(&mut index), [IndexView::default()]), "no index buffer");
+    }
+
+    /// A list's counts are due at [`TALLY_MOST`] draws and not before, and a
+    /// take leaves none: no draw is added to the totals twice, none is lost.
+    #[test]
+    fn a_tally_is_due_at_its_most_and_taken_whole() {
+        let mut tally = Tally::default();
+        assert_eq!(tally.take(), [0, 0]);
+        tally.in_place += 3;
+        assert!((1..TALLY_MOST).all(|_| !tally.drew()));
+        assert!(tally.drew());
+        assert_eq!(tally.take(), [u64::from(TALLY_MOST), 3]);
+        assert_eq!(tally.take(), [0, 0]);
+        assert!(!tally.drew());
+        assert_eq!(tally.take(), [1, 0]);
     }
 }
