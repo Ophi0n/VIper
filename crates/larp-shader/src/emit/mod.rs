@@ -98,6 +98,7 @@
 
 mod alike;
 mod bitcode;
+pub use bitcode::stats;
 pub mod half_convert;
 /// Typed buffer accesses run on the host GPU (normalized codes, d16 data).
 #[cfg(test)]
