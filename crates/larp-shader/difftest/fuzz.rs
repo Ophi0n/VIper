@@ -621,6 +621,32 @@ mod tests {
         }
     }
 
+    /// A value without a translation that a partial write keeps a part of (finding F3) is
+    /// not zero: the program is refused where that part is stored, and translated where
+    /// nothing reads it.
+    #[test]
+    fn what_a_partial_write_keeps_is_not_zero() {
+        const LOST: &str = "s_sub_i32 s18, 0, 0\ns_addc_u32 s17, 1, 0\n";
+        for read in [
+            "v_mov_b32 v1, s17\nmask v_cmp_ne_u32 v2, 0 {\n  v_mov_b32 v1, 5\n}\nstore v1, 0",
+            "v_mov_b32 v1, s17\nv_cvt_f16_f32 v1, v2\nstore v1, 0",
+            "v_mov_b32 v1, s17\nmask v_cmp_ne_u32 v2, 0 {\n  v_mov_b32 v1, 5\n}\nmask v_cmp_ne_u32 v3, 0 {\n  v_add_nc_u32 v4, v1, 1\n  store v4, 0\n}",
+            "branch s_cmp_eq_u32 s0, 0 {\n  v_mov_b32 v1, s17\n} else {\n  v_mov_b32 v1, 5\n}\nmask v_cmp_ne_u32 v2, 0 {\n  v_mov_b32 v1, 0\n}\nstore v1, 0",
+        ] {
+            assert_eq!(outcome(&format!("{LOST}{read}")), Refused("the carry of a scalar operation".into()), "{read}");
+        }
+        for unread in [
+            "v_mov_b32 v1, s17\nmask v_cmp_ne_u32 v2, 0 {\n  v_mov_b32 v1, 5\n  store v1, 0\n}",
+            "v_mov_b32 v1, s17\nmask v_cmp_ne_u32 v2, 0 {\n  v_mov_b32 v1, 5\n  if v_cmp_ne_u32 v3, 0 {\n    v_add_nc_u32 v4, v1, 1\n    store v4, 0\n  }\n}",
+            "v_mov_b32 v1, s17\nv_cvt_f16_f32 v1, v2\nv_cvt_f32_f16 v4, v1\nstore v4, 0",
+            "v_mov_b32 v1, s17\nv_cvt_f16_f32 v1, v2\nv_and_b32 v4, 65535, v1\nstore v4, 0",
+            "v_mov_b32 v1, s17\nmask v_cmp_ne_u32 v2, 0 {\n  v_mov_b32 v1, 5\n}\nv_mov_b32 v1, v3\nstore v1, 0",
+        ] {
+            let now = outcome(&format!("{LOST}{unread}"));
+            assert!(matches!(now, Agree | Known(DENORMALS)), "{unread}\n{now}");
+        }
+    }
+
     /// The comparison does see a difference: of a console run on other
     /// constants than the translation's.
     #[test]

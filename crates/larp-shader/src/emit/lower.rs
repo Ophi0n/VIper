@@ -54,6 +54,19 @@ enum Val {
     Missing(Why),
 }
 
+/// What a partial write kept of its register's old value ([`Lower::held`]).
+#[derive(Clone, Copy)]
+struct Kept {
+    old: Value,
+    /// The bits of `old` that the lanes that ran the write kept.
+    bits: u32,
+    /// Where the write ran under a guard ([`Lower::at`]): the other lanes kept `old` whole.
+    under: Option<(usize, Option<Bool>)>,
+}
+
+/// [`Lower::at`] outside the instructions.
+const NOWHERE: (usize, Option<Bool>) = (usize::MAX, None);
+
 pub(crate) struct Lowered {
     pub dxil: Vec<u8>,
     #[cfg(all(test, windows))]
@@ -331,6 +344,18 @@ struct Lower<'a> {
     pending_masks: Vec<(V, usize, usize)>,
     data_phis: Vec<(V, usize, usize)>,
     read_phis: HashSet<Value>,
+    /// The values partial writes made: a part of each is its register's old value, which
+    /// the write did not read ([`Self::held`]).
+    kept: HashMap<Value, Kept>,
+    /// The instruction being lowered: its block and its guard there ([`NOWHERE`] outside
+    /// one, and in one that reads a lane whatever EXEC).
+    at: (usize, Option<Bool>),
+    /// The joins are being filled: `at` is the block an edge leaves.
+    joining: bool,
+    /// The bits the read being lowered takes of its value.
+    need: u32,
+    /// A partial write is reading the old value it keeps ([`Self::old`]).
+    keeping: bool,
     params: HashMap<Value, (usize, u32)>,
     user_data: Option<V>,
     user_reads: BTreeMap<u32, UserData>,
@@ -3314,6 +3339,11 @@ impl<'a> Lower<'a> {
             pending_masks: Vec::new(),
             data_phis: Vec::new(),
             read_phis: HashSet::new(),
+            kept: HashMap::new(),
+            at: NOWHERE,
+            joining: false,
+            need: u32::MAX,
+            keeping: false,
             stale: HashSet::new(),
             params: x.res.params.iter().map(|&(v, p, d)| (v, (p, d))).collect(),
             user_data: None,
@@ -4119,7 +4149,11 @@ impl<'a> Lower<'a> {
             let mut i = 0;
             self.mode16 = self.round16[b];
             while i < p.blocks[b].insts.len() {
+                // (a lane read takes its lane whatever EXEC: no guard says which lanes it reads)
+                let lane_read = p.blocks[b].insts[i].name() == "v_readlane_b32";
+                self.at = if lane_read { NOWHERE } else { (b, self.x.st.guards[b][i]) };
                 self.inst(b, i)?;
+                self.at = NOWHERE;
                 self.mode16 = round16_after(&p.blocks[b].insts[i], self.mode16);
                 if let Some(end) = self.sections.get(&b).and_then(|s| s.get(&i)).map(|s| s.end) {
                     self.close_span();
@@ -4425,6 +4459,7 @@ impl<'a> Lower<'a> {
         {
             return Ok(Val::I32(f));
         }
+        self.held(v)?;
         let is_mask = self.x.st.masks.contains_key(&v) || self.x.st.highs.contains_key(&v);
         match self.vals.get(&v) {
             Some(&Val::Missing(_)) | None if self.mask_ok && is_mask => {
@@ -4444,6 +4479,102 @@ impl<'a> Lower<'a> {
             return Ok(self.vals[&v]);
         }
         Err("a value defined after its use")
+    }
+
+    /// Reads what a partial write kept in `v` of its register's old value, where the read
+    /// being lowered takes any of it: the bits the write kept, and the whole value in the
+    /// lanes that did not run the write ([`Self::ran`]). The write put zero where the old
+    /// value has no DXIL form and read no join for it ([`Self::old`]): a part nothing reads
+    /// costs the program nothing, and one that is read fails here, or makes the join read,
+    /// instead of being that zero.
+    fn held(&mut self, v: Value) -> Result<(), Why> {
+        if self.keeping {
+            return Ok(());
+        }
+        let Some(&k) = self.kept.get(&v) else {
+            return Ok(());
+        };
+        let bits = match k.under {
+            Some(w) if !self.ran(w) => self.need,
+            _ => self.need & k.bits,
+        };
+        if bits == 0 {
+            return Ok(());
+        }
+        let (need, free) = (std::mem::replace(&mut self.need, bits), std::mem::replace(&mut self.free_on, false));
+        let r = self.get(k.old).map(|_| ());
+        (self.need, self.free_on) = (need, free);
+        r
+    }
+
+    /// Whether every lane the read being lowered is made in ran the write at `block` under
+    /// `guard`: the read is under a guard that holds only where that one did (within one
+    /// run of a block a guard is a function of register values it does not change; between
+    /// blocks, of values the write's block dominates), and no branch left out before the
+    /// write ([`Self::gone`]) keeps lanes from it that the read has. The lanes an early-out
+    /// keeps out are in no read: its region runs to the end of the program. The edge of a
+    /// join has every lane that leaves its block.
+    fn ran(&self, (block, guard): (usize, Option<Bool>)) -> bool {
+        let (b, mine) = self.at;
+        if b == usize::MAX || block == usize::MAX {
+            return false;
+        }
+        let st = self.x.st;
+        let same = |g: Bool| {
+            (b, mine) == (block, Some(g))
+                || !st.bools.meet(&[(st.reach[b], true), (mine.unwrap_or(Bool::TRUE), true), (g, false)])
+        };
+        if !guard.is_none_or(same) {
+            return false;
+        }
+        let mut site = self.inner[block];
+        while let Some(k) = site {
+            if !self.left[k].ends && (self.joining || !self.left[k].region[b]) {
+                return false;
+            }
+            site = self.inner[self.left[k].block];
+        }
+        true
+    }
+
+    /// [`Self::held`] of what the edge out of block `q` brings a join: every lane that takes
+    /// the edge has `v` whole.
+    fn brought(&mut self, q: usize, v: Value) -> Result<(), Why> {
+        (self.at, self.joining) = ((q, None), true);
+        let r = self.held(v);
+        (self.at, self.joining) = (NOWHERE, false);
+        r
+    }
+
+    /// `read` as a read of `bits` of each value alone ([`Self::held`]).
+    fn part<T>(&mut self, bits: u32, read: impl FnOnce(&mut Self) -> T) -> T {
+        let need = std::mem::replace(&mut self.need, bits);
+        let r = read(self);
+        self.need = need;
+        r
+    }
+
+    /// The old value of VGPR `reg` as a partial write of `inst` keeps it: `bits` of it in
+    /// the lanes that run the write and, under a guard (`masked`), all of it in the others.
+    /// Zero where it has no DXIL form (the validator refuses reads of undef); the value
+    /// written is noted for what reads that part of it ([`Self::held`]).
+    fn old(&mut self, inst: &Inst, reg: Reg, bits: u32, masked: bool, float: bool) -> V {
+        let o = inst.read(reg);
+        if let (Some(old), Some(new)) = (o, inst.write(reg)) {
+            let k = self.kept.entry(new).or_insert(Kept { old, bits: 0, under: None });
+            k.bits |= bits;
+            if masked {
+                k.under = Some(self.at);
+            }
+        }
+        let keeping = std::mem::replace(&mut self.keeping, true);
+        let old = o.map(|o| if float { self.float_of(o) } else { self.i32_of(o) });
+        self.keeping = keeping;
+        match old {
+            Some(Ok(o)) => o,
+            _ if float => self.s.m.f32(0),
+            _ => self.s.m.i32(0),
+        }
     }
 
     /// Loads `v` if it is a barycentric input VGPR not loaded yet (see
@@ -5190,6 +5321,11 @@ impl<'a> Lower<'a> {
         (sel < 6).then_some((sel, sext))
     }
 
+    /// The bits of a dword that selection `sel` takes (0-3 a byte, 4-5 a word).
+    fn selected_bits(sel: u8) -> u32 {
+        if sel < 4 { 0xFF << (8 * sel) } else { 0xFFFF << (16 * (sel - 4)) }
+    }
+
     /// Bits `sel` (0-3 a byte, 4-5 a word) of `x`, extended.
     fn select_bits(&mut self, x: V, sel: u8, sext: bool) -> V {
         let c = self.cur;
@@ -5215,7 +5351,7 @@ impl<'a> Lower<'a> {
         let mut f = match op {
             _ if selected.is_some() => {
                 let (sel, sext) = selected.expect("checked");
-                let x = self.operand(inst, &op)?;
+                let x = self.part(Self::selected_bits(sel), |l| l.operand(inst, &op))?;
                 let x = self.select_bits(x, sel, sext);
                 self.as_float(x)
             }
@@ -5232,6 +5368,7 @@ impl<'a> Lower<'a> {
                     Reg::S(reg)
                 };
                 let val = inst.read(r).ok_or("an unread operand")?;
+                self.held(val)?;
                 match self.floats.get(&val) {
                     Some(&f) => f,
                     None => {
@@ -5283,11 +5420,11 @@ impl<'a> Lower<'a> {
         match self.src0 {
             Some(x) if k == 0 => Ok(x),
             _ => {
-                let x = self.operand(inst, &op)?;
-                Ok(match Self::sdwa_src(inst, k) {
-                    Some((sel, sext)) => self.select_bits(x, sel, sext),
-                    None => x,
-                })
+                let Some((sel, sext)) = Self::sdwa_src(inst, k) else {
+                    return self.operand(inst, &op);
+                };
+                let x = self.part(Self::selected_bits(sel), |l| l.operand(inst, &op))?;
+                Ok(self.select_bits(x, sel, sext))
             }
         }
     }
@@ -6415,19 +6552,14 @@ impl<'a> Lower<'a> {
     }
 
     /// What the lanes outside a guard keep in VGPR `reg`, as `inst` reads it: its value as
-    /// an i32, or as an f32 (`float`); zero where it has no DXIL form (the validator
-    /// refuses reads of undef).
+    /// an i32, or as an f32 (`float`) ([`Self::old`]).
     fn kept(&mut self, inst: &Inst, reg: Reg, float: bool) -> V {
         let o = inst.read(reg);
         let read = o.is_some_and(|o| self.read_phis.contains(&o));
-        let old = match o.map(|o| if float { self.float_of(o) } else { self.i32_of(o) }) {
-            Some(Ok(o)) => o,
-            _ if float => self.s.m.f32(0),
-            _ => self.s.m.i32(0),
-        };
-        // What lanes outside the guard keep is zero where it has no DXIL form, so keeping
-        // a join does not make it read: an edge that brings it no value gives those lanes
-        // zero either way ([`Self::live_edges`]).
+        let old = self.old(inst, reg, 0, true, float);
+        // Keeping a join does not make it read: what reads the kept value in those lanes
+        // does ([`Self::held`]), and an edge that brings no value to a join nothing reads
+        // gives zero ([`Self::live_edges`]).
         if let Some(o) = o.filter(|_| !read) {
             self.read_phis.remove(&o);
         }
@@ -6463,11 +6595,9 @@ impl<'a> Lower<'a> {
         if unused != 2 {
             return field;
         }
-        let old = match inst.read(reg).map(|o| self.i32_of(o)) {
-            Some(Ok(o)) => o,
-            _ => self.s.m.i32(0),
-        };
-        let keep = self.s.m.i32(!((((1u64 << width) - 1) as u32) << at));
+        let keep = !((((1u64 << width) - 1) as u32) << at);
+        let old = self.old(inst, reg, keep, false, false);
+        let keep = self.s.m.i32(keep);
         let old = self.s.m.bin(c, Bin::And, old, keep);
         self.s.m.bin(c, Bin::Or, old, field)
     }
@@ -7177,6 +7307,7 @@ impl<'a> Lower<'a> {
 
     /// The float value of a register value.
     fn float_of(&mut self, v: Value) -> Result<V, Why> {
+        self.held(v)?;
         if let Some(&f) = self.floats.get(&v) {
             return Ok(f);
         }
@@ -7619,9 +7750,8 @@ impl<'a> Lower<'a> {
             Some(d) => Some(self.vgprs(inst, d, 1)?[0]),
             None => None,
         };
-        let old_reg = dst_reg.and_then(|r| inst.read(Reg::V(r)).map(|v| (r, v)));
-        let outside = match old_reg {
-            Some((_, v)) => self.i32_of(v).unwrap_or(self.s.m.i32(0)),
+        let outside = match dst_reg {
+            Some(r) => self.old(inst, Reg::V(r), 0, guard.is_some(), false),
             None => self.s.m.i32(0),
         };
         let p = dword(self, offset);
@@ -7976,11 +8106,14 @@ impl<'a> Lower<'a> {
             }
         }
         self.unguarded = true;
+        // (the operands are numbers every lane has: nothing a partial write kept is read)
+        let keeping = std::mem::replace(&mut self.keeping, true);
         let r = match &inst.fields {
             Fields::Valu(_) => self.valu(inst, b, i),
             Fields::Image { .. } => self.image(inst, b, i),
             _ => self.buffer(inst, b, i),
         };
+        self.keeping = keeping;
         self.unguarded = false;
         for (y, val, float) in own {
             match val {
@@ -8001,10 +8134,7 @@ impl<'a> Lower<'a> {
             if let Some(g) = guard {
                 let o = inst.read(reg);
                 let read = o.is_some_and(|o| self.read_phis.contains(&o));
-                let old = match o.map(|o| self.i32_of(o)) {
-                    Some(Ok(o)) => o,
-                    _ => self.s.m.i32(0),
-                };
+                let old = self.old(inst, reg, 0, true, false);
                 // (keeping a join does not make it read, as in `write_placed`)
                 if let Some(o) = o.filter(|_| !read) {
                     self.read_phis.remove(&o);
@@ -10505,6 +10635,16 @@ impl<'a> Lower<'a> {
                 .all(|r| inst.read(r).is_some_and(|x| self.free.contains_key(&x))),
             _ => false,
         };
+        // (the accumulator of a multiply-add is taken as the float it was written as: what
+        // a partial write kept in it is read here, [`Self::held`])
+        if matches!(name, "v_fmac_f32" | "v_mac_f32" | "v_mac_legacy_f32")
+            && let Some(Operand::Vector { reg, .. }) = v.dst
+            && let Some(acc) = inst.read(Reg::V(reg))
+            && let Err(why) = self.held(acc)
+        {
+            (self.free_on, self.src0) = (false, None);
+            return Err(why);
+        }
         let r = self.valu_op(inst, guard);
         self.free_on = false;
         self.src0 = None;
@@ -11241,10 +11381,8 @@ impl<'a> Lower<'a> {
                 };
                 // An old value with none of its own (a first interpolation half the second
                 // half recomputes) keeps zero, as in `write_half`.
-                let old = match inst.read(Reg::V(reg)).map(|o| self.i32_of(o)) {
-                    Some(Ok(o)) => o,
-                    _ => self.s.m.i32(0),
-                };
+                let other = if name == "v_fma_mixhi_f16" { 0xFFFF } else { 0xFFFF_0000 };
+                let old = self.old(inst, Reg::V(reg), other, false, false);
                 let h = self.f16_narrow(r);
                 let (keep, h) = if name == "v_fma_mixhi_f16" {
                     let k16 = self.s.m.i32(16);
@@ -11285,7 +11423,8 @@ impl<'a> Lower<'a> {
                 let mut halves = Vec::new();
                 for k in 0..2 {
                     let op = v.src.get(k).ok_or("a missing operand")?;
-                    let mut x = self.f16_operand(inst, op)?;
+                    let half = if v.opsel >> k & 1 != 0 { 0xFFFF_0000 } else { 0xFFFF };
+                    let mut x = self.part(half, |l| l.f16_operand(inst, op))?;
                     if v.opsel >> k & 1 != 0 {
                         let k16 = self.s.m.i32(16);
                         x = self.s.m.bin(c, Bin::LShr, x, k16);
@@ -11305,7 +11444,7 @@ impl<'a> Lower<'a> {
                 int(self, r)
             }
             "v_cvt_f32_f16" if v.opsel == 0 => {
-                let a = s(self, 0)?;
+                let a = self.part(0xFFFF, |l| s(l, 0))?;
                 let r = self
                     .s
                     .op(c, "legacyF16ToF32", Attr::ReadNone, self.s.t.f32, 131, &[a]);
@@ -11799,9 +11938,10 @@ impl<'a> Lower<'a> {
                 _ => return Err("a byte select on a 16-bit operation"),
             }
         }
+        let half = if high { 0xFFFF_0000 } else { 0xFFFF };
         let x = match self.src0 {
             Some(x) if k == 0 => x,
-            _ => self.f16_operand(inst, &op)?,
+            _ => self.part(half, |l| l.f16_operand(inst, &op))?,
         };
         let c = self.cur;
         let x = if high {
@@ -11910,10 +12050,13 @@ impl<'a> Lower<'a> {
             }
         }
         let c = self.cur;
-        let old = match inst.read(Reg::V(reg)).map(|o| self.i32_of(o)) {
-            Some(Ok(o)) if keep => o,
-            _ => self.s.m.i32(0),
+        let other = match (keep, high) {
+            (false, _) => 0,
+            (true, true) => 0xFFFF,
+            (true, false) => 0xFFFF_0000,
         };
+        let old = self.old(inst, Reg::V(reg), other, false, false);
+        let old = if keep { old } else { self.s.m.i32(0) };
         let (k16, low) = (self.s.m.i32(16), self.s.m.i32(0xFFFF));
         let x = self.s.m.bin(c, Bin::And, x, low);
         let r = if high {
@@ -12358,10 +12501,11 @@ impl<'a> Lower<'a> {
         };
         let op = *v.src.get(k).ok_or("a missing operand")?;
         let sel = if high { v.opsel_hi } else { v.opsel } >> k & 1 != 0;
+        let half = if sel { 0xFFFF_0000 } else { 0xFFFF };
         let x = if float {
-            self.f16_operand(inst, &op)?
+            self.part(half, |l| l.f16_operand(inst, &op))?
         } else {
-            self.operand(inst, &op)?
+            self.part(half, |l| l.operand(inst, &op))?
         };
         let c = self.cur;
         let x = if sel {
@@ -12507,6 +12651,22 @@ impl<'a> Lower<'a> {
         Ok(())
     }
 
+    /// The constant operand of a plain two-operand instruction (which one, its value), if it
+    /// has one.
+    fn masked_by(&self, inst: &Inst) -> Option<(usize, u32)> {
+        let Fields::Valu(v) = &inst.fields else {
+            return None;
+        };
+        if v.sdwa.is_some() || self.src0.is_some() {
+            return None;
+        }
+        v.src.iter().take(2).enumerate().find_map(|(k, op)| match *op {
+            Operand::Const(c) => crate::resource::inline(c).map(|x| (k, x)),
+            Operand::Literal(x) => Some((k, x)),
+            _ => None,
+        })
+    }
+
     fn integer(&mut self, inst: &Inst, name: &'static str) -> Result<V, Why> {
         let c = self.cur;
         let s = |l: &mut Self, k| l.src(inst, k);
@@ -12518,7 +12678,12 @@ impl<'a> Lower<'a> {
         Ok(match name {
             "v_and_b32" | "v_or_b32" | "v_xor_b32" | "v_add_nc_u32" | "v_sub_nc_u32"
             | "v_subrev_nc_u32" | "v_mul_lo_u32" => {
-                let (a, b) = (s(self, 0)?, s(self, 1)?);
+                // (`v_and_b32` by a constant reads its other operand in the constant's bits alone)
+                let (a, b) = match self.masked_by(inst).filter(|_| name == "v_and_b32") {
+                    Some((1, bits)) => (self.part(bits, |l| s(l, 0))?, s(self, 1)?),
+                    Some((_, bits)) => (s(self, 0)?, self.part(bits, |l| s(l, 1))?),
+                    None => (s(self, 0)?, s(self, 1)?),
+                };
                 let (op, a, b) = match name {
                     "v_and_b32" => (Bin::And, a, b),
                     "v_or_b32" => (Bin::Or, a, b),
@@ -13389,10 +13554,7 @@ impl<'a> Lower<'a> {
     /// results keep the register's high half (GFX10).
     fn low_half(&mut self, inst: &Inst, reg: u8, x: V) -> V {
         let c = self.cur;
-        let old = match inst.read(Reg::V(reg)).map(|o| self.i32_of(o)) {
-            Some(Ok(o)) => o,
-            _ => self.s.m.i32(0),
-        };
+        let old = self.old(inst, Reg::V(reg), 0xFFFF_0000, false, false);
         let (high, low) = (self.s.m.i32(0xFFFF_0000), self.s.m.i32(0xFFFF));
         let old = self.s.m.bin(c, Bin::And, old, high);
         let x = self.s.m.bin(c, Bin::And, x, low);
@@ -15711,8 +15873,26 @@ impl<'a> Lower<'a> {
             self.s.m.set_phi(m, incoming);
         }
         // The edges over which a join is read ([`Self::live_edges`]); what the others bring
-        // is never read.
-        let live = self.live_edges();
+        // is never read. What a read edge brings of a partly written value reads the old
+        // value the write kept ([`Self::brought`]), which may be a join: before the edges
+        // are judged.
+        let mut live = self.live_edges();
+        let joins: Vec<(usize, usize)> = self.data_phis.iter().map(|&(_, b, i)| (b, i)).collect();
+        while !self.kept.is_empty() {
+            let before = self.read_phis.len();
+            for &(b, i) in &joins {
+                let phi = &p.blocks[b].phis[i];
+                for (n, &q) in p.blocks[b].preds.iter().enumerate() {
+                    if live.contains(&(phi.value, n)) {
+                        let _ = self.brought(q, phi.args[n]);
+                    }
+                }
+            }
+            if self.read_phis.len() == before {
+                break;
+            }
+            live = self.live_edges();
+        }
         marked.get_or_insert(self.read_phis.len());
         for (v, b, i) in std::mem::take(&mut self.data_phis) {
             let phi = &p.blocks[b].phis[i];
@@ -15744,6 +15924,9 @@ impl<'a> Lower<'a> {
                         let val = self.user(param, dword);
                         self.vals.insert(arg, val);
                     }
+                }
+                if read && let Err(why) = self.brought(q, arg) {
+                    return Err(Stop::Retry(phi.value, why));
                 }
                 let x = match (self.vals.get(&arg).copied(), bit) {
                     (Some(Val::I32(x)), false) | (Some(Val::Bit(x)), true) => x,
