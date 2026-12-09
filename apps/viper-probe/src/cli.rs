@@ -162,7 +162,7 @@ pub struct Semantic {
     pub out: PathBuf,
 }
 
-fn clock(text: &str) -> Result<String, String> {
+pub fn clock(text: &str) -> Result<String, String> {
     match text {
         "normal" | "dev-stable" => Ok(text.to_owned()),
         _ => Err(format!("`{text}` is no clock mode: normal or dev-stable")),
