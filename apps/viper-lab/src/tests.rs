@@ -3,11 +3,12 @@
 //! `loop_exit_tests`), packed as the console's compiler packs one
 //! (`larp_shader::native`). No title's data.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 
 use larp_shader::gfx10;
 
-use crate::{console, dump};
+use crate::json::Json;
+use crate::{console, dump, translate};
 
 const EXEC_LO: u32 = 126;
 /// A VGPR as a source operand.
@@ -174,6 +175,26 @@ fn container(code: &[u32]) -> Vec<u8> {
     dxbc
 }
 
+/// A folder of this test's own, holding the two programs as a dump has them.
+fn dump_dir(test: &str) -> (PathBuf, Vec<String>) {
+    let dir = std::env::temp_dir().join(format!("viper-lab-{test}-{}", std::process::id()));
+    let _ = std::fs::remove_dir_all(&dir);
+    std::fs::create_dir_all(dir.join("dump")).unwrap();
+    let mut keys = Vec::new();
+    for scale in [8, 9] {
+        let bytes = container(&words(scale));
+        let key = dump::program(Path::new("x"), &bytes).unwrap().key;
+        std::fs::write(dir.join("dump").join(format!("{key}.cdxil")), bytes).unwrap();
+        keys.push(key);
+    }
+    keys.sort();
+    (dir, keys)
+}
+
+fn read(path: &Path) -> Json {
+    Json::parse(&std::fs::read_to_string(path).unwrap()).unwrap()
+}
+
 #[test]
 fn the_program_decodes_back_to_what_was_encoded() {
     let code: Vec<u8> = words(8).iter().flat_map(|w| w.to_le_bytes()).collect();
@@ -229,3 +250,31 @@ fn console_statistics_are_those_of_the_code() {
     }
 }
 
+/// A worker's record of each program, and whether its translation is the
+/// one the dump holds beside the container.
+#[test]
+fn a_worker_records_each_translation() {
+    let (dir, keys) = dump_dir("worker");
+    let dump = [dir.join("dump")];
+    translate::worker(&dump, &dir.join("base"), true, 2).unwrap();
+    let doc = read(&dir.join("base/dxil.json"));
+    assert_eq!(doc.at("host/LAB_HOST_RDNA2").num(), Some(1.0));
+    for key in &keys {
+        let dxil = doc.get("programs").get(key);
+        assert!(dxil.get("error").is_null(), "{key}: {dxil:?}");
+        let emitted = std::fs::read(dir.join("base").join(format!("{key}.dxil"))).unwrap();
+        assert_eq!(dxil.get("dxil_bytes").num(), Some(emitted.len() as f64));
+        let all: f64 = dxil.get("kinds").fields().filter_map(|(_, n)| n.num()).sum();
+        assert_eq!(dxil.get("instructions").num(), Some(all));
+        assert!(dxil.get("calls").fields().any(|(name, _)| name.starts_with("rawBufferStore.")), "{dxil:?}");
+        assert!(dxil.at("max_live/total").num() >= Some(1.0));
+    }
+    let dumped = dir.join("dump").join(format!("{}.dxil", keys[0]));
+    std::fs::copy(dir.join("base").join(format!("{}.dxil", keys[0])), &dumped).unwrap();
+    std::fs::write(dir.join("dump").join(format!("{}.dxil", keys[1])), b"DXBC other").unwrap();
+    translate::worker(&dump, &dir.join("again"), false, 1).unwrap();
+    let again = read(&dir.join("again/dxil.json"));
+    assert_eq!(again.get("programs").get(&keys[0]).get("matches_dump"), &Json::Bool(true));
+    assert_eq!(again.get("programs").get(&keys[1]).get("matches_dump"), &Json::Bool(false));
+    std::fs::remove_dir_all(&dir).unwrap();
+}

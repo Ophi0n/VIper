@@ -9,10 +9,14 @@ mod console;
 mod dump;
 mod isa;
 mod json;
+mod strategy;
 #[cfg(test)]
 mod tests;
+mod translate;
 
 use std::path::PathBuf;
+use std::sync::Mutex;
+use std::sync::atomic::{AtomicUsize, Ordering};
 
 use anyhow::Result;
 use clap::{Parser, Subcommand};
@@ -37,6 +41,25 @@ enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// Translate every console program under each strategy and record
+    /// statistics of the DXIL: `<out>/<strategy>/dxil.json`.
+    Translate {
+        paths: Vec<PathBuf>,
+        #[arg(long)]
+        out: PathBuf,
+        /// A strategy by name, once for each (default: base).
+        #[arg(long = "strategy", value_name = "NAME")]
+        strategies: Vec<String>,
+        /// A file of strategies of your own: lines `name: KEY=VALUE KEY=VALUE`.
+        #[arg(long, value_name = "FILE")]
+        strategies_file: Option<PathBuf>,
+        /// Also write each translation as `<out>/<strategy>/<hash>.<stage>.dxil`.
+        #[arg(long)]
+        emit: bool,
+        /// Threads of each worker (default: every logical core).
+        #[arg(long)]
+        jobs: Option<usize>,
+    },
     /// Statistics of machine-code listings as text: `larp shader-info
     /// --disasm` output, or Radeon GPU Analyzer's `--isa` files.
     Isa {
@@ -45,11 +68,75 @@ enum Command {
         #[arg(long)]
         out: Option<PathBuf>,
     },
+    /// One strategy of `translate`, in this process's environment.
+    #[command(hide = true)]
+    Worker {
+        paths: Vec<PathBuf>,
+        #[arg(long)]
+        out: PathBuf,
+        #[arg(long)]
+        emit: bool,
+        #[arg(long)]
+        jobs: usize,
+    },
+}
+
+/// `f` of every item on `jobs` threads, in the items' order.
+fn each<T: Sync, R: Send>(items: &[T], jobs: usize, f: impl Fn(&T) -> R + Sync) -> Vec<R> {
+    let next = AtomicUsize::new(0);
+    let done = Mutex::new(Vec::new());
+    std::thread::scope(|s| {
+        for _ in 0..jobs.clamp(1, items.len().max(1)) {
+            s.spawn(|| {
+                loop {
+                    let n = next.fetch_add(1, Ordering::Relaxed);
+                    let Some(item) = items.get(n) else { break };
+                    let made = f(item);
+                    done.lock()
+                        .unwrap_or_else(|e| e.into_inner())
+                        .push((n, made));
+                }
+            });
+        }
+    });
+    let mut done = done.into_inner().unwrap_or_else(|e| e.into_inner());
+    done.sort_by_key(|(n, _)| *n);
+    done.into_iter().map(|(_, made)| made).collect()
+}
+
+fn cores() -> usize {
+    std::thread::available_parallelism().map_or(4, |n| n.get())
 }
 
 fn main() -> Result<()> {
     match Cli::parse().command {
         Command::Console { paths, out } => console::run(&paths, out.as_deref()),
+        Command::Translate {
+            paths,
+            out,
+            mut strategies,
+            strategies_file,
+            emit,
+            jobs,
+        } => {
+            if strategies.is_empty() {
+                strategies.push("base".to_owned());
+            }
+            translate::run(
+                &paths,
+                &strategies,
+                strategies_file.as_deref(),
+                &out,
+                emit,
+                jobs.unwrap_or_else(cores),
+            )
+        }
         Command::Isa { files, out } => isa::run(&files, out.as_deref()),
+        Command::Worker {
+            paths,
+            out,
+            emit,
+            jobs,
+        } => translate::worker(&paths, &out, emit, jobs),
     }
 }
