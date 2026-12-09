@@ -19,12 +19,15 @@ Objectif à long terme fixé par le propriétaire : 60 FPS natifs sur RX 6700 XT
 | U7 | Présence de bitcode dans les conteneurs du titre | la piste du DXIL d'origine | X3 |
 | U8 | Part du moteur dans le coût CPU par draw | l'intérêt des travaux CPU | X9 |
 | U9 | Si la résolution des descripteurs peut être différée | l'enregistrement différé | X10 |
-| U10 | Justesse de l'analyse d'uniformité (cinq règles non sûres trouvées) | `LARP_SCALAR_MEMORY` et les formes D, H, I | corrections en cours (`viper/scalar-fixes`), fuzzer en cours (`viper/fuzz`) |
-| U11 | Si les outils non exécutés fonctionnent (scripts de banc, `backend rga`, recensement sur fichiers console) | toutes les mesures automatisées | première exécution, étape 0 du protocole |
+| U10 | Justesse de l'analyse d'uniformité | les formes D, H, I | cinq règles corrigées ; reste la précondition hôte de `LARP_SCALAR_MEMORY` (répertoire de pages stable pendant une liste), non garantie |
+| U11 | Si les outils non exécutés fonctionnent (scripts de banc, `backend rga`, recensement sur fichiers console) | toutes les mesures automatisées | première exécution, campagne [11](11-campagne-de-mesure.md) |
+| U12 | Si une wave hôte de calcul `[WaveSize(64)]` est exactement une wave console sur RDNA 2 | le niveau matériel du backend fidèle aux waves | sonde `wave_layout.hlsl` (programme d'exécution manquant) |
+| U13 | Si le modèle de divergence prédit les VGPR du compilateur Windows | son usage comme fonction objectif | calibration contre RGA, campagne étapes 4c et 6 |
+| U14 | Si le titre contient les constructions des constats F1 à F3, W1 et T3 | la priorité de leurs corrections | comptes d'opcodes de la campagne (T3) ; l'analyse d'invariance sur le dump (W1) |
 
 ## 8.2 Expériences ordonnées
 
-Chacune est bon marché, lève une inconnue, et a une règle de décision écrite d'avance. Les commandes sont dans [07-protocole-de-mesure.md](07-protocole-de-mesure.md).
+Chacune est bon marché, lève une inconnue, et a une règle de décision écrite d'avance. Les commandes sont dans [11-campagne-de-mesure.md](11-campagne-de-mesure.md) (texte pour l'agent du propriétaire) et [07-protocole-de-mesure.md](07-protocole-de-mesure.md) (lecture).
 
 | # | Expérience | Protocole | Coût | Règle de décision |
 |---|---|---|---|---|
@@ -39,12 +42,24 @@ Chacune est bon marché, lève une inconnue, et a une règle de décision écrit
 | X8 | RGP : occupation, facteur limitant, timing d'instruction sur les programmes lourds | — (Radeon Developer Panel) | quelques heures | classe chaque programme lourd en calcul/mémoire et dit si l'occupation limite ; non vérifié que RGP s'attache à `larp.exe` sans modification |
 | X9 | Capture Tracy du thread `title: records lists` | [05](05-chemin-cpu.md) | une heure | part de la couche dans les 2,5–3 µs par draw : si elle domine, S7 ; sinon, les travaux CPU de la couche ont peu d'effet |
 | X10 | Compteur de divergence au `Close` (build de diagnostic) | [05](05-chemin-cpu.md) 5.3.3 | demande du code (petit) | 0 sur une session : la résolution peut être différée, enregistrement différé viable ; sinon, le gain se réduit à l'émission des appels hôte |
+| X11 | Tests GPU ignorés et suite complète sur la carte | campagne, étape 1 | une heure (estimé) | un échec sur RDNA 2 réel passe avant toute mesure de performance |
+| X12 | Listings RGA des sondes sémantiques ; exécution des sondes quand le programme d'exécution existera | campagne, étape 3 | une heure pour les listings (estimé) | N2, T6, T7, L1 tranchés ; `wave_layout.hlsl` : niveau 3 disponible ou non (U12) |
+| X13 | Calibration du modèle de divergence | campagne, étapes 4c et 6 | inclus dans X4 et X5 | `live vector` suit les VGPR de RGA : fonction objectif utilisable ; sinon, comparaisons entre stratégies seulement (U13) |
 
 ## 8.3 Étapes d'ingénierie
 
 Dans l'ordre ; chaque étape suppose les expériences indiquées faites.
 
-- **S0. Assainir la base vérifiée.** Intégrer les corrections de l'analyse d'uniformité (`viper/scalar-fixes`) et le fuzzer (`viper/fuzz`) une fois terminés ; obtenir un passage vert de la CI sur la tête de `dev` (le seul passage vert, `e01f4d3`, précède la plupart des changements de VIper). Corriger ou encadrer la lecture de première lane inexacte (`v_readfirstlane_b32`). Mettre le README de `viper-lab` à jour (stratégies `legacy-*`, `scalar-memory`).
+**Prochaines étapes, dans l'ordre** (état au commit `53f9323`) :
+
+1. **La campagne de mesure** de [11-campagne-de-mesure.md](11-campagne-de-mesure.md) sur la machine du propriétaire (X0 à X5, X11 à X13). Rien ne se décide sur la performance avant elle.
+2. **L'analyse d'invariance par partition**, construite sur la table de l'IR typée et le générateur du fuzzer ([10-invariance-par-partition.md](10-invariance-par-partition.md)) : classes de la section 3, test métamorphique de la section 7 sur les programmes du générateur, puis comptage sur le dump du propriétaire de la part des programmes qui passent (question ouverte 2).
+3. **Étape 1 de la migration de l'IR typée** : miroir vérifié de la table sur tous les opcodes que `lower.rs` abaisse, fuzzer tirant ses instructions de la table, les deux interpréteurs confrontés sur chaque programme, E1 réglé. Sans effet sur les traductions ([12-ir-typee.md](12-ir-typee.md), 12.5).
+4. **Corriger ou refuser F1, F2, F3 et W1** ([09-journal-des-pistes.md](09-journal-des-pistes.md), 9.4) : F3 doit devenir un refus ; F1 et F2 sont des fautes de l'abaissement ; W1 demande soit une exigence de taille de wave, soit un refus, soit le backend fidèle aux waves.
+
+Étapes d'ingénierie, suite :
+
+- **S0. Assainir la base vérifiée.** Fait : corrections de l'analyse d'uniformité et fuzzer intégrés, quatre passages verts de la CI (le cinquième, `53f9323`, en cours). Reste : corriger ou encadrer la lecture de première lane inexacte (`v_readfirstlane_b32`) et les constats ci-dessus ; mettre le README de `viper-lab` à jour (stratégies `legacy-*`, `scalar-memory`) ; écrire l'outillage manquant de [11-campagne-de-mesure.md](11-campagne-de-mesure.md), 11.4 (programme d'exécution des sondes, écriture des formes de la preuve de concept en conteneurs).
 - **S1. Remplacements HLSL des shaders d'ombres** (si X2 le justifie). Mécanisme existant (`shaders/replace/`, où 89 autres programmes ont déjà un remplacement d'après l'audit), désactivable fichier par fichier.
 - **S2. Idiome du produit legacy par hôte** (si X4 trouve une forme exacte repliée). Changer le défaut RDNA 2 ; sonde ou table par famille de GPU (B7).
 - **S3. Forme I** (pixel shaders : lecture de première lane d'une valeur prouvée uniforme), derrière un commutateur, après S0.
@@ -68,7 +83,9 @@ Impact, coût et risque sont ceux des documents sources ; « — » signifie qu'
 | FP16 natif (PR upstream 3656) | −1,6 ms sur RX 6800 XT | mesuré | portage | — |
 | Bornes et chargements groupés (PR upstream 1396) | −9 % d'instructions pixel, FPS inchangés | mesuré | portage | moyen (lectures en bord de vue) |
 | Classe scalaire : formes G, D, E (jonctions, chaînes de descripteurs) | vise la cause principale de la pression de registres (256 VGPR, 25 352 `v_readfirstlane`) | hypothèse (le lien est (c) dans [03](03-traducteur.md)) | — | moyen à élevé (forme G : plantage du compilateur AMD consigné) |
-| Classe scalaire : formes I, H, `LARP_SCALAR_MEMORY` | vise les 3 → 42 chargements vectoriels des pixel shaders et les boucles par lane des accès mémoire | hypothèse | — | faible (exact) une fois l'analyse corrigée |
+| Backend fidèle aux waves (forme G généralisée, [04](04-architectures-alternatives.md) 4.9) | jonctions scalaires uniformes par construction (2 sur 2 contre 0 sur 2 sur le programme synthétique), au prix de sélections (60 instructions contre 52) | vérifié ici par interprètes pour l'exactitude ; hypothèse pour le gain | non estimé | moyen à élevé (même plantage consigné ; lanes auxiliaires ; dépendance au regroupement) |
+| Classe scalaire : formes I, H | vise les 3 → 42 chargements vectoriels des pixel shaders | hypothèse | — | faible (exact) |
+| `LARP_SCALAR_MEMORY` | vise les boucles par lane des accès à la mémoire du titre | hypothèse | — | **pas exact en l'état de l'hôte** ; demande d'abord un répertoire de pages stable pendant une liste |
 | Vraies CBV pour les constantes de table (forme A) | inconnu sous Windows ; nul sur RADV | hypothèse | 1 à 2 ps (estimé) | moyen |
 | Résidu par draw de `bind` (CPU) | — | hypothèse | — | moyen |
 | Enregistrement différé (CPU) | gains là où le CPU limite, d'après le résumé des PR amont (non lues) | hypothèse | — | élevé (vues terminées, cadence) |
@@ -85,3 +102,5 @@ Impact, coût et risque sont ceux des documents sources ; « — » signifie qu'
 - X2 montre que les shaders d'ombres pèsent peu sur la 6700 XT : S1 disparaît, l'inflation générale devient la cible.
 - X3 trouve du bitcode : la piste du DXIL d'origine revient avant S3 et S4.
 - X8 montre que les programmes lourds sont limités par la mémoire : les travaux sur le nombre d'instructions perdent leur intérêt pour eux, et 60 FPS dépend de l'Infinity Cache et de la marge de la console, que la couche ne contrôle pas.
+- X12 montre qu'une wave hôte de calcul est une wave console : le backend fidèle aux waves peut viser tout programme de calcul sans attendre l'analyse d'invariance (niveau 3 de [10](10-invariance-par-partition.md)).
+- X13 montre que le modèle de divergence ne prédit pas le compilateur Windows : le choix du niveau par région ([10](10-invariance-par-partition.md), section 8) doit se faire sur les compteurs de RGA, pas sur le modèle.
