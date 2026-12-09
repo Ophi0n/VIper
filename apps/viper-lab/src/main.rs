@@ -18,6 +18,7 @@ mod strategy;
 #[cfg(test)]
 mod tests;
 mod translate;
+mod tune;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -165,6 +166,12 @@ enum Command {
     Results {
         #[command(subcommand)]
         command: results::Command,
+    },
+    /// Autotuning of the translation strategies: search, rank, plan the game's
+    /// measurements, replay.
+    Tune {
+        #[command(subcommand)]
+        command: tune::Command,
     },
     /// One strategy of `translate`, in this process's environment.
     #[command(hide = true)]
@@ -339,6 +346,7 @@ fn main() -> Result<()> {
             out,
         } => calibrate::run(&dirs, isa_from.as_deref(), out.as_deref()),
         Command::Results { command } => results::run(command),
+        Command::Tune { command } => tune::run_command(command),
         Command::Worker {
             paths,
             out,
