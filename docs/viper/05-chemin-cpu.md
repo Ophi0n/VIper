@@ -8,7 +8,7 @@ Chiffres de référence (mesurés par d'autres) : 2,5 à 3 µs par draw sur le t
 
 ## 5.1 Ce qui a été changé
 
-Tous ces changements sont dans `dev`, chacun derrière un commutateur quand il en a un (défaut : actif ; `0` ou `off` le coupe au prochain démarrage). Une **revue adverse indépendante** de chaque changement non exécutable sur le Mac n'a trouvé **aucun défaut** dans ces changements de `larp-gpu` (le chemin rapide des samplers et les six commits ci-dessous). Le seul passage vert de la CI Windows ([06-laboratoire.md](06-laboratoire.md), 6.5) porte sur le commit `e01f4d3`, qui contient le chemin rapide des samplers (`ac97d97`) mais pas les six commits a à f, intégrés à `dev` après lui : ceux-ci n'ont pas encore passé la CI Windows, seulement la revue. **Aucun n'a été mesuré en jeu**.
+Tous ces changements sont dans `dev`, chacun derrière un commutateur quand il en a un (défaut : actif ; `0` ou `off` le coupe au prochain démarrage). Une **revue adverse indépendante** de chaque changement non exécutable sur le Mac n'a trouvé **aucun défaut** dans ces changements de `larp-gpu` (le chemin rapide des samplers et les six commits ci-dessous). Le premier passage vert de la CI Windows ([06-laboratoire.md](06-laboratoire.md), 6.5), sur `e01f4d3`, contenait le chemin rapide des samplers (`ac97d97`) mais pas les six commits a à f ; ceux-ci ont passé la CI Windows depuis (passage vert de `18aa212`, qui les contient), ce qui dit qu'ils compilent avec le vrai MSVC et que la suite de tests sans carte passe, rien de plus. **Aucun n'a été mesuré en jeu**.
 
 | | Commit | Commutateur | Ce qui a changé | Comment le mesurer sous Windows |
 |---|---|---|---|---|

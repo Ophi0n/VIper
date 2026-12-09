@@ -7,8 +7,10 @@ VIper a été développé sans Windows, sans carte AMD et sans fichiers du jeu. 
 | `viper-lab` | `apps/viper-lab` | Windows, Linux, macOS (`backend rga` : Windows et RGA) | non : jamais lu de dump réel ni de sortie RGA réelle |
 | `viper-census` | `apps/viper-census` | partout | non : jamais lu de conteneur console |
 | Banc différentiel | `crates/larp-shader/difftest/` | partout, sans GPU | oui, sur programmes synthétiques : il a trouvé deux problèmes réels |
-| Fuzzer différentiel | branche `viper/fuzz` | — | en cours, pas de résultat |
-| CI | `.github/workflows/ci.yml` | GitHub Actions, `windows-latest` et `ubuntu-latest` | un passage vert, commit `e01f4d3` |
+| Fuzzer différentiel, réducteur, corpus, portail | `crates/larp-shader/difftest/` (`gen.rs`, `fuzz.rs`, `reduce.rs`, `corpus/`) | partout, sans GPU | oui, sur programmes aléatoires : 540 000 programmes, trois constats (6.4) |
+| IR typée et ses outils dérivés | `crates/larp-shader/vir/` | partout, sans GPU (tests) | oui, sur la table et les fixtures : constats N1, N2, W1 et autres ([12-ir-typee.md](12-ir-typee.md)) |
+| Sondes matérielles | `crates/larp-shader/vir/probes/*.hlsl` | une carte AMD, avec un programme d'exécution **qui n'existe pas encore** | **jamais exécutées** |
+| CI | `.github/workflows/ci.yml` | GitHub Actions, `windows-latest` et `ubuntu-latest` | quatre passages verts (6.5) |
 | Scripts de banc | `scripts/bench/*.ps1` | Windows PowerShell 5.1 | **jamais exécutés** |
 
 ## 6.1 `viper-lab` : statistiques des shaders hors du jeu
@@ -41,7 +43,7 @@ Sous-commandes (le déroulé complet sous Windows est dans `apps/viper-lab/READM
 | `scalar-memory` | `LARP_SCALAR_MEMORY=1` |
 | `wave32` | `LARP_HOST_MAX_WAVE=32` |
 
-Le README de l'outil ne liste pas encore les stratégies `legacy-*` et `scalar-memory` ; le code fait foi. Stratégies personnelles : un fichier de lignes `nom: CLÉ=VALEUR CLÉ=VALEUR` passé par `--strategies-file`. Un worker hérite de l'environnement du shell et les variables de la stratégie s'y ajoutent : désactiver les commutateurs `LARP_*` du traducteur avant une exécution à comparer avec une autre.
+Le README de l'outil ne liste toujours pas les stratégies `legacy-*` et `scalar-memory` ; le code fait foi. `scalar-memory` active un commutateur qui n'est pas exact en l'état de l'hôte ([03-traducteur.md](03-traducteur.md), 3.5) : il ne sert qu'à lire le code du pilote. Stratégies personnelles : un fichier de lignes `nom: CLÉ=VALEUR CLÉ=VALEUR` passé par `--strategies-file`. Un worker hérite de l'environnement du shell et les variables de la stratégie s'y ajoutent : désactiver les commutateurs `LARP_*` du traducteur avant une exécution à comparer avec une autre.
 
 **Le modèle d'hôte.** Un worker dit au traducteur pour quelle carte il traduit, comme la couche le fait au démarrage. Les valeurs par défaut représentent une RX 6700 XT ; `dxil.json` les enregistre. À confronter au `play.log` du propriétaire (`host device: wave lanes`, `host shader probes`, `host view heaps`) :
 
@@ -52,10 +54,19 @@ Le README de l'outil ne liste pas encore les stratégies `legacy-*` et `scalar-m
 | `LARP_HOST_MAX_WAVE` | 64 |
 | `LARP_VIEW_HEAP_LIMIT`, `LARP_VIEW_TITLE_LIMIT` | 999999, 606782 |
 | `LAB_NATIVE_HALF`, `LAB_NATIVE_HALF_OPS`, `LAB_NATIVE_MIN_MAX` | 0 |
+| `LAB_UNIFORM_READONLY_LOADS` (hypothèse du modèle de divergence, pas un fait de la carte) | 1 |
 
 La ligne de résumé de `translate` dit combien de traductions sont identiques à l'octet près au `.dxil` du dump : si `base` ne correspond pas, le modèle d'hôte n'est pas celui de la carte.
 
-**Ce qu'il peut dire.** Instructions, VGPR, SGPR, débordement, `v_readfirstlane` et autres classes d'instructions, par programme et par stratégie ; régressions contre une référence ; classement des programmes par temps GPU si on lui donne un `play.log` avec `LARP_CARD_TIMES`. **Ce qu'il ne peut pas dire.** Un temps d'exécution : ce sont des statistiques statiques. Sans RGA, le nombre de VGPR est une estimation des « valeurs vivantes à la fois » sur le DXIL, pas l'allocation du compilateur.
+**Le modèle de divergence** (branche `viper/divergence`, intégrée en `75693c1`). Chaque entrée `dxil` de `dxil.json` porte ce qu'une analyse de divergence (d'uniformité) du DXIL prédit : quelles valeurs un compilateur peut prouver identiques dans toutes les lanes d'une wave, donc garder dans un registre scalaire. L'analyse est `crates/larp-shader/src/emit/bitcode/divergence.rs`, d'après les algorithmes publiés de LLVM et de Mesa ; elle lit le module sans le modifier. Champs : valeurs uniformes et divergentes par type, branchements conditionnels, phis (`uniform`, ou divergents par `data`, par `sync` — un scalaire console écrit dans une région que des lanes sautent, garé dans un registre vectoriel — ou par `temporal` — uniforme dans une boucle, lu après que les lanes en sont sorties à des itérations différentes), chargements `dx.op` selon l'uniformité du handle et de l'adresse, et `max_live/scalar`, `max_live/vector`. Le rapport les somme et son classement ajoute les colonnes `live scalar`, `live vector` et `parked joins` ; `report --baseline` compare aussi les valeurs vivantes prédites en registres vectoriels, contre `--max-vgprs`, et peut donc échouer sur elles.
+
+Hypothèses du modèle, que le compilateur Windows d'AMD peut ne pas faire (liste complète dans `apps/viper-lab/README.md`) : une lecture d'une vue en lecture seule par un handle uniforme à une adresse uniforme est uniforme (`LAB_UNIFORM_READONLY_LOADS=0` la compte divergente) ; un handle marqué non uniforme est divergent ; les réductions de wave sont uniformes ; un `i1` divergent est un masque, tenu en registre scalaire ; un registre par valeur, sans ordonnancement, fusion ni débordement.
+
+Sur les six programmes synthétiques du laboratoire (`scale_8`, `scale_9`, `masked`, `uniform`, `lane_loop`, `first_lane`), le modèle trouve, selon le rapport d'ingénierie, une jonction divergente par dépendance de synchronisation dans le programme à région masquée (aucune dans `uniform`, la même région sous un branchement de toute la wave) et deux valeurs à divergence temporelle dans la boucle quittée par lane ; les tests du laboratoire vérifient au moins une de chaque. **Non calibré** : il n'a rencontré la sortie d'aucun compilateur. Calibration prévue : comparer `dxil/max_live/vector` aux VGPR de RGA (`host/vgprs`) programme par programme, une fois pour chaque valeur de `LAB_UNIFORM_READONLY_LOADS` ([11-campagne-de-mesure.md](11-campagne-de-mesure.md), étapes 4 et 6). Tant que ce n'est pas fait, ses colonnes comparent des stratégies entre elles, pas avec la carte, et ne peuvent pas servir de fonction objectif ([10-invariance-par-partition.md](10-invariance-par-partition.md), section 8).
+
+Les programmes synthétiques en dump, pour essayer une chaîne complète sans le titre : `VIPER_LAB_DUMP=<dossier> cargo test -p viper-lab synthetic_programs_as_a_dump -- --ignored --nocapture` (le test s'appelle `the_synthetic_programs_as_a_dump` ; il écrit les `.cdxil` et imprime une ligne « clé nom » par programme). Seuls `scale_8` et `scale_9` contiennent un `v_mul_legacy_f32`.
+
+**Ce qu'il peut dire.** Instructions, VGPR, SGPR, débordement, `v_readfirstlane` et autres classes d'instructions, par programme et par stratégie ; régressions contre une référence ; classement des programmes par temps GPU si on lui donne un `play.log` avec `LARP_CARD_TIMES` (le rapport exige au moins un `console.json`, `dxil.json` ou `isa.json` : il ne lit pas un `play.log` seul). **Ce qu'il ne peut pas dire.** Un temps d'exécution : ce sont des statistiques statiques. Sans RGA, le nombre de VGPR est une estimation des « valeurs vivantes à la fois » sur le DXIL, pas l'allocation du compilateur.
 
 **Non vérifié** (aucun RGA, carte AMD ou fichier du jeu n'était disponible) : `backend rga` et la lecture des listings et statistiques de RGA suivent les sources publiques de RGA et des échantillons publiés par AMD, sans jamais avoir rencontré une vraie sortie RGA ; la lecture des listings `larp shader-info --disasm` suit le code qui les imprime ; le lecteur `LARP_CARD_TIMES` suit les chaînes de format de `cardzones.rs` sans avoir lu un vrai `play.log` ; les waves par SIMD sont calculées à partir de trois constantes de `src/report.rs` à confirmer contre la documentation AMD.
 
@@ -95,13 +106,73 @@ Ces fichiers sont hors de `src` : ils ne font pas partie de l'empreinte des sour
 1. **Une optimisation qui ne se déclenchait jamais** : le raccourci « produit legacy par un facteur constant » (une comparaison au lieu de cinq), parce que la constante arrivait enveloppée dans un `bitcast`. Corrigé (`c64c644`) et prouvé exact par un test différentiel (`a_legacy_product_by_a_constant_takes_one_compare`).
 2. **Une inexactitude réelle du traducteur** : `v_readfirstlane_b32` devient `WaveReadLaneFirst` sans exigence de taille de wave ; c'est exact seulement si la valeur est la même dans toutes les lanes. Contre-exemple : sur des waves hôte de 64 lanes, le thread 32 écrit `0x007fffff` là où la console écrit `0x807fffff`. Conservé comme test ignoré, non corrigé.
 
+Depuis, le banc exécute n'importe quel code console (plus seulement les fixtures) et davantage d'instructions (`e6682f2`), et un chargement de mémoire du titre y vérifie par wave les index de tas non marqués (`8abf21b`). Il est le socle du fuzzer (6.4) et de la preuve de concept de l'IR typée, qui monte une seconde fois `console.rs`.
+
 **Ce que vaut le banc.** Sur 14 mutations faites à la main dans les passes de nettoyage, 13 ont été détectées ; la seule manquée est un mutant équivalent (qui ne change aucun résultat).
 
 **Ce qu'il ne couvre pas.** Programmes de calcul seulement : ni pixel, ni sommets, ni mesh, ni textures, ni LDS, ni atomiques. Il prouve l'égalité de résultats sur les entrées essayées, pas la vitesse, et pas ce que fait le compilateur du pilote.
 
-## 6.4 Le fuzzer différentiel (en cours)
+## 6.4 Le fuzzer différentiel, le réducteur, le corpus et le portail
 
-Branche `viper/fuzz`, en cours : un fuzzer différentiel construit sur le banc ci-dessus, avec réduction automatique des contre-exemples et un corpus de régression. Aucun résultat n'est disponible à la date de ce document.
+Branche `viper/fuzz`, intégrée à `dev` en `53f9323`. Mode d'emploi complet : `crates/larp-shader/difftest/README.md`. Mêmes interprètes que le banc (6.3) ; les fichiers restent hors de `src`, la clé du cache de shaders ne change pas.
+
+**Principe.** `gen.rs` tire d'une graine un programme console de calcul aléatoire (un arbre d'instructions : régions masquées, branchements, boucles, lectures de première lane), `text.rs` l'écrit en texte une instruction par ligne. Le programme est exécuté par l'interpréteur console et, traduit par le vrai traducteur, par l'interpréteur DXIL, sur plusieurs dispatchs et plusieurs tailles de wave hôte. Verdicts :
+
+| Verdict | Sens |
+|---|---|
+| `agree` | mêmes écritures sur chaque dispatch et chaque taille de wave essayée |
+| `disagree: <sorte>` | un constat : écritures différentes (à part, celles derrière une lecture de première lane d'aucune lane), valeur que l'hôte peut choisir atteignant une écriture (`undefined`), module qui ne s'exécute pas (`module`), panique ou blocage du traducteur |
+| `known: <zone>` | une différence déjà documentée : dénormaux (les deux interprètes les gardent ; une console qui les vide différerait), lecture de première lane sur des waves hôte qui ne sont pas celles de la console, scalaire écrit par la wave sous un branchement que chaque lane prend seule (le cas W1), boucle au-delà de la limite d'itérations |
+| `refused: <construction>` | le traducteur refuse le programme (`ShaderError::Unsupported`) : pas un échec |
+| `unsupported: <opération>` | l'interpréteur DXIL ne connaît pas une opération que la traduction appelle : du travail pour l'interpréteur, pas un constat |
+
+**La campagne** (`fuzz::campaign`, test ignoré ; variables `LARP_FUZZ_SEEDS`, `LARP_FUZZ_START`, `LARP_FUZZ_SECONDS`, `LARP_FUZZ_PASSES`, `LARP_FUZZ_REDUCE`, `LARP_FUZZ_KEEP`, `LARP_FUZZ_GATE`) lance un processus par ensemble de passes de nettoyage (`LARP_SHADER_OPT` : par défaut, toutes, aucune, et chacune seule, soit 9 ensembles) :
+
+```sh
+LARP_FUZZ_SEEDS=20000 cargo test -p larp-shader --release --lib fuzz::campaign -- --ignored --nocapture
+```
+
+**Résultat** (rapport d'ingénierie ; machine partagée) : **540 000 programmes** (60 000 graines × 9 ensembles de passes) en **366 s**. Verdicts **identiques dans chaque ensemble de passes**, par ensemble de 60 000 :
+
+| Verdict | Programmes |
+|---|---|
+| `agree` | 8 720 |
+| `known` : dénormaux | 37 777 |
+| `known` : lecture de première lane sur des waves qui ne sont pas celles de la console | 9 679 |
+| `known` : scalaire écrit par la wave | 934 |
+| `refused` : masque de lanes lu comme donnée | 2 619 |
+| `refused` : retenue d'une opération scalaire | 262 |
+| `unsupported` | 0 |
+| `disagree` | 9 |
+
+Les programmes de verdict `known` : dénormaux sont comparés exactement quand même (sous le choix « dénormaux gardés »). La plupart des programmes avec de l'arithmétique flottante tombent dans cette zone.
+
+**Trois constats**, réduits automatiquement par `reduce.rs` (de 22 à 43 instructions vers 4 à 7, et de 64 threads vers 1 ou 2) et gardés dans `corpus/` :
+
+| Id | Constat | Corpus | Statut |
+|---|---|---|---|
+| F1 | un branchement conditionnel vers l'instruction suivante laisse, dans le module émis, un phi sans valeur venant d'un prédécesseur (aucun compilateur n'émet cette forme) | `disagree-36ed292e.txt` | ouvert |
+| F2 | une lecture de première lane faite avec EXEC vide, là où la lane 0 n'est pas dans le bloc, rend la valeur d'une autre lane que la console (8 programmes sur 60 000) | `disagree-00ee8b69.txt`, `disagree-2caf3c3f.txt` | ouvert |
+| F3 | une valeur non traduisible devient silencieusement 0 là où une écriture partielle garde l'autre moitié du registre ; ce devrait être un refus | `disagree-37723839.txt`, `disagree-bc7430a9.txt` (écrit à la main d'après le même défaut) | ouvert |
+
+**Erreurs de référence trouvées en chemin, et corrigées** : l'interpréteur console écrit à la main lisait mal les constantes flottantes en ligne de `v_cvt_f32_f16` ; deux erreurs du modèle du générateur (dont VCC derrière une boucle quittée par `break`, qui est celui de la wave et non celui de chaque lane, `49493e9`).
+
+**Le corpus** (`corpus/`, 17 fichiers) : chaque fichier est un programme en texte sous un en-tête (`seed`, `passes`, `verdict`). 4 `agree`, 5 `disagree` (F1 à F3), 6 `known`, 2 `refused`. Le test `the_corpus_keeps_its_verdicts` exige que chaque fichier garde son verdict ; un constat corrigé fait échouer le test, et son fichier devient alors un test de régression (`verdict agree`). `random_programs_match_the_console` et `plain_random_programs_match_the_console` jugent à chaque `cargo test` les graines 0 à 299, avec et sans passes.
+
+**Le portail d'une nouvelle transformation.** Avec `LARP_FUZZ_GATE=<commutateur>=<valeur>`, la campagne juge les mêmes graines avec le commutateur et échoue si un programme est en désaccord avec lui et pas sans lui, ou si le commutateur n'a changé aucune traduction (rien n'aurait été testé). Résultats sur 10 000 graines (rapport d'ingénierie) :
+
+| Réglage | Constats ajoutés | Verdict du portail |
+|---|---|---|
+| `LARP_JOIN_EDGES=0` | 0 | passe |
+| `LARP_LOOP_EXIT=0` | 0 | passe |
+| `LARP_LEGACY_MUL_FORM=or` | 0 | passe |
+| `LARP_LEGACY_MUL_FORM=masked` | 139 | rejeté, comme documenté (inexact) |
+| `LARP_LEGACY_MUL_FORM=fast` | 193 | rejeté, comme documenté (inexact) |
+| `LARP_LEGACY_MUL_FORM=minabs` | aucune traduction changée | rejeté comme non testé par ce générateur |
+
+Lecture de la dernière ligne : `minabs` est déjà la forme par défaut de l'hôte non RDNA 4 du banc (`both_legacy_product_guards_match_the_console`) ; le réglage ne change donc rien, et le portail le refuse à juste titre comme non testé. Cela ne dit rien contre son exactitude, montrée par ailleurs (test différentiel du traducteur, vérificateur de règles de l'IR typée).
+
+**Limites de couverture.** Programmes de calcul seulement, tampons bruts et constantes racine ; ni pixel, ni sommets, ni mesh ; ni images, samplers ni LDS ; pas de chargement scalaire de mémoire du titre ; pas d'arithmétique 16 ou 64 bits ni de modificateur d'opérande ; aucun déplacement entre lanes sauf `v_readfirstlane_b32` ; pas d'instructions dont l'hôte peut choisir le résultat (`v_fma_f32`, flottant vers entier, réciproques, racines). Les drapeaux scalaires sont peu échantillonnés : une référence mutée sans la retenue de `s_add_u32` n'a été attrapée que par 7 programmes sur 20 000. L'hôte est un interpréteur : le compilateur du pilote n'est pas dans la boucle.
 
 ## 6.5 Intégration continue
 
@@ -111,7 +182,16 @@ Branche `viper/fuzz`, en cours : un fuzzer différentiel construit sur le banc c
 - **Job `portable`** (`ubuntu-latest`) : tests des crates sans Windows (`larp-shader`, `larp-formats`, `larp-pipeline`, `larp-core`, `larp-pe`, et `viper-lab`).
 - Un runner hébergé n'a pas de GPU, seulement WARP (l'adaptateur logiciel). Tout test qui demande une vraie carte, la couche de débogage, une manette ou des fichiers privés est `#[ignore]` et ne tourne pas (liste dans le fichier).
 
-**Résultat vérifié.** Un passage vert, sur le commit `e01f4d3` : 30 minutes à froid, builds release et diag avec le vrai MSVC et `dxc`, suite de tests complète de l'espace de travail ; artefacts `larp-release` (25 Mio) et `larp-diag` (33 Mio). C'est la seule vérification sous Windows de ce projet. **Ce commit précède** l'analyse scalaire, `LARP_SCALAR_MEMORY`, `LARP_LEGACY_MUL_FORM`, `viper-lab`, `viper-census`, le banc différentiel et les six commits du chemin CPU ; il contient le portage des PR larp-amd 833 et 911, le chemin rapide des samplers et les scripts de banc.
+**Résultats vérifiés.** Quatre passages verts sous Windows, chacun avec builds release et diag (vrai MSVC et `dxc`) et suite de tests complète de l'espace de travail :
+
+| Commit | Ce qu'il ajoute à ce qui avait passé |
+|---|---|
+| `e01f4d3` | portage des PR larp-amd 833 et 911, chemin rapide des samplers, scripts de banc ; 30 minutes à froid ; artefacts `larp-release` (25 Mio) et `larp-diag` (33 Mio) |
+| `18aa212` | six commits du chemin CPU, analyse d'uniformité avant corrections, `LARP_SCALAR_MEMORY`, `LARP_LEGACY_MUL_FORM`, `viper-lab`, `viper-census`, banc différentiel, raccourci du produit legacy par une constante |
+| `fd855bb` | les cinq corrections de l'analyse d'uniformité |
+| `0fe51a6` | modèle de divergence, IR typée |
+
+Le passage de `53f9323` (fuzzer, corpus) est **en cours** à la date de ce document. Ce sont les seules vérifications sous Windows de ce projet ; aucune n'a touché une carte.
 
 **Ce qu'elle peut dire.** Que le code compile sous Windows avec le vrai compilateur C++ et que les tests sans carte passent. **Ce qu'elle ne peut pas dire.** Rien sur la performance ni sur le rendu ; rien sur les tests ignorés.
 
@@ -133,4 +213,5 @@ Ils n'ont pas été écrits par VIper, à l'exception des trois variables de `la
 
 - Au moment de l'audit initial : `cargo check --target x86_64-pc-windows-msvc` sur `larp`, `larp-gpu`, `larp-hle` et `larp-shader`, tests inclus, avec des compilateurs C factices (le Rust est vérifié, le C++ de D3D12MA ne l'est pas) : aucun nouvel avertissement. `cargo test -p larp-shader` : 37 tests passent sur macOS. Les tests de `larp-gpu` ne tournent que sous Windows.
 - Pour l'analyse d'uniformité : `cargo check -p larp --tests --target x86_64-pc-windows-msvc` (compilateurs C factices) sans avertissement dans les fichiers touchés ; `cargo test -p larp-shader` passe de 37 à 51 tests ([03-traducteur.md](03-traducteur.md), 3.5).
+- Pour l'IR typée, à son intégration : `cargo test -p larp-shader` passe avec 83 tests réussis, 1 ignoré et 2 tests d'intégration ([12-ir-typee.md](12-ir-typee.md), 12.6). Les comptes après l'intégration du fuzzer n'ont pas été relevés dans ce document.
 - Une vérification de types n'exécute rien : elle dit que le code compile, pas qu'il est correct.
