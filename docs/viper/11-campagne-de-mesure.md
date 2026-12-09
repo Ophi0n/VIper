@@ -89,8 +89,10 @@ HARD RULES (non-negotiable)
      from this repository's GitHub Actions; (b) Radeon GPU Analyzer, only if RGA is not installed
      and RGA_DOWNLOAD_CONSENT is yes, only from AMD's official GPUOpen release page
      https://github.com/GPUOpen-Tools/radeon_gpu_analyzer/releases (record the version and the
-     consent in results/README.md). Rust crates fetched by cargo for the pinned Cargo.lock are part
-     of building and are allowed.
+     consent in results/README.md). Building the pinned commit is allowed to fetch what building
+     needs and nothing else: the Rust toolchain rust-toolchain.toml pins (1.98.1, through rustup)
+     and the crates of the pinned Cargo.lock (through cargo). If Rust, the Visual Studio C++ build
+     tools or a Windows SDK with dxc.exe are missing, do not install them: ask the owner.
   7. If a step fails, record the exact command and the exact error (scrubbed of paths as in rule
      2), then go on to the next step that does not depend on it. Never improvise a tool, a script
      or a harness that the repository does not provide; where something is missing, write
