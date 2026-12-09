@@ -4107,6 +4107,8 @@ impl State {
         list.note_program(|| self.program_text("dispatch"));
         #[cfg(feature = "diagnostics")]
         let recorded = self.record_before(list, true, || format!("dispatch {x}x{y}x{z}"));
+        #[cfg(feature = "diagnostics")]
+        let packaged = self.package_before(list, p, [x, y, z]);
         match group_base(p) {
             Some((param, dword)) if x > crate::indirect::PART => {
                 // More than the host runs in one dimension: in parts.
@@ -4129,6 +4131,8 @@ impl State {
         #[cfg(feature = "diagnostics")]
         crate::passrec::after(list, recorded);
         #[cfg(feature = "diagnostics")]
+        crate::passrec::package::after(list, packaged);
+        #[cfg(feature = "diagnostics")]
         self.note_views(list, true, None);
         DISPATCHED.fetch_add(1, Ordering::Relaxed);
     }
@@ -4146,6 +4150,63 @@ impl State {
         let (targets, depth): (&[usize], _) =
             if compute { (&[], None) } else { (&self.targets, Some((self.depth, self.depth_state != DEPTH_READ))) };
         crate::passrec::before(list, p, what, || self.record_views(p, compute), targets, depth)
+    }
+
+    /// With a program watched for dispatch packages (`crate::passrec::package`), before a
+    /// dispatch of `p` of `dispatch` groups: its package's plan and copies.
+    #[cfg(feature = "diagnostics")]
+    fn package_before(&self, list: &HostList, p: &HostPipeline, dispatch: [u32; 3]) -> Option<crate::passrec::package::Token> {
+        if !crate::passrec::package::noting() {
+            return None;
+        }
+        crate::passrec::package::before(list, p, dispatch, || self.package_bound(p))
+    }
+
+    /// What the compute bind just made of `p`: the root arguments the host list has, the
+    /// words of the stage's table lists, the heaps, and the buffers its root views lie in.
+    #[cfg(feature = "diagnostics")]
+    fn package_bound(&self, p: &HostPipeline) -> crate::passrec::package::Bound<'_> {
+        use crate::passrec::package::{Bound, Root as Had};
+        let roots = self.sent.had[1]
+            .iter()
+            .map(|h| match h.kind {
+                k if k == Arg::Constants as u8 => Had::Constants(h.words.clone()),
+                k if k == Arg::Srv as u8 => Had::Srv(h.value),
+                k if k == Arg::Cbv as u8 => Had::Cbv(h.value),
+                k if k == Arg::Uav as u8 => Had::Uav(h.value),
+                k if k == Arg::Table as u8 => Had::Table(h.value),
+                _ => Had::Unknown,
+            })
+            .collect();
+        let lists = p.stages.iter().any(|s| s.plan.lists);
+        let words = self
+            .scratch
+            .starts
+            .iter()
+            .filter(|_| lists)
+            .flat_map(|placed| match placed.source {
+                Source::Table(at) => self.built_ref(true, at).words.iter().take(placed.len).copied().collect::<Vec<_>>(),
+                Source::Own(start) => self.scratch.words.get(start..start + placed.len).map(<[u32]>::to_vec).unwrap_or_default(),
+            })
+            .collect();
+        let heaps: Vec<&crate::descriptor::Heap> =
+            self.heaps.iter().filter(|&&h| h != 0).map(|&h| crate::descriptor::heap(h as This)).collect();
+        let views = heaps.iter().find(|h| !h.samplers()).and_then(|h| h.host());
+        let samplers = heaps.iter().find(|h| h.samplers()).and_then(|h| h.host());
+        let mut buffers = Vec::new();
+        for stage in &p.stages {
+            for &(slot, _) in stage.root_srvs.iter().chain(&stage.root_cbvs) {
+                if let Some(&Root::View(address, size)) = self.roots_ref(true).get(usize::from(slot))
+                    && let Some(s) = crate::shadow::find(address, 1)
+                {
+                    buffers.push((s.buffer.clone(), s.gpu(address), size));
+                }
+            }
+        }
+        if let Some(shifts) = views.and_then(|h| h.shifts_buffer()) {
+            buffers.push((shifts.clone(), 0, 0));
+        }
+        Bound { roots, words, views, samplers, buffers }
     }
 
     /// The views the tables of `p`'s stages name, as the title's records

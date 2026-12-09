@@ -23,6 +23,7 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::RunDxil(args) => run_dxil(&args),
         Command::WaveLayout(args) => wave_layout(&args),
         Command::Semantic(args) => run_semantic(&args),
+        Command::Replay(args) => crate::replay::run(&args),
     }
 }
 

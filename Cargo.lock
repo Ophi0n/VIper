@@ -516,6 +516,7 @@ dependencies = [
  "syn 2.0.119",
  "tracing",
  "viper-bench",
+ "viper-capture",
  "windows",
  "windows-sys",
  "zlib-rs",
@@ -1076,6 +1077,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "viper-capture"
+version = "0.1.0"
+dependencies = [
+ "blake3",
+ "larp-shader",
+ "serde",
+ "serde_json",
+ "windows",
+]
+
+[[package]]
 name = "viper-census"
 version = "0.1.0"
 dependencies = [
@@ -1101,6 +1113,7 @@ version = "0.1.0"
 dependencies = [
  "clap",
  "larp-shader",
+ "viper-capture",
  "windows",
 ]
 

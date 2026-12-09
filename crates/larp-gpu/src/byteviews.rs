@@ -163,6 +163,8 @@ pub(crate) fn srv(
     element: u64,
     at: D3D12_CPU_DESCRIPTOR_HANDLE,
 ) {
+    #[cfg(feature = "diagnostics")]
+    crate::passrec::package::note_srv(at, Some(buffer), Some(desc), 0);
     let Some(by_offset) = by_offset(device).filter(|_| element > 0) else {
         // By element (a device without byte offset views, AMD RDNA 2 among them): a view that
         // ends past the buffer's first 4 GiB is one Microsoft's runtime does not take (see the
@@ -185,6 +187,8 @@ pub(crate) fn srv(
             let null_desc = null_buffer_srv_desc(desc);
             // SAFETY: a null view of the same kind into a slot of a heap of ours.
             unsafe { device.CreateShaderResourceView(None, Some(&null_desc), at) };
+            #[cfg(feature = "diagnostics")]
+            crate::passrec::package::note_srv(at, None, Some(&null_desc), 0);
             crate::shows::wrote(at, None, "as a null buffer view");
             return;
         }
@@ -208,6 +212,8 @@ pub(crate) fn srv(
         let null_desc = null_buffer_srv_desc(desc);
         // SAFETY: a null view of the same kind into a slot of a heap of ours.
         unsafe { device.CreateShaderResourceView(None, Some(&null_desc), at) };
+        #[cfg(feature = "diagnostics")]
+        crate::passrec::package::note_srv(at, None, Some(&null_desc), 0);
         crate::shows::wrote(at, None, "as a null buffer view");
         return;
     };
