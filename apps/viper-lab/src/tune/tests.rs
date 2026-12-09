@@ -704,3 +704,46 @@ fn the_plans_runs_come_back_as_comparisons() {
     assert!(report.contains("B/A 0.9"), "{report}");
     std::fs::remove_dir_all(&dir).unwrap();
 }
+
+#[test]
+fn replay_compares_the_strategies_on_the_complete_table() {
+    let dir = scratch("replay");
+    let dump = synthetic_dump(&dir);
+    let out = dir.join("tune");
+    tune(&["run", s(&dump), "--out", s(&out), "--full"]);
+    tune(&[
+        "replay",
+        "--out",
+        s(&out),
+        "--seeds",
+        "3",
+        "--budgets",
+        "1,144",
+    ]);
+    let doc = crate::json::Json::parse(&std::fs::read_to_string(out.join("replay.json")).unwrap())
+        .unwrap();
+    let crate::json::Json::Arr(rows) = doc.get("rows") else {
+        panic!("no rows")
+    };
+    let found = |strategy: &str, budget: f64| {
+        rows.iter()
+            .find(|r| {
+                r.get("strategy").str() == Some(strategy) && r.get("budget").num() == Some(budget)
+            })
+            .and_then(|r| r.get("outputs").num())
+            .unwrap()
+    };
+    for strategy in ["exhaustive", "random", "bandit"] {
+        assert_eq!(found(strategy, 144.0), 1.0, "{strategy}");
+        assert!(
+            found(strategy, 1.0) < 1.0,
+            "{strategy}: base alone is one output of several"
+        );
+    }
+    assert!(
+        std::fs::read_to_string(out.join("replay.md"))
+            .unwrap()
+            .contains("The bandit against random")
+    );
+    std::fs::remove_dir_all(&dir).unwrap();
+}

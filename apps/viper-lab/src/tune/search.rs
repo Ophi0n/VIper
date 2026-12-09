@@ -26,6 +26,16 @@ pub enum Strategy {
     Bandit,
 }
 
+impl Strategy {
+    pub fn name(self) -> &'static str {
+        match self {
+            Strategy::Exhaustive => "exhaustive",
+            Strategy::Random => "random",
+            Strategy::Bandit => "bandit",
+        }
+    }
+}
+
 /// The points evaluated, in order, and what each gave.
 pub type Trail = Vec<(usize, Outcome)>;
 

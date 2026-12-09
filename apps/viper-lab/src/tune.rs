@@ -2,8 +2,8 @@
 //! space of the translator's switches (`space.rs`), evaluated by fidelity (`eval.rs`:
 //! L0 translation, L1 DXIL statistics, L2 RGA's ISA, L3 the card's time in the game),
 //! searched by strategies (`search.rs`), recorded in an append-only journal of
-//! `viper.run/1` records (`journal.rs`, `record.rs`), ranked (`rank.rs`), and measured
-//! in the game by plan (`plan.rs`).
+//! `viper.run/1` records (`journal.rs`, `record.rs`), ranked (`rank.rs`), measured in
+//! the game by plan (`plan.rs`), and the strategies compared offline (`replay.rs`).
 
 mod budget;
 mod eval;
@@ -13,6 +13,7 @@ mod page;
 mod plan;
 mod rank;
 mod record;
+mod replay;
 mod search;
 mod space;
 #[cfg(test)]
@@ -54,6 +55,8 @@ pub enum Command {
     /// The game's runs of the plans (a store of `results import bench`) into
     /// comparisons.
     Import(plan::ImportArgs),
+    /// Each strategy against the journal's complete table, as if it searched.
+    Replay(replay::ReplayArgs),
 }
 
 #[derive(Args, Clone)]
@@ -417,5 +420,6 @@ pub fn run_command(command: Command) -> Result<()> {
         Command::Report(args) => report(&args),
         Command::Plan(args) => plan::plan(&args),
         Command::Import(args) => plan::import(&args),
+        Command::Replay(args) => replay::run(&args),
     }
 }
