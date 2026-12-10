@@ -1132,6 +1132,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "viper-synth"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "larp-shader",
+ "serde",
+ "serde_json",
+]
+
+[[package]]
 name = "viper-trace"
 version = "0.1.0"
 dependencies = [

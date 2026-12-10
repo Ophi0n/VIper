@@ -1,0 +1,22 @@
+[package]
+name = "viper-synth"
+description = "Synthesis and superoptimisation of verified rewrite rules over DXIL-level primitives."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+anyhow.workspace = true
+blake3.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+
+[dev-dependencies]
+# `tests/vir.rs` mounts the console semantics of `larp-shader/vir` (spec, table, interpreter)
+# to hold the copies of `console.rs` against them; nothing of it enters the library.
+larp-shader.workspace = true
+
+[lints]
+workspace = true
