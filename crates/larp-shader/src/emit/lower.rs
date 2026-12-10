@@ -2471,6 +2471,22 @@ pub fn defer_pixel_discards() -> bool {
     matches!(std::env::var("LARP_DEFER_DISCARDS").ok().as_deref().map(str::trim), Some("1"))
 }
 
+/// Whether the carry out of `v_mad_u64_u32` is compared on the dwords of the sum and the
+/// addend, the high ones first (`LARP_MAD64_CARRY=dwords`), rather than as one i64 compare
+/// (`i64`, the default): the same carry either way (`vir::smt_tests`).
+///
+/// Why: AMD's D3D12 compiler gives the i64 compare's carry wrong where the addend shares a
+/// register with the second factor (124 of 324 runs on an RX 7900 XT, Darner fa0e0448 from
+/// jaxe #90; WARP right). Not known on RDNA 2: `buffer_tests`
+/// `v_mad_u64_u32_matches_its_definition_in_both_forms` run on the card tells.
+pub(super) fn mad64_carry_on_dwords() -> bool {
+    if let Some(on) = super::options::scoped(|o| o.mad64_dwords) {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| matches!(std::env::var("LARP_MAD64_CARRY").ok().as_deref().map(str::trim), Some("dwords")))
+}
+
 /// Programs whose every non-constant heap index is marked non-uniform (`NonUniformResourceIndex`)
 /// in [`super::shader::Shader::heap_handle`], by the 16-hex-digit hash the log names them by.
 ///
@@ -11116,11 +11132,12 @@ impl<'a> Lower<'a> {
                 let b = self.s.m.cast(c, Cast::ZExt, b, i64t);
                 let product = self.s.m.bin(c, Bin::Mul, a, b);
                 let r = self.s.m.bin(c, Bin::Add, product, x);
-                let carry = self.s.m.cmp(c, pred::IULT, r, x);
+                let wide = (!mad64_carry_on_dwords()).then(|| self.s.m.cmp(c, pred::IULT, r, x));
                 let Some(Operand::Vector { reg, .. }) = v.dst else {
                     return Err("a 64-bit result");
                 };
                 let (lo, hi) = self.split64(r);
+                let carry = wide.unwrap_or_else(|| self.below_on_dwords((lo, hi), x));
                 self.write(inst, Reg::V(reg), lo, guard);
                 self.write(inst, Reg::V(reg + 1), hi, guard);
                 if let Some(Operand::Scalar { code, .. }) = v.carry
@@ -12223,6 +12240,18 @@ impl<'a> Lower<'a> {
         let hi = self.s.m.bin(c, Bin::LShr, x, k32);
         let hi = self.s.m.cast(c, Cast::Trunc, hi, self.s.t.i32);
         (lo, hi)
+    }
+
+    /// Whether the 64 bits of `(lo, hi)` are below `x` (unsigned), compared on their dwords,
+    /// the high ones first.
+    fn below_on_dwords(&mut self, (lo, hi): (V, V), x: V) -> V {
+        let c = self.cur;
+        let (xlo, xhi) = self.split64(x);
+        let high_below = self.s.m.cmp(c, pred::IULT, hi, xhi);
+        let high_same = self.s.m.cmp(c, pred::EQ, hi, xhi);
+        let low_below = self.s.m.cmp(c, pred::IULT, lo, xlo);
+        let low_decides = self.s.m.bin(c, Bin::And, high_same, low_below);
+        self.s.m.bin(c, Bin::Or, high_below, low_decides)
     }
 
     /// Source `k` of a 16-bit operation in the low 16 bits (the rest 0):

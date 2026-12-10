@@ -74,6 +74,7 @@ pub struct Options {
     pub(super) legacy_mul_proofs: bool,
     pub(super) fma_form: FmaForm,
     pub(super) half_round_add: bool,
+    pub(super) mad64_dwords: bool,
     pub(super) amd_widen: Option<Vec<u64>>,
     pub(super) bvh_fences: Option<bool>,
     pub(super) heap_first_lane: Option<bool>,
@@ -127,6 +128,7 @@ impl Options {
             legacy_mul_proofs: is("LARP_LEGACY_MUL_PROOFS", "1"),
             fma_form: lower::parse_fma_form(var("LARP_FMA_FORM").as_deref()),
             half_round_add: is("LARP_HALF_ROUND", "add"),
+            mad64_dwords: is("LARP_MAD64_CARRY", "dwords"),
             amd_widen: lower::parse_amd_widen(&var("LARP_AMD_WIDEN").unwrap_or_default()),
             bvh_fences: switch(var("LARP_BVH_FENCES").as_deref()),
             heap_first_lane: switch(var("LARP_HEAP_FIRST_LANE").as_deref()),
@@ -233,6 +235,10 @@ impl Options {
             ("LARP_LEGACY_MUL_PROOFS", on(self.legacy_mul_proofs)),
             ("LARP_LOOP_EXIT", on(self.loop_exit())),
             ("LARP_LOOP_REPORT", on(self.loop_report)),
+            (
+                "LARP_MAD64_CARRY",
+                String::from(if self.mad64_dwords { "dwords" } else { "i64" }),
+            ),
             (
                 "LARP_MESH_COUNTS",
                 String::from(if self.mesh_counts_exact {

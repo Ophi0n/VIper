@@ -524,3 +524,37 @@ fn both_forms_of_the_rounding_to_a_half_are_validated() {
     }
     assert_ne!(modules[0], modules[1], "the two forms are one module");
 }
+
+/// `v_mad_u64_u32 v[8:9], s20, v1, v2, v[2:3]` (the addend's low dword the second factor:
+/// the form whose carry AMD's compiler gets wrong on RDNA 3, Darner fa0e0448) and its carry
+/// as `v10` (`v_cndmask_b32_e64 v10, 0, 1, s20`), in both forms of `LARP_MAD64_CARRY`, read
+/// from the modules: for every input, the two dwords and the carry of
+/// `v1 * v2 + (v3 << 32 | v2)` in 65 bits. The reading agrees with `dxil.rs`.
+#[test]
+fn both_forms_of_the_mad64_carry_are_validated() {
+    use crate::emit::{HostModel, Options, with_options};
+    let Some(z3) = solver("vir::smt_tests::both_forms_of_the_mad64_carry_are_validated") else { return };
+    let body = vec![0xD400_0000 | 0x176 << 16 | 20 << 8 | 8, v(1) | v(2) << 9 | v(2) << 18, 0xD400_0000 | 0x101 << 16 | 10, k(0) | k(1) << 9 | 20 << 18];
+    let sum = "(bvadd (bvmul ((_ zero_extend 96) v1) ((_ zero_extend 96) v2)) ((_ zero_extend 64) (concat v3 v2)))";
+    let mut modules = Vec::new();
+    for form in ["i64", "dwords"] {
+        let options = Options::from_vars(|name| (name == "LARP_MAD64_CARRY").then(|| form.to_owned()), HostModel::default());
+        let name = format!("v_mad_u64_u32 sharing its factor, LARP_MAD64_CARRY={form}");
+        let p = with_options(&options, || Program::new(&name, body.clone()));
+        let mut q = super::smt::Query::new();
+        let inputs = ["v1", "v2", "v3"].map(String::from);
+        inputs.iter().for_each(|x| q.declare(x, "(_ BitVec 32)"));
+        let against = harness::host(&p.shader, &harness::worlds(0).swap_remove(0), 1);
+        let stored = smt_tv::host(&p.module, &against, &mut Host::new(&mut q, Profile::INTERPRETER), 0, &inputs).unwrap_or_else(|why| panic!("{name}: {why}"));
+        let claim = format!(
+            "(and (= {} ((_ extract 31 0) {sum})) (= {} ((_ extract 63 32) {sum})) (= {} ((_ zero_extend 31) ((_ extract 64 64) {sum}))))",
+            stored[0], stored[1], stored[2]
+        );
+        let (verdict, took) = z3.prove(&name, q, &claim);
+        println!("{name} | {took:.0?} | {verdict}");
+        assert_eq!(verdict, Verdict::Proved, "{name}");
+        modules.push(p.shader.dxil.clone());
+        held_against_the_interpreters(z3, &Program { floats: false, ..p }, false);
+    }
+    assert_ne!(modules[0], modules[1], "the two forms are one module");
+}

@@ -80,7 +80,7 @@ const fn lever(name: &'static str, values: &'static [Value], why: &'static str) 
 const EXACT_FORMS: &[&str] = &["default", "or", "minabs"];
 
 /// Every switch of `larp_shader::SWITCHES`, in its order.
-pub const SWITCHES: [Switch; 21] = [
+pub const SWITCHES: [Switch; 22] = [
     Switch {
         name: "LARP_AMD_WIDEN",
         role: Role::Lever,
@@ -186,6 +186,11 @@ pub const SWITCHES: [Switch; 21] = [
         "LARP_LOOP_REPORT",
         Role::Diagnostic,
         "the diagnostics build's loop report",
+    ),
+    kept(
+        "LARP_MAD64_CARRY",
+        Role::Workaround,
+        "the carry of v_mad_u64_u32 compared on dwords: a driver fault's workaround",
     ),
     kept(
         "LARP_MESH_COUNTS",

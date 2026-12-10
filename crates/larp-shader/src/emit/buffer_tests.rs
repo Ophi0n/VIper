@@ -856,6 +856,78 @@ pub(super) mod gpu {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
+    /// `v_mad_u64_u32` gives `{carry, D} = a * b + c` (65 bits), in both forms of
+    /// `LARP_MAD64_CARRY`, with the addend in a pair of its own (`v[3:4]`) and sharing the second
+    /// factor's register (`v[2:3]`, whose low dword is then `b`). Every case runs; the
+    /// mismatches are counted by form, device, addend and output before the test fails. On an
+    /// RX 7900 XT the `i64` form's carry is wrong in 124 of the 324 runs of the shared form
+    /// and the `dwords` form's in none (Darner fa0e0448, from jaxe #90); WARP is right either
+    /// way. Run on the RX 6700 XT, this says whether RDNA 2's compiler has the same fault.
+    #[test]
+    fn v_mad_u64_u32_matches_its_definition_in_both_forms() {
+        use super::super::{HostModel, Options, with_options};
+        let factors: [u32; 6] = [0, 1, 2, 0xFFFF, 0x8000_0000, 0xFFFF_FFFF];
+        let addends: [u64; 9] = [
+            0,
+            1,
+            0xFFFF_FFFF,
+            0x1_0000_0000,
+            0x1_FFFF_FFFF,
+            0x7FFF_FFFF_FFFF_FFFF,
+            0xFFFF_FFFE_0000_0002,
+            0xFFFF_FFFF_0000_0000,
+            0xFFFF_FFFF_FFFF_FFFF,
+        ];
+        let mut cases: Vec<[u32; 4]> = Vec::new();
+        for a in factors {
+            for b in factors {
+                cases.extend(addends.map(|c| [a, b, c as u32, (c >> 32) as u32]));
+            }
+        }
+        let mut counts: std::collections::BTreeMap<String, usize> = Default::default();
+        let mut first = Vec::new();
+        for form in ["i64", "dwords"] {
+            let options = Options::from_vars(|name| (name == "LARP_MAD64_CARRY").then(|| form.to_owned()), HostModel::default());
+            // v_mad_u64_u32 v[5:6], s20, v1, v2, v[third:third+1]; then v0 = the carry
+            // (v_cndmask_b32_e64 v0, 0, 1, s20), v5 or v6.
+            for (third, addend) in [(3u8, "v[3:4]"), (2, "v[2:3]")] {
+                for output in ["carry", "low", "high"] {
+                    let mut body = vec![
+                        0x35 << 26 | 0x176 << 16 | 20 << 8 | 5,
+                        u32::from(vgpr(1)) | u32::from(vgpr(2)) << 9 | u32::from(vgpr(third)) << 18,
+                    ];
+                    match output {
+                        "carry" => body.extend([0x35 << 26 | 0x101 << 16, 0x80 | 0x81 << 9 | 20 << 18]),
+                        "low" => body.push(vop1(0x001, 0, vgpr(5))),
+                        _ => body.push(vop1(0x001, 0, vgpr(6))),
+                    }
+                    let shader = with_options(&options, || build_valu_cs(&body));
+                    let at = usize::from(third) - 1;
+                    run_cases(&shader, &cases, |backend, inp, got| {
+                        let (a, b) = (inp[0], inp[1]);
+                        let c = u64::from(inp[at]) | u64::from(inp[at + 1]) << 32;
+                        let sum = u128::from(a) * u128::from(b) + u128::from(c);
+                        let want = match output {
+                            "carry" => (sum >> 64) as u32,
+                            "low" => sum as u32,
+                            _ => (sum >> 32) as u32,
+                        };
+                        if got != want {
+                            *counts.entry(format!("{form} {backend} {addend} {output}")).or_default() += 1;
+                            if first.len() < 12 {
+                                first.push(format!("{form} {backend} {addend} {output}: ({a:#x}, {b:#x}, {c:#x}) = {got:#x}, want {want:#x}"));
+                            }
+                        }
+                    });
+                }
+            }
+        }
+        for (what, n) in &counts {
+            eprintln!("v_mad_u64_u32 {what}: {n} of {} wrong", cases.len());
+        }
+        assert!(counts.is_empty(), "v_mad_u64_u32 mismatches: {counts:?}\n{}", first.join("\n"));
+    }
+
     const VCC_LO: u32 = 106;
     const EXEC_LO: u32 = 126;
     /// VOPC `v_cmp_eq_u32 vcc_lo, k, v0` (`k` an inline constant 0..=64; v0: the thread's id).
