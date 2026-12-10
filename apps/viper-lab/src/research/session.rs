@@ -19,6 +19,10 @@ use super::journal::{self, Budget, Event, Journal, Outcome, Status, now};
 use super::report::{self, RanRow, Report};
 use super::schedule::{self, Learned};
 
+/// Rounds of finding and running in a session: what the outcomes of a round open (pairs of
+/// accepted gates, new seeds, forms left to a person) is found again while the budget lasts.
+const ROUNDS: usize = 8;
+
 pub struct Settings {
     pub root: PathBuf,
     pub state: PathBuf,
@@ -284,24 +288,39 @@ pub fn run(s: &Settings, inputs: &Inputs, ctx: &Ctx, runner: Runner) -> Result<W
         engine.run_now(catalogue)?;
     }
     let facts = facts_of(ctx, s.autolab.as_deref())?;
-    let items = items_of(&facts, engine.journal, &inputs.digests);
+    let first = items_of(&facts, engine.journal, &inputs.digests);
+    let invalidated = journal::invalidated(engine.journal, &first);
     let mut reused: BTreeMap<String, usize> = BTreeMap::new();
-    let mut pending = Vec::new();
-    for item in &items {
-        let settled = engine.journal.settled(&item.key).is_some();
-        if settled && item.kind.info().runner == Who::Loop {
+    for item in first.iter().filter(|i| i.kind.info().runner == Who::Loop) {
+        if engine.journal.settled(&item.key).is_some() {
             *reused.entry(item.kind.name()).or_default() += 1;
-        } else {
-            pending.push(item.clone());
         }
     }
-    let invalidated = journal::invalidated(engine.journal, &items);
-    let groups = schedule::groups(&pending, &interrupted);
-    let left = if s.dry_run {
-        groups
-    } else {
-        engine.run(groups)?
-    };
+    let mut items = first;
+    let mut left = Vec::new();
+    for _ in 0..ROUNDS {
+        let pending: Vec<Item> = items
+            .iter()
+            .filter(|i| engine.journal.settled(&i.key).is_none())
+            .cloned()
+            .collect();
+        let groups = schedule::groups(&pending, &interrupted);
+        if s.dry_run || groups.is_empty() {
+            left = groups;
+            break;
+        }
+        let ran = engine.done.len();
+        left = engine.run(groups)?;
+        if engine.done.len() == ran {
+            break;
+        }
+        items = items_of(&facts, engine.journal, &inputs.digests);
+    }
+    let pending: Vec<Item> = items
+        .iter()
+        .filter(|i| i.kind.info().runner != Who::Loop || engine.journal.settled(&i.key).is_none())
+        .cloned()
+        .collect();
     let after = engine.learned.clone();
     let done = std::mem::take(&mut engine.done);
     let calls_left = engine.calls;

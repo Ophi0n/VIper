@@ -858,10 +858,14 @@ fn a_session_reuses_what_stands_and_runs_again_what_changed() {
         0,
         "an accepted gate stands"
     );
+    let pair = |o: &Outcome| o.kind == Kind::FuzzGate && o.subject.contains(',');
     assert!(
-        in_session("two", &|o| o.kind == Kind::FuzzGate) > 0,
-        "pairs of accepted gates follow"
+        in_session("one", &pair) > 0,
+        "pairs of accepted gates follow in a later round"
     );
+    assert_eq!(in_session("two", &pair), 0, "and stand too");
+    let explored = in_session("one", &|o| o.kind == Kind::FuzzExplore);
+    assert!(explored > 1, "each round fuzzes new seeds: {explored}");
     let planned = |item: &str| {
         j.outcomes()
             .filter(|o| o.status == Status::Planned && o.item == item)
@@ -889,8 +893,12 @@ fn a_session_reuses_what_stands_and_runs_again_what_changed() {
 #[test]
 fn a_campaign_summary_gives_its_seeds_by_kind_or_as_a_list() {
     let seeds = super::execute::seeds_of;
-    let by_kind = serde_json::json!({"stores": ["0x300000004", "0x300000005"], "undefined": ["0x30000000a"]});
-    assert_eq!(seeds(&by_kind), ["0x300000004", "0x300000005", "0x30000000a"]);
+    let by_kind =
+        serde_json::json!({"stores": ["0x300000004", "0x300000005"], "undefined": ["0x30000000a"]});
+    assert_eq!(
+        seeds(&by_kind),
+        ["0x300000004", "0x300000005", "0x30000000a"]
+    );
     assert_eq!(seeds(&serde_json::json!(["0x300000004"])), ["0x300000004"]);
     assert!(seeds(&serde_json::json!({})).is_empty());
 }
