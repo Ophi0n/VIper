@@ -81,6 +81,22 @@ fn bits_op(opcode: i64, x: &str) -> String {
     }
 }
 
+/// `dx.op` Ibfe (`signed`) and Ubfe of `value`, as `dxil.rs` `bfe` runs them.
+pub(crate) fn bfe_term(width: &str, offset: &str, value: &str, signed: bool) -> String {
+    let shr = if signed { "bvashr" } else { "bvlshr" };
+    let (w, o) = (format!("(bvand {width} #x0000001f)"), format!("(bvand {offset} #x0000001f)"));
+    let up = format!("(bvshl {value} (bvsub #x00000020 (bvadd {w} {o})))");
+    let inside = format!("({shr} {up} (bvsub #x00000020 {w}))");
+    format!("(ite (= {w} #x00000000) #x00000000 (ite (bvult (bvadd {w} {o}) #x00000020) {inside} ({shr} {value} {o})))")
+}
+
+/// `dx.op` Bfi, as `dxil.rs` `bfi` runs it.
+pub(crate) fn bfi_term(width: &str, offset: &str, insert: &str, base: &str) -> String {
+    let (w, o) = (format!("(bvand {width} #x0000001f)"), format!("(bvand {offset} #x0000001f)"));
+    let mask = format!("(bvshl (bvsub (bvshl #x00000001 {w}) #x00000001) {o})");
+    format!("(bvor (bvand (bvshl {insert} {o}) {mask}) (bvand {base} (bvnot {mask})))")
+}
+
 impl Reader<'_, '_> {
     fn run(&mut self) -> Result<(), String> {
         let (mut b, mut from) = (0, usize::MAX);
@@ -477,6 +493,24 @@ impl Reader<'_, '_> {
             ("tertiary", 46) if float => {
                 let (x, y, z) = (self.float(&arg(self, 1)?)?, self.float(&arg(self, 2)?)?, self.float(&arg(self, 3)?)?);
                 one(Val::Float(self.h.fmad(&x, &y, &z), None))
+            }
+            ("tertiary", 48 | 49 | 51 | 52) | ("quaternary", 53) if !float => {
+                let vals = (1..args.len()).map(|k| arg(self, k)).collect::<Result<Vec<_>, _>>()?;
+                let known: Option<Vec<u32>> = vals.iter().map(|v| if let Val::Known(x) = v { Some(*x as u32) } else { None }).collect();
+                if let Some(k) = known {
+                    let r = match opcode {
+                        53 => super::bfi([k[0], k[1], k[2], k[3]]),
+                        51 | 52 => super::bfe(k[0], k[1], k[2], opcode == 51),
+                        _ => k[0].wrapping_mul(k[1]).wrapping_add(k[2]),
+                    };
+                    return one(Val::Known(u64::from(r)));
+                }
+                let t = vals.iter().map(|v| self.int(v, 32)).collect::<Result<Vec<_>, _>>()?;
+                one(Val::Term(match opcode {
+                    53 => bfi_term(&t[0], &t[1], &t[2], &t[3]),
+                    51 | 52 => bfe_term(&t[0], &t[1], &t[2], opcode == 51),
+                    _ => format!("(bvadd (bvmul {} {}) {})", t[0], t[1], t[2]),
+                }))
             }
             _ => Err(format!("{name} (opcode {opcode}) is not read here")),
         }
