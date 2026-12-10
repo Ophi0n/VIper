@@ -220,12 +220,12 @@ fn the_decoder_names_the_vop3_f32_interpolations() {
     }
 }
 
-/// A decoder bug: in the SDWA forms of the carry operations the specification puts SDST
-/// and SD in bits 40 to 47 of the extension, which the decoder reads as `dst_sel`,
-/// `dst_unused`, `clamp` and `omod`: a well-formed word comes out with a clamp and a
-/// byte select (and the translator then refuses an integer output modifier).
+/// The specification's reading of the SDWA forms of the carry operations: SDST and SD in
+/// bits 40 to 47 of the extension. The decoder reads them as `dst_sel`, `dst_unused`,
+/// `clamp` and `omod`, as LLVM does (`VOP2_SDWA9Ae`, `gfx10_asm_vop2.s`); which the
+/// console runs is open (docs/viper/nuit/catalogue.md, « Corrections du décodeur »).
 #[test]
-#[ignore = "decoder bug: VOP2 SDWA carry forms read SDST/SD as dst_sel, dst_unused, clamp, omod"]
+#[ignore = "contested: AMD's XML reads bits 40-47 of the VOP2 SDWA carry forms as SDST/SD, LLVM and the decoder as dst_sel, dst_unused, clamp"]
 fn the_decoder_reads_the_sdst_of_the_sdwa_carry_forms() {
     for name in ["v_add_co_ci_u32", "v_sub_co_ci_u32", "v_subrev_co_ci_u32"] {
         let d = decoder::check(&form(name, "VOP2_SDWA"));

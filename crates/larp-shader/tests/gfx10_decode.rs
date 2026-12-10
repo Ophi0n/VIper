@@ -111,6 +111,33 @@ fn vop3_f32_interpolations_read_the_attribute_and_one_source() {
     assert_eq!(mov.text(false), "v_interp_mov_f32 v5, p0, attr1.z");
 }
 
+/// LLVM's `v_add_co_ci_u32_sdwa v5, vcc, v1, v2, vcc` with `dst_sel:DWORD`, `clamp`,
+/// `dst_sel:BYTE_0`, `dst_sel:WORD_1` and `dst_unused:UNUSED_SEXT` (`gfx10_asm_vop2.s`):
+/// bits 40 to 47 are DST_SEL, DST_UNUSED and CLAMP (`VOP2_SDWA9Ae`), the carry VCC. AMD's
+/// specification reads them as SDST and SD (`VOP2_VOP_SDWA_SDST_ENC`); the two readings
+/// agree only on a whole-dword write without clamp (docs/viper/nuit/catalogue.md).
+#[test]
+fn sdwa_carry_forms_read_bits_40_to_47_as_llvm_does() {
+    let vcc = Operand::Scalar { code: 106, dwords: 1 };
+    for (byte, dst_sel, dst_unused, clamp) in [
+        (0x06, 6, 0, false),
+        (0x26, 6, 0, true),
+        (0x00, 0, 0, false),
+        (0x05, 5, 0, false),
+        (0x0e, 6, 1, false),
+    ] {
+        let i = one(&[0x500a_04f9, 0x0606_0001 | byte << 8]);
+        assert_eq!(i.name(), Some("v_add_co_ci_u32"));
+        let Fields::Valu(f) = i.fields(false) else {
+            panic!("expected a VALU instruction");
+        };
+        let s = f.sdwa.expect("an SDWA form");
+        assert_eq!((s.dst_sel, s.dst_unused, f.clamp, f.omod), (dst_sel, dst_unused, clamp, 0));
+        assert_eq!((f.dst, f.carry), (Some(v(5)), Some(vcc)));
+        assert_eq!(f.src, [v(1), v(2), vcc]);
+    }
+}
+
 #[test]
 fn image_gather8h_pck_takes_a_sampler() {
     let Fields::Image { sampler, .. } = one(&[0xf18c_0108, 0x0082_0400]).fields(false) else {
