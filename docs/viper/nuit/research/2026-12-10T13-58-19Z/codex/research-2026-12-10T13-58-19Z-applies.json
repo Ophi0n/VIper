@@ -1,0 +1,32 @@
+{
+  "schema": "viper.plan/1",
+  "id": "research-2026-12-10T13-58-19Z-applies",
+  "seed": 7,
+  "kind": "offline",
+  "rounds": 1,
+  "instances": [
+    {
+      "id": "synth.applies",
+      "version": 1,
+      "params": {}
+    }
+  ],
+  "variants": [
+    {
+      "name": "default",
+      "settings": {}
+    }
+  ],
+  "tasks": [
+    {
+      "position": 1,
+      "round": 1,
+      "bench": {
+        "id": "synth.applies",
+        "version": 1,
+        "params": {}
+      },
+      "variant": "default"
+    }
+  ]
+}
