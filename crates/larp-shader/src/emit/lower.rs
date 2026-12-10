@@ -5963,21 +5963,19 @@ impl<'a> Lower<'a> {
             return self.s.m.bin(c, Bin::Mul, a, b);
         }
         let m = self.s.m.bin(c, Bin::Mul, a, b);
-        let finite_nonzero = |v: V| {
-            self.s
-                .m
-                .float_value(v)
-                .is_some_and(|x| x.is_finite() && x != 0.0)
-        };
-        let a_const = finite_nonzero(a);
-        let b_const = finite_nonzero(b);
+        // A denormal constant (an inline integer 1 to 64 read as a float is one) is a
+        // zero to a console that flushes its inputs before the zero test (LLVM, NIR,
+        // rocjitsu; docs/viper/nuit/validation-traductions.md, C2): it keeps its test.
+        let normal = |v: V| self.s.m.float_value(v).is_some_and(f32::is_normal);
+        let a_const = normal(a);
+        let b_const = normal(b);
         if a_const && b_const {
             return m;
         }
         let zero = self.s.m.f32(0);
         // Single-compare exact guard:
-        // - If one operand is a finite nonzero constant, checking only the other
-        //   operand against 0 preserves `+0` for `K * ±0` while keeping `±Inf`/`NaN`.
+        // - If one operand is a normal constant, checking only the other operand
+        //   against 0 preserves `+0` for `K * ±0` while keeping `±Inf`/`NaN`.
         // - Otherwise `min(|a|, |b|) == 0` catches either operand being `±0`
         //   (DXIL `FMin` returns the non-NaN operand when one input is NaN, and
         //   `|-0| == +0`), avoiding a second compare + `or` and reducing SGPR spills.

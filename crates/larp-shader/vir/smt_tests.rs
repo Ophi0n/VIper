@@ -320,31 +320,37 @@ fn the_translated_legacy_products_are_validated() {
     as_written(z3, &fixture, 3, |h, x| h.arith("fp.mul", &[&x[0], &x[1]], 0));
 }
 
-/// `v_mul_legacy_f32 v8, 1, v2`: the inline integer 1 is the denormal 2^-149, which
-/// `float_value` finds finite and not zero, so the translation tests `v2` alone. With
-/// denormals kept that is exact; with the title's MODE on a host that flushes, the
-/// console's product is +0 (the denormal is a zero once flushed) and the translation's is
-/// `+0 x v2`, -0 for a negative `v2` and NaN for an infinite one.
+/// `v_mul_legacy_f32 v8, 1, v2`: the inline integer 1 is the denormal 2^-149. The
+/// lowering took the shortcut of a constant factor for it (only `v2` tested), which with
+/// the title's MODE on a flushing host gave `+0 x v2`, -0 for a negative `v2`, where the
+/// console gives +0 (finding F1). It now takes the shortcut for normal constants only:
+/// the denormal keeps the general guard, `min(|1|, |v2|) == 0`, which is exact with
+/// denormals kept and with the title's MODE, and wrong only if the console tests for zero
+/// before it flushes (hypothesis C2 inverted, which no source read supports).
 #[test]
-fn a_legacy_product_by_a_denormal_constant_differs_with_the_titles_mode() {
-    let Some(z3) = solver("vir::smt_tests::a_legacy_product_by_a_denormal_constant_differs_with_the_titles_mode") else { return };
-    let p = Program::new("legacy product by the denormal 1", body(&[("v_mul_legacy_f32", 8, &[k(1), v(2)])]));
-    assert_eq!(validated(z3, &p, KEPT), Verdict::Proved);
-    let v = validated(z3, &p, FLUSHED);
-    assert_eq!(v.value("console8"), Some(Value::Float(0)), "{v}");
-    held_against_the_interpreters(z3, &p, true);
-    as_written(z3, &p, 0, |h, x| smt_fp::legacy(h, Form::ByConstant, "(f #x00000001)", &x[1]));
-}
-
-/// The same with the fix `float_value(..).is_normal()` would give: fails until the
-/// lowering takes the shortcut for normal constants only (or the console is found to
-/// test for zero before it flushes, `smt_expr::ZeroTest`).
-#[test]
-#[ignore = "VIper bug under the title's MODE (FLOAT_MODE 0xC0, f32 denormals flushed) on a flushing host, if the console tests for zero after the flush (rocjitsu): v_mul_legacy_f32 v8, 1, v2 with v2 = -1.0 gives -0, the console +0 (docs/viper/lab/preuves-smt.md)"]
 fn a_legacy_product_by_a_denormal_constant_is_exact_with_the_titles_mode() {
     let Some(z3) = solver("vir::smt_tests::a_legacy_product_by_a_denormal_constant_is_exact_with_the_titles_mode") else { return };
     let p = Program::new("legacy product by the denormal 1", body(&[("v_mul_legacy_f32", 8, &[k(1), v(2)])]));
-    assert_eq!(validated(z3, &p, FLUSHED), Verdict::Proved);
+    for at in [KEPT, FLUSHED] {
+        assert_eq!(validated(z3, &p, at), Verdict::Proved);
+    }
+    let v = validated(z3, &p, BEFORE);
+    assert!(matches!(v, Verdict::Refuted(_)) && v.value("console8") != Some(Value::Float(0)), "{v}");
+    held_against_the_interpreters(z3, &p, true);
+    as_written(z3, &p, 0, |h, x| smt_fp::legacy(h, Form::MinAbs, "(f #x00000001)", &x[1]));
+}
+
+/// The fix of F1 without a solver: a denormal constant factor keeps the guard's minimum
+/// of magnitudes (`dx.op` FMin), a normal one is tested by a single compare of the other.
+#[test]
+fn a_denormal_constant_factor_keeps_its_guard() {
+    let minimum = |factor: u32| {
+        let p = Program::new("legacy product by a constant", body(&[("v_mul_legacy_f32", 8, &[factor, v(2)])]));
+        p.module.stats(crate::emit::bitcode::stats::Assumptions::default()).calls.get("binary.f32#36").copied().unwrap_or(0)
+    };
+    assert_eq!(minimum(k(1)), 1, "the denormal 1 keeps its guard");
+    assert_eq!(minimum(k(64)), 1, "the denormal 64 keeps its guard");
+    assert_eq!(minimum(244), 0, "2.0 is tested by one compare of the other factor");
 }
 
 /// `v_fma_f32` and `v_fmac_f32` in each `LARP_FMA_FORM`, and `v_mac_legacy_f32`, read
