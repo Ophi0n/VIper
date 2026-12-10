@@ -16,7 +16,7 @@ use larp_shader::{
 use larp_shader::{io, resource};
 
 use crate::shader::{MAX_FILE, Source, sources};
-use larp_hle::modules::d3d12x::shader_replace;
+use larp_hle::modules::d3d12x::{program_options, shader_replace};
 
 #[derive(Default)]
 struct Tally {
@@ -375,7 +375,7 @@ fn translate(
         Ok(p) => p,
         Err(e) => return t.fail(e.to_string(), example),
     };
-    translate_programs(&container, &hash, programs, &example, t, checks);
+    program_options::translating(&bytes, || translate_programs(&container, &hash, programs, &example, t, checks));
 }
 
 fn translate_programs(
