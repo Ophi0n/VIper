@@ -2,13 +2,15 @@
 
 Ce document prépare la campagne qui fait tourner sur le PC du propriétaire (Windows, RX 6700 XT, Ryzen 5 5600G, jeu installé) le travail de la nuit autonome du 10 décembre, conduite comme les précédentes par son agent de code. Même structure que [16-campagne-laboratoire.md](16-campagne-laboratoire.md) et [17-campagne-autolab.md](17-campagne-autolab.md) : ce que le propriétaire règle lui-même ; le texte à donner à l'agent, en anglais, dans un seul bloc ; les décisions que chaque issue alimente ; les commandes qui ne viennent pas telles quelles des documents. Le rapport de la nuit est [nuit/README.md](nuit/README.md).
 
-**Pourquoi cette campagne.** La nuit a écrit et testé sur le Mac, puis en CI sur WARP : des corrections du traducteur actives par défaut (OMOD, modificateurs des déplacements, produit legacy par une constante dénormale, décodeur, constantes en ligne des opérandes 64 bits), des formes nouvelles derrière un commutateur éteint (FMA exacte, lecture GFX10.3 fusionnée, règles synthétisées, arrondi f16 en une addition, retenue de `v_mad_u64_u32` sur les dwords), une clé de cache corrigée avec un manifeste de traduction, et trois commutateurs du runtime repris de l'amont. Rien de tout cela n'a tourné sur la carte. Les tests GPU ajoutés ont une jambe matérielle que seule cette carte peut faire passer : c'est elle qui dit si le pilote AMD suit le texte de D3D11 pour les champs de bits (hypothèse H1, dont dépendent quatre des sept règles), s'il garde l'IEEE des opérations f64 de la FMA exacte, et s'il a sur gfx1031 le défaut de retenue que l'amont a mesuré sur RDNA 3. La campagne mesure aussi ce que le Mac ne peut pas compter : l'usage réel des instructions du titre, les sites des règles, l'ISA du pilote sous chaque famille, le manifeste sur le vrai corpus, et trois A/B en jeu.
+**La campagne 15 est retirée et reprise ici.** [15-campagne-cache-chaud.md](15-campagne-cache-chaud.md) n'a jamais tourné et ne sera pas lancée. Sa mesure centrale, W (le temps que l'image du titre attend la carte) et le chemin critique à cache chaud, décide si l'effort suivant va à la qualité de la traduction ou aux chemins de soumission et du CPU ([14](14-soumission-anticipee.md), 14.7). Aucune campagne ne l'a encore donnée avec sa dispersion d'une passe à l'autre et le coût de l'instrumentation : la [11](11-campagne-de-mesure.md) mesurait pendant la compilation des pipelines ; la 17 a une passe de référence admise, instrumentée, sur `97ade3e` (25 ips et 40 ms par image en médiane). Elle passe dans les parties de cette campagne avec une seule série de plus : la partie de contrôle de l'étape 6 tourne instrumentée (un premier relevé, sans passe de plus) ; la série `card-times` de l'étape 7 (six manches, A sans instrumentation, B avec) donne la référence sans instrumentation, W et le chemin critique sur six passes, et ce que coûte l'instrumentation ; la série `fed-upload` (le tas mappé) ne se joue que si ce chemin critique désigne la file de copie. Les A/B en jeu des commutateurs du traducteur de la 15 passent au rejeu par programme de l'autolab (étape 8). Ce que devient chaque mesure de la 15 : 18.5 ; ce que décident W et le chemin critique : 18.3.
+
+**Pourquoi cette campagne.** La nuit a écrit et testé sur le Mac, puis en CI sur WARP : des corrections du traducteur actives par défaut (OMOD, modificateurs des déplacements, produit legacy par une constante dénormale, décodeur, constantes en ligne des opérandes 64 bits), des formes nouvelles derrière un commutateur éteint (FMA exacte, lecture GFX10.3 fusionnée, règles synthétisées, arrondi f16 en une addition, retenue de `v_mad_u64_u32` sur les dwords), une clé de cache corrigée avec un manifeste de traduction, et trois commutateurs du runtime repris de l'amont. Rien de tout cela n'a tourné sur la carte. Les tests GPU ajoutés ont une jambe matérielle que seule cette carte peut faire passer : c'est elle qui dit si le pilote AMD suit le texte de D3D11 pour les champs de bits (hypothèse H1, dont dépendent quatre des sept règles), s'il garde l'IEEE des opérations f64 de la FMA exacte, et s'il a sur gfx1031 le défaut de retenue que l'amont a mesuré sur RDNA 3. La campagne mesure aussi ce que le Mac ne peut pas compter : l'usage réel des instructions du titre, les sites des règles, l'ISA du pilote sous chaque famille, le manifeste sur le vrai corpus, trois A/B en jeu, et, reprise de la 15, la part de l'image où le titre attend la carte.
 
 **Code mesuré : `viper/night` au commit `51ad095` (`51ad095bd5a9d3218a54c4f5ba55ba5f5b1c8dfe`), CI verte en entier (exécution archived : Windows, diag, Linux, tests WARP compris).** Le build du jeu, `viper-lab`, `viper-probe` et les tests viennent de ce commit. La CI ne se déclenche d'elle-même que sur `dev` ; pour `viper/night`, il faut un passage lancé à la main sur ce commit, qui produit `larp-release`. **Si le passage de CI du commit n'est pas vert, l'agent s'arrête et le signale.**
 
 **Ordre avec les campagnes 16 et 17.** La 17 (en cours) et la 16 mesurent `97ade3e` : rien de la nuit n'y est. La 18 se lance après elles, dans le même dossier de travail, dont elle réutilise le dump (`dump`), les temps de carte de référence (`cardtimes-ref`), les paquets capturés (`captures`) et le `cardtimes.json` de leur partie (`cardtimes-capture`), et le journal de préchauffage (`logs\warmup.log`, pour le modèle d'hôte). Elle a son propre paquet, `pkg-night`, et ne touche ni `pkg-lab` ni `pkg-diag`. Ce qui manque dans le dossier est relevé à l'étape 0 ; l'étape qui en dépend n'est pas lancée, ou attend que l'étape 4 l'ait produit.
 
-**Ce qui n'a jamais tourné.** Sur la carte : la jambe matérielle des tests GPU de la nuit, `larp.exe shader-manifest`, un cache sous clé par sortie, `LARP_OPT_HEAP_PASS`, `LARP_TEX_AHEAD` et `LARP_ALIAS_SHARE` dans une partie, les corrections par défaut de la nuit dans le jeu. Sur les données du titre : `viper-lab verify catalog`, `synth applies`, l'autolab avec `LARP_SYNTH_RULES`, `LARP_FMA_FORM=exact` et `LARP_HALF_ROUND=add`. La première exécution de chaque outil est un test : une erreur d'outil est un résultat à consigner.
+**Ce qui n'a jamais tourné.** Sur la carte : la jambe matérielle des tests GPU de la nuit, `larp.exe shader-manifest`, un cache sous clé par sortie, `LARP_OPT_HEAP_PASS`, `LARP_TEX_AHEAD`, `LARP_ALIAS_SHARE` et `LARP_FED_GPU_UPLOAD` dans une partie, les corrections par défaut de la nuit dans le jeu. Sur les données du titre : `viper-lab verify catalog`, `synth applies`, l'autolab avec `LARP_SYNTH_RULES`, `LARP_FMA_FORM=exact` et `LARP_HALF_ROUND=add`. La première exécution de chaque outil est un test : une erreur d'outil est un résultat à consigner.
 
 | Étape | Ce qu'elle valide | Propriétaire | Budget (estimé) |
 |---|---|---|---|
@@ -18,10 +20,12 @@ Ce document prépare la campagne qui fait tourner sur le PC du propriétaire (Wi
 | 3. RGA sur l'ensemble chaud | ISA du pilote sous chaque famille synthétisée, sous `fma-exact` et `legacy-fma-fused` | non | 2 h 30 |
 | 4. Préchauffage du build de la nuit | la retraduction unique ; l'adoption du manifeste | oui | durée du préchauffage, puis 15 min |
 | 5. Manifeste de traduction | `larp shader-manifest` sur le vrai corpus | non | 30 min |
-| 6. Démarrage de contrôle | une partie qui ne traduit rien | oui | 20 min |
-| 7. A/B en jeu du runtime | `LARP_OPT_HEAP_PASS`, `LARP_TEX_AHEAD`, `LARP_ALIAS_SHARE`, huit manches chacun | oui | 2 h par A/B |
-| 8. Autolab sur les paquets de la 17 | les leviers nouveaux au rejeu ; la lecture fusionnée sur des programmes réels | non, jeu fermé | 4 h |
+| 6. Démarrage de contrôle | une partie qui ne traduit rien ; instrumentée, le premier chemin critique du build | oui | 20 min |
+| 7. Séries en jeu | `card-times` : référence sans instrumentation, W et chemin critique, coût de l'instrumentation, six manches ; A/B du runtime `LARP_OPT_HEAP_PASS`, `LARP_TEX_AHEAD`, `LARP_ALIAS_SHARE`, huit manches chacun ; `fed-upload` (`LARP_FED_GPU_UPLOAD`), six manches, seulement si le chemin critique désigne la file de copie | oui | 1 h 30 pour `card-times` et pour `fed-upload`, 2 h par A/B du runtime |
+| 8. Autolab sur les paquets de la 17 | les leviers nouveaux au rejeu ; la lecture fusionnée sur des programmes réels ; les commutateurs du traducteur que la 15 jouait en jeu | non, jeu fermé | 4 h |
 | 9. Rapport | | non | 30 min |
+
+**Temps du propriétaire (estimé).** Une passe, chargement plus 180 s dans le monde, prend environ 5 minutes (18.1). Avant la reprise de la 15 : le préchauffage (aussi long qu'un démarrage à froid ; 39 minutes mesurées par d'autres pour une retraduction complète sur cette carte, [11](11-campagne-de-mesure.md), 11.1), la partie de contrôle (20 min) et 16 passes par A/B du runtime, soit environ 5 h avec les trois A/B. Après : `card-times` ajoute 12 passes, environ 1 h, soit environ 6 h ; si le chemin critique désigne la file de copie, `fed-upload` ajoute 12 passes, environ 1 h, soit environ 7 h au plus. L'instrumentation de l'étape 6 ne coûte aucune passe. Lancée à part au protocole d'aujourd'hui (six manches par comparaison), la 15 aurait demandé quatre à cinq préchauffages, un paquet par variante du traducteur, et 72 passes : environ 9 h.
 
 ## 18.1 Ce que le propriétaire règle lui-même
 
@@ -34,8 +38,8 @@ Ce document prépare la campagne qui fait tourner sur le PC du propriétaire (Wi
 | L'état de Radeon Chill, lu par lui ; rien n'est changé | conditions des mesures | `CHILL` |
 | Les réglages de la référence de la campagne 15, pour toutes les parties | comparables d'une passe à l'autre | confirmation |
 | Le même trajet que les campagnes précédentes. Dire s'il comprend des visées à la lunette ou des zooms : c'est là que `LARP_TEX_AHEAD` peut agir | une A/B ne vaut que sur le même trajet | `ROUTE` |
-| Les A/B qu'il accepte, dans cet ordre de valeur : `heap-pass`, `tex-ahead`, `alias-share` | son temps est le budget | `AB` |
-| Le temps de jeu, **estimé** : un préchauffage du paquet de la nuit (tous les shaders retraduits, aussi long qu'un démarrage à froid) ; une partie de contrôle (une fois `ROUTE`) ; par A/B, 16 passes (8 manches), chacune chargement plus 180 s dans le monde, soit environ 1 h 20. Les étapes 1, 2, 3, 5 et 8 tournent sans lui | | heures acceptées |
+| Les séries en jeu qu'il accepte, dans cet ordre de valeur : `card-times` (le chemin critique repris de la 15 ; toujours jouée la première), `heap-pass`, `tex-ahead`, `alias-share`, et `fed-upload` (toujours la dernière, jouée seulement si le chemin critique désigne la file de copie) | son temps est le budget | `AB` |
+| Le temps de jeu, **estimé** : un préchauffage du paquet de la nuit (tous les shaders retraduits, aussi long qu'un démarrage à froid) ; une partie de contrôle (une fois `ROUTE`, instrumentée sans passe de plus) ; `card-times`, 12 passes (6 manches), environ 1 h ; par A/B du runtime, 16 passes (8 manches), environ 1 h 20 ; `fed-upload`, 12 passes, environ 1 h, seulement si le chemin critique le désigne. Chaque passe : chargement plus 180 s dans le monde, environ 5 minutes. En tout, environ 6 h avec les trois A/B du runtime, 7 h avec `fed-upload`. Les étapes 1, 2, 3, 5 et 8 tournent sans lui | | heures acceptées |
 
 **Rappel.** Le propriétaire joue ; l'agent ne fait que lancer, attendre et collecter. Il ne touche ni à la manette ni au clavier du jeu, ne charge aucune sauvegarde, et ne règle rien dans le jeu, le lanceur, Windows, le BIOS ou le logiciel Radeon.
 
@@ -49,10 +53,12 @@ XT, Ryzen 5 5600G). VIper is a private research fork of the larp-amd compatibili
 one night, work written and tested on a Mac only was merged into branch viper/night: translator
 corrections, opt-in translator forms, synthesised rules, a translation manifest for the shader
 cache, runtime switches ported from upstream projects, and GPU tests whose hardware leg has
-never run. You build and run the tools and tests and collect their outputs. The owner plays the
-game himself when a step needs it; you never play, never touch the game's controls, never load
-a save and never change a setting inside the game, its launcher, Windows, the BIOS or the Radeon
-software.
+never run. This campaign also takes over the central measurement of campaign 15, which was
+retired without running: where the frame's time goes with a warm cache, and how long the
+title's frame waits for the card (steps 6 and 7). You build and run the tools and tests and
+collect their outputs. The owner plays the game himself when a step needs it; you never play,
+never touch the game's controls, never load a save and never change a setting inside the game,
+its launcher, Windows, the BIOS or the Radeon software.
 
 INPUTS (given by the owner; PIN set by the engineer)
   PIN   = 51ad095bd5a9d3218a54c4f5ba55ba5f5b1c8dfe   (full commit hash on branch viper/night of Ophi0n/VIper)
@@ -66,7 +72,8 @@ INPUTS (given by the owner; PIN set by the engineer)
   CHILL = <"on" or "off": Radeon Chill, as the owner reads it in Adrenalin>
   ROUTE = <one sentence describing the owner's test route (the earlier campaigns'), and whether
            it includes aiming through a scope or zooming>
-  AB    = <the in-game A/Bs the owner accepts, in this order, among: heap-pass, tex-ahead, alias-share>
+  AB    = <the in-game series the owner accepts, in this order, among: card-times, heap-pass,
+           tex-ahead, alias-share, fed-upload>
 
 REPOSITORY
   GitHub: Ophi0n/VIper (private), branch viper/night, pinned commit 51ad095bd5a9d3218a54c4f5ba55ba5f5b1c8dfe. Clone it into a new
@@ -85,15 +92,19 @@ REPOSITORY
   docs/viper/nuit/catalogue.md, docs/viper/lab/autolab.md, apps/viper-lab/README.md ("The host
   model", "Opcode counts of the console code", "The ISA catalogue"), scripts/bench/README.md, and
   the briefs of docs/viper/17-campagne-autolab.md (17.2) and docs/viper/16-campagne-laboratoire.md
-  (16.2), whose conventions this one reuses.
+  (16.2), whose conventions this one reuses; docs/viper/14-soumission-anticipee.md (14.3 and
+  14.7, the critical path and how it is read), and the brief of
+  docs/viper/15-campagne-cache-chaud.md (15.2) for reference only: it is retired, run none of
+  its commands.
 
 WHAT HAS NEVER RUN
   On this card: the hardware leg of the night's GPU tests (the exact multiply-add, the bit fields
   of the synthesised rules, the two roundings to f16, the v_mad_u64_u32 carries, the 64-bit
   inline constants); larp.exe shader-manifest and a shader cache keyed by the manifest;
-  LARP_OPT_HEAP_PASS, LARP_TEX_AHEAD and LARP_ALIAS_SHARE in a game; the night's default
-  translator corrections in a game. On the title's data: viper-lab verify catalog, synth
-  applies, and the autolab with LARP_SYNTH_RULES, LARP_FMA_FORM=exact and LARP_HALF_ROUND=add.
+  LARP_OPT_HEAP_PASS, LARP_TEX_AHEAD, LARP_ALIAS_SHARE and LARP_FED_GPU_UPLOAD in a game; the
+  night's default translator corrections in a game. On the title's data: viper-lab verify
+  catalog, synth applies, and the autolab with LARP_SYNTH_RULES, LARP_FMA_FORM=exact and
+  LARP_HALF_ROUND=add.
   Each first run is a test of the tool: when a tool fails or misreads, report the command, the
   error and the SHAPE of the offending line (its structure, field by field, with digits, names
   and paths replaced by placeholders), never its content if it holds a path or a user name.
@@ -164,10 +175,11 @@ ORDER AND TIME BUDGETS
   run the next step that does not need him, then come back. Dependencies: steps 2 and 3 need
   $W\dump (if it is missing, run them after step 4, whose warm-up then writes it); step 3 also
   needs RGA and $W\cardtimes-ref\cardtimes.json; step 5 needs step 4, step 6 needs step 5;
-  step 7 needs the warm package of step 4; step 8 needs campaign 17's packages in $W\captures
-  and $W\cardtimes-capture\cardtimes.json. Budgets (estimates; the owner may change them):
-  step 0: 1 h; step 1: 1 h 30; step 2: 1 h; step 3: 2 h 30; step 4: the warm-up's length, then
-  15 min; step 5: 30 min; step 6: 20 min; step 7: 2 h per A/B; step 8: 4 h; step 9: 30 min.
+  step 7 needs the warm package of step 4, and its fed-upload series needs 7d; step 8 needs
+  campaign 17's packages in $W\captures and $W\cardtimes-capture\cardtimes.json. Budgets
+  (estimates; the owner may change them): step 0: 1 h; step 1: 1 h 30; step 2: 1 h; step 3:
+  2 h 30; step 4: the warm-up's length, then 15 min; step 5: 30 min; step 6: 20 min; step 7:
+  1 h 30 for card-times and for fed-upload, 2 h per other A/B; step 8: 4 h; step 9: 30 min.
   When a step's budget is spent, start no new sub-step of it and record what was not done.
   Never interrupt a running cargo test of step 1. If the autolab run of step 8 is still running
   at twice its budget, ask the owner whether to stop it, and record what it had written.
@@ -357,10 +369,16 @@ STEP 5. The translation manifest (no game; cache.md, "Procédure Codex", 2)
   run step 6.
   Artefact: results/05-manifest.md.
 
-STEP 6. A start that translates nothing (the owner plays; cache.md, "Procédure Codex", 3)
+STEP 6. A start that translates nothing, with the card's times (the owner plays; cache.md,
+        "Procédure Codex", 3)
+  LARP_CARD_TIMES is not a translator switch (it is not in larp_shader::SWITCHES): it changes
+  no cache key and none of the checks below, and makes this start the first read of the
+  critical path on this build, at no extra run.
+    $env:LARP_CARD_TIMES = "1"
     Start-Process -FilePath "$W\pkg-night\series-s.cmd" -WorkingDirectory "$W\pkg-night"
   The owner loads the save, plays ROUTE once and quits. Wait until Get-Process larp finds
   nothing for 30 s. Then:
+    Remove-Item Env:LARP_CARD_TIMES
     Copy-Item "$W\pkg-night\logs\play.log" "$W\night\logs\check.log"
     $LOG = "$W\night\logs\check.log"
     Select-String -Path $LOG -Pattern 'shader cache: keyed by' | Select-Object -Last 1
@@ -374,18 +392,40 @@ STEP 6. A start that translates nothing (the owner plays; cache.md, "Procédure 
   fields of each line found (never a path), the warm-cache numbers and the device-removal check.
   A line found by the fourth command: report it; this build's next starts key on the sources,
   which the warm-up filled; never delete the stale mark.
+  Then the first critical path (one run: a check that the log has its lines, not a number to
+  decide on):
+    & $lab cardtimes $LOG --top 30 --out $W\night\cardtimes-check
+  Record, from $W\night\cardtimes-check\cardtimes.md (section "log 1"), the "Critical path"
+  section whole. If its rows "card idle" and "the title's frame waiting for the card" both
+  show "-", the lines the critical path needs are not in this build's log: say which rows show
+  "-", and tell the owner before step 7 (card-times would then give the reference and the
+  instrumentation's cost, not W).
   Artefact: results/06-check.md.
 
-STEP 7. In-game A/Bs of the runtime switches (the owner plays; upstream-runtime.md, section 7;
-        scripts/bench/README.md)
-  Only the A/Bs of AB, in that order. These are not translator switches: both sides run on the
-  warm $W\pkg-night without retranslation. No LARP_CARD_TIMES on either side (the changes are
-  CPU and memory work; the instrumentation costs CPU). Same settings everywhere.
-    label        side B                          log check
-    heap-pass    @{ LARP_OPT_HEAP_PASS = 1 }     'LARP_OPT_HEAP_PASS'
-    tex-ahead    @{ LARP_TEX_AHEAD = 1 }         'LARP_TEX_AHEAD'
-    alias-share  @{ LARP_ALIAS_SHARE = 1 }       none (no log line in a release build)
-  For each, here with heap-pass:
+STEP 7. In-game series: the critical path, then A/Bs of the runtime switches (the owner plays;
+        upstream-runtime.md, section 7; scripts/bench/README.md; 14-soumission-anticipee.md,
+        14.7; 15-campagne-cache-chaud.md, steps 1 to 3.2)
+  Only the series of AB, in that order, except that card-times always runs first and
+  fed-upload always last. None of their variables is a translator switch (none is in
+  larp_shader::SWITCHES): both sides run on the warm $W\pkg-night without retranslation. Same
+  settings everywhere. Side A is @{}, except for fed-upload, whose side A is
+  @{ LARP_CARD_TIMES = 1 }.
+    label        side B                                              rounds  log check
+    card-times   @{ LARP_CARD_TIMES = 1 }                            6       '(LARP_CARD_TIMES)'
+    heap-pass    @{ LARP_OPT_HEAP_PASS = 1 }                         8       'LARP_OPT_HEAP_PASS'
+    tex-ahead    @{ LARP_TEX_AHEAD = 1 }                             8       'LARP_TEX_AHEAD'
+    alias-share  @{ LARP_ALIAS_SHARE = 1 }                           8       none (no log line in a release build)
+    fed-upload   @{ LARP_CARD_TIMES = 1; LARP_FED_GPU_UPLOAD = 1 }   6       see 7b
+  card-times is campaign 15's steps 1 and 2 in one series: side A, without instrumentation, is
+  the reference; side B gives the critical path (7d); B against A is what the instrumentation
+  costs the frame. heap-pass, tex-ahead and alias-share run with no LARP_CARD_TIMES on either
+  side (the changes are CPU and memory work; the instrumentation costs CPU). fed-upload has it
+  on both sides: it is read by the copy queue's numbers, which only the instrumentation logs,
+  and its fps compare only with each other. fed-upload runs only if all of these hold, else
+  record "not run: <which>": AB lists it; step 4's "host submission paths" values show
+  gpu_upload_heaps=true; 7d found case R3.
+  For each, here with heap-pass (take side A, side B and -Runs from the series' row, -Label
+  <label> and -OutDir $W\night\bench-<label>):
   7a. Draw the seed once and record it, then from $REPO\scripts\bench:
         $abSeed = Get-Random -Maximum ([int]::MaxValue)
         Set-ExecutionPolicy -Scope Process Bypass
@@ -397,11 +437,23 @@ STEP 7. In-game A/Bs of the runtime switches (the owner plays; upstream-runtime.
         Select-String -Path <the run's play.log> -Pattern 'LARP_OPT_HEAP_PASS'
       which must show on=true in every B run and, where the line appears, on=false in A runs
       (the switch logs "perf: <what> (<variable>)" once, when first read). A B run without
-      on=true is a setup error: record it and leave the pair out. If the series stops (rule 8,
-      or the owner stops), run the missing rounds later with -Label heap-pass-2, the same -Seed
-      and -Runs <the number missing>, and record it. A round whose run fails a check loses its
-      pair: run one more round if fewer than 8 pairs remain. Record per round the order drawn
-      (run.json's position).
+      on=true is a setup error: record it and leave the pair out.
+      For card-times, the check is
+        Select-String -Path <the run's play.log> -Pattern '(LARP_CARD_TIMES)' -SimpleMatch -Quiet
+      True in every B run and False in every A run (only the instrumentation writes lines
+      that say so).
+      For fed-upload, the check is
+        Select-String -Path <the run's play.log> -Pattern 'host submission paths|the fed graphics heap: |written by the CPU where the shaders read it'
+      which must show, in every B run, fed_gpu_upload=true and the line "the title's graphics
+      heap ...: one buffer in the card's memory, written by the CPU where the shaders read it
+      ..." (the mapped heap runs), and no line "the fed graphics heap: <why>; its bytes are
+      staged and copied up the copy queue"; in every A run, fed_gpu_upload=false and no
+      "written by the CPU" line. Record each line's wording without its addresses. A B run whose
+      bytes are staged ran the copy path: record its why and stop the series.
+      If the series stops (rule 8, or the owner stops), run the missing rounds later with
+      -Label heap-pass-2, the same -Seed and -Runs <the number missing>, and record it. A round
+      whose run fails a check loses its pair: run one more round if fewer pairs remain than the
+      series' rounds. Record per round the order drawn (run.json's position).
   7c. Summary and verdicts:
         .\Summarize-Bench.ps1 -Path $W\night\bench-heap-pass\heap-pass
         New-Item -ItemType Directory -Force $W\night\ab | Out-Null
@@ -409,19 +461,75 @@ STEP 7. In-game A/Bs of the runtime switches (the owner plays; upstream-runtime.
         & $lab results compare $W\night\ab\heap-pass.jsonl --reference A --candidate B --out $W\night\ab\heap-pass-comparisons.jsonl
       Record, for game.frame_ms, game.preparing_ms, game.fps, game.present_p95_ms and
       game.present_p99_ms: the pairs used, B/A and its 95 % interval, the test and p, the
-      verdict against delta = 3 %. B is the switch turned on: "improved" means the switch saves
-      time. From summary.md, per side: ms/frame, fps, ms preparing, present p99 ms and the
-      longest present. "inconclusive" means "not measurable here", never "no difference".
-  Artefacts: results/07-ab-<label>.md (the seed, the order of each round, the tables above);
-  results/07-ab/<label>/ game.jsonl, comparisons.jsonl and summary.md, after the rule-2 search.
+      verdict against delta = 3 %; for fed-upload, game.copies_ms too. B is the switch turned
+      on: "improved" means the switch saves time. In card-times, B is the instrumentation: its
+      "regressed" is what the instrumentation costs. From summary.md, per side: ms/frame, fps,
+      ms preparing, present p99 ms and the longest present. "inconclusive" means "not
+      measurable here", never "no difference".
+  7d. The critical path, as soon as card-times' 7c is done and before the next series
+      (campaign 15, step 2). On the B runs that passed every check, in round order:
+        $ct = "$W\night\bench-card-times\card-times"
+        & $lab cardtimes "$ct\B-1\play.log" "$ct\B-2\play.log" "$ct\B-3\play.log" "$ct\B-4\play.log" "$ct\B-5\play.log" "$ct\B-6\play.log" --top 30 --out $W\night\cardtimes-night
+      (leave out a run that failed a check; add the log of a round run in its place). Record,
+      from $W\night\cardtimes-night\cardtimes.md, section "all logs":
+      - the "Critical path" section WHOLE: every row of the quantity table (frame, card busy,
+        card idle and each "card idle: <cause>", the read-backs, the title's calls inside the
+        layer, ExecuteCommandLists, preparing, frame minus the calls, asleep in waits for a
+        frame event, the title's spin, the other Sleep loops, the settles, and W, "the title's
+        frame waiting for the card"), and the table of bounds whole;
+      - per run, the rows frame, card idle and W of its own section ("log <n>"), for their
+        spread;
+      - the card's ms a frame of the programs: the three named by default and the 30 heaviest
+        others (key, median, p5, p95);
+      - the layer's own work; the "between lists" table with all its parts; the sections "the
+        copy queue", "submissions sent ahead" (settles for lists in the air), "the relay" and
+        "frame events and fences";
+      - the section "The title's frame by the millisecond after its present" (first submission
+        millisecond, share of draws before it, 50 % and 90 % milliseconds);
+      - any section that printed nothing, and say so.
+      From 7c: F_A, side A's median ms/frame in summary.md (the reference without
+      instrumentation), and h, the upper end of the 95 % interval of B/A of game.frame_ms.
+      The reading, written in advance (the French part, 18.3, says what follows each case).
+      F, B, I, S and W are the critical path's rows frame, card busy, card idle, asleep in
+      waits for a frame event, and the title's frame waiting for the card; s = 0.03 x F (the
+      game's delta); D = max(0, F_A x (h - 1)), the most the instrumentation costs the frame,
+      all of it counted on the CPU's side. The first case that holds:
+        R1  I < s, or B >= 0.97 x F_A                        the card limits the frame
+        R2  S >= s and S >= W                                the pacing holds the frame
+        R3  W >= s and min(I_c, W) >= s, I_c the row "card idle: a submission sent and not
+            begun, behind a wait for the copy queue"         the copy queue
+        R4  W >= s and min(I_c, W) >= s, I_c the row "card idle: a submission not yet sent"
+                                                             the layer between card and title
+        R5  W >= s                                           no single cause
+        R6  W + D < s                                        the CPU limits the frame
+        R7  otherwise (W < s <= W + D)                       the CPU side, provisional
+      Write each value, s, D, the case found and why; do not decide beyond it. A row the case
+      needs that shows "-": "not measured", and which row.
+  7e. fed-upload's card pages, after its 7c (only if it ran):
+        $fu = "$W\night\bench-fed-upload\fed-upload"
+        & $lab cardtimes "$fu\A-1\play.log" "$fu\A-2\play.log" "$fu\A-3\play.log" "$fu\A-4\play.log" "$fu\A-5\play.log" "$fu\A-6\play.log" --top 30 --out $W\night\cardtimes-fed-upload-A
+        & $lab cardtimes "$fu\B-1\play.log" "$fu\B-2\play.log" "$fu\B-3\play.log" "$fu\B-4\play.log" "$fu\B-5\play.log" "$fu\B-6\play.log" --top 30 --out $W\night\cardtimes-fed-upload-B
+      (the same rule for the runs kept). Record per side, section "all logs": ms/frame, fps,
+      ms preparing, card graphics queue ms; "copies of the fed graphics heap a frame" (0
+      expected on side B) and "host submissions put behind it a frame" (section "the copy
+      queue"); "behind a wait for the copy queue: ms a frame" and "stretches a frame" (section
+      "submissions sent and not begun, by the waits ahead of them"); the "between lists"
+      parts; W and the bound rows. Then ask the owner whether anything on screen looked
+      different between the runs; record his words.
+  Artefacts: results/07-ab-<label>.md (the seed, the order of each round, the tables above;
+  for fed-upload, 7e's numbers and the owner's words); results/07-ab/<label>/ game.jsonl,
+  comparisons.jsonl and summary.md; results/07-critical-path.md (7d's records, the values and
+  the case found) and results/07-cardtimes.json (cardtimes-night\cardtimes.json, after checking
+  it holds no path); after the rule-2 search.
   Stop condition: rule 8; or the owner stops (record the rounds not run).
 
 STEP 8. Autolab over campaign 17's packages (game closed; docs/viper/lab/autolab.md)
   Only if $W\captures holds packages and $W\cardtimes-capture\cardtimes.json exists.
   8a. The chain with this build, whose exact space now holds LARP_SYNTH_RULES,
       LARP_FMA_FORM=exact and LARP_HALF_ROUND=add (campaign 17, step 3b, with this campaign's
-      folders and package):
-        & $lab autolab run $W\captures --probe $P --out $W\night\autolab --card-times $W\cardtimes-capture\cardtimes.json --processes 2 --seed 7 --package $W\pkg-night --cost-of LARP_FMA_FORM=exact --cost-of LARP_LEGACY_FMA=fused 2>&1 | Tee-Object "$W\night\logs\8a-autolab-run.txt"
+      folders and package). LARP_FAST_LEGACY_MUL=guarded, an inexact mode outside that space,
+      is asked for its cost too: it is timed even where its output differs, and never wins:
+        & $lab autolab run $W\captures --probe $P --out $W\night\autolab --card-times $W\cardtimes-capture\cardtimes.json --processes 2 --seed 7 --package $W\pkg-night --cost-of LARP_FMA_FORM=exact --cost-of LARP_LEGACY_FMA=fused --cost-of LARP_FAST_LEGACY_MUL=guarded 2>&1 | Tee-Object "$W\night\logs\8a-autolab-run.txt"
         Select-String -Path $W\night\autolab\packages\*\*.log, $W\night\autolab\packages\*\p*\*.log -Pattern 'the device was removed|a command list did not end in' -ErrorAction SilentlyContinue
       The packages come from campaign 17's build: where this build translates the captured
       settings into another DXIL, the guard refuses the package ("this build translates the
@@ -439,7 +547,11 @@ STEP 8. Autolab over campaign 17's packages (game closed; docs/viper/lab/autolab
   reproducibility, every timed variant's B/A and interval, calibration counters, winners), and
   besides: the guard's outcome; every variant whose change text holds LARP_SYNTH_RULES,
   LARP_FMA_FORM=exact or LARP_HALF_ROUND=add, with its verdict and, if timed, its B/A [95 %]
-  per process; the two verdicts of 8b (as-captured and fused) with their reasons.
+  per process; the same for every variant whose change text holds LARP_AMD_WIDEN,
+  LARP_LEGACY_MUL_PROOFS or LARP_WAVE_FLOW (campaign 15 played these in game; this is their
+  answer, per program); LARP_FAST_LEGACY_MUL=guarded with its verdict and its B/A [95 %] per
+  process (under 1: what that inexact mode saves on the program), or "same DXIL as the base";
+  the two verdicts of 8b (as-captured and fused) with their reasons.
   Do not run the in-game verification of a winner in this campaign: copy into the report the
   three commands of the last section of autolab.md, not their output.
   Artefacts: results/08-autolab.md; results/08-autolab/ autolab.md, autolab.json,
@@ -458,8 +570,11 @@ STEP 9. Report
   - step 3: per strategy, programs changed and the static counts against base, the inert
     families, the base match count;
   - steps 4 to 6: the warm-cache numbers, the owner's remarks, the manifest's three lines, the
-    check start's lines;
-  - step 7: per A/B, the verdicts and the per-side summary;
+    check start's lines and its first critical path;
+  - step 7: card-times: F_A, the instrumentation's B/A and D, W, the critical path's rows and
+    bounds, and the case found (R1 to R7) with its values; per A/B, the verdicts and the
+    per-side summary; fed-upload's verdicts, card pages and the owner's words, or why it did
+    not run;
   - step 8: per package, the guard, the variants of the new levers, A/A, B/A, winners, and the
     fused-reading verdicts;
   - deviations from the documents, with the reason; anomalies, every tool error, every place
@@ -472,7 +587,7 @@ STEP 9. Report
 
 ## 18.3 Ce que chaque issue décide
 
-**Réussite.** La campagne réussit si les jambes matérielles de l'étape 1 tournent sur un adaptateur établi comme la RX 6700 XT, si la partie de contrôle de l'étape 6 ne traduit rien, et si chaque A/B acceptée donne un verdict sur au moins six paires. Les étapes 2, 3 et 8 sont des relevés : elles n'échouent que par une erreur d'outil.
+**Réussite.** La campagne réussit si les jambes matérielles de l'étape 1 tournent sur un adaptateur établi comme la RX 6700 XT, si la partie de contrôle de l'étape 6 ne traduit rien, si la série `card-times` donne W et le chemin critique sur au moins six passes admises avec la référence sans instrumentation et le coût de l'instrumentation sur au moins six paires, et si chaque A/B acceptée donne un verdict sur au moins six paires. Les étapes 2, 3 et 8 sont des relevés : elles n'échouent que par une erreur d'outil.
 
 | Étape | Issue | Ce qu'elle veut dire | Suite |
 |---|---|---|---|
@@ -502,6 +617,14 @@ STEP 9. Report
 | 4, 5 | pas de `translation-host.txt`, ou l'outil échoue | manifeste non adopté | rapporter ; le build reste sûr, sous la clé par les sources |
 | 6 | `keyed by the outputs`, rien traduit | le manifeste marche sur le vrai corpus : le prochain build dont la sortie par défaut est identique démarrera chaud | garder la procédure en étape 0 des campagnes suivantes |
 | 6 | une ligne de la quatrième commande | une entrée ne correspond pas à ce que le manifeste nomme (réglage hors signature, traduction non déterministe) | marque de péremption, retour aux sources (sûr, sans gain) ; à examiner ([nuit/cache.md](nuit/cache.md), « Argument de solidité ») |
+| 6 | « Critical path » : `card idle` et W à `-` | les lignes du chemin critique manquent dans le journal de ce build (le niveau de journal se règle par `LARP_LOG`, à défaut `RUST_LOG` : `crates/larp-core/src/logging.rs`) | à corriger avant `card-times`, qui sinon ne donne que la référence et le coût de l'instrumentation |
+| 7, `card-times` | `regressed` sur `game.frame_ms` | l'instrumentation coûte à l'image ; D le borne | les FPS instrumentés ne se comparent qu'entre eux ([14](14-soumission-anticipee.md), 14.7) ; W se lit avec D (tableau suivant) |
+| 7, `card-times` | `equivalent` sur `game.frame_ms` | l'instrumentation ne coûte rien de mesurable à 3 % près | les campagnes suivantes peuvent mesurer instrumentées des deux côtés sans perdre la lecture des FPS |
+| 7, `card-times` | W et le chemin critique | où va le temps de l'image | tableau suivant |
+| 7, `fed-upload` | non jouée : pas de cas R3, ou `gpu_upload_heaps=false` | la file de copie n'est pas là où l'image attend, ou la carte n'a pas de tas d'envoi GPU | `LARP_FED_GPU_UPLOAD` reste opt-in, sans mesure |
+| 7, `fed-upload` | `copies of the fed graphics heap a frame` à 0 côté B, attente de copie en baisse, pas de `regressed`, rien de différent à l'écran, aucun retrait | le tas mappé retire la file de copie du chemin de l'image | candidat au défaut, après une seconde série ([14](14-soumission-anticipee.md), 14.4 et 14.7) |
+| 7, `fed-upload` | ligne « its bytes are staged » côté B | le chemin mappé n'a pas tourné | consigner sa raison ; reste opt-in |
+| 7, `fed-upload` | remarque du propriétaire sur l'image, ou `regressed` | le tas mappé change ce que lisent les shaders, ou coûte | reste opt-in, avec le constat ; une image fausse : build `diagnostics` et `LARP_HEAP_CHECK=1` ([14](14-soumission-anticipee.md), 14.7, 2) |
 | 7, `heap-pass` | `improved` sur `game.preparing_ms` ou `game.frame_ms` | la passe pesait sur le chemin de l'image | candidat au défaut après une seconde série et la mesure du temps de la passe dans un build `diagnostics` |
 | 7, `heap-pass` | `equivalent` ou `inconclusive` | le thread de la passe ne limite pas l'image ici, ou l'effet est sous ce que le jeu mesure | reste éteint |
 | 7, `tex-ahead` | `improved` sur p99 ou la plus longue image | les saccades venaient en partie des textures de mip | candidat ; une manche `diagnostics` doit montrer « made ahead » |
@@ -517,7 +640,21 @@ STEP 9. Report
 | 8b | les deux `ok` | même résultat sur cette capture | rien de tranché |
 | toute | retrait du périphérique | la carte ou le pilote a refusé quelque chose | arrêt (règle 8), rapport, décision du propriétaire |
 
-Les nombres de cette campagne sont de deux sortes, toujours séparées dans le rapport : **mesurés** (résultats des tests sur la carte, temps de jeu, verdicts et B/A du rejeu, lignes du manifeste) et **estimés** (le gain en millisecondes de carte par image d'`autolab run`). Les comptes de RGA, de `translate`, du catalogue et de `synth applies` sont des comptes statiques : ni mesurés en temps, ni des accélérations.
+**Ce que disent W et le chemin critique** (étape 7, 7d). C'est la règle de [14](14-soumission-anticipee.md), 14.7, chiffrée d'avance. Les grandeurs viennent de la section « all logs » de `cardtimes` sur les passes B de `card-times` : F l'image, B le travail de la file graphique (`card busy`), I son inactivité (`card idle`) et ses parties I_c, S le sommeil dans les attentes d'événement d'image, W le temps que l'image du titre attend la carte (attente tournante sur `Sleep(0)` et attentes de vols). F_A est l'image médiane sans instrumentation (côté A). D est le plus que l'instrumentation coûte à l'image (F_A fois la borne haute de l'intervalle à 95 % de B/A, moins F_A), compté tout entier du côté du CPU : sans instrumentation, le CPU va plus vite d'au plus D, et l'image peut attendre la carte d'au plus D de plus. Le seuil s vaut 3 % de F, le δ du jeu ([lab/resultats.md](lab/resultats.md)) : une cause dont la borne `F - min(I_c, W)` promet moins ne donne aucun gain qu'une A/B en jeu puisse confirmer. Les cas se lisent dans l'ordre ; le premier qui tient décide. Celui que la 17 tire de ses passes de référence (`cardtimes-ref`, `all/critical_path` de son JSON) est sur `97ade3e`, d'une seule passe admise : une indication, pas la décision.
+
+| Cas | Lecture | Ce qu'elle veut dire | Suite de VIper |
+|---|---|---|---|
+| R1 | I < s, ou B ≥ 97 % de F_A | la carte travaille presque toute l'image, instrumentée ou non : **VIper est limité par la carte** | l'effort va à la **qualité de la traduction** : les programmes les plus lourds de 7d sont les cibles ; les gagnants de l'autolab (étape 8) passent les premiers à la vérification en jeu ; les formes que RGA trouve moindres (étape 3) passent au rejeu ; pour les programmes de pixels, que la capture ne prend pas, une A/B en jeu des commutateurs exacts du traducteur (`LARP_LEGACY_MUL_PROOFS=1`, paquet à part, `LARP_CARD_TIMES` des deux côtés) à la campagne suivante. Les étapes de 14.5 ne rendront pas d'images |
+| R2 | S ≥ s et S ≥ W | le fil qui soumet dort dans l'attente d'événement d'image plus qu'il n'attend la carte : la cadence (horloge d'images, plafond) tient l'image | aucune étape de 14.5 ne s'applique ; lire la cadence (`frame.rs`) avant tout effort de performance |
+| R3 | W ≥ s et min(I_c, W) ≥ s pour `a submission sent and not begun, behind a wait for the copy queue` | l'image attend la carte, et la carte attend la file de copie | **chemins de soumission, côté files** : 14.5 étape 1, en commençant par le compteur 1.0 ; le tas mappé (`fed-upload`, jouée dans cette campagne) ; puis l'étape 5 |
+| R4 | W ≥ s et min(I_c, W) ≥ s pour `a submission not yet sent` | l'image attend la carte pendant que la carte n'a rien : la couche se tient entre les deux (relais, valeur des fences, préparation sous le verrou) | **chemins de soumission, côté couche** : 14.5 étape 5 (lire `ms a frame landing` du relais et `ms from the title's signal to the value` des fences), puis l'étape 2 si P (`preparing`) en est une part notable |
+| R5 | W ≥ s, sans R3 ni R4 | l'image attend la carte, mais aucune cause seule ne promet un gain mesurable | rien ne se construit sur cette mesure ; les A/B du runtime et les gagnants de l'autolab jugent par leur effet direct |
+| R6 | W + D < s | l'image n'attend pas la carte, même en rendant au CPU tout ce que coûte l'instrumentation : l'inactivité de la carte est du mou, **VIper est limité par le CPU** | l'effort va aux **chemins CPU** : 14.5 étape 4 (traduction différée sur des workers) si l'histogramme montre la première soumission tard et la plupart des draws avant, étape 2 (préparation hors de la soumission) si P pèse ; la qualité de la traduction ne rend pas d'images ici (un gain de l'autolab reste un gain de carte) ; les verdicts de `heap-pass` et `tex-ahead` se lisent dans ce sens |
+| R7 | W < s ≤ W + D | sous instrumentation l'image n'attend pas la carte, mais le coût de l'instrumentation pourrait cacher une attente | comme R6, provisoire : une série `card-times` plus longue, qui resserre D, avant de construire de ce côté |
+| — | `settles for lists in the air` au-dessus de 0 | des listes attendent la limite `LARP_LATE_MOST` | A/B `LARP_LATE_MOST = 512` à la campagne suivante ([14](14-soumission-anticipee.md), 14.7, 3) |
+| — | une ligne qu'un cas demande montre `-` | la grandeur n'est pas dans le journal | « non mesuré » ; ne pas décider |
+
+Les nombres de cette campagne sont de deux sortes, toujours séparées dans le rapport : **mesurés** (résultats des tests sur la carte, temps de jeu, chemin critique et W, coût de l'instrumentation, verdicts et B/A du rejeu, lignes du manifeste) et **estimés** (le gain en millisecondes de carte par image d'`autolab run`). Les bornes du chemin critique (`F - I_c`, `F - min(I_c, W)`) sont des bornes hautes de gain, pas des prédictions. Les comptes de RGA, de `translate`, du catalogue et de `synth applies` sont des comptes statiques : ni mesurés en temps, ni des accélérations.
 
 ## 18.4 Commandes composées ou adaptées
 
@@ -542,3 +679,34 @@ Chaque commande du texte vient de [nuit/cache.md](nuit/cache.md), [nuit/upstream
 17. **Le rejeu de la lecture fusionnée** (8b) : la syntaxe de la 16, étape 4d, avec `LARP_LEGACY_FMA=fused` ; composé, parce que l'autolab ne fait jamais varier ce commutateur.
 18. **Pas de vérification en jeu d'un gagnant de l'étape 8** dans cette campagne : choix de budget ; les trois commandes sont recopiées pour la suivante.
 19. **Les phrases ajoutées aux règles de la 17** : à la règle 2, ce qui reste sur la machine (manifeste, `translation-host.txt`, `opcodes.json`) ; à la règle 6, seul `larp-release` et rien à installer ; à la règle 8, les tests `cargo` ; à la règle 10, les étapes 1 et 8 ; à la règle 11, les comptes statiques.
+
+Repris de la campagne 15 (18.5) :
+
+20. **La série `card-times`** (étape 7) : les étapes 1 et 2 de la 15 en une série, A sans instrumentation, B avec `LARP_CARD_TIMES = 1`, comme elle les écrivait, mais à six manches dans un ordre tiré d'une graine au lieu de trois dans l'ordre fixe (`scripts/bench/README.md`, [lab/resultats.md](lab/resultats.md)), sur `pkg-night`, dossiers sous `$W\night`. Son contrôle de journal, `'(LARP_CARD_TIMES)'`, vient du code : seules les lignes de l'instrumentation portent ce mot (`cardzones.rs`, `framewaits.rs`, `report_line` de `host.rs`).
+21. **La partie de contrôle instrumentée** (étape 6) : `LARP_CARD_TIMES=1` ajouté au démarrage de [nuit/cache.md](nuit/cache.md), « Procédure Codex », 3, et `viper-lab cardtimes` sur la copie de son journal : composé. `LARP_CARD_TIMES` n'est pas un commutateur du traducteur (absent de `larp_shader::SWITCHES`, `crates/larp-shader/src/lib.rs`) : il ne change ni la clé du cache ni le manifeste.
+22. **La commande `cardtimes` de 7d** : celle de la 15, étape 2, sur les passes B admises de `card-times`, avec `--top 30` ; la liste des relevés reprend la 15, étape 2, avec les sections de la file de copie, des envois en avance, du relais et des fences, que la règle de 18.3 lit. Celles de 7e reprennent la 15, étape 3 (une page par côté).
+23. **La règle R1 à R7** : composée d'après [14](14-soumission-anticipee.md), 14.7 (W proche de 0, de l'ordre de l'attente de copie, sommeil grand), la table des bornes de `cardtimes` (`F - min(I_c, W)`) et le δ du jeu ([lab/resultats.md](lab/resultats.md)), pris comme seuil s. D, tiré de l'intervalle de B/A de `results compare`, et la comparaison de `card busy` à F_A sont composés.
+24. **La série `fed-upload`** : l'A/B 3.2 de la 15 (`LARP_CARD_TIMES` des deux côtés), à six manches tirées ; sa porte (cas R3, `gpu_upload_heaps=true`) suit [14](14-soumission-anticipee.md), 14.7, 1 et 2. Ses contrôles de journal viennent du code : la ligne `host submission paths` et son champ `fed_gpu_upload` (`host.rs`, 2098-2110), la ligne « written by the CPU where the shaders read it » du tas mappé (`heapfeed.rs`, 462), la ligne « its bytes are staged and copied up the copy queue » du repli (`host.rs`, 14639). La question au propriétaire sur l'image reprend l'étape 4 et remplace les points de contrôle visuels de la 15.
+25. **L'ordre de l'étape 7** : `card-times` toujours en premier, parce que la porte de `fed-upload` et la règle de 18.3 en dépendent et que c'est la mesure la plus utile si le propriétaire s'arrête tôt ; `fed-upload` toujours en dernier. Composé.
+26. **`--cost-of LARP_FAST_LEGACY_MUL=guarded`** à l'étape 8a : composé ; l'option prend tout réglage du traducteur (`apps/viper-lab/src/autolab/run.rs`, `change`), chronomètre la variante même si sa sortie diffère et ne la fait jamais gagner.
+27. **Le relevé des variantes `LARP_AMD_WIDEN`, `LARP_LEGACY_MUL_PROOFS` et `LARP_WAVE_FLOW`** à l'étape 8 : composé, pour que les A/B en jeu de la 15 qu'elles remplacent aient leur réponse, programme par programme, dans le rapport.
+28. **Les lectures ajoutées au texte** : [14](14-soumission-anticipee.md), 14.3 et 14.7, et le texte de la 15 « pour référence seulement », dont aucune commande ne se lance ; la phrase d'ouverture qui dit la reprise.
+
+## 18.5 Ce que devient la campagne 15
+
+Vérifié au commit `51ad095` : chaque commutateur de la 15 existe encore. Les commutateurs du traducteur sont dans `larp_shader::SWITCHES` et, sauf le mode gardé, parmi les valeurs exactes de l'espace de l'autolab (`apps/viper-lab/src/tune/space.rs`) ; ceux du runtime sont dans `crates/larp-gpu/src/perf_flags.rs`. La section « Critical path » de `viper-lab cardtimes` et les lignes qu'elle lit (`cardzones.rs`, `framewaits.rs`, `host.rs`) sont les mêmes qu'à `97ade3e`, le build de la 17.
+
+| Mesure de la 15 | Sort | Pourquoi | Dans la 18 |
+|---|---|---|---|
+| Étape 2 : chemin critique et W à cache chaud | **reprise, essentielle** | décide entre la qualité de la traduction et les chemins de soumission et du CPU ([08](08-feuille-de-route.md), 8.2 ; [14](14-soumission-anticipee.md), 14.7) ; la 11 mesurait pendant la compilation des pipelines, la 17 n'a qu'une passe admise sur un autre build | étape 6 (premier relevé, sans passe de plus) ; côté B de `card-times`, six passes ; 7d |
+| Étape 1 : référence sans instrumentation | **reprise** | l'instrumentation coûte du CPU (horodatages et leurs relectures, comptes à chaque draw) : des FPS instrumentés ne se comparent qu'entre eux, et un W instrumenté peut sous-estimer l'attente de la carte | côté A de `card-times`, apparié ; les côtés A des A/B du runtime en sont d'autres passes |
+| Étapes 1 et 2 ensemble : coût de l'instrumentation | **reprise** | c'est D, sans lequel un W petit ne dit pas « limité par le CPU » | `card-times`, 7c |
+| Temps de carte par programme | **en partie couverts par la 17** | la 17 les a à cache chaud sur `97ade3e` (deux passes, une admise) ; les corrections par défaut de la nuit changent des programmes chauds | côté B de `card-times`, six passes, sans passe de plus |
+| 3.1 `LARP_AMD_WIDEN=off` | **remplacée par le rejeu** | commutateur exact, levier par programme de l'autolab ; il ne touche que des programmes de calcul, que la capture prend ; en jeu il demandait un paquet préchauffé à part et douze passes pour un programme qui pèse quelques pour cent de l'image, sous ce que l'image mesure | étape 8, si `39f0e9aeb156a61c` est parmi les paquets de la 17 ; sinon non mesuré ici |
+| 3.2 `LARP_FED_GPU_UPLOAD=1` (opt-in) | **demande le jeu ; conditionnelle** | chemin de soumission, pas une traduction : aucun rejeu d'un dispatch ne le voit ; il ne vaut des passes que si l'image attend la file de copie | `fed-upload`, en cas R3 et avec `gpu_upload_heaps=true` |
+| 3.3 `LARP_LEGACY_MUL_PROOFS=1` | **remplacée par le rejeu pour le calcul ; pixels renvoyés** | levier exact de l'autolab ; la capture ne prend que des dispatchs : pour les programmes de pixels, seule une A/B en jeu par programme mesure, et elle ne vaut que si la carte limite | étape 8 ; programmes de pixels : campagne suivante, en cas R1 |
+| 3.4 `LARP_FAST_LEGACY_MUL=guarded` | **retirée du jeu** | inexact, jamais en défaut ([03](03-traducteur.md), 3.5 D) : l'A/B en jeu demandait un paquet préchauffé et l'œil du propriétaire pour un mode qui reste opt-in | son coût au rejeu, sans le propriétaire : `--cost-of` à l'étape 8a |
+| 3.5 `LARP_WAVE_FLOW=proven` | **remplacée par le rejeu** | levier exact de l'autolab (sous un théorème non prouvé), programmes de calcul seulement ; la carte compile la variante au rejeu, ce qui remplace la porte RGA de la 15 | étape 8 |
+| 14.7, 3 et 4 : `LARP_LATE_MOST=512`, `LARP_SPARSE_IDLE_MS=30000` | **laissées** | la première ne vaut que si `settles for lists in the air` n'est pas 0, ce que `card-times` dit ; la seconde se juge sur la mémoire de carte, qu'un build release ne montre pas | la première, par la règle de 18.3 |
+| Points de contrôle visuels | **remplacés en partie** | les variantes inexactes ou jamais exécutées du traducteur ne passent plus en jeu ; le rejeu juge leurs bits | `fed-upload` : la question au propriétaire de 7e |
+| Étapes 4 et 5, hors ligne | **hors de ce repli** | sans le propriétaire ; la 16 reprend le modèle d'hôte, l'ensemble chaud et ses signatures racine (16, 5b et 5c), la 18 passe RGA sur l'ensemble chaud (étape 3) ; le recensement du bitcode, la calibration du modèle de divergence et l'ordre des opérandes N2 ne sont repris nulle part | — |

@@ -24,7 +24,7 @@ VIper est un fork privé de recherche sur la performance et l'exactitude de [lar
 | 12 | [12-ir-typee.md](12-ir-typee.md) | L'IR typée (preuve de concept) : table d'instructions, outils dérivés, constats, migration |
 | 13 | [13-flot-par-wave.md](13-flot-par-wave.md) | Flot de contrôle par wave : l'élargissement existant (`widen`, `LARP_AMD_WIDEN`), l'analyse d'invariance implémentée et ses preuves, `LARP_WAVE_FLOW=proven`, le cas W1 |
 | 14 | [14-soumission-anticipee.md](14-soumission-anticipee.md) | Les attentes de la carte : ce que mesure chaque catégorie « between lists », le portage de la PR larp-amd 832, le chemin critique de `cardtimes`, la soumission anticipée en cinq étapes (rien d'implémenté) |
-| 15 | [15-campagne-cache-chaud.md](15-campagne-cache-chaud.md) | La seconde campagne de mesure, à cache chaud : préconditions, texte pour l'agent (en anglais), décisions, outillage manquant |
+| 15 | [15-campagne-cache-chaud.md](15-campagne-cache-chaud.md) | Seconde campagne à cache chaud, jamais lancée : retirée, ses mesures essentielles (chemin critique CPU/GPU, attente du titre sur la carte, coût de l'instrumentation) sont intégrées à la [18](18-campagne-nuit.md) |
 | 16 | [16-campagne-laboratoire.md](16-campagne-laboratoire.md) | La première validation matérielle du laboratoire : ce qu'elle valide, ce que le propriétaire prépare, texte pour l'agent (en anglais), décisions |
 | 17 | [17-campagne-autolab.md](17-campagne-autolab.md) | Campagne courte et prioritaire : la chaîne autolab de la capture au verdict en jeu, et une première optimisation trouvée par l'expérience ; à lancer avant la 16, au même commit |
 | 18 | [18-campagne-nuit.md](18-campagne-nuit.md) | Validation sur la RX 6700 XT des travaux de la nuit (Verify, Synth, corrections du traducteur, cache, runtime), épinglée sur `51ad095` de `viper/night` ; après la 17 |
@@ -33,7 +33,7 @@ VIper est un fork privé de recherche sur la performance et l'exactitude de [lar
 | A | [research-architectures.md](research-architectures.md) | Annexe sourcée : faits matériels vérifiés, compilateurs, architectures, DXIL d'origine, avec URL et étiquettes de vérification |
 | B | [vir-design.md](vir-design.md) | Annexe technique en anglais de l'IR typée et du backend fidèle aux waves |
 
-Pour mesurer : [15-campagne-cache-chaud.md](15-campagne-cache-chaud.md), puis [07-protocole-de-mesure.md](07-protocole-de-mesure.md) pour lire les résultats. Pour savoir quoi faire ensuite : [08-feuille-de-route.md](08-feuille-de-route.md).
+Pour mesurer : [17-campagne-autolab.md](17-campagne-autolab.md) puis [18-campagne-nuit.md](18-campagne-nuit.md), puis [07-protocole-de-mesure.md](07-protocole-de-mesure.md) pour lire les résultats. Pour savoir quoi faire ensuite : [08-feuille-de-route.md](08-feuille-de-route.md).
 
 ## Le laboratoire
 
@@ -87,7 +87,7 @@ Classes de preuve : **mesuré sur la carte du propriétaire** (première campagn
 | DXIL d'origine | **résultat négatif** pour ce titre ; le recensement des fichiers du jeu ne l'a ni confirmé ni infirmé | mesuré par d'autres (communauté) | [04](04-architectures-alternatives.md), [09](09-journal-des-pistes.md) |
 | Architectures alternatives (Vulkan, RADV, CBV, passe-plat, super-optimisation) | évaluées, rien d'entrepris | estimé (coûts) ; hypothèse (gains) | [04](04-architectures-alternatives.md) |
 | Première campagne de mesure | **faite** (étapes 0 à 6) | mesuré sur la carte du propriétaire | [11](11-campagne-de-mesure.md) |
-| Seconde campagne, cache chaud | préparée, pas encore faite | — | [15](15-campagne-cache-chaud.md) |
+| Seconde campagne, cache chaud | retirée, intégrée à la campagne 18 | — | [15](15-campagne-cache-chaud.md), [18](18-campagne-nuit.md) |
 | Laboratoire autonome (`viper/autolab`) : résultats et statistiques, options en valeur, microbenchmarks, laboratoire GPU, preuves SMT, fuzzing, capture A et C, autoréglage | écrit ; testé sur le Mac ; premier passage de CI vert (exécution archived, `a1be5eb`), second passage sur la branche entièrement fusionnée en cours ; rien sur la carte | vérifié ici | [lab/README.md](lab/README.md) |
 | Lecture déchirée d'un enregistrement de descripteur (`read_words`) | **corrigée** (`9f7cd57`) ; jamais exécutée sous Windows | vérifié ici (assembleur release Windows) | [09](09-journal-des-pistes.md) 9.4 |
 | Première validation matérielle du laboratoire | préparée, pas encore faite | — | [16](16-campagne-laboratoire.md) |
