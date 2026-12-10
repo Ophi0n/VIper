@@ -11,6 +11,7 @@ use std::panic::{AssertUnwindSafe, catch_unwind};
 
 use crate::emit::{HostModel, Options, with_options};
 use crate::gfx10::Instruction;
+use crate::native::ModeBits;
 
 use super::super::enc::{self, LIT, VCC, k, v};
 use super::super::harness::{self, Built, THREADS, World};
@@ -273,17 +274,71 @@ fn host(t: &toml::Table) -> HostModel {
     HostModel { amd: true, rdna2: text(t, "device") == "gfx1030", max_wave: 64, ..HostModel::default() }
 }
 
+/// The values a MODE field of the vector takes: a list where the test asserts the same result
+/// under each, else the one it gives; none where it gives none.
+fn values<'t>(t: &'t toml::Table, key: &str) -> Vec<&'t toml::Value> {
+    match t.get(key) {
+        Some(toml::Value::Array(list)) => list.iter().collect(),
+        Some(one) => vec![one],
+        None => Vec::new(),
+    }
+}
+
+/// A denormal field of the vector as FLOAT_MODE's pair: the high bit keeps output denormals,
+/// the low one input denormals.
+fn denormals(name: &str) -> u8 {
+    match name {
+        "keep" => 3,
+        "flush_out" => 1,
+        "flush_in" => 2,
+        "flush" => 0,
+        other => panic!("denormals {other}"),
+    }
+}
+
+fn set(v: &toml::Value) -> bool {
+    v.as_integer() == Some(1) || v.as_bool() == Some(true)
+}
+
+/// The MODE bits a program of the vector starts with, one for each combination of the values
+/// it lists of the fields the translation reads (denormals, IEEE, DX10_CLAMP); a field the
+/// vector does not give is the title's.
+fn modes(t: &toml::Table) -> Vec<ModeBits> {
+    let title = ModeBits::TITLE;
+    let pairs = |key: &str, at: u32, title: u8| -> Vec<u8> {
+        let given: Vec<u8> = values(t, key).iter().map(|v| denormals(v.as_str().expect("a denormal mode")) << at).collect();
+        if given.is_empty() { vec![title & 3 << at] } else { given }
+    };
+    let bits = |key: &str| -> Vec<Option<bool>> {
+        let given: Vec<Option<bool>> = values(t, key).into_iter().map(|v| Some(set(v))).collect();
+        if given.is_empty() { vec![None] } else { given }
+    };
+    let mut out = Vec::new();
+    for f32 in pairs("denorm_f32", 4, title.float) {
+        for f16 in pairs("denorm_f16", 6, title.float) {
+            for &ieee in &bits("ieee") {
+                for &dx10_clamp in &bits("dx10_clamp") {
+                    out.push(ModeBits { float: f32 | f16, ieee, dx10_clamp });
+                }
+            }
+        }
+    }
+    out
+}
+
+/// The translation of the vector's code as a program starting with each of its [`modes`]: the
+/// first that does not agree, else agreement.
 fn translation(t: &toml::Table, code: &[u32], world: &World) -> Verdict {
     let options = Options::from_vars(|_| None, host(t));
-    stored(
-        t,
+    let run = |mode: ModeBits| {
         caught(|| {
             with_options(&options, || {
-                let (module, shader, wave) = Built::new(code, wave64(t)).translate();
+                let (module, shader, wave) = Built::under(code, wave64(t), mode).translate();
                 harness::run_host(&module, &shader, world, wave.map_or(width(t) as usize, |n| n as usize))
             })
-        }),
-    )
+        })
+    };
+    modes(t).into_iter().map(|mode| stored(t, run(mode))).find(|v| *v != Verdict::Agrees).unwrap_or(Verdict::Agrees)
 }
 
 fn verdicts(t: &toml::Table) -> [Verdict; 3] {
