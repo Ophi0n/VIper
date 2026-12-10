@@ -141,7 +141,7 @@ impl Default for Settings {
             divide: true,
             slack: 0,
             max_restarts: 64,
-            max_verify: 24,
+            max_verify: 32,
         }
     }
 }

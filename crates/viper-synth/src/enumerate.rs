@@ -720,10 +720,45 @@ impl<'a> Search<'a> {
     }
 }
 
-/// `op` of `args`, a constant after the other operand where the two may swap.
+/// A comparison's negation, for the predicates written as the negation of another.
+fn positive(op: Op) -> Option<Op> {
+    Some(match op {
+        Op::FCmp(FPred::Une) => Op::FCmp(FPred::Oeq),
+        Op::FCmp(FPred::Ueq) => Op::FCmp(FPred::One),
+        Op::FCmp(FPred::Uge) => Op::FCmp(FPred::Olt),
+        Op::FCmp(FPred::Ugt) => Op::FCmp(FPred::Ole),
+        Op::FCmp(FPred::Ule) => Op::FCmp(FPred::Ogt),
+        Op::FCmp(FPred::Ult) => Op::FCmp(FPred::Oge),
+        Op::FCmp(FPred::Uno) => Op::FCmp(FPred::Ord),
+        Op::ICmp(IPred::Ne) => Op::ICmp(IPred::Eq),
+        Op::ICmp(IPred::Uge) => Op::ICmp(IPred::Ult),
+        Op::ICmp(IPred::Ugt) => Op::ICmp(IPred::Ule),
+        Op::ICmp(IPred::Sge) => Op::ICmp(IPred::Slt),
+        Op::ICmp(IPred::Sgt) => Op::ICmp(IPred::Sle),
+        _ => return None,
+    })
+}
+
+/// `op` of `args` in a normal form of equal meaning: a constant after the other operand
+/// where the two may swap, `-0.0` compared as `0.0` (every comparison takes them equal), and
+/// a select on a negated comparison as the select of the comparison, arms swapped.
 fn ordered(op: Op, ret: Ty, mut args: Vec<Expr>) -> Expr {
     if (op.commutative() || op.commutes_first_two()) && args[0].is_const() && !args[1].is_const() {
         args.swap(0, 1);
+    }
+    if matches!(op, Op::FCmp(_)) {
+        for a in &mut args {
+            if *a == Expr::Const(Ty::F32, 0x8000_0000) {
+                *a = Expr::Const(Ty::F32, 0);
+            }
+        }
+    }
+    if op == Op::Select
+        && let Expr::App(test, t, operands) = &args[0]
+        && let Some(p) = positive(*test)
+    {
+        let condition = ordered(p, *t, operands.clone());
+        return Expr::App(op, ret, vec![condition, args[2].clone(), args[1].clone()]);
     }
     Expr::App(op, ret, args)
 }
