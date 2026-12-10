@@ -1,6 +1,6 @@
 # Validation des traductions, forme par forme
 
-Branche `viper/verify-tv`, partie de `viper/autolab` à `97ade3e`. Commits : `6fd286ef` (correctif F1 du traducteur), `cd11312a` (validation par forme), `c1d9396e` (verdicts JSON). Suite de [preuves-smt.md](../lab/preuves-smt.md), dont elle reprend le solveur, le modèle d'hôte et la lecture symbolique du DXIL.
+Branche `viper/verify-tv`, partie de `viper/autolab` à `97ade3e`. Commits : `6fd286ef` (correctif F1 du traducteur), `cd11312a` (validation par forme), `e1b360c2` (format du catalogue), `16c6d4e9` (verdicts JSON). Suite de [preuves-smt.md](../lab/preuves-smt.md), dont elle reprend le solveur, le modèle d'hôte et la lecture symbolique du DXIL.
 
 Tout ce qui suit est prouvé ou réfuté **dans un modèle** : la console est la table `vir` sous un MODE choisi, l'hôte un ensemble de libertés tirées de D3D12 et de DXIL. Une preuve ici ne garantit rien de la carte ni de la console ; elle dit que, si la console fait ce que la table dit et si l'hôte reste dans ses libertés, la traduction donne les mêmes bits. Les questions que seul le matériel tranche sont à la section 9.
 
@@ -11,7 +11,7 @@ Tout ce qui suit est prouvé ou réfuté **dans un modèle** : la console est la
 3. **Un défaut du traducteur corrigé** (F1, `6fd286ef`) : le raccourci du produit legacy par une constante acceptait une constante dénormale (les entiers en ligne 1 à 64 lus comme flottants). Correctif prouvé sous le MODE du titre, test de régression, programme gardé au corpus. Il repose sur l'hypothèse C2, désormais soutenue par LLVM, NIR, rocjitsu et une capture RDNA 1.
 4. **Réfutations restantes, toutes classées** : OMOD (46 formes, questions O1/O2 : le guide fait ignorer OMOD quand les dénormaux de sortie sont gardés et rend +0 pour -0, la traduction multiplie toujours) ; `v_fract_f32` (F3, le texte de l'ISA contre LLVM et le traducteur) ; `v_div_fmas_f32` (F4, échelle 2^32 contre 2^±64, absent du titre) ; modificateurs de `v_cndmask_b32` (T5) ; lecture GFX10.3 fusionnée des opcodes legacy (T3/C4, suspect principal, 22 823 instructions du titre).
 5. **Libertés de l'hôte** (65 formes) : FMad fusionné ou non, zéros de FMin/FMax et de Saturate, conversions hors plage, division à 2,5 ULP, signe et charge d'un NaN. Chacune est prouvée exacte sur un hôte « strict » qui fait ces choix comme la console.
-6. **Coût** : 1 392 questions, 450 à 550 s de solveur cumulé, 108 à 117 s de temps réel sur les 8 cœurs du Mac (test ignoré `every_form`). Les tests par défaut ajoutent 6,5 s : `cargo test -p larp-shader` passe de 44 s à 51 s.
+6. **Coût** : 1 392 questions, 450 à 550 s de solveur cumulé, 108 à 117 s de temps réel sur les 8 cœurs du Mac (test ignoré `every_form`). Les tests par défaut ajoutent quelques secondes : `cargo test -p larp-shader` passe de 44 s à 51-60 s.
 
 ## 1. Méthode
 
@@ -240,25 +240,24 @@ z3 5.5.0, délai 20 s par question (`LARP_SMT_TIMEOUT_MS`), Mac à 8 cœurs, com
 | Par instanciation | médiane 0,05 s |
 | Familles les plus chères | multiplications-additions (246 s cumulées), flottant f32 (48 s), réciproque (48 s), conversions (47 s) |
 | Tests par défaut ajoutés | `the_quick_forms_are_decided` (30 formes, 1 s), `the_counterexamples_are_kept` (62 programmes, 1 s), F1 (< 1 s), NaN et OMOD (< 1 s) |
-| `cargo test -p larp-shader` (Mac, `LARP_SMT_REQUIRED=1`) | 44 s au commit F1, 51 s ensuite (tests : 199 réussis, 9 ignorés) |
+| `cargo test -p larp-shader` (Mac, `LARP_SMT_REQUIRED=1`) | 44 s au commit F1, 51 à 60 s ensuite selon la charge (199 réussis, 9 ignorés) |
 
 Deux aides au solveur ajoutées, toutes deux sûres : les opérations flottantes lues d'abord toutes comme fonctions inconnues (somme, différence, produit, fma, quotient) avec un dixième du délai, puis sommes et produits seuls, puis la recherche par paliers ; et, des deux côtés, la négation et la valeur absolue écrites comme `fp.neg` et `fp.abs` (la console les avait en bits, l'hôte en `-0 - x`). Entre le premier balayage et le dernier, avec ces aides et les autres corrections du modèle (refus des modificateurs sans objet, bits littéraux d'EXEC gardés littéraux), les inconnues sont passées de 11 à 1 et le temps cumulé de 1 340 s à 450 s.
 
 ## 11. Verdicts lisibles par machine
 
-Fichier : `docs/viper/nuit/tv/verdicts.json`, un tableau d'enregistrements `viper.tv/1`, un par forme :
+Fichier : `docs/viper/nuit/tv/verdicts.json`, au format que lit le catalogue (`viper-lab verify catalog --tv <fichier>`, `apps/viper-lab/src/verify/tv.rs` de `viper/night`) : un objet `{"schema": "viper.tv/1", "run": {...}, "not_translated": [...], "verdicts": [...]}`. Un enregistrement par forme et par MODE apparié (926 pour 463 formes traduites) ; les 8 formes que le traducteur refuse sont à part, dans `not_translated`, puisque le catalogue tire lui-même ce qui est traduit et refuse un verdict `not_translated`.
 
 ```json
-{"schema": "viper.tv/1", "opcode": "v_add_f32", "encoding": "VOP3", "form": "v_add_f32 v8, v1, v2 mul:2",
- "verdict": "refuted", "class": "MODE question O1/O2: ...", "by_mode": {"kept": "refuted", "flushed": "refuted"},
- "assumptions": ["console: ...", "console MODE: ...", "host: ...", "..."],
- "counterexample": {"column": "v8", "inputs": {"v1": "0x007fffff", "...": "..."}, "console": "0x3f800000", "host": "0x40000000", "host_choices": {}},
- "source": "vir/table.rs `v_add_f32`: ...", "spec_status": "verified",
- "program": ["v_add_f32 v8, v1, v2 mul:2"], "instantiations": [{"name": "kept", "console": "...", "host": "...", "verdict": "refuted", "seconds": 0.21, "counterexample": {}}],
- "seconds": 0.62, "run": {"commit": "cd11312a", "solver": "Z3 version 5.5.0 - 64 bit", "limit_ms": 20000}}
+{"schema": "viper.tv/1", "opcode": "v_add_f32", "encoding": "VOP3", "form": "VOP3", "instruction": "v_add_f32 v8, v1, v2 mul:2",
+ "source": "crates/larp-shader/vir/smt_forms.rs::every_form", "spec": "vir/table.rs `v_add_f32`: ...", "spec_status": "verified",
+ "assumptions": ["console: ...", "console MODE: ...", "host: ...", "..."], "program": ["v_add_f32 v8, v1, v2 mul:2"],
+ "mode": "flushed", "profile": "host denormals flushed", "verdict": "refuted", "class": "MODE question O1/O2: ...",
+ "counterexample": {"column": "v8", "inputs": {"v1": "0x80000000", "...": "..."}, "console": "0x00000000", "host": "0x80000000", "host_choices": {}},
+ "runs": [{"name": "flushed", "console": "flushed", "host": "host denormals flushed", "verdict": "refuted", "seconds": 0.2}], "seconds": 0.4}
 ```
 
-Champs exigés : `schema`, `opcode`, `encoding`, `form`, `verdict` (`proved`, `refuted`, `unknown`, `out_of_domain`, `not_translated`, `host_freedom`), `assumptions`, `counterexample` (absent d'une forme prouvée), `source`. Champs ajoutés : `class` (raison d'un verdict qui n'est pas une preuve), `by_mode` (verdict sous chaque MODE apparié ; `flushed` est celui du titre), `why` (refus du traducteur, raison d'un inconnu), `spec_status`, `program`, `instantiations`, `seconds`, `run`.
+Champs du catalogue : `schema`, `opcode` (nom du décodeur), `encoding` (classe d'encodage du décodeur : VOP3 pour une forme promue), `form` (forme du catalogue : `VOP1`, `VOP2`, `VOP3`, `VOP3B`, `VOP3P`, `VOPC`, `SOP1`, `SOP2`, `SOPC`), `verdict` (`proved`, `refuted`, `unknown`, `out_of_domain`, `host_freedom`), `assumptions`, `counterexample` (absent d'une preuve), `source` (le test qui décide), `mode` (`kept` ou `flushed`, celui du titre), `profile`. Champs ajoutés : `instruction` (plusieurs instructions d'une même forme du catalogue : modificateurs, opérandes ; le catalogue les combine, réfuté l'emportant), `spec` et `spec_status` (l'entrée de la table et ses sources), `class` (raison d'un verdict qui n'est pas une preuve), `why` (raison d'un inconnu), `program`, `runs` (les questions de ce MODE, hôte strict compris ; celles rapportées hors verdict, `per operation` et `DX10_CLAMP clear`, vont avec `kept`), `seconds`. Combiné comme le catalogue le fait, par (opcode, forme) : 255 formes du catalogue, 214 prouvées, 14 liberté de l'hôte, 27 réfutées ; VOP2 0x06 et VOP3 0x140 sortent réfutées (OMOD et lecture GFX10.3), comme le catalogue les marque déjà.
 
 Régénérer (environ 2 minutes ; écrit aussi le corpus, sauf `LARP_TV_CORPUS=none`) :
 
@@ -291,7 +290,7 @@ cargo test -p larp-shader --release --lib vir::smt_forms::every_form -- --ignore
 | Côté console à une lane (masques, EXEC, SCC, constantes) | oui | oui | oui : rejoué contre `console.rs` et `dxil.rs` sur les programmes de `smt_tests.rs` | sans objet | non | sans objet | non |
 | Lecture du DXIL : nouvelles opérations, constantes libres, hôte strict | oui | oui | oui | sans objet | non | non | oui : P7 (libertés réalisées par la carte) |
 | Validation de 471 formes | oui | oui | oui : 343 prouvées, 65 libertés, 54 réfutées, 1 inconnue, 8 non traduites | oui, dans le modèle | non | non | oui : sections 7 à 9 |
-| Verdicts JSON `viper.tv/1` | oui | oui | oui : écrit au commit `cd11312a` | sans objet | non | sans objet | non |
+| Verdicts JSON `viper.tv/1` | oui | oui | oui : écrit au commit `e1b360c2`, relu selon les règles du lecteur du catalogue | sans objet | non | sans objet | non |
 | Corpus `difftest/corpus/tv/` (62 programmes) | oui | oui | oui : rejoué par `the_counterexamples_are_kept` | oui (chaque réfutation l'est encore à ses entrées) | non | non | oui : P1 à P6 |
 | Correctif F1 du traducteur | oui | oui (`6fd286ef`) | oui : suite complète, 197 tests | oui, sous C2, MODE du titre, hôte qui vide | non | non | oui : P5 (C2) |
 | Lectures NaN (convention, captures) et deux NaN | oui | oui (paramètre du MODE) | oui : sur valeurs | sans objet | non | sans objet | oui : P7 et captures rocjitsu RDNA 2 à importer |
