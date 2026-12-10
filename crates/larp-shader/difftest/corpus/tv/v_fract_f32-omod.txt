@@ -1,4 +1,4 @@
-# MODE question O1/O2: the guide makes OMOD do nothing where output denormals are kept and turn -0 into +0 (ACO, LLVM agree); the translation always multiplies
+# MODE question O1: the translation scales an f32 result as the title's MODE has it (output denormals flushed: scaled, a zero made +0); with denormals kept the guide and the RDNA 2 captures ignore OMOD
 form v_fract_f32 v8, v1 mul:2
 opcode v_fract_f32
 verdict refuted
