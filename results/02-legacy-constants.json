@@ -1,0 +1,13 @@
+{
+  "constant_factors": {
+    "inline float": 94952,
+    "inline zero": 7,
+    "literal infinity or NaN": 224,
+    "literal normal": 680285
+  },
+  "kind": "legacy_constants",
+  "legacy_products": 5140009,
+  "not_decoded": 0,
+  "programs": 19045,
+  "programs_with_denormal_constants": 0
+}

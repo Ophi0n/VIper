@@ -1,0 +1,864 @@
+{
+  "containers": 19045,
+  "kind": "mode_bits",
+  "stages": {
+    "cs": {
+      "code_not_decoded": 0,
+      "code_writes_mode": {
+        "DX10_CLAMP": 0,
+        "IEEE": 0,
+        "denormals": 0,
+        "rounding": 569
+      },
+      "modes": [
+        {
+          "dx10_clamp": null,
+          "float_mode": 192,
+          "ieee_mode": null,
+          "programs": 2682
+        }
+      ],
+      "programs": 2682,
+      "record_0x44": {
+        "0x000000c0": 2682
+      },
+      "rsrc1_candidates": {
+        "record+0x14": {
+          "bit21_set": 0,
+          "bit23_set": 0,
+          "float_mode": 1025,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x024": {
+          "bit21_set": 0,
+          "bit23_set": 0,
+          "float_mode": 14,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x044": {
+          "bit21_set": 11,
+          "bit23_set": 9,
+          "float_mode": 14,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x050": {
+          "bit21_set": 10,
+          "bit23_set": 8,
+          "float_mode": 13,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x058": {
+          "bit21_set": 31,
+          "bit23_set": 143,
+          "float_mode": 143,
+          "vgpr_blocks_too": 33
+        },
+        "stage+0x05c": {
+          "bit21_set": 1,
+          "bit23_set": 5,
+          "float_mode": 5,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x060": {
+          "bit21_set": 2,
+          "bit23_set": 18,
+          "float_mode": 44,
+          "vgpr_blocks_too": 6
+        },
+        "stage+0x064": {
+          "bit21_set": 1,
+          "bit23_set": 1,
+          "float_mode": 87,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x068": {
+          "bit21_set": 47,
+          "bit23_set": 124,
+          "float_mode": 235,
+          "vgpr_blocks_too": 48
+        },
+        "stage+0x06c": {
+          "bit21_set": 0,
+          "bit23_set": 5,
+          "float_mode": 74,
+          "vgpr_blocks_too": 11
+        },
+        "stage+0x070": {
+          "bit21_set": 12,
+          "bit23_set": 219,
+          "float_mode": 306,
+          "vgpr_blocks_too": 19
+        },
+        "stage+0x074": {
+          "bit21_set": 4,
+          "bit23_set": 3,
+          "float_mode": 55,
+          "vgpr_blocks_too": 9
+        },
+        "stage+0x078": {
+          "bit21_set": 1,
+          "bit23_set": 2,
+          "float_mode": 95,
+          "vgpr_blocks_too": 13
+        },
+        "stage+0x07c": {
+          "bit21_set": 3,
+          "bit23_set": 0,
+          "float_mode": 65,
+          "vgpr_blocks_too": 1
+        },
+        "stage+0x080": {
+          "bit21_set": 3,
+          "bit23_set": 3,
+          "float_mode": 94,
+          "vgpr_blocks_too": 7
+        },
+        "stage+0x084": {
+          "bit21_set": 3,
+          "bit23_set": 0,
+          "float_mode": 91,
+          "vgpr_blocks_too": 5
+        },
+        "stage+0x088": {
+          "bit21_set": 10,
+          "bit23_set": 12,
+          "float_mode": 311,
+          "vgpr_blocks_too": 5
+        },
+        "stage+0x08c": {
+          "bit21_set": 5,
+          "bit23_set": 7,
+          "float_mode": 102,
+          "vgpr_blocks_too": 5
+        },
+        "stage+0x090": {
+          "bit21_set": 11,
+          "bit23_set": 4,
+          "float_mode": 89,
+          "vgpr_blocks_too": 6
+        },
+        "stage+0x094": {
+          "bit21_set": 6,
+          "bit23_set": 10,
+          "float_mode": 89,
+          "vgpr_blocks_too": 6
+        },
+        "stage+0x098": {
+          "bit21_set": 10,
+          "bit23_set": 3,
+          "float_mode": 44,
+          "vgpr_blocks_too": 6
+        },
+        "stage+0x09c": {
+          "bit21_set": 5,
+          "bit23_set": 2,
+          "float_mode": 93,
+          "vgpr_blocks_too": 3
+        },
+        "stage+0x0a0": {
+          "bit21_set": 5,
+          "bit23_set": 1,
+          "float_mode": 67,
+          "vgpr_blocks_too": 7
+        },
+        "stage+0x0a4": {
+          "bit21_set": 9,
+          "bit23_set": 4,
+          "float_mode": 69,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x0a8": {
+          "bit21_set": 33,
+          "bit23_set": 13,
+          "float_mode": 92,
+          "vgpr_blocks_too": 7
+        },
+        "stage+0x0ac": {
+          "bit21_set": 4,
+          "bit23_set": 2,
+          "float_mode": 78,
+          "vgpr_blocks_too": 4
+        },
+        "stage+0x0b0": {
+          "bit21_set": 8,
+          "bit23_set": 3,
+          "float_mode": 55,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x0b4": {
+          "bit21_set": 22,
+          "bit23_set": 4,
+          "float_mode": 99,
+          "vgpr_blocks_too": 3
+        },
+        "stage+0x0b8": {
+          "bit21_set": 8,
+          "bit23_set": 5,
+          "float_mode": 63,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x0bc": {
+          "bit21_set": 6,
+          "bit23_set": 11,
+          "float_mode": 77,
+          "vgpr_blocks_too": 4
+        },
+        "stage+0x0c0": {
+          "bit21_set": 7,
+          "bit23_set": 3,
+          "float_mode": 64,
+          "vgpr_blocks_too": 6
+        },
+        "stage+0x0c4": {
+          "bit21_set": 15,
+          "bit23_set": 14,
+          "float_mode": 63,
+          "vgpr_blocks_too": 3
+        },
+        "stage+0x0c8": {
+          "bit21_set": 6,
+          "bit23_set": 6,
+          "float_mode": 39,
+          "vgpr_blocks_too": 1
+        },
+        "stage+0x0cc": {
+          "bit21_set": 14,
+          "bit23_set": 36,
+          "float_mode": 107,
+          "vgpr_blocks_too": 8
+        },
+        "stage+0x0d0": {
+          "bit21_set": 5,
+          "bit23_set": 12,
+          "float_mode": 70,
+          "vgpr_blocks_too": 1
+        },
+        "stage+0x0d4": {
+          "bit21_set": 12,
+          "bit23_set": 55,
+          "float_mode": 126,
+          "vgpr_blocks_too": 4
+        },
+        "stage+0x0d8": {
+          "bit21_set": 12,
+          "bit23_set": 226,
+          "float_mode": 287,
+          "vgpr_blocks_too": 3
+        },
+        "stage+0x0dc": {
+          "bit21_set": 7,
+          "bit23_set": 40,
+          "float_mode": 108,
+          "vgpr_blocks_too": 6
+        },
+        "stage+0x0e0": {
+          "bit21_set": 4,
+          "bit23_set": 134,
+          "float_mode": 181,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x0e4": {
+          "bit21_set": 7,
+          "bit23_set": 9,
+          "float_mode": 75,
+          "vgpr_blocks_too": 4
+        },
+        "stage+0x0e8": {
+          "bit21_set": 7,
+          "bit23_set": 19,
+          "float_mode": 55,
+          "vgpr_blocks_too": 3
+        },
+        "stage+0x0ec": {
+          "bit21_set": 9,
+          "bit23_set": 9,
+          "float_mode": 72,
+          "vgpr_blocks_too": 9
+        },
+        "stage+0x0f0": {
+          "bit21_set": 4,
+          "bit23_set": 13,
+          "float_mode": 67,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x0f4": {
+          "bit21_set": 11,
+          "bit23_set": 28,
+          "float_mode": 90,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x0f8": {
+          "bit21_set": 4,
+          "bit23_set": 225,
+          "float_mode": 300,
+          "vgpr_blocks_too": 3
+        },
+        "stage+0x0fc": {
+          "bit21_set": 7,
+          "bit23_set": 41,
+          "float_mode": 117,
+          "vgpr_blocks_too": 3
+        },
+        "stage+0x100": {
+          "bit21_set": 11,
+          "bit23_set": 18,
+          "float_mode": 96,
+          "vgpr_blocks_too": 3
+        },
+        "stage+0x104": {
+          "bit21_set": 7,
+          "bit23_set": 12,
+          "float_mode": 98,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x108": {
+          "bit21_set": 5,
+          "bit23_set": 22,
+          "float_mode": 200,
+          "vgpr_blocks_too": 4
+        },
+        "stage+0x10c": {
+          "bit21_set": 9,
+          "bit23_set": 8,
+          "float_mode": 57,
+          "vgpr_blocks_too": 3
+        },
+        "stage+0x110": {
+          "bit21_set": 4,
+          "bit23_set": 15,
+          "float_mode": 54,
+          "vgpr_blocks_too": 1
+        },
+        "stage+0x114": {
+          "bit21_set": 5,
+          "bit23_set": 14,
+          "float_mode": 56,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x118": {
+          "bit21_set": 8,
+          "bit23_set": 18,
+          "float_mode": 60,
+          "vgpr_blocks_too": 8
+        },
+        "stage+0x11c": {
+          "bit21_set": 11,
+          "bit23_set": 8,
+          "float_mode": 64,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x120": {
+          "bit21_set": 5,
+          "bit23_set": 18,
+          "float_mode": 72,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x124": {
+          "bit21_set": 12,
+          "bit23_set": 12,
+          "float_mode": 89,
+          "vgpr_blocks_too": 3
+        },
+        "stage+0x128": {
+          "bit21_set": 4,
+          "bit23_set": 12,
+          "float_mode": 52,
+          "vgpr_blocks_too": 4
+        },
+        "stage+0x12c": {
+          "bit21_set": 9,
+          "bit23_set": 15,
+          "float_mode": 63,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x130": {
+          "bit21_set": 6,
+          "bit23_set": 10,
+          "float_mode": 65,
+          "vgpr_blocks_too": 4
+        },
+        "stage+0x134": {
+          "bit21_set": 23,
+          "bit23_set": 9,
+          "float_mode": 80,
+          "vgpr_blocks_too": 4
+        },
+        "stage+0x138": {
+          "bit21_set": 8,
+          "bit23_set": 18,
+          "float_mode": 84,
+          "vgpr_blocks_too": 22
+        },
+        "stage+0x13c": {
+          "bit21_set": 3,
+          "bit23_set": 13,
+          "float_mode": 80,
+          "vgpr_blocks_too": 3
+        },
+        "stage+0x140": {
+          "bit21_set": 10,
+          "bit23_set": 15,
+          "float_mode": 119,
+          "vgpr_blocks_too": 27
+        },
+        "stage+0x144": {
+          "bit21_set": 10,
+          "bit23_set": 14,
+          "float_mode": 62,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x148": {
+          "bit21_set": 12,
+          "bit23_set": 15,
+          "float_mode": 63,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x14c": {
+          "bit21_set": 3,
+          "bit23_set": 8,
+          "float_mode": 46,
+          "vgpr_blocks_too": 5
+        },
+        "stage+0x150": {
+          "bit21_set": 13,
+          "bit23_set": 13,
+          "float_mode": 77,
+          "vgpr_blocks_too": 3
+        },
+        "stage+0x154": {
+          "bit21_set": 6,
+          "bit23_set": 9,
+          "float_mode": 42,
+          "vgpr_blocks_too": 1
+        },
+        "stage+0x158": {
+          "bit21_set": 12,
+          "bit23_set": 15,
+          "float_mode": 105,
+          "vgpr_blocks_too": 17
+        },
+        "stage+0x15c": {
+          "bit21_set": 15,
+          "bit23_set": 10,
+          "float_mode": 94,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x160": {
+          "bit21_set": 4,
+          "bit23_set": 16,
+          "float_mode": 71,
+          "vgpr_blocks_too": 4
+        },
+        "stage+0x164": {
+          "bit21_set": 6,
+          "bit23_set": 7,
+          "float_mode": 53,
+          "vgpr_blocks_too": 5
+        },
+        "stage+0x168": {
+          "bit21_set": 10,
+          "bit23_set": 20,
+          "float_mode": 86,
+          "vgpr_blocks_too": 3
+        },
+        "stage+0x16c": {
+          "bit21_set": 3,
+          "bit23_set": 10,
+          "float_mode": 48,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x170": {
+          "bit21_set": 6,
+          "bit23_set": 14,
+          "float_mode": 70,
+          "vgpr_blocks_too": 3
+        },
+        "stage+0x174": {
+          "bit21_set": 12,
+          "bit23_set": 9,
+          "float_mode": 60,
+          "vgpr_blocks_too": 1
+        },
+        "stage+0x178": {
+          "bit21_set": 4,
+          "bit23_set": 9,
+          "float_mode": 74,
+          "vgpr_blocks_too": 7
+        },
+        "stage+0x17c": {
+          "bit21_set": 4,
+          "bit23_set": 10,
+          "float_mode": 59,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x180": {
+          "bit21_set": 3,
+          "bit23_set": 12,
+          "float_mode": 77,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x184": {
+          "bit21_set": 10,
+          "bit23_set": 10,
+          "float_mode": 63,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x188": {
+          "bit21_set": 7,
+          "bit23_set": 10,
+          "float_mode": 55,
+          "vgpr_blocks_too": 1
+        },
+        "stage+0x18c": {
+          "bit21_set": 21,
+          "bit23_set": 16,
+          "float_mode": 117,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x190": {
+          "bit21_set": 7,
+          "bit23_set": 11,
+          "float_mode": 100,
+          "vgpr_blocks_too": 3
+        },
+        "stage+0x194": {
+          "bit21_set": 3,
+          "bit23_set": 20,
+          "float_mode": 57,
+          "vgpr_blocks_too": 4
+        },
+        "stage+0x198": {
+          "bit21_set": 5,
+          "bit23_set": 6,
+          "float_mode": 62,
+          "vgpr_blocks_too": 3
+        },
+        "stage+0x19c": {
+          "bit21_set": 4,
+          "bit23_set": 22,
+          "float_mode": 74,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x1a0": {
+          "bit21_set": 3,
+          "bit23_set": 36,
+          "float_mode": 107,
+          "vgpr_blocks_too": 4
+        },
+        "stage+0x1a4": {
+          "bit21_set": 13,
+          "bit23_set": 16,
+          "float_mode": 95,
+          "vgpr_blocks_too": 1
+        },
+        "stage+0x1a8": {
+          "bit21_set": 7,
+          "bit23_set": 12,
+          "float_mode": 111,
+          "vgpr_blocks_too": 1
+        },
+        "stage+0x1ac": {
+          "bit21_set": 6,
+          "bit23_set": 6,
+          "float_mode": 53,
+          "vgpr_blocks_too": 1
+        },
+        "stage+0x1b0": {
+          "bit21_set": 10,
+          "bit23_set": 16,
+          "float_mode": 79,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x1b4": {
+          "bit21_set": 12,
+          "bit23_set": 12,
+          "float_mode": 79,
+          "vgpr_blocks_too": 1
+        },
+        "stage+0x1b8": {
+          "bit21_set": 6,
+          "bit23_set": 18,
+          "float_mode": 132,
+          "vgpr_blocks_too": 1
+        },
+        "stage+0x1bc": {
+          "bit21_set": 8,
+          "bit23_set": 10,
+          "float_mode": 64,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x1c0": {
+          "bit21_set": 5,
+          "bit23_set": 7,
+          "float_mode": 98,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x1c4": {
+          "bit21_set": 7,
+          "bit23_set": 8,
+          "float_mode": 84,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x1c8": {
+          "bit21_set": 5,
+          "bit23_set": 10,
+          "float_mode": 74,
+          "vgpr_blocks_too": 3
+        },
+        "stage+0x1cc": {
+          "bit21_set": 9,
+          "bit23_set": 9,
+          "float_mode": 83,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x1d0": {
+          "bit21_set": 3,
+          "bit23_set": 9,
+          "float_mode": 64,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x1d4": {
+          "bit21_set": 41,
+          "bit23_set": 13,
+          "float_mode": 97,
+          "vgpr_blocks_too": 7
+        },
+        "stage+0x1d8": {
+          "bit21_set": 11,
+          "bit23_set": 9,
+          "float_mode": 93,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x1dc": {
+          "bit21_set": 9,
+          "bit23_set": 13,
+          "float_mode": 113,
+          "vgpr_blocks_too": 4
+        },
+        "stage+0x1e0": {
+          "bit21_set": 11,
+          "bit23_set": 9,
+          "float_mode": 215,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x1e4": {
+          "bit21_set": 10,
+          "bit23_set": 8,
+          "float_mode": 89,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x1e8": {
+          "bit21_set": 35,
+          "bit23_set": 21,
+          "float_mode": 271,
+          "vgpr_blocks_too": 3
+        },
+        "stage+0x1ec": {
+          "bit21_set": 13,
+          "bit23_set": 8,
+          "float_mode": 57,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x1f0": {
+          "bit21_set": 16,
+          "bit23_set": 12,
+          "float_mode": 289,
+          "vgpr_blocks_too": 2
+        },
+        "stage+0x1f4": {
+          "bit21_set": 7,
+          "bit23_set": 8,
+          "float_mode": 76,
+          "vgpr_blocks_too": 4
+        },
+        "stage+0x1f8": {
+          "bit21_set": 12,
+          "bit23_set": 12,
+          "float_mode": 93,
+          "vgpr_blocks_too": 3
+        },
+        "stage+0x1fc": {
+          "bit21_set": 34,
+          "bit23_set": 6,
+          "float_mode": 162,
+          "vgpr_blocks_too": 1
+        }
+      },
+      "rsrc1_searched": 2682
+    },
+    "ms": {
+      "code_not_decoded": 0,
+      "code_writes_mode": {
+        "DX10_CLAMP": 0,
+        "IEEE": 0,
+        "denormals": 0,
+        "rounding": 393
+      },
+      "modes": [
+        {
+          "dx10_clamp": null,
+          "float_mode": 192,
+          "ieee_mode": null,
+          "programs": 6685
+        }
+      ],
+      "programs": 6685,
+      "record_0x44": {
+        "0x000000c0": 6685
+      },
+      "rsrc1_candidates": {
+        "stage+0x110": {
+          "bit21_set": 0,
+          "bit23_set": 0,
+          "float_mode": 336,
+          "vgpr_blocks_too": 0
+        }
+      },
+      "rsrc1_searched": 6685
+    },
+    "ps": {
+      "code_not_decoded": 0,
+      "code_writes_mode": {
+        "DX10_CLAMP": 0,
+        "IEEE": 0,
+        "denormals": 0,
+        "rounding": 3803
+      },
+      "modes": [
+        {
+          "dx10_clamp": null,
+          "float_mode": 192,
+          "ieee_mode": null,
+          "programs": 8517
+        }
+      ],
+      "programs": 8517,
+      "record_0x44": {
+        "0x000000c0": 8517
+      },
+      "rsrc1_candidates": {
+        "record+0x14": {
+          "bit21_set": 0,
+          "bit23_set": 0,
+          "float_mode": 547,
+          "vgpr_blocks_too": 1
+        },
+        "stage+0x030": {
+          "bit21_set": 0,
+          "bit23_set": 0,
+          "float_mode": 1,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x040": {
+          "bit21_set": 0,
+          "bit23_set": 0,
+          "float_mode": 2,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x050": {
+          "bit21_set": 0,
+          "bit23_set": 0,
+          "float_mode": 2,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x060": {
+          "bit21_set": 0,
+          "bit23_set": 0,
+          "float_mode": 2,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x068": {
+          "bit21_set": 0,
+          "bit23_set": 0,
+          "float_mode": 15,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x06c": {
+          "bit21_set": 0,
+          "bit23_set": 0,
+          "float_mode": 1,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x070": {
+          "bit21_set": 0,
+          "bit23_set": 0,
+          "float_mode": 28,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x078": {
+          "bit21_set": 0,
+          "bit23_set": 0,
+          "float_mode": 96,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x080": {
+          "bit21_set": 0,
+          "bit23_set": 0,
+          "float_mode": 468,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x088": {
+          "bit21_set": 0,
+          "bit23_set": 0,
+          "float_mode": 3,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x1f8": {
+          "bit21_set": 0,
+          "bit23_set": 0,
+          "float_mode": 56,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x1fc": {
+          "bit21_set": 0,
+          "bit23_set": 0,
+          "float_mode": 18,
+          "vgpr_blocks_too": 0
+        }
+      },
+      "rsrc1_searched": 8517
+    },
+    "vs": {
+      "code_not_decoded": 0,
+      "code_writes_mode": {
+        "DX10_CLAMP": 0,
+        "IEEE": 0,
+        "denormals": 0,
+        "rounding": 43
+      },
+      "modes": [
+        {
+          "dx10_clamp": null,
+          "float_mode": 192,
+          "ieee_mode": null,
+          "programs": 1161
+        }
+      ],
+      "programs": 1161,
+      "record_0x44": {
+        "0x000000c0": 1161
+      },
+      "rsrc1_candidates": {
+        "record+0x14": {
+          "bit21_set": 0,
+          "bit23_set": 0,
+          "float_mode": 231,
+          "vgpr_blocks_too": 18
+        },
+        "stage+0x110": {
+          "bit21_set": 0,
+          "bit23_set": 0,
+          "float_mode": 34,
+          "vgpr_blocks_too": 0
+        },
+        "stage+0x1fc": {
+          "bit21_set": 4,
+          "bit23_set": 4,
+          "float_mode": 8,
+          "vgpr_blocks_too": 0
+        }
+      },
+      "rsrc1_searched": 1161
+    }
+  }
+}
