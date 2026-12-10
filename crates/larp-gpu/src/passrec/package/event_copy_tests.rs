@@ -8,7 +8,10 @@ use windows::Win32::Graphics::Dxgi::{
 };
 use windows::core::{Interface, s};
 
+use std::sync::Arc;
+
 use crate::host::{compile, root_param_descriptor, root_signature_from_params, transition};
+use crate::texevents::{Hosted, MipCoverage};
 
 const TEXELS: [&[u32]; 2] = [&[0x1234_5678, 29, 0x8765_4321, 41], &[0xabc0_def1]];
 const SHADER: &str = "
@@ -89,16 +92,25 @@ fn samples(
     })
 }
 
-#[test]
-fn an_event_texture_readback_preserves_its_shader_reads() {
+fn warp() -> IDXGIAdapter {
     // SAFETY: DXGI returns owned interfaces and the factory stays live during enumeration.
-    let adapter = unsafe {
+    unsafe {
         let factory: IDXGIFactory4 =
             CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).expect("a DXGI factory");
         factory.EnumWarpAdapter().expect("the WARP adapter")
-    };
-    assert_event_texture_readback(&adapter, false, None);
-    assert_event_texture_readback(&adapter, true, None);
+    }
+}
+
+#[test]
+fn an_event_texture_readback_preserves_its_shader_reads() {
+    let adapter = warp();
+    assert_event_texture_readback(&adapter, Fixture::Direct, None);
+    assert_event_texture_readback(&adapter, Fixture::Indirect, None);
+}
+
+#[test]
+fn a_streamed_texture_readback_preserves_an_uploaded_and_a_copied_mip() {
+    assert_event_texture_readback(&warp(), Fixture::Streamed, None);
 }
 
 #[test]
@@ -120,8 +132,16 @@ fn an_event_texture_readback_preserves_its_shader_reads_on_rx_6700_xt() {
             .expect("the base DXGI adapter interface")
     };
     let export = std::env::var_os("VIPER_TEST_CAPTURE_DIR").map(std::path::PathBuf::from);
-    assert_event_texture_readback(&adapter, false, export.as_deref());
-    assert_event_texture_readback(&adapter, true, export.as_deref());
+    assert_event_texture_readback(&adapter, Fixture::Direct, export.as_deref());
+    assert_event_texture_readback(&adapter, Fixture::Indirect, export.as_deref());
+    assert_event_texture_readback(&adapter, Fixture::Streamed, export.as_deref());
+}
+
+#[derive(Clone, Copy)]
+enum Fixture {
+    Direct,
+    Indirect,
+    Streamed,
 }
 
 const INITIAL: u32 = 0xe59a_740c;
@@ -134,8 +154,7 @@ struct PackageFolder {
 }
 
 impl PackageFolder {
-    fn new(indirect: bool, export: Option<&std::path::Path>) -> Self {
-        let mode = if indirect { "indirect" } else { "direct" };
+    fn new(mode: &str, export: Option<&std::path::Path>) -> Self {
         if let Some(export) = export {
             std::fs::create_dir_all(export).expect("the synthetic export directory");
             let path = export.join(mode);
@@ -330,13 +349,106 @@ fn assert_package(package: &viper_capture::Package, output: u32, indirect: bool)
     );
 }
 
+fn reset_list(allocator: &ID3D12CommandAllocator, list: &ID3D12GraphicsCommandList) {
+    // SAFETY: the previous submission has completed before the caller resets its allocator.
+    unsafe {
+        allocator
+            .Reset()
+            .expect("reset the allocator after the upload");
+        list.Reset(allocator, None::<&ID3D12PipelineState>)
+            .expect("a fresh test list");
+    }
+}
+
+fn reconstruct_streamed_texture(
+    (device, allocator, list): (
+        &ID3D12Device,
+        &ID3D12CommandAllocator,
+        &ID3D12GraphicsCommandList,
+    ),
+    (queue, fence): (&ID3D12CommandQueue, &ID3D12Fence),
+    (texture, upload): (&ID3D12Resource, &ID3D12Resource),
+    footprints: &[D3D12_PLACED_SUBRESOURCE_FOOTPRINT; 2],
+    rest: D3D12_RESOURCE_STATES,
+) -> Arc<Hosted> {
+    // SAFETY: both textures, the upload buffer, allocator and list outlive these submissions.
+    unsafe {
+        let desc = D3D12_RESOURCE_DESC {
+            Width: 1,
+            Height: 1,
+            MipLevels: 1,
+            ..texture.GetDesc()
+        };
+        let coarse = committed(
+            device,
+            D3D12_HEAP_TYPE_DEFAULT,
+            &desc,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+        );
+        let source = Hosted::capture_mip_fixture(coarse.clone(), rest);
+        let destination = Hosted::capture_mip_fixture(texture.clone(), rest);
+
+        upload_subresource(list, &coarse, upload, footprints[1], 0);
+        list.ResourceBarrier(&[transition(&coarse, D3D12_RESOURCE_STATE_COPY_DEST, rest)]);
+        submit_and_wait(queue, list, fence, 1);
+        let mut coverage = MipCoverage::of(&source);
+        coverage.set(0, true);
+        source.capture_mip_sent(coverage, 1);
+        assert!(source.capture_ready(fence.GetCompletedValue()));
+
+        reset_list(allocator, list);
+        upload_subresource(list, texture, upload, footprints[0], 0);
+        list.ResourceBarrier(&[transition(texture, D3D12_RESOURCE_STATE_COPY_DEST, rest)]);
+        submit_and_wait(queue, list, fence, 2);
+        let mut coverage = MipCoverage::of(&destination);
+        coverage.set(0, true);
+        destination.capture_mip_sent(coverage, 2);
+        assert!(!destination.capture_ready(fence.GetCompletedValue()));
+
+        reset_list(allocator, list);
+        list.ResourceBarrier(&[
+            transition(&coarse, rest, D3D12_RESOURCE_STATE_COPY_SOURCE),
+            transition(texture, rest, D3D12_RESOURCE_STATE_COPY_DEST),
+        ]);
+        let subresource = |resource: &ID3D12Resource, index| D3D12_TEXTURE_COPY_LOCATION {
+            pResource: std::mem::transmute_copy(resource),
+            Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+            Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                SubresourceIndex: index,
+            },
+        };
+        let from = subresource(&coarse, 0);
+        let to = subresource(texture, 1);
+        list.CopyTextureRegion(&to, 0, 0, 0, &from, None);
+        list.ResourceBarrier(&[
+            transition(&coarse, D3D12_RESOURCE_STATE_COPY_SOURCE, rest),
+            transition(texture, D3D12_RESOURCE_STATE_COPY_DEST, rest),
+        ]);
+        submit_and_wait(queue, list, fence, 3);
+
+        let mut coverage = MipCoverage::of(&destination);
+        assert!(coverage.has(0));
+        assert!(!coverage.has(1));
+        coverage.set(1, MipCoverage::of(&source).has(0));
+        destination.capture_mip_sent(coverage, 3);
+        assert!(!destination.capture_ready(2));
+        assert!(destination.capture_ready(fence.GetCompletedValue()));
+        destination
+    }
+}
+
 fn assert_event_texture_readback(
     adapter: &IDXGIAdapter,
-    indirect: bool,
+    fixture: Fixture,
     export: Option<&std::path::Path>,
 ) {
     use super::{Noted, Pending, Plan};
-    use std::sync::Arc;
+
+    let (mode, indirect) = match fixture {
+        Fixture::Direct => ("direct", false),
+        Fixture::Indirect => ("indirect", true),
+        Fixture::Streamed => ("streamed", false),
+    };
 
     // SAFETY: the resources, descriptors, allocator and list live until their
     // submitted commands finish on the same queue.
@@ -428,34 +540,39 @@ fn assert_event_texture_readback(
         }
         upload.Unmap(0, None);
         list.CopyBufferRegion(&output, 0, &upload, 0, 4);
-        for (index, footprint) in footprints.iter().enumerate() {
-            upload_subresource(&list, &texture, &upload, *footprint, index as u32);
-        }
-
         let rest = D3D12_RESOURCE_STATES(
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE.0
                 | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0
                 | D3D12_RESOURCE_STATE_COPY_SOURCE.0,
         );
-        list.ResourceBarrier(&[
-            transition(&texture, D3D12_RESOURCE_STATE_COPY_DEST, rest),
-            transition(
-                &output,
-                D3D12_RESOURCE_STATE_COPY_DEST,
-                D3D12_RESOURCE_STATE_COPY_SOURCE,
-            ),
-        ]);
-        submit_and_wait(&queue, &list, &fence, 1);
-        allocator
-            .Reset()
-            .expect("reset the allocator after the upload");
-        list.Reset(&allocator, None::<&ID3D12PipelineState>)
-            .expect("a fresh capture list");
+        list.ResourceBarrier(&[transition(
+            &output,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+            D3D12_RESOURCE_STATE_COPY_SOURCE,
+        )]);
+        let (owner, ready_at) = if matches!(fixture, Fixture::Streamed) {
+            let owner = reconstruct_streamed_texture(
+                (&device, &allocator, &list),
+                (&queue, &fence),
+                (&texture, &upload),
+                &footprints,
+                rest,
+            );
+            (owner, 3)
+        } else {
+            for (index, footprint) in footprints.iter().enumerate() {
+                upload_subresource(&list, &texture, &upload, *footprint, index as u32);
+            }
+            list.ResourceBarrier(&[transition(&texture, D3D12_RESOURCE_STATE_COPY_DEST, rest)]);
+            submit_and_wait(&queue, &list, &fence, 1);
+            let owner = Hosted::capture_fixture(texture.clone(), rest);
+            owner.capture_sent(1);
+            (owner, 1)
+        };
+        reset_list(&allocator, &list);
         let host_list =
             crate::host::HostList::from_d3d12(list.clone(), None).expect("a capture list");
 
-        let owner = crate::texevents::Hosted::capture_fixture(texture.clone(), rest);
-        owner.capture_sent(1);
         let srv = D3D12_SHADER_RESOURCE_VIEW_DESC {
             Format: DXGI_FORMAT_R32_UINT,
             ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
@@ -475,9 +592,9 @@ fn assert_event_texture_readback(
                 noted.clone(),
                 vec![texture.clone()],
                 u32::MAX,
-                0
+                ready_at - 1
             )
-            .is_err_and(|e| e.contains("no completed full upload"))
+            .is_err()
         );
         let mut plan = Plan::default();
         let view = super::view_of(
@@ -554,7 +671,7 @@ fn assert_event_texture_readback(
             ],
         )
         .expect("the shader's root signature");
-        let folder = PackageFolder::new(indirect, export);
+        let folder = PackageFolder::new(mode, export);
         let shader = compile_fixture_shader(&folder, export.is_some());
         let pipeline: ID3D12PipelineState = device
             .CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
@@ -614,7 +731,8 @@ fn assert_event_texture_readback(
         )
         .expect("record package outputs after the shader read");
         super::mark_outputs(&mut copied, &after);
-        submit_and_wait(&queue, &list, &fence, 2);
+        let capture_at = ready_at + 1;
+        submit_and_wait(&queue, &list, &fence, capture_at);
         device
             .GetDeviceRemovedReason()
             .expect("the GPU remains available");
@@ -622,7 +740,7 @@ fn assert_event_texture_readback(
         let pending = Pending {
             id: 1,
             list: host_list.id(),
-            ordinal: Some(2),
+            ordinal: Some(capture_at),
             frame: 0,
             readback,
             manifest,

@@ -89,3 +89,54 @@ La limite de préparation, le délai de chargement depuis le menu et la
 fenêtre en jeu sont désormais distincts. Le test conserve le premier
 paquet confirmé même s'il est écrit durant le chargement. La durée
 chronométrée en jeu reste de 30 secondes au maximum.
+
+## Essai qui a atteint la cible
+
+Avec le même binaire `a4b7b60`, le menu est devenu interactif après 187,2 s
+et le premier relevé en jeu est arrivé 41,8 s plus tard. Le journal signale
+20 000 lectures de shaders en cache, zéro défaut, et aucun retrait du GPU.
+
+Le shader `39f0e9aeb156a61c` a été exécuté 496 fois sur 495 images dans
+le dernier bilan. Les 496 plans ont atteint la vérification du propriétaire
+réel du descripteur. Le captureur a refusé la même catégorie sur deux slots
+stables, 152 fois sur le premier et 344 fois sur le second. Il s'agit
+des mip handles que le premier correctif tenait hors de son domaine.
+Le journal distingue ce cas des erreurs de recherche de copie hôte de la
+campagne 18. Ce premier message ne distinguait pas encore les deux types
+de handles. Zéro paquet a été écrit.
+
+Les quatre premiers avertissements sont tombés pendant le chargement,
+avant le premier relevé en jeu. Le superviseur accepte désormais un
+refus explicitement configuré dès la fin de la préparation du menu.
+Le test hors jeu sur le journal archivé retrouve le premier refus.
+
+## Prise en charge des mip handles
+
+Le drainage enregistre la couverture par sous-ressource après avoir soumis
+la liste. Une copie propage la preuve du mip source vers le mip
+destination. Un mip source sans preuve laisse le mip destination
+incomplet. La couverture partielle survit aux drainages successifs. Le
+plan reste fermé jusqu'à la fin GPU de la soumission qui complète la
+texture. Une vue qui pointe vers une ressource partiellement initialisée
+peut demeurer licite pour le jeu. La capture actuelle exige la texture
+entière afin de garantir les octets écrits dans le paquet.
+
+Un handle chargé peut partager sa ressource D3D12 avec un objet du titre.
+La capture n'accepte ce cas que sur une seule file graphique directe et
+seulement lorsque l'identité COM ne figure dans aucun état temporaire de
+la liste. Les autres listes rétablissent l'état de repos à leur clôture.
+Le mode de capture peut utiliser `LARP_ONE_QUEUE=1` dans le processus
+d'essai isolé. Ce réglage change l'ordonnancement GPU. Il convient à une
+vérification de fidélité du paquet. Une mesure de performance en jeu
+devra avoir ses propres conditions de référence.
+
+Le test de streaming charge un mip dans une texture source, charge un mip
+dans la texture de destination lors d'une autre soumission, puis copie le
+mip source dans le mip restant. Le plan refuse la destination jusqu'à
+la fin de cette troisième soumission. Le producteur écrit ensuite les
+octets attendus sur WARP et sur la RX 6700 XT. Le rejeu CLI sur la RX donne
+`base: ok` pour ce paquet synthétique. Un autre test WARP change l'état
+de la même ressource par un second objet. La garde de capture la rejette
+alors et la recopie correctement après rétablissement de son état.
+
+La capture en jeu avec ce correctif reste à vérifier.

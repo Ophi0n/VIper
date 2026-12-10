@@ -1911,6 +1911,14 @@ impl HostTexture {
         own
     }
 
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn loaded_capture_fixture(
+        texture: windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+        rest: u32,
+    ) -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self::at_handle(texture, rest))
+    }
+
     /// The state it rests in, if it is a texture of the layer's own
     /// ([`HostTexture::rest`]).
     pub(crate) fn rest(&self) -> Option<u32> {

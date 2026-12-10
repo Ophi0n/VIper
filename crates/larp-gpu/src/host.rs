@@ -7578,6 +7578,8 @@ impl Host {
             hosted: std::sync::Arc<Hosted>,
             texture: ID3D12Resource,
             state: D3D12_RESOURCE_STATES,
+            #[cfg(feature = "capture")]
+            coverage: crate::texevents::MipCoverage,
         }
         // (A texture the host had no memory for has no copy and no state.)
         fn find(seen: &mut Vec<Seen>, hosted: &std::sync::Arc<Hosted>) -> Option<usize> {
@@ -7586,7 +7588,13 @@ impl Host {
             }
             let texture = hosted.texture(crate::texevents::Maker::Drain)?.clone();
             let state = if hosted.ready() { hosted.rest() } else { D3D12_RESOURCE_STATE_COPY_DEST };
-            seen.push(Seen { hosted: hosted.clone(), texture, state });
+            seen.push(Seen {
+                hosted: hosted.clone(),
+                texture,
+                state,
+                #[cfg(feature = "capture")]
+                coverage: crate::texevents::MipCoverage::of(hosted),
+            });
             Some(seen.len() - 1)
         }
         fn move_to(seen: &mut [Seen], i: usize, state: D3D12_RESOURCE_STATES, barriers: &mut Vec<D3D12_RESOURCE_BARRIER>) {
@@ -7630,6 +7638,8 @@ impl Host {
                                     Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: footprint },
                                 };
                                 list.CopyTextureRegion(&to, 0, 0, 0, &from, None);
+                                #[cfg(feature = "capture")]
+                                seen[i].coverage.set(subresource, true);
                             }
                         }
                         Op::Copy { from, into, subresources } => {
@@ -7653,6 +7663,11 @@ impl Host {
                                     Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: source },
                                 };
                                 list.CopyTextureRegion(&to, 0, 0, 0, &from, None);
+                                #[cfg(feature = "capture")]
+                                {
+                                    let filled = seen[f].coverage.has(source);
+                                    seen[i].coverage.set(destination, filled);
+                                }
                             }
                         }
                         Op::Shows { handle, hosted } => {
@@ -7680,8 +7695,10 @@ impl Host {
         if let Err(e) = sent {
             fail(format_args!("the mip handles' copies could not be sent ({e})"));
         }
-        for s in &seen {
+        for s in &mut seen {
             s.hosted.drained();
+            #[cfg(feature = "capture")]
+            s.hosted.capture_mip_sent(std::mem::take(&mut s.coverage), number);
         }
         for (handle, hosted) in &shows {
             hosted.set_sent(number);
@@ -11056,6 +11073,15 @@ impl HostList {
             // SAFETY: an open list and live textures (`away`).
             unsafe { self.list.ResourceBarrier(&barriers) };
         }
+    }
+
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_mip_at_rest(&self, texture: &ID3D12Resource) -> bool {
+        self.away
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .all(|(held, _)| held.texture.as_raw() != texture.as_raw())
     }
 
     /// The list's commands name the twin of a depth texture (a view of it,
@@ -15378,6 +15404,167 @@ fn pump() {
         while GetMessageW(&mut message, None, 0, 0).as_bool() {
             let _ = TranslateMessage(&message);
             DispatchMessageW(&message);
+        }
+    }
+}
+
+#[cfg(all(test, feature = "capture"))]
+mod capture_mip_tests {
+    use super::*;
+    use crate::resource::HostTexture;
+    use std::sync::Arc;
+
+    #[test]
+    fn loaded_mip_capture_notices_a_distinct_alias_away_from_rest() {
+        // SAFETY: the live device, list, descriptors, and all resources are held through the fence.
+        unsafe {
+            let factory: IDXGIFactory4 =
+                CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).expect("a DXGI factory");
+            let warp: IDXGIAdapter = factory.EnumWarpAdapter().expect("the WARP adapter");
+            let mut device: Option<ID3D12Device> = None;
+            D3D12CreateDevice(&warp, D3D_FEATURE_LEVEL_12_0, &mut device).expect("a WARP device");
+            let device = device.expect("the device");
+            let queue: ID3D12CommandQueue = device
+                .CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
+                    Type: D3D12_COMMAND_LIST_TYPE_DIRECT,
+                    ..Default::default()
+                })
+                .expect("a direct queue");
+            let allocator: ID3D12CommandAllocator = device
+                .CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)
+                .expect("a direct allocator");
+            let list: ID3D12GraphicsCommandList = device
+                .CreateCommandList(
+                    0,
+                    D3D12_COMMAND_LIST_TYPE_DIRECT,
+                    &allocator,
+                    None::<&ID3D12PipelineState>,
+                )
+                .expect("a direct list");
+            let host_list = HostList::from_d3d12(list.clone(), None).expect("the host list");
+
+            let committed = |kind, desc: &D3D12_RESOURCE_DESC, state| {
+                let mut resource: Option<ID3D12Resource> = None;
+                device
+                    .CreateCommittedResource(
+                        &D3D12_HEAP_PROPERTIES {
+                            Type: kind,
+                            CreationNodeMask: 1,
+                            VisibleNodeMask: 1,
+                            ..Default::default()
+                        },
+                        D3D12_HEAP_FLAG_NONE,
+                        desc,
+                        state,
+                        None,
+                        &mut resource,
+                    )
+                    .expect("a committed test resource");
+                resource.expect("the resource")
+            };
+            let rest = D3D12_RESOURCE_STATES(
+                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE.0
+                    | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0
+                    | D3D12_RESOURCE_STATE_COPY_SOURCE.0,
+            );
+            let texture_desc = D3D12_RESOURCE_DESC {
+                Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+                Width: 1,
+                Height: 1,
+                DepthOrArraySize: 1,
+                MipLevels: 1,
+                Format: DXGI_FORMAT_R32_UINT,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                ..Default::default()
+            };
+            let texture = committed(D3D12_HEAP_TYPE_DEFAULT, &texture_desc, rest);
+            let other = committed(D3D12_HEAP_TYPE_DEFAULT, &texture_desc, rest);
+            let writable = HostTexture::loaded_capture_fixture(texture.clone(), rest.0 as u32);
+            let shown = HostTexture::loaded_capture_fixture(texture, rest.0 as u32);
+            assert!(!Arc::ptr_eq(&writable, &shown));
+            assert_eq!(writable.texture.as_raw(), shown.texture.as_raw());
+            assert!(host_list.capture_mip_at_rest(&shown.texture));
+
+            let mut footprint = D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default();
+            device.GetCopyableFootprints(
+                &texture_desc,
+                0,
+                1,
+                0,
+                Some(&mut footprint),
+                None,
+                None,
+                None,
+            );
+            let mut buffer_desc =
+                crate::poolheap::buffer_desc(u64::from(footprint.Footprint.RowPitch));
+            buffer_desc.Flags = D3D12_RESOURCE_FLAG_NONE;
+            let upload = committed(
+                D3D12_HEAP_TYPE_UPLOAD,
+                &buffer_desc,
+                D3D12_RESOURCE_STATE_GENERIC_READ,
+            );
+            let readback = committed(
+                D3D12_HEAP_TYPE_READBACK,
+                &buffer_desc,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+            );
+            let mut mapped = std::ptr::null_mut();
+            let word = 0xc018_5187u32;
+            upload
+                .Map(0, Some(&D3D12_RANGE::default()), Some(&mut mapped))
+                .expect("map upload");
+            mapped.cast::<u32>().write_unaligned(word);
+            upload.Unmap(0, None);
+
+            let buffer_location = |buffer: &ID3D12Resource| D3D12_TEXTURE_COPY_LOCATION {
+                pResource: std::mem::transmute_copy(buffer),
+                Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                    PlacedFootprint: footprint,
+                },
+            };
+            let subresource = D3D12_TEXTURE_COPY_LOCATION {
+                pResource: std::mem::transmute_copy(&shown.texture),
+                Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                    SubresourceIndex: 0,
+                },
+            };
+            host_list.own_use(&writable, D3D12_RESOURCE_STATE_COPY_DEST.0 as u32);
+            assert!(!host_list.capture_mip_at_rest(&shown.texture));
+            assert!(host_list.capture_mip_at_rest(&other));
+
+            list.CopyTextureRegion(&subresource, 0, 0, 0, &buffer_location(&upload), None);
+            host_list.own_back();
+            assert!(host_list.capture_mip_at_rest(&shown.texture));
+            list.CopyTextureRegion(&buffer_location(&readback), 0, 0, 0, &subresource, None);
+            list.Close().expect("close the list");
+            let fence: ID3D12Fence = device
+                .CreateFence(0, D3D12_FENCE_FLAG_NONE)
+                .expect("a fence");
+            queue.ExecuteCommandLists(&[Some(list.cast().expect("a base command list"))]);
+            queue.Signal(&fence, 1).expect("signal the copy");
+            fence
+                .SetEventOnCompletion(1, HANDLE::default())
+                .expect("wait for the copy");
+            device
+                .GetDeviceRemovedReason()
+                .expect("the device remains available");
+
+            readback
+                .Map(
+                    0,
+                    Some(&D3D12_RANGE { Begin: 0, End: 4 }),
+                    Some(&mut mapped),
+                )
+                .expect("map readback");
+            let actual = mapped.cast::<u32>().read_unaligned();
+            readback.Unmap(0, Some(&D3D12_RANGE::default()));
+            assert_eq!(actual, word);
         }
     }
 }

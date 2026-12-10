@@ -349,10 +349,10 @@ fn event_source(resource: &ID3D12Resource, owner: &Weak<Hosted>, finished: u64) 
         return Err("its registry texture no longer matches the descriptor".into());
     }
     if !owner.capture_source() {
-        return Err("its registry texture has no supported capture copy state (mip handle)".into());
+        return Err(format!("its {} has no supported capture copy state", owner.capture_name()));
     }
     if !owner.capture_ready(finished) {
-        return Err("its registry texture has no completed full upload".into());
+        return Err(format!("its {} has no completed full upload", owner.capture_name()));
     }
     Ok(owner)
 }
@@ -824,6 +824,14 @@ fn prepare_texture(device: &ID3D12Device, list: &HostList, planned: &Planned, ro
         TextureSource::Event(owner) => {
             if planned.uav || planned.written || !owner.capture_source() {
                 return Err("a registry texture is not a read-only copy source".into());
+            }
+            if owner.capture_loaded() {
+                if crate::host::late() && crate::queues::for_kind(2) != crate::queues::GRAPHICS {
+                    return Err("a loaded mip handle needs a single host graphics queue for capture".into());
+                }
+                if !list.capture_mip_at_rest(&planned.resource) {
+                    return Err("a loaded mip handle is outside its resting state in this list".into());
+                }
             }
             None
         }
