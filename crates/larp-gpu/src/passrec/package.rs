@@ -40,6 +40,8 @@ use crate::resource::HostTexture;
 use crate::texevents::Hosted;
 
 #[cfg(test)]
+mod autolab_producer_tests;
+#[cfg(test)]
 mod binding_matrix_tests;
 #[cfg(test)]
 mod draw_output_tests;
