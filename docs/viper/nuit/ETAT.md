@@ -18,13 +18,15 @@ Journal de travail de la nuit « Verify, Synth, Autolab, Upstream ». Il sert à
 | Verify : catalogue des instructions et couverture | `viper/verify-catalog` | `nuit/catalogue.md` | fusionné |
 | Verify : corrections du décodeur | `viper/verify-decoder` | `nuit/catalogue.md` | fusionné |
 | Verify : validation des traductions (SMT, DXIL émis) | `viper/verify-tv` | `nuit/validation-traductions.md` | fusionné |
-| Verify : FMA exacte et corrections des modificateurs | `viper/verify-fixes` | `nuit/corrections-traducteur.md` | en cours |
+| Verify : FMA exacte et corrections des modificateurs | `viper/verify-fixes` | `nuit/corrections-traducteur.md` | fusionné |
 | Synth : moteur de synthèse | `viper/synth` | `nuit/synth.md` | fusionné |
 | Upstream : clé du cache et manifeste de traduction | `viper/up-cache` | `nuit/cache.md` | fusionné |
 | Upstream : correctifs du traducteur, vérifiés | `viper/up-translator` | `nuit/upstream-traducteur.md` | fusionné |
 | Upstream : stabilité et chemins CPU | `viper/up-runtime` | `nuit/upstream-runtime.md` | fusionné ; CI archived en cours |
-| Relier Synth, Verify et Autolab (règles exportées, appliquées, prouvées, mesurables) | `viper/synth-link` | `nuit/synth-integration.md` | en cours |
-| Fuzzer nourri par Verify | `viper/fuzz-verify` | `nuit/fuzzing-verify.md` | en cours |
+| Relier Synth, Verify et Autolab (règles exportées, appliquées, prouvées, mesurables) | `viper/synth-link` | `nuit/synth-integration.md` | fusionné |
+| Rejeu chronométrant une variante non identique (coût de l'exactitude) | `viper/replay-cost` | `lab/autolab.md` | en cours |
+| Bilan du matin et campagne 18 | — | `nuit/README.md`, `18-campagne-nuit.md` | fait ; épinglage après la CI |
+| Fuzzer nourri par Verify | `viper/fuzz-verify`, `-2` | `nuit/fuzzing-verify.md` | fusionné |
 
 ## Décisions
 
@@ -47,3 +49,6 @@ Journal de travail de la nuit « Verify, Synth, Autolab, Upstream ». Il sert à
 - Synth fusionné : 1 à 2,5 M candidats/s en entiers, 0,2 à 0,8 M/s en flottants (Mac chargé) ; Brahma P1–P18 et P21 trouvés, P22–P25 manqués ; `or` et `minabs` redécouverts, rien de moins cher que `minabs` jusqu'à la taille 5 ; idiomes entiers nettement moins chers en coût statique (bfe, mad24, mul24, med3, bfm). Chantier d'intégration des règles lancé.
 - Réparations de fusion : `viper-lab` (sous-commandes Verify et Synth), contre-vérification de Synth adaptée à la table vir élargie.
 - Charge : le Mac a atteint une charge moyenne de 128 (preuves z3 parallèles d'une heure) ; consigne passée de limiter les processus z3.
+- Matin : corrections du traducteur fusionnées (FMA exacte prouvée par morceaux, legacy fusionnée, OMOD selon les captures RDNA 2 par défaut, modificateurs en bit de signe) ; intégration Synth (7 règles derrière `LARP_SYNTH_RULES`, 220/220 preuves sur le DXIL émis, identité à l'octet interrupteur coupé) ; fuzzer nourri par Verify (427 des 432 formes validées exercées en programme). CI verte sur `d355a0b4` (exécution archived), tests WARP de la FMA exacte et des champs de bits compris.
+- Catalogue régénéré avec les verdicts : 215 formes prouvées dans un modèle, 25 réfutées (2,95 M occurrences pondérées par l'usage du titre), 299 indéterminées.
+- Limite trouvée : une variante plus exacte change la sortie par rapport à une capture faite avec l'ancienne traduction, donc le rejeu ne la chronomètre pas ; chantier « coût de l'exactitude » lancé.
