@@ -84,7 +84,7 @@ fn read_journal(path: &Path) -> Result<Vec<TaskDone>> {
 }
 
 /// Now, UTC, RFC 3339 to the second (Hinnant's days-to-civil).
-fn now() -> String {
+pub(crate) fn now() -> String {
     let seconds = SystemTime::now()
         .duration_since(UNIX_EPOCH)
         .map_or(0, |d| d.as_secs());
