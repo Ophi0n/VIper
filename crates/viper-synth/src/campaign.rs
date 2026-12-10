@@ -92,7 +92,7 @@ pub struct Ran {
 struct Runner<'a> {
     z3: &'a Solver,
     out: &'a Path,
-    done: Vec<(String, String)>,
+    done: HashMap<(String, String), Outcome>,
     cache: HashMap<String, crate::synth::Check>,
     start: Instant,
     budget_s: u64,
@@ -106,8 +106,12 @@ impl Runner<'_> {
 
     fn one(&mut self, p: &Problem, s: &Settings, tag: &str, record: bool) -> Result<()> {
         let k = key(p, s, tag);
-        if self.done.contains(&(p.id.clone(), k.clone())) {
+        if let Some(outcome) = self.done.get(&(p.id.clone(), k.clone())) {
             self.ran.resumed += 1;
+            if record {
+                let records = registry::records(p, outcome, s, &self.z3.version);
+                self.ran.records += registry::append(&self.out.join("rules.jsonl"), &records)?;
+            }
             return Ok(());
         }
         if self.left_ms() == 0 {
@@ -131,17 +135,15 @@ impl Runner<'_> {
             self.ran.left += 1;
             return Ok(());
         }
-        write_entry(
-            self.out,
-            &Entry {
-                problem: p.id.clone(),
-                tag: tag.into(),
-                key: k.clone(),
-                date: registry::today(),
-                outcome,
-            },
-        )?;
-        self.done.push((p.id.clone(), k));
+        let entry = Entry {
+            problem: p.id.clone(),
+            tag: tag.into(),
+            key: k.clone(),
+            date: registry::today(),
+            outcome,
+        };
+        write_entry(self.out, &entry)?;
+        self.done.insert((p.id.clone(), k), entry.outcome);
         self.ran.run += 1;
         Ok(())
     }
@@ -178,7 +180,7 @@ pub fn run(c: &Campaign) -> Result<Ran> {
     }
     let done = load_journal(&c.out)?
         .into_iter()
-        .map(|e| (e.problem, e.key))
+        .map(|e| ((e.problem, e.key), e.outcome))
         .collect();
     let cache = registry::load_cache(&c.out.join("cache.json"))?;
     let mut r = Runner {
