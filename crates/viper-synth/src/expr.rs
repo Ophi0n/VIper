@@ -65,6 +65,17 @@ impl Expr {
         }
     }
 
+    /// Operations once each: the instructions of the tree with equal subtrees shared.
+    pub fn dag_size(&self) -> usize {
+        let mut seen = std::collections::HashSet::new();
+        self.walk(&mut |e| {
+            if matches!(e, Expr::App(..)) {
+                seen.insert(e.clone());
+            }
+        });
+        seen.len()
+    }
+
     pub fn walk(&self, f: &mut dyn FnMut(&Expr)) {
         f(self);
         if let Expr::App(_, _, args) = self {
