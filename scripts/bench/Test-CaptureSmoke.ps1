@@ -12,7 +12,7 @@ $hash = '1234567890abcdef'
 $other = 'fedcba0987654321'
 $frame = 'INFO larp_gpu::host: 30.0 fps, 33.3 ms/frame (2.0 ms preparing), 5000 draws/frame'
 $frameLine = 'fps, [\d.]+ ms/frame \(.*\), (\d+) draws/frame'
-$refusal = 'the texture needs a stable unsupported mode'
+$refusal = 'its registry texture has no supported capture copy state (mip handle)'
 $temp = [IO.Path]::GetFullPath([IO.Path]::GetTempPath())
 $root = Join-Path $temp ('larp-smoke-test-' + [guid]::NewGuid().ToString('N'))
 $packages = Join-Path $root 'capture output'
@@ -66,7 +66,7 @@ try {
     Assert-Ended (Decide @($menu, $world, $written.Replace($dir, (Join-Path $root "$hash-1")))) ''
     Assert-Ended (Decide @($menu, $world, $refused.Replace($refusal, 'its list has not run yet'))) ''
     Assert-Ended (Decide @($menu, $world, $refused.Replace($hash, $other))) ''
-    Assert-Ended (Decide @($menu, $refused.Replace('10:00:23Z', '10:00:19Z'), $world)) ''
+    Assert-Ended (Decide @($refused.Replace('10:00:23Z', '10:00:14Z'), $menu, $world)) ''
     $stop = Decide @($menu, $world, $refused)
     Assert-Ended $stop 'capture smoke refused'
     if ($stop.Refusal -ne $refusal) { throw 'Wrong refusal.' }
@@ -75,7 +75,15 @@ try {
     $stop = Decide @($menu, $world, $bySlot)
     Assert-Ended $stop 'capture smoke refused'
     if ($stop.Refusal -ne $slotReason) { throw 'A matched refusal must keep its raw slot prefix.' }
-    Assert-Ended (Decide @($menu, $bySlot.Replace('10:00:23Z', '10:00:19Z'), $world)) ''
+    $loadingRefusal = $bySlot.Replace('10:00:23Z', '10:00:19Z')
+    $stop = Decide @($menu, $loadingRefusal, $world)
+    Assert-Ended $stop 'capture smoke refused'
+    if ($stop.Refusal -ne $slotReason -or $stop.MenuReady -ne $start.AddSeconds(15) -or $stop.World) {
+        throw 'A stable refusal during scene loading must retain its raw reason and the menu timestamp.'
+    }
+    Assert-Ended (Decide @($loadingRefusal.Replace('10:00:19Z', '09:59:59Z'), $menu, $world)) ''
+    Assert-Ended (Decide @($loadingRefusal.Replace('10:00:19Z', '10:00:14Z'), $menu, $world)) ''
+    Assert-Ended (Decide @($menu, $loadingRefusal.Replace($refusal, 'its list has not run yet'), $world)) ''
 
     Assert-Ended (Decide @($menu, $world, $written, $refused)) 'capture smoke written'
     Assert-Ended (Decide @($menu, $world, $refused.Replace('10:00:23Z', '10:00:21Z'), $written)) 'capture smoke refused'
@@ -104,6 +112,10 @@ try {
     Assert-Ended (Decide @($lateMenu) 559) ''
     Assert-Ended (Decide @($lateMenu) 560) 'capture smoke world wait elapsed'
     Assert-Ended (Decide @($lateMenu, $outsideGrace) 561) 'capture smoke world wait elapsed'
+    Assert-Ended (Decide @($lateMenu, $loadingRefusal.Replace('10:00:19Z', '10:09:19Z')) 561) 'capture smoke refused'
+    Assert-Ended (Decide @($lateMenu, $loadingRefusal.Replace('10:00:19Z', '10:09:21Z')) 561) 'capture smoke world wait elapsed'
+    Assert-Ended (Decide @($menu, $world, $bySlot.Replace('10:00:23Z', '10:00:50Z')) 51) 'capture smoke refused'
+    Assert-Ended (Decide @($menu, $world, $bySlot.Replace('10:00:23Z', '10:00:51Z')) 51) 'capture smoke window elapsed'
     $worldCheck = Decide @($lateMenu, $insideGrace) 588
     Assert-Ended $worldCheck ''
     if ($worldCheck.World -ne $start.AddSeconds(559)) { throw 'Wrong world timestamp inside grace.' }

@@ -103,7 +103,7 @@ function Get-CaptureSmokeDecision(
                 $result.Manifest = $manifestPath
             }
         }
-        elseif ($inWorld -and $line -match 'dispatch package: not written, (.+?)\s+program=\S+(?:\s+dir=.*)?\s*$') {
+        elseif ($afterMenu -and $line -match 'dispatch package: not written, (.+?)\s+program=\S+(?:\s+dir=.*)?\s*$') {
             $reason = $Matches[1]
             if ($Refusals -ccontains $reason -or $Refusals -ccontains ($reason -creplace '^slot \d+: ', '')) {
                 $result.Ended = 'capture smoke refused'

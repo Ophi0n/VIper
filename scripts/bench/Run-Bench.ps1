@@ -26,7 +26,7 @@ The default menu wait is 480 seconds from launch (-CaptureSmokeMenuTimeoutSecond
 After the menu gets its input, the first in-world report has 120 seconds
 (-CaptureSmokeWorldTimeoutSeconds). The capture window is then 30 seconds. A confirmed written
 package for the target can end the run as soon as it is written. An exact
--CaptureSmokeStableRefusal counts only after the first in-world report.
+-CaptureSmokeStableRefusal counts once the menu accepts input, including during scene loading.
 
 .EXAMPLE
 .\Run-Bench.ps1 -PackageA C:\larp-dev -PackageB C:\larp-branch -Label loop-exit

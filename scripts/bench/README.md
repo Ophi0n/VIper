@@ -34,8 +34,8 @@ quand le menu accepte les entrées. Le joueur dispose alors de 120 secondes
 relevé en jeu. La fenêtre de capture dure ensuite 30 secondes par défaut. Le superviseur s'arrête dès le
 premier paquet du programme demandé dont le journal confirme l'écriture et dont le
 manifeste est complet, même au menu. Les refus exacts donnés avec
--CaptureSmokeStableRefusal comptent à partir du premier relevé en jeu. Un retrait du GPU
-est prioritaire.
+-CaptureSmokeStableRefusal comptent à partir du moment où le menu accepte les entrées,
+y compris pendant le chargement de la sauvegarde. Un retrait du GPU est prioritaire.
 
     .\Test-CaptureSmoke.ps1
     $c = @{ LARP_RECORD = '1234567890abcdef:p'; LARP_RECORD_PACKAGES_DIR = 'D:\lab\capture-essai' }
