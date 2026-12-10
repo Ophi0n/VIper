@@ -1042,6 +1042,11 @@ impl Reads<'_> {
     fn has(&self, k: u32) -> bool {
         self.names(k) || self.picks.binary_search(&k).is_ok()
     }
+
+    #[cfg(feature = "capture")]
+    fn package_words(&self, words: &[u32]) -> Vec<u32> {
+        words.iter().enumerate().filter_map(|(k, &word)| self.has(k as u32).then_some(word)).collect()
+    }
 }
 
 /// The view table a root parameter has, as the title last bound it there:
@@ -3326,14 +3331,7 @@ impl State {
             made.clear();
             let list_view = if plan.lists {
                 match self.table_lists(list, t, plan, compute, &mut made) {
-                    Some(view) => {
-                        #[cfg(feature = "capture")]
-                        if crate::passrec::package::noting() {
-                            let words = self.listed_words(compute);
-                            self.package_words.extend(words);
-                        }
-                        Some(view)
-                    }
+                    Some(view) => Some(view),
                     None => {
                         made.clear();
                         made.push((0, u32::MAX));
@@ -4300,10 +4298,9 @@ impl State {
         let samplers = heaps.iter().find(|h| h.samplers()).and_then(|h| h.host());
         let mut buffers = Vec::new();
         for stage in &p.stages {
-            for &(slot, _) in stage.root_srvs.iter().chain(&stage.root_cbvs) {
-                if let Some(&Root::View(address, size)) = self.roots_ref(compute).get(usize::from(slot))
-                    && let Some(s) = crate::shadow::find(address, 1)
-                {
+            let roots = package_root_views(self.roots_ref(compute), &stage.root_srvs, &stage.root_cbvs, &stage.root_uavs);
+            for (address, size) in roots {
+                if let Some(s) = crate::shadow::find(address, 1) {
                     buffers.push((s.buffer.clone(), s.gpu(address), size));
                 }
             }
@@ -4313,17 +4310,6 @@ impl State {
         }
         let draw = draw.map(|call| self.draw_bound(p, call));
         Bound { roots, words: self.package_words.clone(), views, samplers, buffers, draw }
-    }
-
-    /// The words of the lists the stage whose bind made them reads its tables through, as
-    /// [`State::table_lists`] left them (`crate::passrec::package`).
-    #[cfg(feature = "capture")]
-    fn listed_words(&self, compute: bool) -> Vec<u32> {
-        let words = |placed: &Placed| match placed.source {
-            Source::Table(at) => self.built_ref(compute, at).words.iter().take(placed.len).copied().collect::<Vec<_>>(),
-            Source::Own(start) => self.scratch.words.get(start..start + placed.len).map(<[u32]>::to_vec).unwrap_or_default(),
-        };
-        self.scratch.starts.iter().flat_map(words).collect()
     }
 
     /// What a draw packaged by `crate::passrec::package` has besides its bindings: its
@@ -5338,7 +5324,13 @@ impl State {
         words.clear();
         starts.clear();
         let lists = (&mut words, &mut starts, &mut selected);
+        #[cfg(feature = "capture")]
+        let captured = self.package_words.len();
         let handle = self.stage_lists(list, t, plan, compute, made, lists);
+        #[cfg(feature = "capture")]
+        if handle.is_none() {
+            self.package_words.truncate(captured);
+        }
         self.scratch.words = words;
         self.scratch.starts = starts;
         self.scratch.selected = selected;
@@ -5409,6 +5401,8 @@ impl State {
         if !t.host.half_views.is_empty() {
             crate::halves::add(crate::halves::N::Binds, 1);
         }
+        #[cfg(feature = "capture")]
+        let capture_words = crate::passrec::package::noting();
         for table_plan in &plan.tables {
             let slot = table_plan.slot;
             let Some(&Root::Table(table)) = self.roots_ref(compute).get(usize::from(slot)) else {
@@ -5498,6 +5492,11 @@ impl State {
                 .collect();
             if twins.is_empty() && viewed.is_empty() && reach as usize <= len {
                 starts.push(Placed { slot, source: Source::Table(at), len, chunk: built.chunk, offset: built.offset });
+                #[cfg(feature = "capture")]
+                if capture_words {
+                    let captured = reads.package_words(&built.words[..len]);
+                    self.package_words.extend(captured);
+                }
             } else {
                 if reach > built.count {
                     once!(
@@ -5541,6 +5540,10 @@ impl State {
                     }
                 }
                 starts.push(Placed { slot, source: Source::Own(start), len: words.len() - start, chunk: 0, offset: 0 });
+                #[cfg(feature = "capture")]
+                if capture_words {
+                    self.package_words.extend(reads.package_words(&words[start..]));
+                }
             }
             // Diagnostics: the constant views in the heap view this stage
             // reads past their size (`crate::constcheck::read_past`).
@@ -5566,6 +5569,10 @@ impl State {
         if lone {
             words.push(host.title_null());
             starts.push(Placed { slot: 0, source: Source::Own(0), len: 1, chunk: 0, offset: 0 });
+            #[cfg(feature = "capture")]
+            if capture_words {
+                self.package_words.push(host.title_null());
+            }
         }
         // The stage's own lists, together.
         if !words.is_empty() {
@@ -7743,9 +7750,46 @@ pub(crate) fn depth_bounds(list: &HostList, min: f32, max: f32) {
     }
 }
 
+#[cfg(feature = "capture")]
+fn package_root_views<'a>(
+    roots: &'a [Root],
+    srvs: &'a [(u8, u32)],
+    cbvs: &'a [(u8, u32)],
+    uavs: &'a [(u8, u32)],
+) -> impl Iterator<Item = (u64, u64)> + 'a {
+    srvs.iter().chain(cbvs).chain(uavs).filter_map(move |&(slot, _)| match roots.get(usize::from(slot)) {
+        Some(&Root::View(address, size)) => Some((address, size)),
+        _ => None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn package_root_views_collect_a_uav_without_any_read_only_bindings() {
+        let roots = [Root::View(0x1000, 64), Root::View(0x2000, 256)];
+        let bindings = package_root_views(&roots, &[], &[], &[(1, 0), (2, 1)]);
+        assert_eq!(bindings.collect::<Vec<_>>(), vec![(0x2000, 256)]);
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn package_words_follow_only_fixed_and_selected_entries_of_the_final_table() {
+        let named = [Some(ResourceType::Srv), None, None, None];
+        let table = [7, 11, 13, 19];
+        let fixed = Reads { named: &named, bits: &[1], picks: &[] };
+        assert_eq!(fixed.package_words(&table), vec![7]);
+
+        let selected = Reads { picks: &[2, 8], ..fixed };
+        let mut final_table = table;
+        final_table[2] = 23;
+        assert_eq!(selected.package_words(&final_table), vec![7, 23]);
+        assert_eq!(table, [7, 11, 13, 19]);
+        assert_eq!(final_table, [7, 11, 23, 19]);
+    }
 
     #[cfg(feature = "capture")]
     #[test]
