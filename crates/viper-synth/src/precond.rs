@@ -83,6 +83,9 @@ impl Fact {
     }
 }
 
+/// Unknown answers after which the inference stops: the solver cannot decide this target.
+const GIVE_UP: usize = 3;
+
 const GRID: [i32; 17] = [
     -126, -100, -64, -32, -16, -8, -2, -1, 0, 1, 2, 8, 16, 32, 64, 100, 127,
 ];
@@ -269,8 +272,9 @@ pub fn infer(
     }
     options.sort_by_key(|(accepted, pick)| (std::cmp::Reverse(*accepted), pick.len()));
     let mut constrained: Vec<Vec<usize>> = Vec::new();
+    let mut unknown = 0;
     for (accepted, pick) in options {
-        if ctx.tried >= budget || out.len() == 3 {
+        if ctx.tried >= budget || out.len() == 3 || unknown >= GIVE_UP {
             break;
         }
         let chosen: Vec<&Fact> = pick.iter().map(|&i| &facts[i]).collect();
@@ -303,7 +307,7 @@ pub fn infer(
                     bad.push(cex);
                 }
             }
-            Verdict::Unknown(_) => {}
+            Verdict::Unknown(_) => unknown += 1,
         }
     }
     out

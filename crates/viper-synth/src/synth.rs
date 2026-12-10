@@ -555,12 +555,18 @@ pub fn synthesize(
             },
         ));
     }
-    conditional(z3, p, s, &mut outcome, &near, &inputs, cache, &mut stats);
-    outcome.verdict = compare(&outcome);
+    if Instant::now() < deadline {
+        conditional(z3, p, s, &mut outcome, &near, &inputs, cache, &mut stats);
+    }
+    outcome.verdict = compare(&outcome, p.target_envs.len());
     stats.elapsed_ms = start.elapsed().as_millis() as u64;
     outcome.stats = stats;
     outcome
 }
+
+/// The limit of one question while inferring a precondition: most proofs take well under a
+/// second; a question that needs bit-blasted products is given up as unknown.
+const INFER_MS: u64 = 3_000;
 
 /// The hypotheses, and the near misses cheaper than every form proved, under the weakest
 /// precondition of the vocabulary that makes them right.
@@ -602,7 +608,8 @@ fn conditional(
             });
             continue;
         }
-        let inferred = crate::precond::infer(z3, p, &t, inputs, s.max_verify, cache, stats);
+        let quick = z3.limited(Duration::from_millis(s.smt_ms.min(INFER_MS)));
+        let inferred = crate::precond::infer(&quick, p, &t, inputs, s.max_verify, cache, stats);
         if inferred.is_empty() {
             o.unsaved.push(text);
         }
@@ -611,8 +618,7 @@ fn conditional(
 }
 
 /// The best found form against the best baseline proved under the target environments.
-fn compare(o: &Outcome) -> String {
-    let n = o.baselines.first().map_or(0, |(_, b)| b.checks.len());
+fn compare(o: &Outcome, n: usize) -> String {
     let proved: Vec<&Found> = o
         .baselines
         .iter()
