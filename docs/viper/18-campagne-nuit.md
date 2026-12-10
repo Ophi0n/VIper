@@ -4,7 +4,7 @@ Ce document prépare la campagne qui fait tourner sur le PC du propriétaire (Wi
 
 **Pourquoi cette campagne.** La nuit a écrit et testé sur le Mac, puis en CI sur WARP : des corrections du traducteur actives par défaut (OMOD, modificateurs des déplacements, produit legacy par une constante dénormale, décodeur, constantes en ligne des opérandes 64 bits), des formes nouvelles derrière un commutateur éteint (FMA exacte, lecture GFX10.3 fusionnée, règles synthétisées, arrondi f16 en une addition, retenue de `v_mad_u64_u32` sur les dwords), une clé de cache corrigée avec un manifeste de traduction, et trois commutateurs du runtime repris de l'amont. Rien de tout cela n'a tourné sur la carte. Les tests GPU ajoutés ont une jambe matérielle que seule cette carte peut faire passer : c'est elle qui dit si le pilote AMD suit le texte de D3D11 pour les champs de bits (hypothèse H1, dont dépendent quatre des sept règles), s'il garde l'IEEE des opérations f64 de la FMA exacte, et s'il a sur gfx1031 le défaut de retenue que l'amont a mesuré sur RDNA 3. La campagne mesure aussi ce que le Mac ne peut pas compter : l'usage réel des instructions du titre, les sites des règles, l'ISA du pilote sous chaque famille, le manifeste sur le vrai corpus, et trois A/B en jeu.
 
-**Code mesuré : `viper/night` au commit `<PIN>`.** Le build du jeu, `viper-lab`, `viper-probe` et les tests viennent de ce commit. La CI ne se déclenche d'elle-même que sur `dev` ; pour `viper/night`, il faut un passage lancé à la main sur ce commit, qui produit `larp-release`. **Si le passage de CI du commit n'est pas vert, l'agent s'arrête et le signale.**
+**Code mesuré : `viper/night` au commit `51ad095` (`51ad095bd5a9d3218a54c4f5ba55ba5f5b1c8dfe`), CI verte en entier (exécution archived : Windows, diag, Linux, tests WARP compris).** Le build du jeu, `viper-lab`, `viper-probe` et les tests viennent de ce commit. La CI ne se déclenche d'elle-même que sur `dev` ; pour `viper/night`, il faut un passage lancé à la main sur ce commit, qui produit `larp-release`. **Si le passage de CI du commit n'est pas vert, l'agent s'arrête et le signale.**
 
 **Ordre avec les campagnes 16 et 17.** La 17 (en cours) et la 16 mesurent `97ade3e` : rien de la nuit n'y est. La 18 se lance après elles, dans le même dossier de travail, dont elle réutilise le dump (`dump`), les temps de carte de référence (`cardtimes-ref`), les paquets capturés (`captures`) et le `cardtimes.json` de leur partie (`cardtimes-capture`), et le journal de préchauffage (`logs\warmup.log`, pour le modèle d'hôte). Elle a son propre paquet, `pkg-night`, et ne touche ni `pkg-lab` ni `pkg-diag`. Ce qui manque dans le dossier est relevé à l'étape 0 ; l'étape qui en dépend n'est pas lancée, ou attend que l'étape 4 l'ait produit.
 
@@ -55,7 +55,7 @@ a save and never change a setting inside the game, its launcher, Windows, the BI
 software.
 
 INPUTS (given by the owner; PIN set by the engineer)
-  PIN   = <PIN>   (full commit hash on branch viper/night of Ophi0n/VIper)
+  PIN   = 51ad095bd5a9d3218a54c4f5ba55ba5f5b1c8dfe   (full commit hash on branch viper/night of Ophi0n/VIper)
   PKG   = <path of the installed larp package: the folder with launcher.cmd, series-s.cmd, bin\, logs\>
   GAME  = <path of the game files>
   WORK  = <the WORK of campaigns 17 and 16, which ran first; else a work folder outside PKG and
@@ -69,11 +69,11 @@ INPUTS (given by the owner; PIN set by the engineer)
   AB    = <the in-game A/Bs the owner accepts, in this order, among: heap-pass, tex-ahead, alias-share>
 
 REPOSITORY
-  GitHub: Ophi0n/VIper (private), branch viper/night, pinned commit <PIN>. Clone it into a new
+  GitHub: Ophi0n/VIper (private), branch viper/night, pinned commit 51ad095bd5a9d3218a54c4f5ba55ba5f5b1c8dfe. Clone it into a new
   folder of its own (not the clone of campaign 17), outside PKG, GAME and WORK, whose path holds
   no user name:
     gh repo clone Ophi0n/VIper $REPO
-    git -C $REPO checkout <PIN>
+    git -C $REPO checkout 51ad095bd5a9d3218a54c4f5ba55ba5f5b1c8dfe
   Build and run everything from that commit. Documentation edited after it (documentation only)
   is read from the tip of the branch without leaving the pin:
     git -C $REPO show origin/viper/night:<path>
@@ -209,7 +209,7 @@ STEP 0. Environment, CI, inventory, package, tools (no game)
         $dev = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -ErrorAction SilentlyContinue).AllowDevelopmentWithoutDevLicense -eq 1
       Record HAGS and developer mode (true or false).
   0b. The CI run of the pinned commit:
-        gh run list -R Ophi0n/VIper --workflow CI --commit <PIN>
+        gh run list -R Ophi0n/VIper --workflow CI --commit 51ad095bd5a9d3218a54c4f5ba55ba5f5b1c8dfe
       If it is not "success", stop the campaign and report. Otherwise:
         gh run download <run id> -R Ophi0n/VIper -n larp-release -D $W\night\ci\larp-release
       If the artefact is missing (they are kept 14 days), build it as .github/workflows/ci.yml
