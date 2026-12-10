@@ -532,13 +532,6 @@ pub fn synthesize(
         .iter()
         .flat_map(|f| p.target_envs.iter().map(move |env| f.model(env)))
         .collect();
-    for f in &mut outcome.found {
-        let e = parse(&f.expr, &v).expect("a form the search wrote");
-        for m in &extra_models {
-            f.checks
-                .push(decide(z3, p, &v, &spec, pre.as_ref(), &e, *m, cache, &mut stats).1);
-        }
-    }
     for b in &p.baselines {
         let e = fold(&p.parse(&b.expr), &p.target_envs[0]);
         let (_, mut checks) = under_targets(z3, p, &v, &spec, pre.as_ref(), &e, cache, &mut stats);
@@ -557,6 +550,13 @@ pub fn synthesize(
     }
     if Instant::now() < deadline {
         conditional(z3, p, s, &mut outcome, &near, &inputs, cache, &mut stats);
+    }
+    for f in &mut outcome.found {
+        let e = parse(&f.expr, &v).expect("a form the search wrote");
+        for m in &extra_models {
+            f.checks
+                .push(decide(z3, p, &v, &spec, pre.as_ref(), &e, *m, cache, &mut stats).1);
+        }
     }
     outcome.verdict = compare(&outcome, p.target_envs.len());
     stats.elapsed_ms = start.elapsed().as_millis() as u64;
