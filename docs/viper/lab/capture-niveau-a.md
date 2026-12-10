@@ -4,6 +4,8 @@ Branche `viper/autolab-capture-a`, sur `viper/autolab`. Mise en œuvre de la rec
 
 La branche `viper/capture-gfx` étend la capture aux **draws** (forme A2, schéma `viper.draw/1`, section « Les draws ») et aux **dispatches indirects** d'un enregistrement, et corrige ce qui a empêché la campagne 17 d'écrire un paquet (section « Ce que la campagne 17 a appris »). Le compte rendu de cette branche est [../nuit/capture-graphique.md](../nuit/capture-graphique.md).
 
+La branche `viper/capture-release` met la capture dans un build release, derrière la feature cargo `capture` (section « Le build de capture »). Une campagne capture alors dans le paquet release chaud qui lui sert à mesurer, à vitesse normale, au lieu de chauffer pendant des heures un paquet diagnostic à part. Le premier vrai essai sera la campagne 18 du propriétaire.
+
 **Règle des données.** Un paquet capturé contient le DXIL du titre, son programme console et le contenu de ses ressources. Il reste sur le PC du propriétaire. L'écrivain refuse tout dossier situé dans un arbre de travail git (il remonte les dossiers jusqu'à un `.git`). Seuls des verdicts, des empreintes et des nombres sortent du PC. Les tests du dépôt n'emploient que des paquets synthétiques.
 
 ## Le format `viper.dispatch/1`
@@ -38,7 +40,7 @@ Le lecteur refuse un paquet dont le schéma, l'étage et l'appel ne s'accordent 
 
 **Empreinte d'une sortie.** C'est le BLAKE3 de ses parties mises bout à bout : les plages d'un tampon dans l'ordre (le tampon entier s'il n'en a pas), les sous-ressources d'une texture sans leur pas (`output_hash`).
 
-## La capture (`larp-gpu`, build `diagnostics`)
+## La capture (`larp-gpu`, feature `capture`)
 
 L'enregistreur de passes (`LARP_RECORD`, `crates/larp-gpu/src/passrec.rs`) prend un nouveau suffixe : `<hash>:p`. Un programme nommé ainsi n'est pas enregistré à la manière de l'enregistreur ; ses premiers dispatches sont écrits en paquets (`passrec/package.rs`).
 
@@ -69,9 +71,7 @@ Quand la liste a tourné, le thread d'écriture de l'enregistreur relit les copi
 
 **Le journal des issues.** Pour chaque programme surveillé, chaque appel est compté par image (direct, indirect, draw) avec son issue. Le thread d'écriture dit, une fois par programme et chaque fois que l'issue d'une image diffère de celle de l'image d'avant, `dispatch package: from this frame, <issue>` : « neither dispatched nor drawn », « dispatched indirectly, a package started », « drawn, not packaged, <raison> », « dispatched directly, not packaged, dropped, its bind failed ». Toutes les 30 s, une ligne `dispatch packages over N frames presented` donne par programme : images où il est appelé, appels directs, indirects, draws, appels perdus avant l'accroche, plans entrés, paquets commencés, écrits, perdus et en attente, et chaque raison de refus avec son compte. Ces compteurs ne dépendent pas des temps de carte.
 
-**DRED.** `LARP_D3D12_DRED=0` (ou `off`, `false`, `no`, vide) éteint maintenant les données de retrait de périphérique ; avant, toute valeur l'allumait. Dans un build `diag`, DRED note chaque draw et dispatch en entier (`HostList::note_op`) : c'est le premier coût de la session de capture de la campagne 17 (4,7 images par seconde contre 25). Une session de capture tourne sans DRED (`gpu_debug` éteint dans `options.ini`, `LARP_D3D12_DRED` absent ou à `0`) ; l'enregistreur le rappelle au démarrage s'il le trouve allumé. L'accroche des paquets est distincte de `note_op`.
-
-**Coût hors usage.** Rien dans un build sans `diagnostics` : le module, les notes et l'accroche du dispatch sont sous `cfg`. Dans un build `diag` sans `:p`, chaque écriture de descripteur lit un booléen gardé dans un `OnceLock`.
+**DRED.** `LARP_D3D12_DRED=0` (ou `off`, `false`, `no`, vide) éteint maintenant les données de retrait de périphérique ; avant, toute valeur l'allumait. Dans un build `diag`, DRED note chaque draw et dispatch en entier (`HostList::note_op`) : c'est le premier coût de la session de capture de la campagne 17 (4,7 images par seconde contre 25). Une session de capture en build `diag` tourne sans DRED (`gpu_debug` éteint dans `options.ini`, `LARP_D3D12_DRED` absent ou à `0`) ; l'enregistreur le rappelle au démarrage s'il le trouve allumé. Dans le build de capture, DRED ne pose que les marqueurs courts du release, ceux des mesures : la capture garde les réglages de la mesure, et le rappel n'est pas fait. L'accroche des paquets est distincte de `note_op`.
 
 **Refus.** Un paquet n'est pas écrit, et le journal dit pourquoi (quatre fois par programme au plus), si :
 
@@ -89,6 +89,42 @@ Quand la liste a tourné, le thread d'écriture de l'enregistreur relit les copi
 - Une vue racine sans taille connue est capturée jusqu'à la fin de son tampon.
 - Le tampon de la vue du tas du titre n'est pas rebasé : le rejoueur crée un tampon de sa taille entière, jusqu'à 2 Gio.
 - Le contrôle A/A du rejeu (la traduction capturée doit redonner les empreintes capturées) dit si ces approximations suffisent pour un programme donné.
+
+## Le build de capture (`--features capture`)
+
+La feature cargo `capture` de `larp-gpu`, relayée par `larp-hle` et `larp` comme `diagnostics`, compile la capture et rien d'autre du diagnostic. `diagnostics` l'active aussi : le build `diag` capture comme avant.
+
+**Ce qu'elle compile :**
+
+- de l'enregistreur de passes, ce que les paquets emploient : la lecture de `LARP_RECORD`, le thread d'écriture, l'accroche de la soumission des listes (`passrec::submitted`) ;
+- les paquets de dispatch, de dispatch indirect d'un enregistrement et de draw (`passrec/package.rs`, `package/draws.rs`) ;
+- les notes des descripteurs hôtes (`note_srv`, `note_uav`, `note_cbv`, `note_sampler` dans `descriptor/host.rs` et `byteviews.rs` ; `note_held` dans `descriptor/host.rs` et `descriptor/stage.rs`) ;
+- les accroches de `draw.rs` : les mots des listes de tables au bind, `package_before` et `package_draw` avant l'appel, `package::after` après, les appels perdus (bind refusé, indirect abandonné) ;
+- la signature racine sérialisée et l'état fixe de chaque pipeline hôte (`HostPipeline::root_blob`, `graphics`) ;
+- les issues par programme et par image et le bilan toutes les 30 s (`package/outcomes.rs`) ;
+- les programmes surveillés listés au-delà des 40 dans `LARP_CARD_TIMES` (`cardzones::recorded`) ;
+- ce que la capture appelait et qui était réservé au diagnostic : `HostList::last_use`, `HostHeap::kept_at`, `barriers::read_first`, l'attente `Wait::Dump`, `Shader::container`. Les données qu'ils lisent, le release les tient déjà : usages des textures par liste, ressources gardées par emplacement, arguments racine envoyés, cibles, sommets. Aucune donnée lue par la capture n'est remplie par du code de diagnostic seul ; ce qui l'était (notes, mots des tables, signature racine, état fixe) passe sous `capture`.
+
+**Ce qu'elle laisse au diagnostic :** les annotations DRED riches (`HostList::note_op`, le release garde ses marqueurs courts), les journaux de débogage, le diagnostic de `larp-shader` (la traduction est celle du release, et la clé du cache de shaders aussi), l'enregistreur de passes lui-même (textures, anneau, F8, détecteur d'éclairs : une entrée de `LARP_RECORD` sans `:p` est écartée avec un avertissement), la capture d'image F7, le suivi des UAV et des descripteurs, les compteurs et les chronomètres.
+
+**Le release sans la feature** compile les mêmes chemins qu'avant : chaque `cfg(feature = "capture")` remplace un `cfg(feature = "diagnostics")`, faux l'un comme l'autre, et le reste du changement est dans des modules que seule la feature compile. Aucune vérification nouvelle n'entre dans un chemin chaud.
+
+**Coût hors usage**, build de capture sans programme `:p` dans `LARP_RECORD`. Établi par construction, pas mesuré. La garde est `package::noting()`, la lecture d'un `OnceLock<bool>` ; `passrec::on()` et `passrec::config()` en sont deux autres.
+
+| Accroche | Coût par occurrence |
+|---|---|
+| écriture d'un descripteur hôte (`note_srv`, `note_uav`, `note_cbv`, `note_sampler`) ou d'un emplacement tenu (`note_held`) | une lecture de `noting()` |
+| bind d'un draw ou d'un dispatch | une écriture (le vecteur des mots de tables vidé) et une lecture de `noting()` par étage qui lit ses tables par des listes |
+| dispatch direct, `DrawInstanced`, `DrawIndexedInstanced` | une lecture de `noting()` avant l'appel ; après, le test d'une `Option` locale vide |
+| `ExecuteIndirect` | le choix du genre d'appel entre des valeurs déjà connues, une lecture de `noting()`, le test d'une `Option` locale vide |
+| bind refusé, indirect abandonné (chemins rares) | une lecture de `noting()` |
+| soumission d'une liste | une lecture de `passrec::on()` |
+| création d'un pipeline hôte | une copie de la signature racine sérialisée et, pour un pipeline graphique, la description de son état fixe |
+| relevé de `LARP_CARD_TIMES` | une lecture de `passrec::config()` par genre de travail au-delà des 40 |
+
+Sans programme surveillé, aucun thread, aucun verrou et aucune allocation par image : le thread d'écriture naît avec la surveillance. Avec un programme `:p`, chaque écriture de descripteur prend un verrou et insère dans une table : c'est le coût de la capture elle-même, non mesuré.
+
+**Tests et CI.** `cargo test -p larp-gpu --features capture -- passrec::package` (Windows) : les notes restent vides sans programme surveillé, les lignes d'issue et le bilan disent chaque appel, les groupes d'un enregistrement indirect sont relus. La CI (job `windows`) construit `cargo build --release -p larp --features capture` après le paquet release, lance ces tests et publie l'artefact `larp-capture`, le dossier `bin\` d'un paquet comme `larp-release` et `larp-diag`. Aucun banc ne mesure le coût hors usage.
 
 ## Le rejeu (`viper-probe replay`)
 
@@ -183,23 +219,28 @@ Le résultat s'affiche et entre dans les compteurs de l'enregistrement `base` : 
 
 ## Ce que le Codex du propriétaire lance sur le PC
 
-1. Construire le build de diagnostic et `viper-probe` :
+1. Construire, au commit du paquet release chaud qui sert à mesurer, le `larp` de capture et `viper-probe`, puis mettre le `larp.exe` de capture dans ce paquet en gardant le release à côté. Le `larp.exe` de capture remplace `target\release\larp.exe` : copier le release dans le paquet avant.
    ```
-   cargo build --profile diag -p larp --features diagnostics
+   cargo build --release -p larp --features capture
    cargo build --release -p viper-probe
+   Copy-Item <paquet>\bin\larp.exe <paquet>\bin\larp-release.exe
+   Copy-Item target\release\larp.exe <paquet>\bin\larp.exe
    ```
+   L'artefact `larp-capture` du passage de CI de ce commit, dézippé par-dessus le `bin\` du paquet, revient au même. Le cache reste chaud : même commit, même traduction, même clé du cache de shaders que le release (sans le diagnostic de `larp-shader`). Pour mesurer de nouveau, remettre `larp-release.exe` à la place de `larp.exe`. Le build `diag` (`cargo build --profile diag -p larp --features diagnostics`) capture aussi, mais à 4,7 images par seconde et dans un cache à chauffer à part.
 2. Choisir les programmes chauds dans un `play.log` récent fait avec `LARP_CARD_TIMES=1` :
    ```
    viper-lab cardtimes play.log
    ```
    Retenir les hachages en tête du tableau « program over all reports » : le coût sur tous les relevés, un relevé qui ne liste pas le programme comptant zéro (borne haute : le moindre élément de sa liste), avec la couverture (`listed in N of M`). Le premier tableau, la médiane sur les seuls relevés qui listent le programme, favorise un programme rare. Les programmes de calcul donnent des paquets `viper.dispatch/1`, les programmes de pixels ou de sommets des paquets `viper.draw/1`.
-3. Jouer jusqu'à la scène voulue avec la capture, **DRED éteint** (`gpu_debug` éteint dans `options.ini`, `LARP_D3D12_DRED` absent ou à `0`) :
+3. Dans le paquet chaud, avec les réglages de la mesure, jouer jusqu'à la scène voulue avec la capture et les temps de carte (l'étape 5 les veut de la même partie) :
    ```
+   cd <paquet>
    $env:LARP_RECORD = "<hash1>:p,<hash2>:p"
    $env:LARP_RECORD_PACKAGES_DIR = "D:\viper-captures"
-   Remove-Item Env:LARP_D3D12_DRED -ErrorAction SilentlyContinue
+   $env:LARP_CARD_TIMES = "1"
+   .\series-s.cmd
    ```
-   Le dossier doit être hors du dépôt. Le journal dit `dispatch package: written` ou `not written, <raison>`, l'issue de chaque programme par image (`dispatch package: from this frame, ...`) et le bilan toutes les 30 s (`dispatch packages over N frames presented: ...`) ; rapporter ce bilan.
+   Le build de capture n'enregistre que les entrées `:p` de `LARP_RECORD`. En build `diag`, éteindre DRED (`gpu_debug` éteint dans `options.ini`, `Remove-Item Env:LARP_D3D12_DRED`). Le dossier des paquets doit être hors du dépôt. Le journal dit `dispatch package: written` ou `not written, <raison>`, l'issue de chaque programme par image (`dispatch package: from this frame, ...`) et le bilan toutes les 30 s (`dispatch packages over N frames presented: ...`) ; rapporter ce bilan.
 4. Rejouer chaque paquet sur la carte, d'abord tel quel (contrôle A/A), puis sous des variantes :
    ```
    target\release\viper-probe replay D:\viper-captures\<hash>-<n> --adapter hardware --out D:\viper-captures\replay.jsonl
@@ -275,8 +316,9 @@ La session de capture de la campagne 17 (`97ade3e`, cinq programmes de calcul en
 1. `915ed81ea580a276`, `90f66a7ce8cd6085` et `df3aef23e6df0b24` sont dispatchés par `ExecuteIndirect` (classe `Bound::Writer` de `indirect.rs` : un enregistrement, pas de compte, numéro de premier groupe), chemin qui n'appelait pas le producteur de paquets. Le cas d'un enregistrement est maintenant capturé ; les autres sont refusés avec leur raison.
 2. `f8425d3c03df62a0` était refusé parce que son emplacement est dans la zone mise en scène, dont la ressource est tenue par `Staged` ou `FrameSet`, jamais par `HostHeap::kept`. La ressource est maintenant notée à la création de ces vues et des emplacements propres des listes.
 3. Les issues par programme et par image, et le bilan toutes les 30 s, disent ce qu'il advient de chaque programme, indépendamment des temps de carte.
-4. `LARP_CARD_TIMES` ne liste par relevé que les 40 genres de travail les plus lourds (et les 30 programmes de draws les plus lourds), sur plus de 1 400 : un programme léger ou intermittent peut tourner sans y paraître. En build `diag`, les genres de travail de la couche et les intervalles entre listes prennent plus de ces 40 places, et la session ralentie à 4,7 images par seconde change leur poids. Correction : en build `diagnostics`, les programmes de `LARP_RECORD` sont toujours listés au-delà des 40 et des 30 (`cardzones::recorded`). Le filtre de 2 000 draws par image de `viper-lab cardtimes` s'applique à tous les programmes à la fois et n'en fait disparaître aucun en particulier. `viper-lab cardtimes` classe désormais aussi les programmes par leur coût sur tous les relevés, avec leur couverture (tableau « program over all reports », clé `coverage` du JSON).
-5. DRED est la première cause du ralentissement de la session de capture : il se coupe maintenant par `LARP_D3D12_DRED=0`, et une capture se fait sans lui.
+4. `LARP_CARD_TIMES` ne liste par relevé que les 40 genres de travail les plus lourds (et les 30 programmes de draws les plus lourds), sur plus de 1 400 : un programme léger ou intermittent peut tourner sans y paraître. En build `diag`, les genres de travail de la couche et les intervalles entre listes prennent plus de ces 40 places, et la session ralentie à 4,7 images par seconde change leur poids. Correction : en build `capture` (donc aussi `diagnostics`), les programmes de `LARP_RECORD` sont toujours listés au-delà des 40 et des 30 (`cardzones::recorded`). Le filtre de 2 000 draws par image de `viper-lab cardtimes` s'applique à tous les programmes à la fois et n'en fait disparaître aucun en particulier. `viper-lab cardtimes` classe désormais aussi les programmes par leur coût sur tous les relevés, avec leur couverture (tableau « program over all reports », clé `coverage` du JSON).
+5. DRED est la première cause du ralentissement de la session de capture : il se coupe maintenant par `LARP_D3D12_DRED=0`, et une capture en build `diag` se fait sans lui.
+6. Le build diagnostic lui-même ralentit la session et demande son propre cache chauffé. La capture se construit maintenant dans un release (feature `capture`, section « Le build de capture »).
 
 ## Statut
 
@@ -292,7 +334,8 @@ La session de capture de la campagne 17 (`97ade3e`, cinq programmes de calcul en
 | Capture des dispatches indirects d'un enregistrement ; rejeu par `ExecuteIndirect` | oui | oui | partie portable | sans objet | non | rejeu : test WARP écrit ; capture : aucun test | oui |
 | Propriétaires des vues (mises en scène, emplacements de liste), barrières des copies | oui | oui | non, vérifié par le type | sans objet | non | non | oui |
 | Issues par programme et par image, bilan | oui | oui | non, vérifié par le type | sans objet | non | non | oui |
-| Programmes surveillés listés au-delà des 40 dans `LARP_CARD_TIMES` (`diag`) | oui | oui | non, vérifié par le type | sans objet | non | sans objet | oui |
+| Programmes surveillés listés au-delà des 40 dans `LARP_CARD_TIMES` (`capture`) | oui | oui | non, vérifié par le type | sans objet | non | sans objet | oui |
+| Feature `capture` : la capture dans un build release, sans le reste du diagnostic | oui | oui | non (Windows seulement), vérifié par le type en release avec et sans `capture`, en `diag` avec `diagnostics`, et `--tests` | sans objet | non : branche non poussée ; étapes écrites (build, tests `passrec::package`, artefact `larp-capture`) | sans objet | oui : campagne 18 |
 | Classement de `viper-lab cardtimes` par coût sur tous les relevés, couverture | oui | oui | oui | sans objet | non | sans objet | sans objet |
 | `LARP_D3D12_DRED=0` éteint DRED | oui | oui | non, vérifié par le type | sans objet | non | sans objet | oui |
 | Autolab sur un paquet de draw (étalonnage par `draws_in_frame`) | oui | oui | oui (tests d'autolab inchangés) | sans objet | non | non : le test d'autolab sur WARP n'emploie qu'un paquet de dispatch | oui |
@@ -301,6 +344,7 @@ La session de capture de la campagne 17 (`97ade3e`, cinq programmes de calcul en
 
 - Aucun paquet n'a été capturé en jeu, ni de dispatch ni de draw : la capture n'a jamais écrit de paquet.
 - Rien de cette branche n'a tourné sous Windows : le code D3D12 est vérifié par le type seulement, et les tests WARP écrits n'ont jamais été lancés.
+- Le build de capture n'a jamais tourné. Son coût hors usage est établi par construction, pas mesuré, et ses tests (`passrec::package`) n'ont pas été lancés. Son premier vrai essai est la campagne 18 du propriétaire : la capture à vitesse normale dans le paquet release chaud.
 - La capture des draws n'a aucun test hors du jeu : un test qui passerait par le vrai producteur de paquets demande l'hôte de la couche (tas, mise en scène, listes) et n'existe pas. De même pour les propriétaires des vues (une vue dans un emplacement du titre, une vue mise en scène gardée, un `FrameSet`, un emplacement de liste, un emplacement recyclé de A à B puis à nul) et pour la copie de l'enregistrement d'un dispatch indirect écrit par la carte.
 - Que la copie d'une cible ou d'une profondeur sur la liste, dans l'état où la liste l'a (`HostList::last_use`, `barriers::read_first`), lise le contenu que le draw voit. Les profondeurs à deux plans n'ont été copiées nulle part.
 - Le facteur de mélange d'une liste qui n'en a jamais posé est écrit `[1, 1, 1, 1]` ; le paquet est refusé si le mélange le lit.
