@@ -178,9 +178,7 @@ fn the_forms_keep_extensions_apart_and_fold_literals() {
 }
 
 /// Where larp-shader's decoder and the specification part, and nowhere else: the names
-/// RDNA 1 gives three opcodes, the opcodes it has no name for, the SDWA carry forms'
-/// SDST read as destination selects, one data operand of `ds_wrap_rtn_b32`, and the GWS
-/// operand the specification puts in ADDR.
+/// RDNA 1 gives three opcodes, and the SDWA carry forms' SDST read as destination selects.
 #[test]
 fn the_decoder_agrees_with_the_specification_but_where_known() {
     let mut differ: Vec<(String, String)> = forms::forms(rdna2())
@@ -192,7 +190,7 @@ fn the_decoder_agrees_with_the_specification_but_where_known() {
         .collect();
     differ.sort();
     let count = |status: &str| differ.iter().filter(|d| d.1 == status).count();
-    assert_eq!(differ.len(), 41, "{differ:?}");
+    assert_eq!(differ.len(), 6, "{differ:?}");
     assert_eq!(
         (
             count("name_differs"),
@@ -200,37 +198,34 @@ fn the_decoder_agrees_with_the_specification_but_where_known() {
             count("phantom_fields"),
             count("fields_differ")
         ),
-        (3, 31, 3, 4)
+        (3, 0, 3, 0)
     );
     let named = |id: &str| differ.iter().find(|d| d.0 == id).map(|d| d.1.as_str());
     assert_eq!(named("v_fmac_legacy_f32/VOP2"), Some("name_differs"));
     assert_eq!(named("v_fma_legacy_f32/VOP3"), Some("name_differs"));
-    assert_eq!(named("v_interp_p1_f32/VOP3"), Some("no_name"));
+    assert_eq!(named("v_interp_p1_f32/VOP3"), None);
     assert_eq!(named("v_add_co_ci_u32/VOP2_SDWA"), Some("phantom_fields"));
-    assert_eq!(named("ds_wrap_rtn_b32/DS"), Some("fields_differ"));
+    assert_eq!(named("ds_gws_init/DS"), None);
     let add = decoder::check(&form("v_add_f32", "VOP3"));
     assert!(add.agrees() && add.fields_checked >= 8, "{add:?}");
 }
 
-/// A decoder gap: the VOP3 encodings of the f32 interpolations (0x200 to 0x202) have no
-/// name, so a program holding one is not decoded.
+/// The VOP3 encodings of the f32 interpolations (0x200 to 0x202), named and read whole.
 #[test]
-#[ignore = "decoder gap: VOP3 0x200-0x202 (v_interp_p1_f32, v_interp_p2_f32, v_interp_mov_f32) unnamed"]
 fn the_decoder_names_the_vop3_f32_interpolations() {
     for name in ["v_interp_p1_f32", "v_interp_p2_f32", "v_interp_mov_f32"] {
-        assert_eq!(
-            decoder::check(&form(name, "VOP3")).decoder_name.as_deref(),
-            Some(name)
-        );
+        let d = decoder::check(&form(name, "VOP3"));
+        assert_eq!(d.decoder_name.as_deref(), Some(name));
+        assert!(d.agrees(), "{name}: {:?}", d.problems);
     }
 }
 
-/// A decoder bug: in the SDWA forms of the carry operations the specification puts SDST
-/// and SD in bits 40 to 47 of the extension, which the decoder reads as `dst_sel`,
-/// `dst_unused`, `clamp` and `omod`: a well-formed word comes out with a clamp and a
-/// byte select (and the translator then refuses an integer output modifier).
+/// The specification's reading of the SDWA forms of the carry operations: SDST and SD in
+/// bits 40 to 47 of the extension. The decoder reads them as `dst_sel`, `dst_unused`,
+/// `clamp` and `omod`, as LLVM does (`VOP2_SDWA9Ae`, `gfx10_asm_vop2.s`); which the
+/// console runs is open (docs/viper/nuit/catalogue.md, « Corrections du décodeur »).
 #[test]
-#[ignore = "decoder bug: VOP2 SDWA carry forms read SDST/SD as dst_sel, dst_unused, clamp, omod"]
+#[ignore = "contested: AMD's XML reads bits 40-47 of the VOP2 SDWA carry forms as SDST/SD, LLVM and the decoder as dst_sel, dst_unused, clamp"]
 fn the_decoder_reads_the_sdst_of_the_sdwa_carry_forms() {
     for name in ["v_add_co_ci_u32", "v_sub_co_ci_u32", "v_subrev_co_ci_u32"] {
         let d = decoder::check(&form(name, "VOP2_SDWA"));
@@ -238,10 +233,8 @@ fn the_decoder_reads_the_sdst_of_the_sdwa_carry_forms() {
     }
 }
 
-/// A decoder bug: `ds_wrap_rtn_b32` reads DATA0 and DATA1; the decoder gives one data
-/// operand, so the IR misses the read of the second.
+/// `ds_wrap_rtn_b32` reads DATA0 and DATA1.
 #[test]
-#[ignore = "decoder bug: ds_wrap_rtn_b32 decodes one data operand of two"]
 fn the_decoder_reads_both_data_operands_of_ds_wrap_rtn_b32() {
     let d = decoder::check(&form("ds_wrap_rtn_b32", "DS"));
     assert!(d.fields_differ.is_empty(), "{:?}", d.fields_differ);
@@ -439,7 +432,7 @@ fn the_catalogue_holds_levels_with_their_evidence() {
     assert!(
         c.gaps["mis_decoded"]
             .iter()
-            .any(|g| g.id == "ds_wrap_rtn_b32/DS")
+            .any(|g| g.id == "v_add_co_ci_u32/VOP2_SDWA")
     );
     let read = |forms| -> serde_json::Value {
         serde_json::from_str(&page::json(&c, forms).unwrap()).unwrap()

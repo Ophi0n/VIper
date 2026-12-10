@@ -79,6 +79,8 @@ pub enum Fields {
     },
     Ds {
         dst: Option<Operand>,
+        /// The ADDR field: an LDS address, or the value `ds_gws_init`,
+        /// `ds_gws_sema_br` and `ds_gws_barrier` take.
         addr: Option<Operand>,
         data: Vec<Operand>,
         offset0: u8,
@@ -283,24 +285,29 @@ impl Instruction {
                             | "ds_consume"
                             | "ds_ordered_count"
                     );
-                let no_addr = name.starts_with("ds_gws")
-                    || name.contains("addtid")
-                    || matches!(name, "ds_nop" | "ds_append" | "ds_consume");
-                let data = if name.contains("read")
-                    || name.contains("src2")
+                let no_addr = name.contains("addtid")
                     || matches!(
                         name,
-                        "ds_swizzle_b32"
-                            | "ds_nop"
+                        "ds_nop"
                             | "ds_append"
                             | "ds_consume"
-                            | "ds_ordered_count"
                             | "ds_gws_sema_v"
                             | "ds_gws_sema_p"
                             | "ds_gws_sema_release_all"
+                    );
+                let data = if name.contains("read")
+                    || name.contains("src2")
+                    || name.starts_with("ds_gws")
+                    || matches!(
+                        name,
+                        "ds_swizzle_b32" | "ds_nop" | "ds_append" | "ds_consume" | "ds_ordered_count"
                     ) {
                     0
-                } else if pair || name.contains("cmpst") || name.contains("mskor") {
+                } else if pair
+                    || name.contains("cmpst")
+                    || name.contains("mskor")
+                    || name == "ds_wrap_rtn_b32"
+                {
                     2
                 } else {
                     1
@@ -363,7 +370,7 @@ impl Instruction {
                         })
                         .collect()
                 };
-                let sampled = ["image_sample", "image_gather4", "image_get_lod"]
+                let sampled = ["image_sample", "image_gather", "image_get_lod"]
                     .iter()
                     .any(|p| name.starts_with(p));
                 Fields::Image {
@@ -566,6 +573,8 @@ impl Instruction {
                                 chan: (code >> 6 & 3) as u8,
                                 high: code >> 8 & 1 == 1,
                             }
+                        } else if i == 1 && name == "v_interp_mov_f32" {
+                            Operand::Const(code as u8)
                         } else if i == 2 && carry_in {
                             source(code, lanes, w(2))
                         } else {
@@ -636,6 +645,9 @@ const VOP3_TWO_SOURCES: &[&str] = &[
     "v_cvt_pknorm_i16_f16",
     "v_cvt_pknorm_u16_f16",
     "v_lshlrev_b16",
+    "v_interp_p1_f32",
+    "v_interp_p2_f32",
+    "v_interp_mov_f32",
     "v_interp_p1ll_f16",
     "v_readlane_b32",
     "v_writelane_b32",
