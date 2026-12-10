@@ -91,6 +91,8 @@ The second table is `census.rs`'s account, never to be read as one share: the pr
 
 To look at one program: `LARP_FUZZ_START=<seed> cargo test -p larp-shader --lib the_program_of_a_seed -- --ignored --nocapture` prints its text, its console code, its translation and its verdict (`LARP_FUZZ_FILE=<path>` for a program as text, `LARP_FUZZ_VARIANT=<n>` for its metamorphic variant). To reduce a program written by hand: `LARP_FUZZ_FILE=<path> cargo test -p larp-shader --lib the_least_of_a_file -- --ignored --nocapture`.
 
+To show that a change of the translator leaves its output as it was: `LARP_FUZZ_GEN=<generator> LARP_FUZZ_SEEDS=<n> cargo test -p larp-shader --release --lib the_digests_of_the_seeds -- --ignored --nocapture` prints, for each seed and three hosts (plain, RDNA 2 with waves of 64, waves of 32), the BLAKE3 of the DXIL `emit` makes, every retry included, under the switches of the environment. Run it on both builds and compare the lines.
+
 `reductions_with_and_without_features` (ignored) reduces programs of a verdict both by the tree alone and by their swarm features first (`reduce.rs` `fewer_features`, the generator's choices reduced as Hypothesis does), and prints what each leaves and the tests each took. On the sign of a negated NaN the tree alone does as well with fewer tests, so the campaign reduces by the tree only.
 
 ## Metamorphic variants

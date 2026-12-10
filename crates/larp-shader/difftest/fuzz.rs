@@ -938,6 +938,46 @@ fn the_least_of_a_file() {
     println!("corpus/{name}: {before} statements to {after}");
 }
 
+/// The BLAKE3 of the DXIL `emit` makes of `native`, every retry and form included, or its
+/// error.
+fn emitted_digest(native: &crate::native::NativeProgram) -> String {
+    let made = caught(|| {
+        let p = crate::ir::build(&native.code, native.wave64, native.vgprs)?;
+        let st = crate::structure::structure(&p)?;
+        let res = crate::resource::track(&p, &native.layout, native.stage, Some(&st))?;
+        let io = crate::io::raise(&p, native)?;
+        let c = crate::dxbc::Container { digest: [0; 16], version: (0, 0), size: 0, parts: Vec::new(), raw: &[] };
+        super::super::emit(&c, native, &p, &st, &io, &res)
+    });
+    match made {
+        Ok(Ok(shader)) => blake3::hash(&shader.dxil).to_hex().to_string(),
+        Ok(Err(e)) => format!("error: {e}"),
+        Err(why) => format!("panic: {why}"),
+    }
+}
+
+/// A line per seed of `LARP_FUZZ_GEN` (`LARP_FUZZ_START`, `LARP_FUZZ_SEEDS`) and host (a plain
+/// one, an RDNA 2 one of 64-lane waves, one of 32-lane waves): the digest of its translation
+/// under the switches of this process's environment ([`emitted_digest`]). Two builds that print
+/// the same lines translate these programs alike, byte for byte.
+#[test]
+#[ignore = "a tool: LARP_FUZZ_GEN, LARP_FUZZ_START, LARP_FUZZ_SEEDS (difftest/README.md)"]
+fn the_digests_of_the_seeds() {
+    use super::super::{HostModel, Options, with_options};
+    let rdna2 = HostModel { amd: true, rdna2: true, max_wave: 64, ..HostModel::default() };
+    let wave32 = HostModel { max_wave: 32, ..HostModel::default() };
+    let hosts = [("plain", HostModel::default()), ("rdna2", rdna2), ("wave32", wave32)];
+    let first = first_seed();
+    for seed in first..first + variable("LARP_FUZZ_SEEDS").unwrap_or(1000) {
+        let case = generate(seed);
+        let native = native_of(assemble(&case), case.wave64, case.threads);
+        for (name, host) in &hosts {
+            let options = Options::from_vars(|v| std::env::var(v).ok(), host.clone());
+            println!("{seed:#x} {name} {}", with_options(&options, || emitted_digest(&native)));
+        }
+    }
+}
+
 mod tests {
     use super::*;
 
