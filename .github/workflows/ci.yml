@@ -101,6 +101,39 @@ jobs:
           if-no-files-found: error
           retention-days: 14
 
+      # The release build with the shader capture (`LARP_RECORD=<hash>:p`) and nothing else
+      # of diagnostics: its larp.exe replaces the release one in a warm package. After the
+      # release package, whose larp.exe it overwrites in target/release.
+      - name: Build capture
+        run: cargo build --locked --release -p larp --features capture
+
+      - name: Package capture
+        env:
+          COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+        run: |
+          $out = 'dist/capture'
+          New-Item -ItemType Directory -Force $out | Out-Null
+          Copy-Item target/release/larp.exe $out
+          if (Test-Path target/release/larp.pdb) { Copy-Item target/release/larp.pdb $out }
+          Copy-Item target/shader-replace $out -Recurse
+          @(
+            "commit:  $env:COMMIT"
+            "built:   $env:GITHUB_SHA ($env:GITHUB_REF; on a pull request, its merge into the base)"
+            "branch:  $env:BRANCH"
+            "date:    $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ss')) UTC"
+            "rustc:   $(rustc -V)"
+            "profile: release with capture (cargo build --release -p larp --features capture)"
+            "dxc:     $env:DXC"
+          ) | Set-Content "$out/BUILD-INFO.txt"
+
+      - uses: actions/upload-artifact@v6
+        with:
+          name: larp-capture
+          path: dist/capture
+          if-no-files-found: error
+          retention-days: 14
+
       # A hosted runner has no GPU, only WARP (the software adapter). Tests that touch D3D12:
       # - larp-shader emit/buffer_tests.rs runs its shaders "on the hardware adapter and WARP
       #   (those there are)": here the hardware leg prints "skipped", and the WARP leg runs
@@ -120,6 +153,12 @@ jobs:
           --skip difftest::fuzz
           --skip bitcode::proofs
           --skip difftest::passes_keep_every_result
+
+      # The capture's own tests (`passrec`), which the workspace's run above does not build:
+      # its hooks note nothing without a watched program, and its outcome lines.
+      - name: Test the capture
+        timeout-minutes: 20
+        run: cargo test --locked -p larp-gpu --features capture -- passrec::package
 
       # `viper-lab autolab run` end to end: the real viper-probe replays a synthetic package
       # of a console program and its three variants on WARP in smoke mode, two processes
