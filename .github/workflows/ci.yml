@@ -121,6 +121,16 @@ jobs:
           --skip bitcode::proofs
           --skip difftest::passes_keep_every_result
 
+      # `viper-lab autolab run` end to end: the real viper-probe replays a synthetic package
+      # on WARP in smoke mode, two processes with an A/A twin; the test checks the report
+      # and the records, never a time (WARP's mean nothing). Elsewhere it is skipped.
+      - name: Autolab on WARP
+        timeout-minutes: 20
+        run: |
+          cargo build --locked -p viper-probe
+          $env:VIPER_PROBE = (Resolve-Path target\debug\viper-probe.exe).Path
+          cargo test --locked -p viper-lab autolab::tests::a_run_on_warp_with_the_real_probe -- --nocapture
+
       # Not -D warnings and not blocking: the tree has warnings of its own today
       # (larp-gpu 1, larp-hle 3, larp 1). The count goes into the run's summary.
       - name: Dry-run the bench script
