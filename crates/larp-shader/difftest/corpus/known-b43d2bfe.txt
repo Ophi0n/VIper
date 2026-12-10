@@ -1,0 +1,11 @@
+# Finding H2 (docs/viper/nuit/fuzzing-verify.md): op_sel of v_fma_mix_f32 on an inline constant; the table reads the high half of its f32 (2.0 here), the translation 0.
+# Found by the spec generator while it was written (its seed makes another program since); the spec seed holds it to the table's console.
+seed 0x3000003d8
+passes default
+verdict known: the high half of an inline constant read as a half (H2)
+wave 32
+threads 1
+constants 0 0 0 0
+lane 0 0 0
+v_fma_mix_f32.neg2.abs6.hi4.sel4 v3, 0, 0, 0x40000000
+store v3, 2

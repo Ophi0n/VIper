@@ -323,6 +323,22 @@ const INTERPRETER_FINDINGS: &[&str] = &[
     "v_min_f32 (registers): the result",
 ];
 
+/// Finding H1 (`docs/viper/nuit/fuzzing-verify.md`): an inline float constant a source
+/// reads as a half is the half of its value, in the derived interpreter as in the
+/// hand-written one: `v_cvt_f32_f16` of each of 0.5, -0.5, 1, -1, 2, -2, 4 and -4 gives
+/// it back, where the constant's f32 bits would give +0 or -0.
+#[test]
+fn an_inline_constant_read_as_a_half_is_the_half_of_its_value() {
+    let world = &harness::worlds(0)[0];
+    for code in 240..=247 {
+        let body = enc::words("v_cvt_f32_f16", 8, &[code], 0);
+        let want = super::interp::inline(code as u8);
+        let got = derived(&body, false, world).expect("a table instruction");
+        let hand = harness::run_console(&[body.clone(), observe(false)].concat(), false, world);
+        assert_eq!((got[0][0], harness::dword(&hand.output, 0)), (want, want), "code {code}");
+    }
+}
+
 /// What a proof of `b` may rest on: the root parameters as inputs, the regions resource
 /// tracking names, the structurisation's proof that a site writes every lane that arrives.
 fn prove(b: &Built, holds: &[Precondition]) -> Proof {

@@ -127,6 +127,11 @@ impl Asm {
         self.words.push(0xB000_0000 | op << 23 | sdst << 16 | u32::from(imm));
         self
     }
+    /// Words as they are: an encoding the others do not write (VOP3P).
+    pub fn raw(&mut self, words: &[u32]) -> &mut Self {
+        self.words.extend_from_slice(words);
+        self
+    }
     /// The literal of the instruction before, one of whose sources is [`LIT`].
     pub fn literal(&mut self, x: u32) -> &mut Self {
         self.words.push(x);
@@ -166,6 +171,11 @@ impl Asm {
     /// `s_load_dwordx4 s[sdst:sdst+3], s[sbase:sbase+1], offset`.
     pub fn s_load_dwordx4(&mut self, sdst: u32, sbase: u32, offset: u32) -> &mut Self {
         self.words.extend([0x3D << 26 | 0x02 << 18 | sdst << 6 | sbase >> 1, 125 << 25 | offset]);
+        self
+    }
+    /// `s_buffer_load_dword s<sdst>, s[srsrc:srsrc+3], offset`.
+    pub fn s_buffer_load_dword(&mut self, sdst: u32, srsrc: u32, offset: u32) -> &mut Self {
+        self.words.extend([0x3D << 26 | 0x08 << 18 | sdst << 6 | srsrc >> 1, 125 << 25 | offset]);
         self
     }
     fn mubuf(&mut self, op: u32, vdata: u32, vaddr: u32, srsrc: u32, offset: u32) -> &mut Self {

@@ -10,7 +10,7 @@
 use crate::gfx10::{Instruction, NULL, Operand};
 use crate::ir::Reg;
 
-use super::spec::{Bin, Bound, Cond, EXEC, Expr, Num, Role, Tri, Un, VCC, bind};
+use super::spec::{Bin, Bound, Cond, EXEC, Expr, Num, Role, Tri, Un, VCC, bind, bind_modified, constant_halves};
 
 /// One console wave.
 pub struct Wave<'a> {
@@ -319,12 +319,35 @@ impl<'a> Wave<'a> {
     /// Runs `inst`, or says why the table does not describe it.
     pub fn step(&mut self, inst: &Instruction) -> Result<(), &'static str> {
         let b = bind(inst, self.wave64)?;
+        let values: Vec<Expr> = b.entry.writes.iter().map(|w| constant_halves(&b, w.value.clone())).collect();
+        self.commit(&b, &values);
+        Ok(())
+    }
+
+    /// [`Self::step`] of an instruction with its source and output modifiers
+    /// ([`Modifiers::apply`]), each write's value rewritten by `host` first: a host's
+    /// freedom taken where the table gives one answer (`difftest/oracle.rs`). Gives the
+    /// binding.
+    pub fn step_modified(&mut self, inst: &Instruction, host: &dyn Fn(&Bound, Expr) -> Expr) -> Result<Bound, &'static str> {
+        let (b, m) = bind_modified(inst, self.wave64)?;
+        let values: Vec<Expr> = b.entry.writes.iter().map(|w| host(&b, constant_halves(&b, m.apply(&w.value)))).collect();
+        self.commit(&b, &values);
+        Ok(b)
+    }
+
+    /// The value of operand `k` of `b` in `lane`.
+    pub fn operand(&self, b: &Bound, k: usize, lane: usize) -> u64 {
+        self.source(b, k, lane)
+    }
+
+    fn commit(&mut self, b: &Bound, values: &[Expr]) {
         let active = self.active();
         // Every value is computed before any is written.
-        let values: Vec<Vec<(usize, u64)>> = (b.entry.writes.iter())
-            .map(|w| match &w.value {
-                Expr::Masked(e) => active.iter().map(|&l| (l, self.eval(&b, e, l))).collect(),
-                e => vec![(0, self.eval(&b, e, 0))],
+        let values: Vec<Vec<(usize, u64)>> = values
+            .iter()
+            .map(|value| match value {
+                Expr::Masked(e) => active.iter().map(|&l| (l, self.eval(b, e, l))).collect(),
+                e => vec![(0, self.eval(b, e, 0))],
             })
             .collect();
         for (w, lanes) in b.entry.writes.iter().zip(values) {
@@ -338,6 +361,5 @@ impl<'a> Wave<'a> {
                 }
             }
         }
-        Ok(())
     }
 }

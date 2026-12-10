@@ -351,6 +351,29 @@ impl Expr {
         }
     }
 
+    /// `self` with every node `f` gives another for replaced, children first.
+    pub fn map(self, f: &dyn Fn(Expr) -> Option<Expr>) -> Expr {
+        let g = |x: Box<Expr>| Box::new(x.map(f));
+        let inner = match self {
+            Expr::Un(op, a) => Expr::Un(op, g(a)),
+            Expr::Bin(op, a, b) => Expr::Bin(op, g(a), g(b)),
+            Expr::Tri(op, a, b, c) => Expr::Tri(op, g(a), g(b), g(c)),
+            Expr::Cmp(c, n, a, b) => Expr::Cmp(c, n, g(a), g(b)),
+            Expr::Select(c, t, e) => Expr::Select(g(c), g(t), g(e)),
+            Expr::Masked(a) => Expr::Masked(g(a)),
+            Expr::Broadcast(a) => Expr::Broadcast(g(a)),
+            Expr::FirstLane(a) => Expr::FirstLane(g(a)),
+            Expr::AsMask(a) => Expr::AsMask(g(a)),
+            Expr::MaskWord(a) => Expr::MaskWord(g(a)),
+            Expr::MaskBit(a) => Expr::MaskBit(g(a)),
+            Expr::Any(a) => Expr::Any(g(a)),
+            Expr::Ballot(a) => Expr::Ballot(g(a)),
+            Expr::Both(a, b) => Expr::Both(g(a), g(b)),
+            leaf => leaf,
+        };
+        f(inner.clone()).unwrap_or(inner)
+    }
+
     /// Calls `f` on every node.
     pub fn walk(&self, f: &mut dyn FnMut(&Expr)) {
         f(self);
@@ -496,6 +519,30 @@ impl Modifiers {
             _ => None,
         }
     }
+}
+
+/// The halves of the inline float constants (operand codes 240 to 247: 0.5, 1, 2, 4 and
+/// their negatives), by code.
+const HALF_CONSTANTS: [u32; 8] = [0x3800, 0xB800, 0x3C00, 0xBC00, 0x4000, 0xC000, 0x4400, 0xC400];
+
+/// `e`, a write's value of `b`, with each inline float constant a source reads as a half
+/// (its low half, [`Un::Low`]) read as the half of its value, not as the low half of its
+/// f32's bits: as LLVM takes a 16-bit operand's inline constant (`isInlinableLiteral16`),
+/// as the translator reads it (`lower.rs` `f16_operand`) and `difftest/console.rs` too
+/// (`v_cvt_f32_f16`). Found by the differential fuzzer reading the table
+/// (`docs/viper/nuit/fuzzing-verify.md`, finding H1). The high half of a constant
+/// (`op_sel` of `v_fma_mix_f32`) stays its f32's: no source read settles it.
+pub fn constant_halves(b: &Bound, e: Expr) -> Expr {
+    e.map(&|x| match x {
+        Expr::Un(Un::Low, a) => match (*a, &b.src[..]) {
+            (Expr::Src(k), src) => match src.get(k) {
+                Some(Operand::Const(c @ 240..=247)) => Some(Expr::Imm(HALF_CONSTANTS[usize::from(c - 240)])),
+                _ => None,
+            },
+            _ => None,
+        },
+        _ => None,
+    })
 }
 
 /// Whether `e`, the value of a lane write, is an f32 (compared as a float).

@@ -27,6 +27,7 @@ use std::fmt::Write as _;
 use crate::emit::bitcode::Module;
 use crate::emit::bitcode::stats::Assumptions;
 
+use super::super::pool::keys;
 use super::super::r#gen::{Case, OPS, Shape, Src, Stmt, base, entry, features};
 
 /// One program's line of a campaign's process.
@@ -132,15 +133,17 @@ pub(super) fn decisions(module: &Module, required: Option<u32>, fused: bool) -> 
 
 /// What a program is made of: its instructions (without their modifiers)
 /// in the order written, the pairs of instructions one after the other in a
-/// list, and its forms (statements, modifiers, shapes of the dispatch).
+/// list, its forms (statements, modifiers, shapes of the dispatch), and the
+/// forms of its instructions (`pool.rs` `key`).
 pub(super) struct Made {
     pub ops: Vec<&'static str>,
     pub pairs: Vec<(&'static str, &'static str)>,
     pub forms: BTreeSet<String>,
+    pub keys: BTreeSet<String>,
 }
 
 pub(super) fn made(case: &Case) -> Made {
-    let mut m = Made { ops: Vec::new(), pairs: Vec::new(), forms: BTreeSet::new() };
+    let mut m = Made { ops: Vec::new(), pairs: Vec::new(), forms: BTreeSet::new(), keys: keys(case) };
     list(&case.body, &mut m);
     if case.wave64 {
         m.forms.insert("waves of 64".into());
@@ -167,6 +170,10 @@ fn list(body: &[Stmt], m: &mut Made) {
                 form(m, "reload");
                 None
             }
+            Stmt::Uniform { .. } => {
+                form(m, "scalar buffer load");
+                None
+            }
             Stmt::Store { .. } => None,
             Stmt::Break(cmp) => {
                 form(m, "break");
@@ -177,6 +184,7 @@ fn list(body: &[Stmt], m: &mut Made) {
                     Shape::Mask => "masked region",
                     Shape::If => "masked region with branches",
                     Shape::Flip => "masked region as LLVM writes it",
+                    Shape::Cmpx => "masked region a compare to EXEC heads",
                 };
                 form(m, name);
                 if els.is_some() {
@@ -215,7 +223,7 @@ fn list(body: &[Stmt], m: &mut Made) {
 /// Notes the instruction and its forms; its name without modifiers.
 fn op(name: &'static str, src: &[Src], m: &mut Made) -> &'static str {
     let o = entry(name).expect("an instruction of OPS");
-    let plain = OPS.iter().find(|p| p.name == base(name)).map_or(name, |p| p.name);
+    let plain = base(name);
     m.ops.push(plain);
     if o.neg != 0 {
         m.forms.insert("a negated source".into());
@@ -269,6 +277,8 @@ pub(super) struct Account {
     pub forms: BTreeMap<String, Count>,
     pub decisions: BTreeMap<String, Count>,
     pub features: BTreeMap<&'static str, Count>,
+    /// By the form's key (`pool.rs`).
+    pub keys: BTreeMap<String, Count>,
 }
 
 fn note<K: Ord>(map: &mut BTreeMap<K, Count>, key: K, instances: usize, compared: bool, fully: bool) {
@@ -307,6 +317,7 @@ impl Account {
         let pairs: BTreeSet<_> = m.pairs.iter().copied().collect();
         pairs.into_iter().for_each(|p| note(&mut self.pairs, p, 1, compared, fully));
         m.forms.iter().for_each(|f| note(&mut self.forms, f.clone(), 1, compared, fully));
+        m.keys.iter().for_each(|k| note(&mut self.keys, k.clone(), 1, compared, fully));
         r.events.iter().for_each(|e| note(&mut self.decisions, e.clone(), 1, compared, fully));
         features(seed).names().into_iter().for_each(|f| note(&mut self.features, f, 1, compared, fully));
     }
@@ -352,6 +363,17 @@ pub(super) fn table(names: &[String], accounts: &[Account]) -> String {
     row(&mut out, &format!("instructions generated (of {universe})"), count(&|a| a.ops.len()));
     row(&mut out, "  compared", count(&|a| a.ops.values().filter(|c| c.compared > 0).count()));
     row(&mut out, "  in a program that agreed fully", count(&|a| a.ops.values().filter(|c| c.fully > 0).count()));
+    let table = super::super::super::vir::table::entries();
+    let of_table = |a: &Account, f: &dyn Fn(&Count) -> bool| table.iter().filter(|e| a.ops.get(e.name).is_some_and(f)).count();
+    row(&mut out, &format!("instructions of the vir table generated (of {})", table.len()), count(&|a| of_table(a, &|_| true)));
+    row(&mut out, "  compared", count(&|a| of_table(a, &|c| c.compared > 0)));
+    row(&mut out, "  in a program that agreed fully", count(&|a| of_table(a, &|c| c.fully > 0)));
+    let validated = &super::super::pool::pool().universe;
+    let of_validated = |a: &Account, f: &dyn Fn(&Count) -> bool| validated.iter().filter(|k| a.keys.get(*k).is_some_and(f)).count();
+    row(&mut out, &format!("validated forms the translator takes, in a program (of {})", validated.len()), count(&|a| of_validated(a, &|_| true)));
+    row(&mut out, "  compared", count(&|a| of_validated(a, &|c| c.compared > 0)));
+    row(&mut out, "  in a program that agreed fully", count(&|a| of_validated(a, &|c| c.fully > 0)));
+    row(&mut out, "forms of instructions (any)", count(&|a| a.keys.len()));
     row(&mut out, &format!("pairs one after the other (of {})", universe * universe), count(&|a| a.pairs.len()));
     row(&mut out, "  compared", count(&|a| a.pairs.values().filter(|c| c.compared > 0).count()));
     row(&mut out, "forms of programs", count(&|a| a.forms.len()));
@@ -620,6 +642,11 @@ impl Account {
                     ("forms", coverage(&self.forms, String::clone)),
                     ("decisions", coverage(&self.decisions, String::clone)),
                     ("features", coverage(&self.features, |k| k.to_string())),
+                    ("instruction_forms", coverage(&self.keys, String::clone)),
+                    (
+                        "validated_forms_never_compared",
+                        Json::List(super::super::pool::pool().universe.iter().filter(|k| !self.keys.get(*k).is_some_and(|c| c.compared > 0)).map(|k| Json::str(k.clone())).collect()),
+                    ),
                 ]),
             ),
         ])

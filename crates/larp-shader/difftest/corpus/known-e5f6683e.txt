@@ -1,0 +1,11 @@
+# Finding N2: v_min_f32 of a signalling NaN and itself; the table gives the second operand as it is (0x7f800001), the translation the first quieted (0x7fc00001).
+# Found by the spec generator while it was written (its seed makes another program since); the spec seed holds it to the table's console.
+seed 0x300000072
+passes default
+verdict known: the minimum or maximum of two NaNs (N2)
+wave 32
+threads 1
+constants 0 0 0 0
+lane 0x7f800001 0 0
+v_min_f32 v5, v1, v1
+store v5, 4

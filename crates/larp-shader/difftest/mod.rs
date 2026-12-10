@@ -45,8 +45,11 @@
 mod asm;
 mod console;
 mod fuzz;
+mod oracle;
 mod r#gen;
 mod partition;
+mod pool;
+mod properties;
 mod reduce;
 mod synthetic;
 mod text;

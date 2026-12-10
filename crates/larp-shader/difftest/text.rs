@@ -46,7 +46,7 @@ use std::fmt::Write as _;
 use super::r#gen::{Case, Input, Inst, Shape, Src, Stmt, entry};
 
 /// The word a masked region begins with, by its shape.
-const WORDS: [(&str, Shape); 3] = [("mask", Shape::Mask), ("if", Shape::If), ("flip", Shape::Flip)];
+const WORDS: [(&str, Shape); 4] = [("mask", Shape::Mask), ("if", Shape::If), ("flip", Shape::Flip), ("cmpx", Shape::Cmpx)];
 
 /// A file of the corpus.
 #[derive(Debug, Clone, PartialEq)]
@@ -72,7 +72,7 @@ fn src(s: Src) -> String {
 }
 
 fn inst(i: &Inst) -> String {
-    let dst = entry(i.op).and_then(|o| o.dst()).map(|file| format!("{file}{}", i.dst));
+    let dst = entry(i.op).and_then(|o| o.dst()).map(|file| format!("{}{}", if file == 'm' { 's' } else { file }, i.dst));
     let operands: Vec<String> = dst.into_iter().chain(i.src.iter().map(|&s| src(s))).collect();
     format!("{} {}", i.op, operands.join(", "))
 }
@@ -84,6 +84,7 @@ fn list(out: &mut String, body: &[Stmt], indent: usize) {
             Stmt::Op(i) => writeln!(out, "{pad}{}", inst(i)),
             Stmt::Load { dst, index, column } => writeln!(out, "{pad}load v{dst}, v{index}, {column}"),
             Stmt::Reload { dst } => writeln!(out, "{pad}reload v{dst}"),
+            Stmt::Uniform { dst, column, index } => writeln!(out, "{pad}uniform s{dst}, {column}, {index}"),
             Stmt::Store { src: s, column } => writeln!(out, "{pad}store {}, {column}", src(*s)),
             Stmt::Break(cmp) => writeln!(out, "{pad}break {}", inst(cmp)),
             Stmt::If { cmp, shape, then, els } => {
@@ -211,7 +212,7 @@ fn instruction(text: &str) -> Option<Inst> {
     let o = entry(name)?;
     let mut operands = rest.split(',').map(str::trim);
     let dst = match o.dst() {
-        Some(file) => register(operands.next()?, file)?,
+        Some(file) => register(operands.next()?, if file == 'm' { 's' } else { file })?,
         None => 0,
     };
     Some(Inst { op: o.name, dst, src: operands.map(source).collect::<Option<_>>()? })
@@ -241,6 +242,10 @@ fn block(lines: &mut Lines, inner: bool) -> Result<(Vec<Stmt>, bool), String> {
                     Stmt::Load { dst: dst.ok_or_else(fail)?, index: index.ok_or_else(fail)?, column: column.ok_or_else(fail)? }
                 }
                 ("reload", [dst]) => Stmt::Reload { dst: register(dst, 'v').ok_or_else(fail)? },
+                ("uniform", [dst, column, index]) => {
+                    let (dst, column, index) = (register(dst, 's'), column.parse().ok(), index.parse().ok());
+                    Stmt::Uniform { dst: dst.ok_or_else(fail)?, column: column.ok_or_else(fail)?, index: index.ok_or_else(fail)? }
+                }
                 ("store", [src, column]) => Stmt::Store { src: source(src).ok_or_else(fail)?, column: column.parse().map_err(|_| fail())? },
                 ("break", _) => Stmt::Break(instruction(rest).ok_or_else(fail)?),
                 _ => Stmt::Op(instruction(line).ok_or_else(fail)?),
@@ -296,7 +301,7 @@ mod tests {
         assert!(refused("s_add_u32 s16, v1, 1").contains("gen.rs"));
         assert!(refused("break v_cmp_eq_u32 v1, v2").contains("gen.rs"));
         assert!(refused("repeat 70000 {\nreload v1\n}").contains("gen.rs"));
-        assert!(refused("v_rcp_f32 v1, v2").contains("line 1"));
+        assert!(refused("v_sqrt_f32 v1, v2").contains("line 1"));
         assert!(refused("repeat 2 {\nreload v1").contains("not closed"));
         assert!(refused("threads 2\nconstants 0 0 0 0\nlane 0 0 0\nreload v1").contains("1 lanes"));
     }

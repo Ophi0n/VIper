@@ -29,8 +29,10 @@ use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
 use super::super::HostShader;
+use super::super::bitcode::interp::ordered_zeros;
 use super::super::bitcode::{Module, opt};
-use super::r#gen::{COLUMNS, Case, FEATURES, FULL, FUSED, Input, Rng, SGPRS, SWARM, Stmt, VGPRS, alike, assemble, generate, has, hollow, reference};
+use super::oracle::{self, Freedoms};
+use super::r#gen::{COLUMNS, Case, FEATURES, FULL, FUSED, Input, Rng, SGPRS, SPEC, SWARM, Stmt, VGPRS, alike, assemble, base, generate, has, hollow, reference, spec_only};
 use super::reduce::{fewer_features, reduce};
 use super::text::{File, program};
 use super::{ALONE, PLAIN, SPECIAL, THREADS, World, alone, bytes, child, console_run, dword, host_run, host_run_in, native_of, translate_native, translate_plain};
@@ -79,6 +81,45 @@ const UNFUSED: &str = "fused products, compared as an FMad that rounds twice";
 /// program negates a source and the stores are those of the console running
 /// `-x` as `-0 - x` (`gen.rs` `reference`).
 const NEGATED_NAN: &str = "the sign of a NaN a modifier negates";
+/// The output modifier (`mul:2`, `mul:4`, `div:2`) where the console keeps
+/// output denormals: AMD's guide (6.2.2), ACO and LLVM make it do nothing
+/// there, and the table follows them; the translation multiplies always
+/// (finding O1 of `docs/viper/nuit/validation-traductions.md`, probe P2).
+/// Told where the stores are those of the table's console multiplying.
+const OMOD: &str = "the output modifier where output denormals are kept (O1)";
+/// `v_fract_f32` of a tiny negative: the ISA's text gives 1.0, the table
+/// follows it, the translation keeps the result below 1 as LLVM does
+/// (finding F3, probe P1). Told where the stores are those of the table's
+/// console keeping it below 1.
+const FRACT: &str = "v_fract_f32 kept below 1 (F3)";
+/// `v_min_f32`, `v_max_f32` (and `v_min3_f32`, `v_max3_f32`, which chain
+/// them) of two NaNs: the table gives the second as it is, from the guide's
+/// pseudo-code; `console.rs`, `dxil.rs` and the translation the first,
+/// quieted; rocjitsu's captures the first (open finding N2 of
+/// `docs/viper/vir-design.md`). DXIL leaves the bits of a NaN result free.
+/// Told, for the table's console, where the stores are those of the table
+/// quieting the first.
+const TWO_NANS: &str = "the minimum or maximum of two NaNs (N2)";
+/// The bits of a NaN result, where every dword the stores differ in is a
+/// NaN on both sides: DXIL leaves the sign and payload of a NaN, and whether
+/// a signalling one is quieted, to the host (as `vir/smt_forms.rs` counts
+/// such a counterexample as the host's freedom).
+const NAN_BITS: &str = "the bits of a NaN result (sign, payload, quieting: the host's)";
+/// The minimum or maximum of zeros of both signs, which DXIL leaves to the
+/// host and `dxil.rs` makes undefined (`v_med3_f32` is FMin and FMax, as
+/// `vir/smt_forms.rs` finds it). Told where the module runs with them
+/// ordered as the console orders them (`dxil.rs` `ordered_zeros`).
+const ZEROS: &str = "which zero FMin and FMax give (the host's)";
+/// The host's choice the agreement holds under there.
+const ORDERED: &str = "FMin/FMax zeros ordered as the console";
+/// The high half of an inline float constant that `v_fma_mix_f32` reads as
+/// a half (`op_sel`): the translation reads 0 there (`lower.rs`
+/// `f16_operand`, after upstream PR #637), the table the f32's high half; no
+/// AMD source read settles it (finding H2). Told where the stores are those
+/// of the table's console reading 0.
+const HIGH_CONSTANT: &str = "the high half of an inline constant read as a half (H2)";
+/// More than one of the host's choices above in one program.
+const SEVERAL: &str = "the host's choices of the known areas at once (O1, F3, N2, H2, the sign of a negated NaN)";
 
 /// The kind of a finding whose console run made a first-lane read with
 /// EXEC empty: the console reads lane 0 of the wave, the translation the
@@ -178,11 +219,12 @@ pub(super) fn inputs(case: &Case) -> Vec<Input> {
         return vec![input.clone()];
     }
     let mut rng = Rng::new(case.seed ^ 0x5EED_5EED);
+    let specials = if case.seed >> 32 == SPEC >> 32 { super::pool::leaning(case) } else { SPECIAL.to_vec() };
     (0..4)
         .map(|round| {
             let mut dword = |special: bool, small: bool| match (special, small) {
                 (_, true) => rng.below(64),
-                (true, _) => rng.pick(&SPECIAL),
+                (true, _) => rng.pick(&specials),
                 _ => rng.next() as u32,
             };
             let lanes = (0..case.threads).map(|_| [dword(round < 2, false), dword(round < 2, round == 3), dword(round < 2, round % 2 == 1)]).collect();
@@ -301,14 +343,83 @@ fn dwords(got: &World, want: &World, threads: u32) -> (usize, usize) {
     })
 }
 
-/// A case's console side: the code the console runs ([`reference`]), the
-/// dispatches, and what the console left of each, whether its floats met a
-/// denormal, and whether a first-lane read met an empty EXEC.
+/// Whether the case is held to the table's console ([`Console`]).
+fn held_to_table(case: &Case) -> bool {
+    case.seed >> 32 == SPEC >> 32 || spec_only(&case.body)
+}
+
+/// A case's console side: the console it is held to, the dispatches, and
+/// what the console left of each, whether its floats met a denormal, and
+/// whether a first-lane read met an empty EXEC.
 struct Side {
-    plain: Vec<u8>,
+    console: Console,
     inputs: Vec<Input>,
     worlds: Vec<World>,
     wants: Vec<(World, bool, bool)>,
+}
+
+/// The console a case is held to: `console.rs`, written by hand, running
+/// the case's [`reference`]; or, for the spec generator's programs and any
+/// program with what only it makes (`gen.rs` `spec_only`), the table's
+/// (`oracle.rs`), running the case's own code.
+struct Console {
+    table: bool,
+    wave64: bool,
+    threads: u32,
+    code: Vec<u8>,
+    negated: Option<Vec<u8>>,
+}
+
+impl Console {
+    fn of(case: &Case) -> Console {
+        let table = held_to_table(case);
+        let code = if table { assemble(case) } else { reference(case, false) };
+        let negated = (!table && has(&case.body, |o| o.neg != 0)).then(|| reference(case, true));
+        Console { table, wave64: case.wave64, threads: case.threads, code, negated }
+    }
+
+    /// What it stores of `world`, each thread a wave of its own where
+    /// `alone`, the host's choices `host` taken where the table's.
+    fn run(&self, world: &World, alone: bool, host: Freedoms) -> Result<(World, bool, bool), String> {
+        if self.table {
+            let ran = oracle::run(&self.code, self.wave64, self.threads, alone, world, Freedoms { unfused: true, ..host })?;
+            return Ok((ran.world, ran.denormals, ran.no_first_lane));
+        }
+        let code = if host.subtracted { self.negated.as_ref().unwrap_or(&self.code) } else { &self.code };
+        caught(|| console_run(code, self.wave64, self.threads, alone, world))
+    }
+
+    /// The known areas a difference may be of, the host's choice that makes
+    /// it, by what the case has: a negated source, an output modifier,
+    /// `v_fract_f32`; and all of them at once.
+    fn freedoms(case: &Case) -> Vec<(&'static str, Freedoms)> {
+        let mut out = Vec::new();
+        let mut all = Freedoms::default();
+        if has(&case.body, |o| o.neg != 0) {
+            out.push((NEGATED_NAN, Freedoms { subtracted: true, ..Freedoms::default() }));
+            all.subtracted = true;
+        }
+        if has(&case.body, |o| o.omod != 0) {
+            out.push((OMOD, Freedoms { omod: true, ..Freedoms::default() }));
+            all.omod = true;
+        }
+        if has(&case.body, |o| base(o.name) == "v_fract_f32") {
+            out.push((FRACT, Freedoms { below_one: true, ..Freedoms::default() }));
+            all.below_one = true;
+        }
+        if has(&case.body, |o| o.high != 0) {
+            out.push((HIGH_CONSTANT, Freedoms { high_constants: true, ..Freedoms::default() }));
+            all.high_constants = true;
+        }
+        if held_to_table(case) && has(&case.body, |o| matches!(base(o.name), "v_min_f32" | "v_max_f32" | "v_min3_f32" | "v_max3_f32")) {
+            out.push((TWO_NANS, Freedoms { quiet: true, ..Freedoms::default() }));
+            all.quiet = true;
+        }
+        if out.len() > 1 {
+            out.push((SEVERAL, all));
+        }
+        out
+    }
 }
 
 /// The translation: the module, what the host must know of it, and the wave
@@ -322,17 +433,21 @@ type Translated = (Module, HostShader, Option<u32>);
 /// known of first-lane reads. The console runs the case's [`reference`].
 fn judge(case: &Case) -> Judged {
     let code = assemble(case);
-    let plain = reference(case, false);
+    let console = Console::of(case);
     let inputs = inputs(case);
     let worlds: Vec<World> = inputs.iter().map(world).collect();
     let mut wants = Vec::new();
     for world in &worlds {
-        match caught(|| console_run(&plain, case.wave64, case.threads, false, world)) {
+        match console.run(world, false, Freedoms::default()) {
             Ok(want) => wants.push(want),
             Err(why) => return Judged::of(Invalid(why)),
         }
     }
-    let side = Side { plain, inputs, worlds, wants };
+    let consoles_differ = console.table && !spec_only(&case.body) && {
+        let hand = reference(case, false);
+        worlds.iter().zip(&wants).any(|(world, want)| caught(|| console_run(&hand, case.wave64, case.threads, false, world)).is_ok_and(|w| w.0.output != want.0.output))
+    };
+    let side = Side { console, inputs, worlds, wants };
     let native = native_of(code.clone(), case.wave64, case.threads);
     let (sent, made) = std::sync::mpsc::channel();
     std::thread::spawn(move || {
@@ -345,10 +460,19 @@ fn judge(case: &Case) -> Judged {
         Ok(Err(panic)) => return Judged::of(Disagree("panic", format!("the translator panicked: {panic}"))),
         Err(_) => return Judged::of(Disagree("hang", format!("the translator did not finish in {BUDGET:?}"))),
     };
-    let fused = has(&case.body, |o| o.class() == FUSED);
+    let fused = has(&case.body, |o| o.class() == FUSED || matches!(base(o.name), "v_fma_mix_f32"));
     let unfused = fused && super::super::lower::fma_form() != super::super::lower::FmaForm::Exact;
     let mut tally = Tally { choices: if unfused { vec!["FMad unfused"] } else { Vec::new() }, ..Tally::default() };
+    if has(&case.body, |o| base(o.name) == "v_rcp_f32") {
+        tally.choices.push("division correctly rounded");
+    }
     let mut events = census::decisions(&t.0, t.2, fused);
+    if side.console.table {
+        events.push("held to the table's console".into());
+    }
+    if consoles_differ {
+        events.push("the two consoles differ".into());
+    }
     let mut outcome = stores(case, &side, &t, &mut tally);
     if unfused && outcome == Agree {
         outcome = Known(UNFUSED);
@@ -365,11 +489,14 @@ fn judge(case: &Case) -> Judged {
 /// The translation's stores against the console's, on every dispatch and
 /// every host wave size tried.
 fn stores(case: &Case, side: &Side, (module, shader, required): &Translated, tally: &mut Tally) -> Outcome {
-    // (each thread alone, as the console code is and with `-x` as `-0 - x`)
-    let negated = has(&case.body, |o| o.neg != 0).then(|| reference(case, true));
-    let stores_as = |code: &[u8], alone: bool, world: &World, got: &World| caught(|| console_run(code, case.wave64, case.threads, alone, world)).is_ok_and(|(w, ..)| w == *got);
-    let as_alone = |world: &World, got: &World| std::iter::once(&side.plain).chain(&negated).any(|code| stores_as(code, true, world, got));
-    let as_subtracted = |world: &World, got: &World| negated.as_ref().is_some_and(|code| stores_as(code, false, world, got));
+    // (each thread alone, as the console code is, and with each of the host's choices; `near`:
+    // every dword theirs but the bits of NaN results, which are the host's too)
+    let freedoms = Console::freedoms(case);
+    let stores_as = |host: Freedoms, alone: bool, near: bool, world: &World, got: &World| {
+        side.console.run(world, alone, host).is_ok_and(|(w, ..)| w == *got || near && nan_bits(got, &w))
+    };
+    let as_alone = |near: bool, world: &World, got: &World| std::iter::once(Freedoms::default()).chain(freedoms.iter().map(|f| f.1)).any(|host| stores_as(host, true, near, world, got));
+    let chosen = |near: bool, world: &World, got: &World| freedoms.iter().find(|f| stores_as(f.1, false, near, world, got)).map(|f| f.0);
     let all = statements(&case.body);
     let first_lane = all.iter().any(|s| matches!(s, Stmt::Op(i) if i.op == "v_readfirstlane_b32"));
     let wave = !alike(&case.body);
@@ -390,15 +517,27 @@ fn stores(case: &Case, side: &Side, (module, shader, required): &Translated, tal
             }
         }
         for &(lanes, must) in &sizes {
-            let got = match caught(|| host_run(module, shader, world, lanes, case.threads)) {
+            let run = || caught(|| host_run(module, shader, world, lanes, case.threads));
+            // (a value the host chooses: where it is which zero FMin and FMax give, the console's)
+            let ordered = |why: &str| why.contains("undefined").then(|| caught(|| ordered_zeros(run)).ok().and_then(Result::ok)).flatten();
+            let got = match run() {
                 Ok(got) => got,
-                Err(why) => {
-                    return match why.split_once(" is not supported") {
-                        Some((what, _)) => Unsupported(what.into()),
-                        None if why.contains("undefined") => Disagree("undefined", format!("{why} (dispatch {round}, host waves of {lanes})")),
-                        None => Disagree("module", format!("{why} (dispatch {round}, host waves of {lanes})")),
-                    };
-                }
+                Err(why) => match ordered(&why) {
+                    Some(got) => {
+                        known = known.or(Some(ZEROS));
+                        if !tally.choices.contains(&ORDERED) {
+                            tally.choices.push(ORDERED);
+                        }
+                        got
+                    }
+                    None => {
+                        return match why.split_once(" is not supported") {
+                            Some((what, _)) => Unsupported(what.into()),
+                            None if why.contains("undefined") => Disagree("undefined", format!("{why} (dispatch {round}, host waves of {lanes})")),
+                            None => Disagree("module", format!("{why} (dispatch {round}, host waves of {lanes})")),
+                        };
+                    }
+                },
             };
             let (stored, differ) = dwords(&got, want, case.threads);
             tally.runs += 1;
@@ -407,27 +546,39 @@ fn stores(case: &Case, side: &Side, (module, shader, required): &Translated, tal
                 tally.exact += 1;
                 continue;
             }
-            let alone = || as_alone(world, &got);
+            // (on any host waves for a form with a wave-wide branch, `LARP_WAVE_FLOW`, which
+            // is held to the per-lane form below)
+            let scalars = (must || super::super::wave_flow()) && wave;
+            let area = |near: bool| match () {
+                _ if scalars && (first_lane || as_alone(near, world, &got)) => Some(WAVE_SCALAR),
+                _ => chosen(near, world, &got),
+            };
             known = Some(if !must && first_lane {
                 FIRST_LANE
             } else if must && long {
                 LOOP_LIMIT
-            // (on any host waves for a form with a wave-wide branch, `LARP_WAVE_FLOW`, which
-            // is held to the per-lane form below)
-            } else if (must || super::super::wave_flow()) && wave && (first_lane || alone()) {
-                WAVE_SCALAR
-            } else if as_subtracted(world, &got) {
-                NEGATED_NAN
+            } else if let Some(area) = area(false) {
+                area
+            } else if nan_bits(&got, want) {
+                NAN_BITS
+            } else if let Some(area) = area(true) {
+                area
             } else {
                 let kind = if *no_first_lane { NO_FIRST_LANE } else { "stores" };
                 // (a hint: the difference is of what the wave's lanes share)
-                let hint = if alone() { ", as each thread stores run alone" } else { "" };
+                let hint = if as_alone(false, world, &got) { ", as each thread stores run alone" } else { "" };
                 return Disagree(kind, format!("{}{hint}", difference(&side.inputs[round], &got, want, lanes, round)));
             });
             tally.excused += differ;
         }
     }
     known.map_or(Agree, Known)
+}
+
+/// Whether every dword `got` and `want` differ in is a NaN on both sides.
+fn nan_bits(got: &World, want: &World) -> bool {
+    let nan = |w: &World, at: usize| f32::from_bits(dword(&w.output, at)).is_nan();
+    (0..got.output.len() / 4).filter(|&at| dword(&got.output, at) != dword(&want.output, at)).all(|at| nan(got, at) && nan(want, at))
 }
 
 /// `LARP_WAVE_FLOW`: the per-lane form of a translation that has a
@@ -453,8 +604,11 @@ fn widely(case: &Case, side: &Side, (module, shader, _): &Translated, (plain, pl
     }
     for (round, world) in side.worlds.iter().enumerate() {
         for (lanes, order) in [1, 7, 16, 32, 64].into_iter().flat_map(|n| [(n, &[][..]), (n, &shuffled[..])]) {
-            let run = |m: &Module, s: &HostShader| caught(|| host_run_in(m, s, world, lanes, case.threads, order));
-            if run(module, shader) != run(plain, plain_shader) {
+            // (the zeros of FMin and FMax the console's in both, as `stores` takes them; a form that
+            // runs where the other does not differs, two that do not run are not compared)
+            let run = |m: &Module, s: &HostShader| caught(|| ordered_zeros(|| host_run_in(m, s, world, lanes, case.threads, order))).ok();
+            let (wide, per_lane) = (run(module, shader), run(plain, plain_shader));
+            if (wide.is_some() || per_lane.is_some()) && wide != per_lane {
                 let places = if order.is_empty() { "" } else { ", threads shuffled" };
                 return Some(Disagree("stores", format!("the wave-wide form stores otherwise than the per-lane form (dispatch {round}, host waves of {lanes}{places})")));
             }
@@ -570,6 +724,13 @@ fn swarm_programs_match_the_console() {
     quick(SWARM);
 }
 
+/// The same of the spec generator's programs (`pool.rs`), held to the
+/// table's console (`oracle.rs`).
+#[test]
+fn spec_programs_match_the_table() {
+    quick(SPEC);
+}
+
 /// Every file of the corpus has the verdict it says, with the passes it
 /// says: a file whose verdict is `disagree` fails here once the translator
 /// is right, and is then to say `agree` (`README.md`).
@@ -612,7 +773,8 @@ fn generator() -> (String, u64) {
         "classic" => 0,
         "full" => FULL,
         "swarm" => SWARM,
-        other => panic!("LARP_FUZZ_GEN is classic, full or swarm, not {other}"),
+        "spec" => SPEC,
+        other => panic!("LARP_FUZZ_GEN is classic, full, swarm or spec, not {other}"),
     };
     (name, first)
 }
@@ -656,6 +818,10 @@ fn hosts(p: &Case, t: &Case) -> &'static str {
 /// The variants of `case` `LARP_FUZZ_META` asks for, a line each
 /// (`census::Variant`); a variant that disagrees where P does not is kept.
 fn variants(case: &Case, judged: &Judged, reductions: &mut u64) {
+    // (the transformations know the generator's own instructions: not the masks and carries of the spec's)
+    if held_to_table(case) {
+        return;
+    }
     for n in 0..variable("LARP_FUZZ_META").unwrap_or(0) {
         let Some((t, kinds)) = metamorphic::variant(case, n) else { continue };
         let tj = judge(&t);
@@ -999,6 +1165,15 @@ mod tests {
         assert_eq!(outcome("v_fma_f32 v4, 0x40000000, 0x40800000, 0x3f800000\nstore v4, 3"), Known(UNFUSED));
         assert_eq!(outcome("v_mul_f32.neg1 v4, v1, 0x3f800000\nstore v4, 3"), Known(NEGATED_NAN));
         assert_eq!(outcome("v_mul_f32.abs1 v4, v1, 0x3f800000\nv_and_b32 v4, 0x7fbfffff, v4\nstore v4, 3"), Known(DENORMALS));
+        let one = |lane: &str, body: &str| outcome(&format!("seed 0x300000000\nthreads 1\nconstants 0 0 0 0\nlane {lane}\n{body}\nstore v4, 3"));
+        assert_eq!(one("0x3f800000 0 0", "v_add_f32.omod1.e64 v4, v1, v1"), Known(OMOD));
+        assert_eq!(one("0x80000001 0 0", "v_fract_f32 v4, v1"), Known(FRACT));
+        assert_eq!(one("0 0 0", "v_fma_mix_f32.hi4.sel4 v4, 0, 0, 0x40000000"), Known(HIGH_CONSTANT));
+        assert_eq!(one("0x7f800001 0 0", "v_min_f32 v4, v1, v1"), Known(TWO_NANS));
+        assert_eq!(one("0x80000000 0 0", "v_med3_f32 v4, v1, 0, 0"), Known(ZEROS));
+        assert_eq!(one("0x7fc00001 0x7fc00002 0x7fc00003", "v_med3_f32 v4, v1, v2, v3"), Known(NAN_BITS));
+        assert_eq!(one("0 0x3c00 0", "v_fma_mix_f32.hi2 v4, 1, v2, 0"), Known(DENORMALS));
+        assert_eq!(one("0 0 0", "v_cvt_f32_f16.e64 v4, 0x3f000000"), Agree);
         assert_eq!(class_of("disagree: stores: thread 1: a, b"), "disagree: stores");
         assert_eq!(class_of("known: a: b"), "known: a: b");
         assert_eq!(class_of(&Disagree(NO_FIRST_LANE, "thread 3 stores 0x1 in v1".into()).to_string()), format!("disagree: {NO_FIRST_LANE}"));
