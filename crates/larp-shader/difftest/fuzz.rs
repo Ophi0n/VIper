@@ -83,9 +83,11 @@ const UNFUSED: &str = "fused products, compared as an FMad that rounds twice";
 const NEGATED_NAN: &str = "the sign of a NaN a modifier negates";
 /// The output modifier (`mul:2`, `mul:4`, `div:2`) where the console keeps
 /// output denormals: AMD's guide (6.2.2), ACO and LLVM make it do nothing
-/// there, and the table follows them; the translation multiplies always
-/// (finding O1 of `docs/viper/nuit/validation-traductions.md`, probe P2).
-/// Told where the stores are those of the table's console multiplying.
+/// there, and the table follows them; the translation takes the title's MODE
+/// (f32 output denormals flushed, IEEE clear) and scales, a zero made +0
+/// (finding O1, `docs/viper/nuit/corrections-traducteur.md` section 4,
+/// register `omod`). Told where the stores are those of the table's console
+/// applying OMOD that way.
 const OMOD: &str = "the output modifier where output denormals are kept (O1)";
 /// `v_fract_f32` of a tiny negative: the ISA's text gives 1.0, the table
 /// follows it, the translation keeps the result below 1 as LLVM does
@@ -1167,6 +1169,7 @@ mod tests {
         assert_eq!(outcome("v_mul_f32.abs1 v4, v1, 0x3f800000\nv_and_b32 v4, 0x7fbfffff, v4\nstore v4, 3"), Known(DENORMALS));
         let one = |lane: &str, body: &str| outcome(&format!("seed 0x300000000\nthreads 1\nconstants 0 0 0 0\nlane {lane}\n{body}\nstore v4, 3"));
         assert_eq!(one("0x3f800000 0 0", "v_add_f32.omod1.e64 v4, v1, v1"), Known(OMOD));
+        assert_eq!(one("0x80000000 0 0", "v_add_f32.omod1.e64 v4, v1, v1"), Known(OMOD));
         assert_eq!(one("0x80000001 0 0", "v_fract_f32 v4, v1"), Known(FRACT));
         assert_eq!(one("0 0 0", "v_fma_mix_f32.hi4.sel4 v4, 0, 0, 0x40000000"), Known(HIGH_CONSTANT));
         assert_eq!(one("0x7f800001 0 0", "v_min_f32 v4, v1, v1"), Known(TWO_NANS));

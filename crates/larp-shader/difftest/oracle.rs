@@ -34,8 +34,11 @@ pub(super) struct Freedoms {
     pub unfused: bool,
     /// A negated source as `-0 - x` (`lower.rs` `fsrc`): a NaN keeps its sign.
     pub subtracted: bool,
-    /// The output modifier multiplies whatever MODE says (finding O1: the guide
-    /// ignores it where output denormals are kept).
+    /// The output modifier applied as under the title's MODE (f32 denormals
+    /// flushed, IEEE clear), which the translation assumes (`lower.rs`
+    /// `scaled`): the result scaled, then a zero made +0. The consoles keep
+    /// denormals, where the guide (6.2.2), LLVM, ACO and the gfx1030 captures
+    /// make OMOD do nothing (O1; register `omod`, `omod-zero`).
     pub omod: bool,
     /// `v_fract_f32` kept below 1 (finding F3; `lower.rs` `fract`).
     pub below_one: bool,
@@ -67,7 +70,11 @@ impl Freedoms {
         }
         if self.omod {
             out = out.map(&|e| match e {
-                Expr::Bin(Bin::Omod, x, k) => Some(Expr::Bin(Bin::FMul, x, k)),
+                Expr::Bin(Bin::Omod, x, k) => {
+                    let scaled = || boxed(Expr::Bin(Bin::FMul, x.clone(), k.clone()));
+                    let zero = Expr::Cmp(Cond::Eq, Num::F32, scaled(), boxed(Expr::Imm(0)));
+                    Some(Expr::Select(boxed(zero), boxed(Expr::Imm(0)), scaled()))
+                }
                 _ => None,
             });
         }
