@@ -15,12 +15,13 @@ Journal de travail de la nuit « Verify, Synth, Autolab, Upstream ». Il sert à
 | Recherche : références indépendantes de l'ISA | — | `nuit/references-isa.md` | fait |
 | Recherche : synthèse et superoptimisation | — | `nuit/recherche-synthese.md` | fait |
 | Verify : oracles (llvm-mc en CI, vecteurs matériels de rocjitsu, rj-arith, registre des désaccords) | `viper/verify-oracles` | `nuit/oracles.md` | en cours |
-| Verify : catalogue des instructions et couverture | `viper/verify-catalog` | `nuit/catalogue.md` | en cours |
+| Verify : catalogue des instructions et couverture | `viper/verify-catalog` | `nuit/catalogue.md` | fusionné |
+| Verify : corrections du décodeur | `viper/verify-decoder` | `nuit/catalogue.md` | en cours |
 | Verify : validation des traductions (SMT, DXIL émis) | `viper/verify-tv` | `nuit/validation-traductions.md` | en cours |
 | Synth : moteur de synthèse | `viper/synth` | `nuit/synth.md` | en cours |
 | Upstream : clé du cache et manifeste de traduction | `viper/up-cache` | `nuit/cache.md` | en cours |
 | Upstream : correctifs du traducteur, vérifiés | `viper/up-translator` | `nuit/upstream-traducteur.md` | en cours |
-| Upstream : stabilité et chemins CPU | `viper/up-runtime` | `nuit/upstream-runtime.md` | en cours |
+| Upstream : stabilité et chemins CPU | `viper/up-runtime` | `nuit/upstream-runtime.md` | fusionné ; CI archived en cours |
 | Relier Verify, Synth et Autolab | à créer | — | après le catalogue et le moteur |
 | Fuzzer nourri par Verify et Synth | à créer | — | après la validation des traductions |
 
@@ -36,3 +37,5 @@ Journal de travail de la nuit « Verify, Synth, Autolab, Upstream ». Il sert à
 - Recherche sur la synthèse rendue : chercher sans solveur sur des évaluateurs concrets, z3 pour prouver ; diviser pour régner sur les gardes legacy ; règles générées en Rust incluses par le traducteur. Transmise au chantier Synth.
 - Recherche sur les références rendue. Le XML d'AMD est sous MIT ; llvm-mc sert de décodeur indépendant en CI Linux ; rocjitsu (MIT) fournit des vecteurs matériels RX 6800 XT. Trois constats changent nos hypothèses : C2 (zéro testé après la mise à zéro des dénormaux) est soutenu par LLVM, NIR et une capture RDNA 1, d'où la correction `is_normal()` confiée au chantier de validation ; sur GFX10.3, VOP2 6 et VOP3 0x106/0x140 sont les formes legacy fusionnées (un seul arrondi), alors que VIper les nomme et peut-être les traite en deux temps, première traduction suspecte ; deux NaN dans `v_min/max_f32` donnent src0 d'après les captures, ce qui tranche N2. Chantier « oracles » lancé.
 - Rapport upstream rendu. larp-amd n'a pas bougé depuis notre base ; LarpCity a 634 commits absents de VIper. Le mécanisme d'invalidation par portes de LarpCity est jugé fragile et sans gain sur notre historique ; ce qui marche pour nous est l'équivalence de sortie : correction de quatre défauts de la clé, puis activation du manifeste de traduction hérité. Trois chantiers d'intégration lancés : cache, traducteur, runtime.
+- Runtime upstream fusionné : références de fence (correctif actif par défaut, quatre tests Windows), passe du tas, avance des textures, ordre des pipelines derrière interrupteurs.
+- Catalogue fusionné : 1 887 formes de 1 153 instructions depuis le XML d'AMD (MIT). Le décodeur concorde sur 1 846 formes. Les deux plus gros constats sont VOP3 0x140, la forme legacy fusionnée sur RDNA 2, utilisée 22 823 fois par le titre et traduite en deux temps, et deux vrais bogues de décodage (SDWA de `v_*_co_ci_u32`, `ds_wrap_rtn_b32`). Chantier « décodeur » lancé.
