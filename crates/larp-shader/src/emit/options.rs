@@ -73,6 +73,7 @@ pub struct Options {
     pub(super) legacy_mul_form: Option<LegacyMul>,
     pub(super) legacy_mul_proofs: bool,
     pub(super) fma_form: FmaForm,
+    pub(super) half_round_add: bool,
     pub(super) amd_widen: Option<Vec<u64>>,
     pub(super) bvh_fences: Option<bool>,
     pub(super) heap_first_lane: Option<bool>,
@@ -125,6 +126,7 @@ impl Options {
             legacy_mul_form: lower::parse_legacy_mul_form(var("LARP_LEGACY_MUL_FORM").as_deref()),
             legacy_mul_proofs: is("LARP_LEGACY_MUL_PROOFS", "1"),
             fma_form: lower::parse_fma_form(var("LARP_FMA_FORM").as_deref()),
+            half_round_add: is("LARP_HALF_ROUND", "add"),
             amd_widen: lower::parse_amd_widen(&var("LARP_AMD_WIDEN").unwrap_or_default()),
             bvh_fences: switch(var("LARP_BVH_FENCES").as_deref()),
             heap_first_lane: switch(var("LARP_HEAP_FIRST_LANE").as_deref()),
@@ -217,6 +219,10 @@ impl Options {
             ("LARP_DEFER_DISCARDS", on(self.defer_discards)),
             ("LARP_FAST_LEGACY_MUL", fast_legacy.to_owned()),
             ("LARP_FMA_FORM", fma_form.to_owned()),
+            (
+                "LARP_HALF_ROUND",
+                String::from(if self.half_round_add { "add" } else { "bits" }),
+            ),
             ("LARP_HEAP_FIRST_LANE", on(self.heap_first_lane())),
             (
                 "LARP_HEAP_NONUNIFORM",

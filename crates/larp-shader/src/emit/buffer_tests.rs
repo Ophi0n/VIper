@@ -743,6 +743,119 @@ pub(super) mod gpu {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
+    /// The f16 the console's `v_cvt_f16_f32` gives for f32 bits `x` under MODE's default
+    /// rounding, worked out apart from the translation by integer arithmetic on the units of
+    /// the half's spacing: nearest, ties to even; f32 denormals read as zero; 65520 and above
+    /// infinity; a NaN's payload top, quieted. (From lisan-al-gaib af7fdf8c.)
+    fn half_nearest(x: u32) -> u32 {
+        let sign = x >> 16 & 0x8000;
+        let a = x & 0x7FFF_FFFF;
+        if a > 0x7F80_0000 {
+            return sign | 0x7E00 | (a >> 13 & 0x3FF);
+        }
+        let exp = (a >> 23) as i32;
+        if exp == 0 {
+            return sign;
+        }
+        if exp == 0xFF {
+            return sign | 0x7C00;
+        }
+        let mant = u64::from(a & 0x7F_FFFF | 0x80_0000);
+        let e = exp - 127;
+        let unit = (e - 10).max(-24);
+        let drop = unit - (exp - 150);
+        let q = if drop <= 0 {
+            mant << -drop
+        } else if drop >= 64 {
+            0
+        } else {
+            let (q, rest, half) = (mant >> drop, mant & ((1 << drop) - 1), 1u64 << (drop - 1));
+            q + u64::from(rest > half || (rest == half && q & 1 == 1))
+        };
+        let h = if unit == -24 { q } else { ((e + 14) as u64) * 1024 + q };
+        sign | h.min(0x7C00) as u32
+    }
+
+    /// The f32 an f16's bits stand for.
+    fn half_value(h: u32) -> f32 {
+        let (sign, exp, frac) = (h >> 15 & 1, h >> 10 & 0x1F, h & 0x3FF);
+        let v = match exp {
+            0 => frac as f32 * (-24f32).exp2(),
+            0x1F if frac == 0 => f32::INFINITY,
+            0x1F => f32::NAN,
+            _ => (1.0 + frac as f32 / 1024.0) * (exp as f32 - 15.0).exp2(),
+        };
+        if sign == 1 { -v } else { v }
+    }
+
+    /// f32 bits around every rounding case of f32 to f16, both signs: halves (every one below
+    /// 2^-13 and at the top, a stride between), the midpoints to the next half and one f32 ulp
+    /// either side; zeros, f32 denormals, infinities, NaNs, the overflow edge, random words.
+    fn half_rounding_cases() -> Vec<u32> {
+        let mut xs = vec![
+            0, 1, 0x7F_FFFF, 0x7F80_0000, 0x7FC0_0000, 0x7F80_0001, 0x7FFF_FFFF, 0x7FC1_2345, 0x7F7F_FFFF,
+            65504f32.to_bits(), 65519f32.to_bits(), 65519.996f32.to_bits(), 65520f32.to_bits(), 65536f32.to_bits(),
+            1e10f32.to_bits(), (-24f32).exp2().to_bits(), (-25f32).exp2().to_bits(), (-26f32).exp2().to_bits(),
+            (3.0 * (-25f32).exp2()).to_bits(), (-14f32).exp2().to_bits(), ((-14f32).exp2() - (-25f32).exp2()).to_bits(),
+        ];
+        for h in (0..0x7C00u32).filter(|&h| h < 0x0800 || h > 0x7B00 || h % 7 == 0) {
+            let (lo, hi) = (half_value(h), half_value(h + 1));
+            let mid = ((f64::from(lo) + f64::from(hi)) / 2.0) as f32;
+            xs.extend([lo.to_bits(), mid.to_bits(), mid.to_bits() + 1, mid.to_bits().saturating_sub(1)]);
+        }
+        let mut seed = 0x2545_F491u32;
+        for _ in 0..4096 {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            xs.push(seed);
+        }
+        let negative: Vec<u32> = xs.iter().map(|x| x ^ 0x8000_0000).collect();
+        xs.extend(negative);
+        xs
+    }
+
+    /// `v_cvt_f16_f32 v0, v1` and `v_add_f16 v0, v1, v2` round to nearest even on the host in
+    /// both forms of `LARP_HALF_ROUND` (no native conversion), for every rounding case; the sum
+    /// of two normal halves is exact in f32, so rounding it once is the console's rounding.
+    /// On a card, the `add` form's addition is the driver's: this is its check there.
+    #[test]
+    fn halves_round_to_nearest_even_on_the_host_in_both_forms() {
+        use super::super::{HostModel, Options, with_options};
+        let conversions: Vec<[u32; 4]> = half_rounding_cases().into_iter().map(|x| [x, 0, 0, 0]).collect();
+        let normal = |h: u32| h & 0x7C00 != 0 && h & 0x7C00 != 0x7C00;
+        let mut seed = 0x9E37_79B9u32;
+        let mut sums = vec![[0x3C00, 0x1000, 0, 0], [0x3C01, 0x1000, 0, 0], [0x7BFF, 0x5000, 0, 0], [0x3C00, 0xBC00, 0, 0]];
+        while sums.len() < 6000 {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            let (a, b) = (seed & 0xFFFF, seed >> 16);
+            if normal(a) && normal(b) {
+                sums.push([a, b, 0, 0]);
+            }
+        }
+        let mut wrong = Vec::new();
+        for form in ["bits", "add"] {
+            let options = Options::from_vars(|name| (name == "LARP_HALF_ROUND").then(|| form.to_owned()), HostModel::default());
+            let convert = with_options(&options, || build_valu_cs(&[vop1(0x00A, 0, vgpr(1))]));
+            let add = with_options(&options, || build_valu_cs(&[0x032 << 25 | 2 << 9 | u32::from(vgpr(1))]));
+            run_cases(&convert, &conversions, |backend, [x, ..], got| {
+                let want = half_nearest(x);
+                if got & 0xFFFF != want && wrong.len() < 20 {
+                    wrong.push(format!("{form}, {backend}: f16({x:#010x}) = {:#06x}, want {want:#06x}", got & 0xFFFF));
+                }
+            });
+            run_cases(&add, &sums, |backend, [a, b, ..], got| {
+                let want = half_nearest((half_value(a) + half_value(b)).to_bits());
+                if got & 0xFFFF != want && wrong.len() < 20 {
+                    wrong.push(format!("{form}, {backend}: {a:#06x} + {b:#06x} = {:#06x}, want {want:#06x}", got & 0xFFFF));
+                }
+            });
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     const VCC_LO: u32 = 106;
     const EXEC_LO: u32 = 126;
     /// VOPC `v_cmp_eq_u32 vcc_lo, k, v0` (`k` an inline constant 0..=64; v0: the thread's id).

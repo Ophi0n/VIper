@@ -5744,14 +5744,11 @@ impl<'a> Lower<'a> {
         if super::half_convert::native_ops() && rtz {
             return self.s.narrow_native(self.cur, f, true);
         }
+        if !rtz && super::half_convert::round_by_add() {
+            return self.f16_bits_by_add(f);
+        }
         let c = self.cur;
-        let x = self.as_int(f);
-        let sign_shift = self.s.m.i32(16);
-        let sign_mask = self.s.m.i32(0x8000);
-        let sign = self.s.m.bin(c, Bin::LShr, x, sign_shift);
-        let sign = self.s.m.bin(c, Bin::And, sign, sign_mask);
-        let abs_mask = self.s.m.i32(0x7fff_ffff);
-        let abs = self.s.m.bin(c, Bin::And, x, abs_mask);
+        let (sign, abs) = self.f16_sign_and_magnitude(f);
         let infinity = self.s.m.i32(0x7f80_0000);
         let shift = self.s.m.i32(13);
         // Cap the exponent before rebiasing: finite overflow gives the largest
@@ -5795,7 +5792,59 @@ impl<'a> Lower<'a> {
             self.s.m.bin(c, Bin::And, bits, mask)
         };
         let finite = self.s.m.select(c, small, den, normal);
+        self.f16_signed(abs, finite, sign)
+    }
+
+    /// [`Self::f16_bits`] to nearest even by one f32 addition, which the host rounds to
+    /// nearest even (`LARP_HALF_ROUND=add`; from lisan-al-gaib af7fdf8c). With `E` the
+    /// exponent of `|f|` held to the halves' -14 to 15, `|f| + 2^(E + 13)` is `|f|` rounded
+    /// to the halves' spacing at `E`, and its bits above those of `2^(E + 13)` count the
+    /// half's units past `(E + 14) * 1024`; from 65520 the count passes infinity's and is
+    /// held there. An f32 denormal sums to `2^-1` itself, flushed or not: a zero.
+    fn f16_bits_by_add(&mut self, f: V) -> V {
+        let c = self.cur;
+        let i32t = self.s.t.i32;
+        let (sign, abs) = self.f16_sign_and_magnitude(f);
+        let exponent_mask = self.s.m.i32(0x7f80_0000);
+        let exponent = self.s.m.bin(c, Bin::And, abs, exponent_mask);
+        let (lowest, highest) = (self.s.m.i32(0x3880_0000), self.s.m.i32(0x4700_0000));
+        let exponent = self.s.op(c, "binary.i32", Attr::ReadNone, i32t, 39, &[exponent, lowest]);
+        let exponent = self.s.op(c, "binary.i32", Attr::ReadNone, i32t, 40, &[exponent, highest]);
+        let up = self.s.m.i32(13 << 23);
+        let unit = self.s.m.bin(c, Bin::Add, exponent, up);
+        let (magnitude, unit_float) = (self.as_float(abs), self.as_float(unit));
+        let sum = self.s.m.bin(c, Bin::Add, magnitude, unit_float);
+        let sum = self.as_int(sum);
+        let units = self.s.m.bin(c, Bin::Sub, sum, unit);
+        let shift = self.s.m.i32(13);
+        let base = self.s.m.bin(c, Bin::LShr, unit, shift);
+        let half = self.s.m.bin(c, Bin::Add, base, units);
+        let rebase = self.s.m.i32((126u32 * 1024).wrapping_neg());
+        let half = self.s.m.bin(c, Bin::Add, half, rebase);
+        let infinity = self.s.m.i32(0x7c00);
+        let finite = self.s.op(c, "binary.i32", Attr::ReadNone, i32t, 40, &[half, infinity]);
+        self.f16_signed(abs, finite, sign)
+    }
+
+    /// The sign of f32 `f` as an f16's (bit 15), and its magnitude's bits.
+    fn f16_sign_and_magnitude(&mut self, f: V) -> (V, V) {
+        let c = self.cur;
+        let x = self.as_int(f);
+        let sign_shift = self.s.m.i32(16);
+        let sign_mask = self.s.m.i32(0x8000);
+        let sign = self.s.m.bin(c, Bin::LShr, x, sign_shift);
+        let sign = self.s.m.bin(c, Bin::And, sign, sign_mask);
+        let abs_mask = self.s.m.i32(0x7fff_ffff);
+        (sign, self.s.m.bin(c, Bin::And, x, abs_mask))
+    }
+
+    /// `finite`, the half of the f32 magnitude `abs` where that is no NaN, else the NaN's
+    /// payload top quieted; with `sign` on.
+    fn f16_signed(&mut self, abs: V, finite: V, sign: V) -> V {
+        let c = self.cur;
+        let infinity = self.s.m.i32(0x7f80_0000);
         let is_nan = self.s.m.cmp(c, pred::IUGT, abs, infinity);
+        let shift = self.s.m.i32(13);
         let payload = self.s.m.bin(c, Bin::LShr, abs, shift);
         let mask = self.s.m.i32(0x3ff);
         let payload = self.s.m.bin(c, Bin::And, payload, mask);

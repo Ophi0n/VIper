@@ -386,6 +386,7 @@ fn cases() -> Vec<Case> {
         set("plain", plain, "LARP_FMA_FORM", "fast", true),
         set("plain", plain, "LARP_FMA_FORM", "split", true),
         set("plain", plain, "LARP_NATIVE_HALF_OPS", "1", true),
+        set("plain", plain, "LARP_HALF_ROUND", "add", true),
         set("plain", plain, "LARP_HEAP_NONUNIFORM", &legacy, true),
         set("plain", plain, "LARP_BVH_FENCES", "1", false),
         set("plain", plain, "LARP_HEAP_FIRST_LANE", "1", false),
@@ -574,7 +575,7 @@ fn every_switch_reaches_its_accessor() {
         set(&mut host);
         options(&[(name, value)], host)
     };
-    let switches: [(&str, &str, fn(&mut HostModel), fn() -> bool, bool); 26] = [
+    let switches: [(&str, &str, fn(&mut HostModel), fn() -> bool, bool); 27] = [
         ("LARP_LOOP_EXIT", "0", amd, super::loop_exit, false),
         ("LARP_JOIN_EDGES", "0", amd, super::join_edges, false),
         ("LARP_SCALAR_MEMORY", "1", amd, super::scalar_memory, true),
@@ -590,6 +591,7 @@ fn every_switch_reaches_its_accessor() {
         ("", "", amd, lower::heap_first_lane, true),
         ("LARP_DEFER_DISCARDS", "1", amd, lower::defer_pixel_discards, true),
         ("LARP_NATIVE_HALF_OPS", "1", amd, half::native_ops, true),
+        ("LARP_HALF_ROUND", "add", amd, half::round_by_add, true),
         ("LARP_LOOP_REPORT", "1", amd, super::loop_report, cfg!(feature = "diagnostics")),
         ("", "", amd, super::host_is_amd_now, true),
         ("", "", |h| h.rdna4 = true, super::host_is_rdna4, true),
@@ -667,7 +669,7 @@ fn the_settings_of_no_switch_and_no_host_read_as_they_did() {
     let edges = if super::on_wine() { "0" } else { "1" };
     let want = format!(
         "LARP_AMD_WIDEN=39f0e9aeb156a61c\nLARP_BVH_FENCES=0\nLARP_DEFER_DISCARDS=0\nLARP_FAST_LEGACY_MUL=0\n\
-         LARP_FMA_FORM=fmad\nLARP_HEAP_FIRST_LANE=0\nLARP_HEAP_NONUNIFORM=none\nLARP_JOIN_EDGES={edges}\n\
+         LARP_FMA_FORM=fmad\nLARP_HALF_ROUND=bits\nLARP_HEAP_FIRST_LANE=0\nLARP_HEAP_NONUNIFORM=none\nLARP_JOIN_EDGES={edges}\n\
          LARP_LEGACY_MUL_FORM=default\nLARP_LEGACY_MUL_PROOFS=0\nLARP_LOOP_EXIT={edges}\nLARP_LOOP_REPORT=0\n\
          LARP_MESH_COUNTS=default\nLARP_MESH_EDGE_FLAGS=0\nLARP_NATIVE_HALF_OPS=0\nLARP_NO_LIVE_QUADS=none\n\
          LARP_SCALAR_MEMORY=0\nLARP_SHADER_LOOP_LIMIT=1048576\nLARP_SHADER_OPT=127\nLARP_WAVE_FLOW=off\n\

@@ -80,7 +80,7 @@ const fn lever(name: &'static str, values: &'static [Value], why: &'static str) 
 const EXACT_FORMS: &[&str] = &["default", "or", "minabs"];
 
 /// Every switch of `larp_shader::SWITCHES`, in its order.
-pub const SWITCHES: [Switch; 20] = [
+pub const SWITCHES: [Switch; 21] = [
     Switch {
         name: "LARP_AMD_WIDEN",
         role: Role::Lever,
@@ -131,6 +131,14 @@ pub const SWITCHES: [Switch; 20] = [
             inexact("split", "two roundings"),
         ],
         "the form of a console fused multiply-add",
+    ),
+    lever(
+        "LARP_HALF_ROUND",
+        &[
+            exact("bits", ""),
+            exact("add", "the same half for every input on a D3D12 host (z3)"),
+        ],
+        "the form of a conversion to an f16 to nearest even where no native one is used",
     ),
     kept(
         "LARP_HEAP_FIRST_LANE",

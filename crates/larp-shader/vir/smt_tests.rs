@@ -499,3 +499,28 @@ fn uniformity_by_self_composition_against_scalar_rs() {
     println!("{same} values decided alike, {} proved beyond scalar.rs", more_all.len());
     assert!(more_all.iter().any(|m| m.starts_with("v1 - v1")), "{more_all:?}");
 }
+
+/// `v_cvt_f16_f32` in both forms of `LARP_HALF_ROUND` (`bits`, the default, and `add`, one
+/// f32 addition), read from the modules, against the table's rounding to nearest even (IEEE's
+/// conversion, `smt_expr.rs`) for every input: the same half on hosts that keep denormals,
+/// flush them, or decide at each operation. Both sides agree with the interpreters too.
+#[test]
+fn both_forms_of_the_rounding_to_a_half_are_validated() {
+    use crate::emit::{HostModel, Options, with_options};
+    let Some(z3) = solver("vir::smt_tests::both_forms_of_the_rounding_to_a_half_are_validated") else { return };
+    let per_operation = (Mode::SPEC, Profile::d3d(Denormals::Any));
+    let mut modules = Vec::new();
+    for form in ["bits", "add"] {
+        let options = Options::from_vars(|name| (name == "LARP_HALF_ROUND").then(|| form.to_owned()), HostModel::default());
+        let body = enc::words("v_cvt_f16_f32", 8, &[v(1)], 0);
+        let p = with_options(&options, || Program::new(&format!("v_cvt_f16_f32, LARP_HALF_ROUND={form}"), body));
+        let p = Program { floats: false, ..p };
+        for at in [KEPT, FLUSHED, per_operation] {
+            assert_eq!(validated(z3, &p, at), Verdict::Proved, "{form}");
+        }
+        held_against_the_interpreters(z3, &p, true);
+        println!("LARP_HALF_ROUND={form}: {} instructions, {} bytes of DXIL", p.module.size(), p.shader.dxil.len());
+        modules.push(p.shader.dxil);
+    }
+    assert_ne!(modules[0], modules[1], "the two forms are one module");
+}

@@ -51,6 +51,18 @@ pub fn native_min_max() -> bool {
     }
     NATIVE_MIN_MAX.load(Relaxed)
 }
+
+/// Whether a conversion to an f16 to nearest even, where no native one is used, takes the
+/// form of one f32 addition (`LARP_HALF_ROUND=add`, `Lower::f16_bits_by_add`) rather than
+/// the bits' (`bits`, the default). Both give every input's half alike (`vir::smt_tests`).
+pub fn round_by_add() -> bool {
+    if let Some(on) = super::options::scoped(|o| o.half_round_add) {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| matches!(std::env::var("LARP_HALF_ROUND").ok().as_deref().map(str::trim), Some("add")))
+}
+
 impl Shader {
     pub(super) fn narrow_native(&mut self, block: usize, f: V, toward_zero: bool) -> V {
         if toward_zero {
