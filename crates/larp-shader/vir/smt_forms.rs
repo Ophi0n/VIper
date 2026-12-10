@@ -370,6 +370,9 @@ pub fn class(r: &Record) -> &'static str {
 
 /// Why `verdict` of `r`, shown by run `shown`, is what it is.
 fn class_of(r: &Record, verdict: &str, shown: Option<usize>) -> &'static str {
+    // (under the title's MODE the translation scales as the console does: what is left of an
+    // OMOD form is another finding's)
+    let titles = shown.is_some_and(|i| r.runs[i].at.name == "flushed");
     let shown = shown.map(|i| &r.runs[i].checked.verdict);
     let chose = |stem: &str| shown.is_some_and(|v| matches!(v, Verdict::Refuted(values) if values.iter().any(|(n, _)| n.starts_with(stem) && n.contains('!'))));
     match verdict {
@@ -385,7 +388,7 @@ fn class_of(r: &Record, verdict: &str, shown: Option<usize>) -> &'static str {
         "host_freedom" if chose("zero") => "allowed host freedom: which zero FMin and FMax give",
         "host_freedom" if chose("below_one") => "allowed host freedom: Frc's 1",
         "host_freedom" => "allowed host freedom",
-        _ => FINDINGS.iter().find(|f| r.form.form.contains(f.0)).map_or("unclassified", |f| f.1),
+        _ => FINDINGS.iter().filter(|f| !(titles && f.1.starts_with("MODE question O1"))).find(|f| r.form.form.contains(f.0)).map_or("unclassified", |f| f.1),
     }
 }
 
@@ -462,10 +465,11 @@ fn in_parts(z3: &Solver, form: &Form, p: &Program, written: Written, start: Inst
     Record { form: form.clone(), refused: None, runs, verdict, by_mode, shown, took: start.elapsed() }
 }
 
-/// [`decide`] over `forms`, on every core.
+/// [`decide`] over `forms`, on every core (`LARP_TV_THREADS` threads where set).
 pub fn decide_all(z3: &Solver, forms: &[Form]) -> Vec<Record> {
     let next = AtomicUsize::new(0);
-    let threads = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let cores = std::thread::available_parallelism().map_or(4, |n| n.get());
+    let threads = std::env::var("LARP_TV_THREADS").ok().and_then(|n| n.parse().ok()).unwrap_or(cores);
     let mut done: Vec<(usize, Record)> = std::thread::scope(|s| {
         let work = || {
             let mut mine = Vec::new();
