@@ -33,29 +33,44 @@ verdict = "llvm-cannot"
 why = "Opcodes the RDNA 2 XML does not list but GFX10 compilers know (references-isa.md 1.2, known XML gaps): SMEM stores and atomics, s_dcache_wb/discard, ds_*_src2, v_mul_lo_i32 (refused by LLVM for gfx1030, gfx1030_unsupported.s), s_mov_fed_b32. Against the XML these are llvm-cannot; llvm-mc may decode some of them, which is then an agreement."
 
 [[known]]
-keys = ["MIMG:042", "MIMG:043", "MIMG:04a", "MIMG:04b", "MIMG:052", "MIMG:053", "MIMG:05a", "MIMG:05b", "MIMG:061", "MIMG:062", "MIMG:063", "MIMG:070", "MIMG:071", "MIMG:073", "MIMG:074", "MIMG:076", "MIMG:077", "MIMG:079", "MIMG:07a", "MIMG:0e8", "MIMG:0e9", "MIMG:0ea", "MIMG:0eb", "MIMG:0ec", "MIMG:0ed", "MIMG:0ee", "MIMG:0ef"]
-verdict = "viper-cannot"
-why = "Image opcodes of the RDNA 2 XML the decoder has no name for: image_load/store(_mip)_by2/_by4/_pck2/_pck4, image_gather4h(_pck), image_gather8h_pck, and the GFX10.3 image_sample_*cd*_g16. A title using them would fail to translate (Unsupported), not mistranslate."
-
-[[known]]
 keys = ["MIMG:042", "MIMG:043", "MIMG:04a", "MIMG:04b", "MIMG:052", "MIMG:053", "MIMG:05a", "MIMG:05b", "MIMG:062", "MIMG:063", "MIMG:070", "MIMG:071", "MIMG:073", "MIMG:074", "MIMG:076", "MIMG:077", "MIMG:079", "MIMG:07a"]
-verdict = "neither"
-why = "Image opcodes of the XML that LLVM may not decode either (packed and by-N loads and stores, gather8h): no compiler emits them."
+verdict = "llvm-cannot"
+why = "Image opcodes of the RDNA 2 XML that LLVM 18 has no gfx1030 encoding for (packed and by-N loads and stores, image_gather4h_pck, image_gather8h_pck; none in LLVM's gfx10 or gfx1030 tests). The decoder names them since 31 names were added on viper/verify-decoder."
 
 [[known]]
-keys = ["VOP3:200", "VOP3:201", "VOP3:202"]
-verdict = "viper-cannot"
-why = "VOP3 forms of v_interp_p1_f32, v_interp_p2_f32 and v_interp_mov_f32 (needed for modifiers): the decoder knows only their VINTRP forms. A compiled program with an interpolation modifier would fail to decode."
-
-[[known]]
-keys = ["VOP3P:018"]
-verdict = "viper-cannot"
-why = "v_dot8_i32_i4 (RDNA 2 XML, LLVM gfx1011 and gfx1030): missing from the decoder's VOP3P table."
-
-[[known]]
-keys = ["DS:019", "DS:01b", "DS:01d"]
+keys = ["MIMG:0a2", "MIMG:0a3", "MIMG:0aa", "MIMG:0ab", "MIMG:0b2", "MIMG:0b3", "MIMG:0ba", "MIMG:0bb", "MIMG:0e8", "MIMG:0e9", "MIMG:0ea", "MIMG:0eb", "MIMG:0ec", "MIMG:0ed", "MIMG:0ee", "MIMG:0ef"]
 verdict = "operands"
-why = "ds_gws_init, ds_gws_sema_br, ds_gws_barrier: the decoder reads the GWS value from DATA0 (bits 47:40); the XML names the field ADDR and LLVM reads bits 39:32. Found on LLVM's gfx10_ds.txt; a decoder bug for GWS, unused by graphics programs as far as the census knows."
+why = "Decoder bug, image_sample_*d*_g16 and *cd*_g16: the decoder counts each derivative as a dword where _g16 packs them two by two (2D: v[8:13] for v[8:11]), so it reads two or three address VGPRs too many. First run of oracles.yml (run archived); kept as the failing test llvm::image_sample_g16_derivatives_are_packed."
+
+[[known]]
+keys = ["VOP2:03c:dpp16", "VOP2:03c:dpp8"]
+verdict = "llvm-cannot"
+why = "LLVM 18 refuses v_pk_fmac_f16 with DPP for gfx1030, where the RDNA 2 XML lists both DPP forms, LLVM's own gfx10 tests decode them for gfx1010 and Mesa's README-ISA says v_pk_fmac_f16_dpp works on RDNA 1 and 2. An LLVM limitation."
+
+[[known]]
+keys = ["VOP3:182"]
+verdict = "llvm-cannot"
+why = "v_readfirstlane_b32 in VOP3 (the RDNA 2 XML lists the form): LLVM 18 has no VOP3 encoding of it for GFX10. An LLVM limitation."
+
+[[known]]
+keys = ["MUBUF:026", "MUBUF:027"]
+verdict = "llvm-cannot"
+why = "buffer_load/store_format_d16_hi_x (RDNA 2 XML): LLVM 18 refuses them for gfx1030 in the corpus's offen form; LLVM's gfx10 tests decode only their `off` form, for gfx1010. An LLVM limitation, cause within LLVM not traced."
+
+[[known]]
+keys = ["DS:035"]
+verdict = "operands"
+why = "ds_swizzle_b32: LLVM writes the offset as its swizzle pattern (offset:swizzle(BROADCAST,16,0)), the decoder as a number. Same field, another spelling."
+
+[[known]]
+keys = ["SOPP:023"]
+verdict = "operands"
+why = "s_waitcnt_depctr: LLVM writes the immediate as its counters (depctr_vm_vsrc(4) and the like), the decoder as a number. Same field, another spelling."
+
+[[known]]
+keys = ["SMEM:024", "SMEM:025"]
+verdict = "operands"
+why = "s_memtime, s_memrealtime: the decoder gives them a base (s[0:1]) and an offset register (s0) they do not have, from fields that are zero; LLVM and the XML give a destination only. Harmless: the IR writes the destination of these opcodes and reads neither field (src/ir.rs)."
 
 [[known]]
 keys = ["GLOBAL:016", "GLOBAL:017"]
