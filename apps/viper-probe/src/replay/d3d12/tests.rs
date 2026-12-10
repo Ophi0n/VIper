@@ -409,7 +409,13 @@ fn timed_smoke(dxc: &Dxc, dir: &std::path::Path, case: &text::Case) {
     assert!(!differs.samples.is_empty());
     assert_eq!(differs.conditions.get("output"), Some(&"differs".into()));
     let dwords = differs.conditions.get("differing_dwords");
-    assert!(dwords.and_then(|d| d.as_f64()).is_some_and(|d| d > 0.0), "{dwords:?}");
+    assert!(
+        dwords.and_then(|d| d.as_f64()).is_some_and(|d| d > 0.0),
+        "{dwords:?}"
+    );
     assert_ne!(differs.fingerprint(), runs[0].fingerprint());
-    assert!(!runs[0].conditions.contains_key("output"), "the base keeps it");
+    assert!(
+        !runs[0].conditions.contains_key("output"),
+        "the base keeps it"
+    );
 }
