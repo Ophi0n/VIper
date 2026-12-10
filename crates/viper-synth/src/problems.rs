@@ -524,11 +524,13 @@ fn legacy() -> Vec<Problem> {
             .facts_on(&["k"])
         };
         let minabs = "(select (fcmp.oeq (fmin (fabs k) (fabs b)) 0.0:f32) 0.0:f32 (fmul k b))";
-        let finite_nonzero = format!("(and {finite} (fcmp.une k 0.0:f32))");
+        let bits = "(and (bitcast:i32 k) 0x7fffffff:i32)";
+        let finite_nonzero =
+            format!("(and (icmp.ne {bits} 0:i32) (icmp.ult {bits} 0x7f800000:i32))");
         out.push(
             constant(
                 "constant-finite-nonzero",
-                "finite and not zero (lower.rs's test)",
+                "finite and not zero as lower.rs tests it (on the bits, a denormal is not zero)",
                 &finite_nonzero,
                 4,
             )
