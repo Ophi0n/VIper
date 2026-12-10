@@ -5,7 +5,9 @@
 //!   (D3D11's `ubfe`, `ibfe`, `bfi` pages, word for word), and `dxil_smt.rs` against
 //!   `dxil.rs` through z3;
 //! - each rule's DXIL, as the translator emits it with its family on, validated by `smt_tv`
-//!   against the table under both MODEs and the host profiles.
+//!   against the table under both MODEs and the host profiles;
+//! - on Windows, the same instructions run on the host GPU and on WARP over edge operands,
+//!   bit for bit against the table: the driver's own compiler in the loop.
 
 use super::enc::{self, k, v};
 use super::smt::{Query, Verdict, hex, solver};
@@ -160,3 +162,70 @@ fn each_rule_is_proved_on_the_dxil_it_makes() {
     }
 }
 
+/// Every operand of an instruction taken from `values`.
+fn tuples(values: &[u32], n: usize) -> Vec<[u32; 4]> {
+    let mut out = vec![[0; 4]];
+    for at in 0..n {
+        out = out.iter().flat_map(|t| values.iter().map(move |&x| {
+            let mut t = *t;
+            t[at] = x;
+            t
+        })).collect();
+    }
+    out
+}
+
+/// Width 0, fields that run past bit 31, offsets of 32 and more, all ones, the 24-bit and
+/// sign boundaries.
+const EDGES: [u32; 12] = [0, 1, 8, 24, 31, 32, 33, 0x00FF_FFFF, 0x0100_0000, 0x7FFF_FFFF, 0x8000_0000, u32::MAX];
+
+#[test]
+fn the_edges_are_those_the_rules_need() {
+    let cases = tuples(&EDGES, 3);
+    assert_eq!(cases.len(), 1728);
+    assert!(cases.iter().any(|c| c[2] == 0));
+    assert!(cases.iter().any(|c| c[1] & 31 != 0 && (c[1] & 31) + (c[2] & 31) >= 32));
+    assert!(cases.iter().any(|c| c[1] >= 32 && c[1] & 31 != 0));
+    assert!(cases.contains(&[u32::MAX, u32::MAX, u32::MAX, 0]));
+}
+
+#[cfg(windows)]
+mod gpu {
+    use super::super::interp::pure;
+    use super::*;
+    use crate::emit::buffer_tests::gpu::{build_valu_cs, run_cases};
+
+    /// The instruction on `v1`, `v2`, `v3` (the root constants) into `v0`; a scalar one on
+    /// `s0`, `s1` into `s20`, then `v0`.
+    fn body(opcode: &str, n: usize) -> Vec<u32> {
+        if opcode.starts_with("s_") {
+            return [enc::words(opcode, 20, &[0, 1], 0), enc::words("v_mov_b32", 0, &[20], 0)].concat();
+        }
+        enc::words(opcode, 0, &[v(1), v(2), v(3)][..n], 0)
+    }
+
+    /// Each rule's instruction, translated with its family on, run on the host GPU and on
+    /// WARP (those there are) over every tuple of [`EDGES`], stores what the table says.
+    #[test]
+    fn each_rule_runs_on_the_host_gpu_as_the_table_says() {
+        for rule in SYNTH_RULES {
+            for &opcode in rule.opcodes {
+                let entry = table::entry(opcode).expect("an entry");
+                let n = entry.roles.len();
+                let off = with_options(&under("off", true), || build_valu_cs(&body(opcode, n)));
+                let on = with_options(&under(rule.family, true), || build_valu_cs(&body(opcode, n)));
+                assert_ne!(on.dxil, off.dxil, "{} does not change {opcode}", rule.id);
+                let cases = tuples(&EDGES, n);
+                let mut wrong = Vec::new();
+                run_cases(&on, &cases, |backend, case, got| {
+                    let want = pure(&entry.writes[0].value, &case[..n]);
+                    if got != want {
+                        wrong.push(format!("{backend}: {opcode} {:x?} = {got:#x}, the table {want:#x}", &case[..n]));
+                    }
+                });
+                println!("{} {opcode}: {} cases, {} wrong", rule.id, cases.len(), wrong.len());
+                assert!(wrong.is_empty(), "{}", wrong.iter().take(16).cloned().collect::<Vec<_>>().join("\n"));
+            }
+        }
+    }
+}

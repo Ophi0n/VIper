@@ -116,7 +116,7 @@ pub(super) mod gpu {
     /// `s0..s3` (copied to `v1..v4`), the descriptor of a raw buffer from a
     /// table (user data `s4`) in `s[8:11]`; runs `body`, then stores `v0` to
     /// byte 0 of the buffer. Translated, and validated where `dxil.dll` is.
-    fn build_valu_cs(body: &[u32]) -> HostShader {
+    pub(in crate::emit) fn build_valu_cs(body: &[u32]) -> HostShader {
         build_cs(body, false)
     }
 
@@ -572,7 +572,7 @@ pub(super) mod gpu {
 
     /// [`run`] on the hardware adapter and WARP (those there are), checking
     /// each result with `check(backend, case, result)`.
-    fn run_cases(shader: &HostShader, cases: &[[u32; 4]], check: impl FnMut(&str, [u32; 4], u32)) {
+    pub(in crate::emit) fn run_cases(shader: &HostShader, cases: &[[u32; 4]], check: impl FnMut(&str, [u32; 4], u32)) {
         run_cases_with(shader, cases, None, check);
     }
 
