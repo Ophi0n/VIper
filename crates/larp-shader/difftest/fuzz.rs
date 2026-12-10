@@ -28,6 +28,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::path::PathBuf;
 use std::time::{Duration, Instant};
 
+use crate::native::ModeBits;
+
 use super::super::HostShader;
 use super::super::bitcode::interp::ordered_zeros;
 use super::super::bitcode::{Module, opt};
@@ -401,7 +403,7 @@ impl Console {
             out.push((NEGATED_NAN, Freedoms { subtracted: true, ..Freedoms::default() }));
             all.subtracted = true;
         }
-        if has(&case.body, |o| o.omod != 0) {
+        if has(&case.body, |o| o.omod != 0) && super::super::lower::omod_applies(super::fuzz_mode(), ModeBits::F32_OUTPUT_DENORMALS) {
             out.push((OMOD, Freedoms { omod: true, ..Freedoms::default() }));
             all.omod = true;
         }

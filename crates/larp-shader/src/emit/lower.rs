@@ -2480,7 +2480,7 @@ const ASSUMED_DX10_CLAMP: bool = true;
 /// Whether the output modifier scales a result under `mode` ([`OmodRule::Guide`]): IEEE
 /// clear and the output denormals of the result's type flushed, FLOAT_MODE's bit `kept`
 /// ([`ModeBits::F32_OUTPUT_DENORMALS`] or [`ModeBits::F16_OUTPUT_DENORMALS`]) clear.
-fn omod_applies(mode: ModeBits, kept: u8) -> bool {
+pub(super) fn omod_applies(mode: ModeBits, kept: u8) -> bool {
     !mode.ieee.unwrap_or(ASSUMED_IEEE) && mode.float & kept == 0
 }
 
