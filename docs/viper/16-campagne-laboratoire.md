@@ -14,7 +14,7 @@ Ce document prépare la première exécution des outils du laboratoire ([lab/REA
 | 5. Hors ligne | le compte des constantes du produit legacy ; le modèle d'hôte ; l'autoréglage à L1 et L2 sur le dump | répond au constat SMT de la constante dénormale ; premier passage de `tune` sur de vrais shaders |
 | 6. A/B en jeu des samplers | `LARP_OPT_SAMPLER_STANDS=1` contre `0`, huit manches appariées par défaut, ordre des côtés tiré d'une graine dans chaque manche | l'ancien chiffre du microbenchmark était mal lu ; seul le jeu tranche ([09](09-journal-des-pistes.md), 9.5) |
 
-**Code mesuré : `viper/autolab` au commit `<PIN>`**, à remplacer par l'ingénierie avant de donner le texte. La CI ne se déclenche d'elle-même que sur `dev` ; pour `viper/autolab`, il faut un passage lancé à la main (`workflow_dispatch`) sur ce commit, qui produit les artefacts `larp-release` et `larp-diag` (gardés 14 jours). À la rédaction, le premier passage de la branche du laboratoire (exécution archived, commit `a1be5eb`) a été vert en entier, et sur WARP le test du rejeu de niveau A y a jugé `ok` ses deux variantes ; un second passage, sur la branche entièrement fusionnée (laboratoire GPU, fuzzing, autoréglage, rejeu chronométré, nouveau `Run-Bench.ps1`), est en cours. **Si le passage de CI du commit choisi n'est pas vert, l'agent s'arrête et le signale.**
+**Code mesuré : `viper/autolab` au commit `2750705` (`2750705b4be6a5bedd430a10eb4d9f37177c67d9`).** Son passage de CI, lancé à la main (`workflow_dispatch`, exécution archived), est vert en entier : jobs Windows, diag et Linux, tests WARP du laboratoire GPU et du rejeu chronométré compris, et exécution à blanc de `Run-Bench.ps1`. Il a produit les artefacts `larp-release` et `larp-diag`, gardés 14 jours. La documentation modifiée après ce commit se lit au bout de la branche. **Si le passage de CI du commit épinglé n'est pas vert, l'agent s'arrête et le signale.**
 
 **Ce qui n'a jamais tourné.** Sur une carte ou sous Windows hors CI : `viper-probe experiment` et `replay`, la capture `LARP_RECORD=<hash>:p`, `LARP_TRACE_DRYRUN`, les bancs Criterion, `viper-lab results`, `tune` et `console --legacy-constants` sur des données réelles, la lecture d'un enregistrement de descripteur en un `movdqa`. Les scripts de banc n'ont, à notre connaissance, jamais été exécutés sur un jeu ; la CI ne lance `Run-Bench.ps1` qu'à blanc (`-WhatIf`). La première exécution de chaque outil est un test : une erreur d'outil est un résultat à consigner.
 
@@ -39,7 +39,7 @@ Ce document prépare la première exécution des outils du laboratoire ([lab/REA
 
 ## 16.2 Le texte pour l'agent
 
-À coller tel quel, après avoir remplacé `<PIN>` et les valeurs de la section « INPUTS » ; il est en anglais à dessein.
+À coller tel quel, après avoir rempli les valeurs de la section « INPUTS » ; il est en anglais à dessein.
 
 ````text
 You are running the first hardware validation of VIper's laboratory on the owner's Windows PC
@@ -49,8 +49,8 @@ owner plays the game himself when a step needs it; you never play, never touch t
 controls, never load a save and never change a setting inside the game, its launcher, Windows,
 the BIOS or the Radeon software (one exception: the panel's clock mode in step 1).
 
-INPUTS (given by the owner; PIN by the engineer)
-  PIN    = <PIN>   (full commit hash on branch viper/autolab of Ophi0n/VIper)
+INPUTS (given by the owner; PIN already set by the engineer)
+  PIN    = 2750705b4be6a5bedd430a10eb4d9f37177c67d9   (full commit hash on branch viper/autolab of Ophi0n/VIper)
   PKG    = <path of the installed larp package: the folder with launcher.cmd, series-s.cmd, bin\, logs\>
   GAME   = <path of the game files>
   WORK   = <a work folder outside PKG and GAME whose path holds no user name, e.g. C:\viper-lab16>
@@ -64,10 +64,10 @@ INPUTS (given by the owner; PIN by the engineer)
   ROUNDS = <paired rounds for step 6: at least 6, 8 by default>
 
 REPOSITORY
-  GitHub: Ophi0n/VIper (private), branch viper/autolab, pinned commit <PIN>. Clone it into a
+  GitHub: Ophi0n/VIper (private), branch viper/autolab, pinned commit 2750705b4be6a5bedd430a10eb4d9f37177c67d9. Clone it into a
   folder of its own, outside PKG, GAME and WORK, whose path holds no user name:
     gh repo clone Ophi0n/VIper $REPO
-    git -C $REPO checkout <PIN>
+    git -C $REPO checkout 2750705b4be6a5bedd430a10eb4d9f37177c67d9
   Build and run everything from that commit. Documentation edited after it (documentation
   only) is read from the tip of the branch without leaving the pin:
     git -C $REPO show origin/viper/autolab:<path>
@@ -202,7 +202,7 @@ STEP 0. Environment, builds, package, warm-up, reference card times (the owner p
       If AMDXC is "unknown" and the search finds some, take the most recent and say so. Record
       HAGS, developer mode (true or false) and the amdxc64.dll file version, never its path.
   0b. The game builds. First the CI run of the pinned commit:
-        gh run list -R Ophi0n/VIper --workflow CI --commit <PIN>
+        gh run list -R Ophi0n/VIper --workflow CI --commit 2750705b4be6a5bedd430a10eb4d9f37177c67d9
       If it is not "success", stop the campaign and report. Otherwise:
         gh run download <run id> -R Ophi0n/VIper -n larp-release -D $W\ci\larp-release
         gh run download <run id> -R Ophi0n/VIper -n larp-diag -D $W\ci\larp-diag
