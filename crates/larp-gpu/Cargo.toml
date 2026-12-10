@@ -50,12 +50,18 @@ syn = { version = "2", features = ["full"] }
 diagnostics = ["dep:viper-capture"]
 # NVIDIA's Aftermath (`aftermath.rs`): off in every build unless asked for.
 aftermath = []
-# The benches (`benches/`, `catalogue.json`) and the descriptor lookups one at a time
-# they measure (`descriptor::lab`): `cargo bench -p larp-gpu --features lab`, Windows.
+# The benches (`benches/`, `catalogue.json`) and what they measure one at a time, the
+# descriptor lookups (`descriptor::lab`) and the heap pass's look (`draw::lab`):
+# `cargo bench -p larp-gpu --features lab`, Windows.
 lab = ["dep:criterion", "dep:viper-bench", "viper-bench/lab"]
 
 [[bench]]
 name = "descriptor"
+harness = false
+required-features = ["lab"]
+
+[[bench]]
+name = "heappass"
 harness = false
 required-features = ["lab"]
 

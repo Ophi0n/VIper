@@ -68,6 +68,9 @@ mod copystat;
 pub mod descriptor;
 pub mod device;
 mod draw;
+/// The heap pass's look for the slots a frame's changes name, for the benches.
+#[cfg(feature = "lab")]
+pub use draw::lab as heap_pass_lab;
 mod perf_flags;
 pub mod dxgi;
 pub mod fence;

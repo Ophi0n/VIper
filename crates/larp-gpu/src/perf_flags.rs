@@ -89,6 +89,42 @@ pub(crate) fn opt_card_clock() -> bool {
     env_bool(&ON, "LARP_OPT_CARD_CLOCK", "the card's clock stands while nothing reads it")
 }
 
+/// The once-a-frame pass over the view heap's buffer views that shaders pick
+/// by index (`crate::draw`, `State::heap_buffers`) finds the slots a change
+/// names by where their watched ranges begin, keeps the copies it refreshes
+/// from pass to pass, and asks their refreshes under one lock of the list
+/// (`LARP_OPT_HEAP_PASS=1`; off by default until it has run on a card).
+/// Ported from lisan-al-gaib 455698a9, which measured the pass at 1.25 ms a
+/// frame against 3 to 6 before on an RX 7700 XT.
+#[inline]
+pub(crate) fn opt_heap_pass() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_opt_in(&ON, "LARP_OPT_HEAP_PASS", "the heap pass's slots found by range, its copies kept, its refreshes under one lock")
+}
+
+/// A mip change's host texture is made on a thread of its own from the
+/// change's opening, while the title reads the levels' bytes, instead of by
+/// the submission that copies them in (`crate::mips`, `LARP_TEX_AHEAD=1`;
+/// off by default until it has run on a card). Ported from lisan-al-gaib
+/// 18138c9b, on by default there (`LARP_TEX_AHEAD=0` turned it off): one
+/// drive on an RX 7700 XT, frames over 40 ms 97 to 4, over 100 ms 7 to 0.
+#[inline]
+pub(crate) fn tex_ahead() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_opt_in(&ON, "LARP_TEX_AHEAD", "mip changes' host textures made ahead, on a thread of their own")
+}
+
+/// The pipeline workers pass over a queued pipeline with a shader whose
+/// first pipeline another worker is still making, so that no two of them
+/// translate or have the driver compile one shader at once
+/// (`crate::pipeline::make`, `LARP_PIPELINE_SPREAD=1`; off by default: only
+/// measured on NVIDIA). Ported from larpcity 1243a7b0.
+#[inline]
+pub(crate) fn pipeline_spread() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_opt_in(&ON, "LARP_PIPELINE_SPREAD", "pipeline workers take no shader another worker compiles first")
+}
+
 /// The fed graphics heap is written by the CPU straight into the card's
 /// memory, through a `D3D12_HEAP_TYPE_GPU_UPLOAD` heap the CPU maps
 /// (`LARP_FED_GPU_UPLOAD=1` turns it on; off by default until it has run on

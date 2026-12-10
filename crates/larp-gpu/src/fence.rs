@@ -72,6 +72,33 @@ extern "system" fn release(this: This) -> u32 {
     crate::tracecount::object(0);
     object::release_boxed::<Fence>(this)
 }
+
+/// A reference of the layer's own to a fence, for a wait or a signal that
+/// waits its turn (a queue's held ones, one behind the flights in the air):
+/// the title may release its own before the signal is made.
+pub(crate) struct FenceRef(usize);
+
+impl FenceRef {
+    pub(crate) fn retain(this: This) -> Self {
+        object::add_ref(this);
+        Self(this as usize)
+    }
+
+    pub(crate) fn this(&self) -> This {
+        self.0 as This
+    }
+
+    pub(crate) fn addr(&self) -> usize {
+        self.0
+    }
+}
+
+impl Drop for FenceRef {
+    fn drop(&mut self) {
+        object::release_boxed::<Fence>(self.this());
+    }
+}
+
 /// The title's call: the value.
 extern "system" fn completed(this: This) -> u64 {
     if crate::tracecount::on() {
@@ -163,3 +190,40 @@ static FUNCTIONS: Table<24> = {
     f[12] = gpu_address as *const (); // 0x60
     Table(f)
 };
+
+#[cfg(test)]
+pub(crate) mod test_fence {
+    use super::*;
+
+    pub(crate) fn made(initial: u64) -> This {
+        let mut out: This = std::ptr::null();
+        assert_eq!(create(std::ptr::null(), initial, 0, &FENCE_IIDS[0], &mut out), S_OK);
+        out
+    }
+
+    pub(crate) fn refs(this: This) -> u32 {
+        object::add_ref(this);
+        object::release_boxed::<Fence>(this)
+    }
+
+    /// The title's release: the references left.
+    pub(crate) fn title_release(this: This) -> u32 {
+        release(this)
+    }
+
+    #[test]
+    fn a_fence_ref_outlives_the_titles_release() {
+        let fence = made(0);
+        let kept = FenceRef::retain(fence);
+        assert_eq!(refs(fence), 2);
+        assert_eq!(title_release(fence), 1);
+        set(kept.this(), 5);
+        assert_eq!(value(kept.this()), 5);
+        drop(kept);
+
+        let other = made(0);
+        drop(FenceRef::retain(other));
+        assert_eq!(refs(other), 1);
+        assert_eq!(title_release(other), 0);
+    }
+}

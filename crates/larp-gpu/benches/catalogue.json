@@ -68,5 +68,27 @@
     "deterministic": false,
     "asm_hash": null,
     "platforms": ["owner-pc", "ci-windows-smoke"]
+  },
+  {
+    "schema": "viper.bench/1",
+    "id": "cpu.heap_pass.watches",
+    "version": 1,
+    "description": "Recherche, par la passe du tas une fois par image, des emplacements dont la plage surveillée touche un changement de l'image : test de chaque plage (scanned, la passe d'avant) contre recherche par début de plage (met, LARP_OPT_HEAP_PASS=1), sur des plages synthétiques",
+    "kind": "cpu",
+    "bench": "heappass",
+    "harness": "criterion",
+    "metric": { "name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency" },
+    "ops_per_iteration": 1,
+    "params": {
+      "function": ["scanned", "met"],
+      "value": ["w90000/c1", "w90000/c8", "w90000/c64", "w20000/c8"]
+    },
+    "plan": "plages sur 8 Gio, une sur cent plus large que 1 Mio, les autres jusqu'à 256 Kio ; changements jusqu'à 64 Kio ; mêmes plages à chaque exécution",
+    "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
+    "threshold_pct": 2.0,
+    "floor": 10.0,
+    "deterministic": false,
+    "asm_hash": null,
+    "platforms": ["owner-pc", "ci-windows-smoke"]
   }
 ]

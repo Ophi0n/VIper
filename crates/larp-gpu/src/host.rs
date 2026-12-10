@@ -2293,6 +2293,56 @@ fn enhanced_barriers(device: &ID3D12Device) -> windows::core::Result<()> {
 /// Places of a list's `held_lately`.
 const HELD_LATELY: usize = 8;
 
+/// A host list's deferred work, locked once for many refreshes and holds of
+/// host copies ([`HostList::refreshes`]): what [`HostList::defer_refresh`],
+/// [`HostList::hold_copy`] and [`HostList::note_open_use`] do for one copy
+/// each under a lock of its own. The heap pass asks some 6,400 copies a
+/// frame (`crate::shadow::Shadow::refresh_many`).
+pub(crate) struct Refreshes<'a> {
+    list: &'a HostList,
+    deferred: std::sync::MutexGuard<'a, Deferred>,
+}
+
+impl Refreshes<'_> {
+    /// [`HostList::defer_refresh`].
+    pub(crate) fn refresh(&mut self, shadow: &std::sync::Arc<crate::shadow::Shadow>, address: usize, len: usize, ask: Ask) {
+        let key = (std::sync::Arc::as_ptr(shadow) as usize, address, len);
+        if self.deferred.refreshed.insert(key) {
+            self.deferred.copies.push(Step::Refresh(shadow.clone(), address, len, ask));
+        }
+    }
+
+    /// [`HostList::hold_copy`] without its diagnostics: whether this was the
+    /// list's first hold of `shadow`.
+    pub(crate) fn hold(&mut self, shadow: &std::sync::Arc<crate::shadow::Shadow>) -> bool {
+        let copy = std::sync::Arc::as_ptr(shadow) as usize;
+        // (A copy is its own line of memory at least: the bits above 6.)
+        let lately = &self.list.held_lately[(copy >> 6) % HELD_LATELY];
+        if lately.load(Ordering::Relaxed) == copy {
+            return false;
+        }
+        let first = match self.deferred.copies_held.entry(copy) {
+            std::collections::hash_map::Entry::Vacant(v) => {
+                v.insert(shadow.clone());
+                true
+            }
+            std::collections::hash_map::Entry::Occupied(_) => false,
+        };
+        lately.store(copy, Ordering::Relaxed);
+        first
+    }
+
+    /// [`HostList::note_open_use`] without its diagnostics: whether the use
+    /// is the list's first of `object` not yet taken.
+    pub(crate) fn open_use(&mut self, object: &std::sync::Arc<crate::bufobj::Object>) -> bool {
+        if self.deferred.open_uses.iter().any(|o| std::sync::Arc::ptr_eq(o, object)) {
+            return false;
+        }
+        self.deferred.open_uses.push(object.clone());
+        true
+    }
+}
+
 /// A host command list, recorded from allocators of the threads that open
 /// it (`crate::allocators`).
 pub(crate) struct HostList {
@@ -4740,8 +4790,8 @@ enum Late {
     /// bytes, and the value of the flight's host queue fence from which the
     /// card has run everything before the write ([`Sent`]'s `writes`).
     Write(usize, crate::queue::Written, usize, u64),
-    /// A fence (its address) signalled behind the flights before it.
-    Signal(usize, u64),
+    /// A fence signalled behind the flights before it.
+    Signal(crate::fence::FenceRef, u64),
 }
 
 struct Line {
@@ -4780,16 +4830,32 @@ struct Line {
 // into; touched under the lock.
 unsafe impl Send for Line {}
 
-static LINE: Mutex<Line> = Mutex::new(Line {
-    line: Vec::new(),
-    written: Vec::new(),
-    by_copy: Vec::new(),
-    lists: 0,
-    settling: false,
-    poke: false,
-    landed: Vec::new(),
-    in_hand: Vec::new(),
-});
+impl Line {
+    const fn new() -> Self {
+        Self {
+            line: Vec::new(),
+            written: Vec::new(),
+            by_copy: Vec::new(),
+            lists: 0,
+            settling: false,
+            poke: false,
+            landed: Vec::new(),
+            in_hand: Vec::new(),
+        }
+    }
+
+    /// A signal behind the flights in the line, or behind a settle under
+    /// way: whether there was one to go behind.
+    fn push_signal(&mut self, fence: crate::object::This, value: u64) -> bool {
+        if self.line.is_empty() && !self.settling {
+            return false;
+        }
+        self.line.push(Late::Signal(crate::fence::FenceRef::retain(fence), value));
+        true
+    }
+}
+
+static LINE: Mutex<Line> = Mutex::new(Line::new());
 /// Told when a flight joins [`LINE`] or it is poked.
 static LINE_MOVED: std::sync::Condvar = std::sync::Condvar::new();
 
@@ -5771,15 +5837,14 @@ fn stale_under_flights(runs: &[&HostList]) -> bool {
 /// A fence signal on a queue ([`late`]): goes behind the flights in the
 /// air, if there are any, and is set when they are settled. Whether it
 /// did; if not the caller sets the fence now.
-pub(crate) fn late_signal(fence: usize, value: u64) -> bool {
+pub(crate) fn late_signal(fence: crate::object::This, value: u64) -> bool {
     if !late() {
         return false;
     }
     let mut line = line();
-    if line.line.is_empty() && !line.settling {
+    if !line.push_signal(fence, value) {
         return false;
     }
-    line.line.push(Late::Signal(fence, value));
     LATE_STATS[14].fetch_add(1, Ordering::Relaxed);
     drop(line);
     // A signal alone (behind a settle under way) has no flight to wake
@@ -5787,6 +5852,38 @@ pub(crate) fn late_signal(fence: usize, value: u64) -> bool {
     LINE_MOVED.notify_one();
     RELAY_MOVED.notify_one();
     true
+}
+
+#[cfg(test)]
+mod late_signal_tests {
+    use super::{Late, Line};
+    use crate::fence::test_fence::{made, refs, title_release};
+
+    #[test]
+    fn a_late_signal_keeps_its_fence_until_made_or_dropped() {
+        let mut line = Line::new();
+        let (signalled, released, dropped) = (made(0), made(0), made(0));
+        assert!(!line.push_signal(signalled, 7), "nothing in the air to go behind");
+        assert_eq!(refs(signalled), 1);
+
+        line.settling = true;
+        assert!(line.push_signal(signalled, 7));
+        assert!(line.push_signal(released, 9));
+        assert_eq!(refs(signalled), 2);
+        assert_eq!(title_release(released), 1, "the title's release frees no fence a late signal is due on");
+        for item in line.line.drain(..) {
+            let Late::Signal(fence, value) = item else { unreachable!() };
+            crate::fence::set(fence.this(), value);
+        }
+        assert_eq!(crate::fence::value(signalled), 7);
+        assert_eq!(refs(signalled), 1);
+        assert_eq!(title_release(signalled), 0);
+
+        assert!(line.push_signal(dropped, 11));
+        line.line.clear();
+        assert_eq!(refs(dropped), 1);
+        assert_eq!(title_release(dropped), 0);
+    }
 }
 
 /// A queue stands at `wait`, which memory does not meet now ([`late`]):
@@ -8882,7 +8979,7 @@ impl Host {
                     landed.push((flight.lists, flight.order));
                 }
                 Late::Write(at, what, bytes, _) => what.write(at as *mut u8, bytes),
-                Late::Signal(fence, value) => crate::fence::set(fence as crate::object::This, value),
+                Late::Signal(fence, value) => crate::fence::set(fence.this(), value),
             }
         }
         if last > 0 {
@@ -11429,13 +11526,13 @@ impl HostList {
         len: usize,
         ask: Ask,
     ) {
-        let mut deferred = self.deferred();
-        let key = (std::sync::Arc::as_ptr(shadow) as usize, address, len);
-        if deferred.refreshed.insert(key) {
-            deferred
-                .copies
-                .push(Step::Refresh(shadow.clone(), address, len, ask));
-        }
+        self.refreshes().refresh(shadow, address, len, ask);
+    }
+
+    /// The list's deferred work locked once for many refreshes and holds
+    /// ([`Refreshes`]).
+    pub(crate) fn refreshes(&self) -> Refreshes<'_> {
+        Refreshes { list: self, deferred: self.deferred() }
     }
 
     /// Brings exactly `[address, address + len)` of a buffer's host copy up
@@ -11837,12 +11934,9 @@ impl HostList {
     /// write lock on it is open: noted once per object, and counted.
     /// Whether this was the list's first such use of it.
     pub(crate) fn note_open_use(&self, object: &std::sync::Arc<crate::bufobj::Object>) -> bool {
-        let mut d = self.deferred();
-        if d.open_uses.iter().any(|o| std::sync::Arc::ptr_eq(o, object)) {
+        if !self.refreshes().open_use(object) {
             return false;
         }
-        d.open_uses.push(object.clone());
-        drop(d);
         #[cfg(feature = "diagnostics")]
         crate::bufobj::used_open(object);
         true
@@ -11887,22 +11981,8 @@ impl HostList {
     /// and the heap pass ask at their every use).
     pub(crate) fn hold_copy(&self, shadow: &std::sync::Arc<crate::shadow::Shadow>) -> bool {
         let copy = std::sync::Arc::as_ptr(shadow) as usize;
-        // (A copy is its own line of memory at least: the bits above 6.)
-        let lately = &self.held_lately[(copy >> 6) % HELD_LATELY];
-        let first = if lately.load(Ordering::Relaxed) == copy {
-            false
-        } else {
-            let mut deferred = self.deferred();
-            let first = match deferred.copies_held.entry(copy) {
-                std::collections::hash_map::Entry::Vacant(v) => {
-                    v.insert(shadow.clone());
-                    true
-                }
-                std::collections::hash_map::Entry::Occupied(_) => false,
-            };
-            lately.store(copy, Ordering::Relaxed);
-            first
-        };
+        let first = self.held_lately[(copy >> 6) % HELD_LATELY].load(Ordering::Relaxed) != copy
+            && self.refreshes().hold(shadow);
         #[cfg(feature = "diagnostics")]
         {
             use crate::descriptor::host::drawstat;
