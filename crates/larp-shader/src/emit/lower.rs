@@ -30,6 +30,9 @@ mod rayquery;
 /// Typed buffer accesses that move 16-bit halves, a child module likewise.
 #[path = "halves.rs"]
 mod halves;
+/// The rules `LARP_SYNTH_RULES` turns on, a child module likewise.
+#[path = "synth.rs"]
+pub(super) mod synth;
 
 type Why = &'static str;
 
@@ -8875,6 +8878,10 @@ impl<'a> Lower<'a> {
         }
         let m = &mut self.s.m;
         let _ = m;
+        if let Some(r) = self.synthesised(name, src32)? {
+            self.set(lo, Val::I32(r));
+            return Ok(());
+        }
         let (r, carry): (V, Option<V>) = match name {
             "s_mov_b32" => (src32(self, 0)?, None),
             "s_movk_i32" => (sext16(self), None),
@@ -13032,6 +13039,9 @@ impl<'a> Lower<'a> {
             let k31 = l.s.m.i32(31);
             l.s.m.bin(c, Bin::And, x, k31)
         };
+        if let Some(r) = self.synthesised(name, s)? {
+            return Ok(r);
+        }
         Ok(match name {
             "v_and_b32" | "v_or_b32" | "v_xor_b32" | "v_add_nc_u32" | "v_sub_nc_u32"
             | "v_subrev_nc_u32" | "v_mul_lo_u32" => {

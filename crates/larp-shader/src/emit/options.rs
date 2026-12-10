@@ -82,6 +82,7 @@ pub struct Options {
     pub(super) defer_discards: bool,
     pub(super) heap_nonuniform: String,
     pub(super) native_half_ops: Option<bool>,
+    pub(super) synth_rules: u32,
     pub(super) host: HostModel,
 }
 
@@ -137,6 +138,7 @@ impl Options {
             defer_discards: is("LARP_DEFER_DISCARDS", "1"),
             heap_nonuniform: var("LARP_HEAP_NONUNIFORM").unwrap_or_default(),
             native_half_ops: switch(var("LARP_NATIVE_HALF_OPS").as_deref()),
+            synth_rules: lower::synth::parse(var("LARP_SYNTH_RULES").as_deref()),
             host,
         }
     }
@@ -259,6 +261,7 @@ impl Options {
             ("LARP_SCALAR_MEMORY", on(self.scalar_memory)),
             ("LARP_SHADER_LOOP_LIMIT", self.loop_limit.to_string()),
             ("LARP_SHADER_OPT", self.shader_opt.to_string()),
+            ("LARP_SYNTH_RULES", lower::synth::show(self.synth_rules)),
             (
                 "LARP_WAVE_FLOW",
                 String::from(if self.wave_flow { "proven" } else { "off" }),
