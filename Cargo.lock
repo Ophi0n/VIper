@@ -1165,6 +1165,7 @@ dependencies = [
  "serde_json",
  "viper-capture",
  "viper-record",
+ "viper-synth",
 ]
 
 [[package]]
@@ -1188,6 +1189,17 @@ dependencies = [
  "serde",
  "serde_json",
  "windows-sys",
+]
+
+[[package]]
+name = "viper-synth"
+version = "0.1.0"
+dependencies = [
+ "anyhow",
+ "blake3",
+ "larp-shader",
+ "serde",
+ "serde_json",
 ]
 
 [[package]]
