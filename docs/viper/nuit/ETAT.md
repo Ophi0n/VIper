@@ -17,13 +17,14 @@ Journal de travail de la nuit « Verify, Synth, Autolab, Upstream ». Il sert à
 | Verify : oracles (llvm-mc en CI, vecteurs matériels de rocjitsu, rj-arith, registre des désaccords) | `viper/verify-oracles` | `nuit/oracles.md` | en cours |
 | Verify : catalogue des instructions et couverture | `viper/verify-catalog` | `nuit/catalogue.md` | fusionné |
 | Verify : corrections du décodeur | `viper/verify-decoder` | `nuit/catalogue.md` | en cours |
-| Verify : validation des traductions (SMT, DXIL émis) | `viper/verify-tv` | `nuit/validation-traductions.md` | en cours |
+| Verify : validation des traductions (SMT, DXIL émis) | `viper/verify-tv` | `nuit/validation-traductions.md` | fusionné |
+| Verify : FMA exacte et corrections des modificateurs | `viper/verify-fixes` | `nuit/corrections-traducteur.md` | en cours |
 | Synth : moteur de synthèse | `viper/synth` | `nuit/synth.md` | en cours |
 | Upstream : clé du cache et manifeste de traduction | `viper/up-cache` | `nuit/cache.md` | en cours |
 | Upstream : correctifs du traducteur, vérifiés | `viper/up-translator` | `nuit/upstream-traducteur.md` | en cours |
 | Upstream : stabilité et chemins CPU | `viper/up-runtime` | `nuit/upstream-runtime.md` | fusionné ; CI archived en cours |
 | Relier Verify, Synth et Autolab | à créer | — | après le catalogue et le moteur |
-| Fuzzer nourri par Verify et Synth | à créer | — | après la validation des traductions |
+| Fuzzer nourri par Verify | `viper/fuzz-verify` | `nuit/fuzzing-verify.md` | en cours |
 
 ## Décisions
 
@@ -39,3 +40,4 @@ Journal de travail de la nuit « Verify, Synth, Autolab, Upstream ». Il sert à
 - Rapport upstream rendu. larp-amd n'a pas bougé depuis notre base ; LarpCity a 634 commits absents de VIper. Le mécanisme d'invalidation par portes de LarpCity est jugé fragile et sans gain sur notre historique ; ce qui marche pour nous est l'équivalence de sortie : correction de quatre défauts de la clé, puis activation du manifeste de traduction hérité. Trois chantiers d'intégration lancés : cache, traducteur, runtime.
 - Runtime upstream fusionné : références de fence (correctif actif par défaut, quatre tests Windows), passe du tas, avance des textures, ordre des pipelines derrière interrupteurs.
 - Catalogue fusionné : 1 887 formes de 1 153 instructions depuis le XML d'AMD (MIT). Le décodeur concorde sur 1 846 formes. Les deux plus gros constats sont VOP3 0x140, la forme legacy fusionnée sur RDNA 2, utilisée 22 823 fois par le titre et traduite en deux temps, et deux vrais bogues de décodage (SDWA de `v_*_co_ci_u32`, `ds_wrap_rtn_b32`). Chantier « décodeur » lancé.
+- Validation des traductions fusionnée : de 33 à 471 formes (204 opcodes) ; 343 prouvées, 65 seulement par liberté de l'hôte, 54 réfutées, 1 inconnue, 8 non traduites. Bogue F1 corrigé (constante dénormale du raccourci legacy, preuve sous le MODE du titre). Restent : formes legacy fusionnées (T3/C4), OMOD (46 formes), modificateurs de `v_cndmask_b32` (T5). Chantiers « corrections » (FMA exacte par arrondi impair en f64, modificateurs) et « fuzzer nourri par Verify » lancés.
