@@ -122,6 +122,10 @@ pub(super) enum Stmt {
     Load { dst: u8, index: u8, column: u8 },
     /// `dst` from the thread's dword of [`SCRATCH`].
     Reload { dst: u8 },
+    /// The SGPR `dst` from the input buffer by the scalar unit through its
+    /// descriptor (`s_buffer_load_dword`): dword `index` of `column`, the
+    /// same for every lane. The spec generator's only.
+    Uniform { dst: u8, column: u8, index: u8 },
     /// `src` to the thread's dword of an output column.
     Store { src: Src, column: u8 },
     /// The lanes `cmp` holds in run `then`, the others `els`: EXEC saved
@@ -914,6 +918,9 @@ fn stmt(a: &mut Asm, s: &Stmt, m: &Masks, depth: usize) {
         Stmt::Reload { dst } => {
             a.load((*dst).into(), AT, OUT, COLUMN * u32::from(SCRATCH));
         }
+        Stmt::Uniform { dst, column, index } => {
+            a.s_buffer_load_dword((*dst).into(), IN, COLUMN * u32::from(*column) + 4 * u32::from(*index));
+        }
         Stmt::Store { src, column } => {
             let reg = match *src {
                 Src::V(n) => n,
@@ -1125,6 +1132,7 @@ pub(super) fn spec_only(body: &[Stmt]) -> bool {
             Stmt::Branch { cmp, then, els } => head(cmp) || spec_only(then) || spec_only(els),
             Stmt::Repeat { body, .. } | Stmt::While { body, .. } => spec_only(body),
             Stmt::Break(cmp) => head(cmp),
+            Stmt::Uniform { .. } => true,
             _ => false,
         })
 }
@@ -1181,6 +1189,7 @@ fn listed(body: &[Stmt], depth: usize, in_while: bool) -> bool {
         Stmt::Op(i) => well_formed(i) && entry(i.op).is_some_and(|o| !o.cmpx()),
         Stmt::Load { dst, index, column } => VGPRS.contains(dst) && *index <= *VGPRS.end() && *column < 3,
         Stmt::Reload { dst } => VGPRS.contains(dst),
+        Stmt::Uniform { dst, column, index } => SGPRS.contains(dst) && *column < 3 && *index < 64,
         Stmt::Store { src, column } => source(*src, false) && usize::from(*column) < COLUMNS,
         Stmt::If { cmp, shape, then, els } => compare(cmp, Vopc) && head(cmp, *shape) && inner(then) && els.as_deref().is_none_or(inner),
         Stmt::Branch { cmp, then, els } => compare(cmp, Sopc) && inner(then) && inner(els),
@@ -1323,6 +1332,10 @@ impl Alike {
             fine &= match s {
                 Stmt::Op(i) => self.inst(i),
                 Stmt::Load { .. } | Stmt::Reload { .. } => true,
+                Stmt::Uniform { dst, .. } => {
+                    self.wrote(bit(*dst));
+                    true
+                }
                 Stmt::Store { src, .. } => self.holds(*src),
                 Stmt::If { cmp, shape, then, els } => {
                     let mut fine = self.inst(cmp);
@@ -1709,6 +1722,7 @@ impl Gen {
                 *dst = self.vgpr();
                 self.last = *dst;
             }
+            Stmt::Uniform { dst, .. } => self.a.wrote(bit(*dst)),
             _ => {}
         }
         Some(s)
@@ -1912,6 +1926,13 @@ impl Gen {
                     let cmp = self.vcc_compare();
                     self.a.masked();
                     out.push(Stmt::Break(cmp));
+                }
+                25..34 if self.spec && on(LOAD) && self.rng.chance(30) => {
+                    let dst = 16 + self.rng.below(4) as u8;
+                    let s = Stmt::Uniform { dst, column: self.rng.below(3) as u8, index: self.rng.below(64) as u8 };
+                    self.a.wrote(bit(dst));
+                    self.made.push(s.clone());
+                    out.push(s);
                 }
                 25..34 if on(LOAD | RELOAD) => {
                     self.last = self.vgpr();
@@ -2149,6 +2170,7 @@ mod tests {
                     Stmt::Op(i) => (i.op.into(), vec![]),
                     Stmt::Load { .. } => ("load".into(), vec![]),
                     Stmt::Reload { .. } => ("reload".into(), vec![]),
+                    Stmt::Uniform { .. } => ("uniform".into(), vec![]),
                     Stmt::Store { .. } => ("store".into(), vec![]),
                     Stmt::Break(cmp) => (format!("break {}", cmp.op), vec![]),
                     Stmt::If { cmp, shape, then, els } => (format!("{shape:?} {} else {}", cmp.op, els.is_some()), vec![then, els.as_deref().unwrap_or(&[])]),

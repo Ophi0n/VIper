@@ -173,6 +173,11 @@ impl Asm {
         self.words.extend([0x3D << 26 | 0x02 << 18 | sdst << 6 | sbase >> 1, 125 << 25 | offset]);
         self
     }
+    /// `s_buffer_load_dword s<sdst>, s[srsrc:srsrc+3], offset`.
+    pub fn s_buffer_load_dword(&mut self, sdst: u32, srsrc: u32, offset: u32) -> &mut Self {
+        self.words.extend([0x3D << 26 | 0x08 << 18 | sdst << 6 | srsrc >> 1, 125 << 25 | offset]);
+        self
+    }
     fn mubuf(&mut self, op: u32, vdata: u32, vaddr: u32, srsrc: u32, offset: u32) -> &mut Self {
         self.words.extend([0x38 << 26 | op << 18 | 1 << 12 | offset, 0x80 << 24 | (srsrc >> 2) << 16 | vdata << 8 | vaddr]);
         self

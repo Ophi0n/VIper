@@ -98,7 +98,7 @@ fn simpler(s: &Stmt) -> Vec<Vec<Stmt>> {
             let first = last.then(|| same(*mask, false));
             std::iter::once(once).chain(fewer).chain(first).collect()
         }
-        Stmt::Load { .. } | Stmt::Reload { .. } | Stmt::Store { .. } => Vec::new(),
+        Stmt::Load { .. } | Stmt::Reload { .. } | Stmt::Store { .. } | Stmt::Uniform { .. } => Vec::new(),
     }
 }
 

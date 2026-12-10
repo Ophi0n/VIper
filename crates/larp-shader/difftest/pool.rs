@@ -61,7 +61,7 @@ const LEFT_OUT: &[(&str, &str)] = &[
     ("s_load_dwordx2", "scalar loads of title memory: the harness has one page, the descriptor table"),
     ("s_load_dwordx4", "the start's descriptor loads"),
     ("s_load_dwordx8", "scalar loads of title memory: the harness has one page, the descriptor table"),
-    ("s_buffer_load_dword", "scalar buffer loads: a statement of their own"),
+    ("s_buffer_load_dword", "a statement of its own (`gen.rs` `Stmt::Uniform`)"),
 ];
 
 pub(super) fn pool() -> &'static Pool {

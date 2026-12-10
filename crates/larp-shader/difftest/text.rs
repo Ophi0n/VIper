@@ -84,6 +84,7 @@ fn list(out: &mut String, body: &[Stmt], indent: usize) {
             Stmt::Op(i) => writeln!(out, "{pad}{}", inst(i)),
             Stmt::Load { dst, index, column } => writeln!(out, "{pad}load v{dst}, v{index}, {column}"),
             Stmt::Reload { dst } => writeln!(out, "{pad}reload v{dst}"),
+            Stmt::Uniform { dst, column, index } => writeln!(out, "{pad}uniform s{dst}, {column}, {index}"),
             Stmt::Store { src: s, column } => writeln!(out, "{pad}store {}, {column}", src(*s)),
             Stmt::Break(cmp) => writeln!(out, "{pad}break {}", inst(cmp)),
             Stmt::If { cmp, shape, then, els } => {
@@ -241,6 +242,10 @@ fn block(lines: &mut Lines, inner: bool) -> Result<(Vec<Stmt>, bool), String> {
                     Stmt::Load { dst: dst.ok_or_else(fail)?, index: index.ok_or_else(fail)?, column: column.ok_or_else(fail)? }
                 }
                 ("reload", [dst]) => Stmt::Reload { dst: register(dst, 'v').ok_or_else(fail)? },
+                ("uniform", [dst, column, index]) => {
+                    let (dst, column, index) = (register(dst, 's'), column.parse().ok(), index.parse().ok());
+                    Stmt::Uniform { dst: dst.ok_or_else(fail)?, column: column.ok_or_else(fail)?, index: index.ok_or_else(fail)? }
+                }
                 ("store", [src, column]) => Stmt::Store { src: source(src).ok_or_else(fail)?, column: column.parse().map_err(|_| fail())? },
                 ("break", _) => Stmt::Break(instruction(rest).ok_or_else(fail)?),
                 _ => Stmt::Op(instruction(line).ok_or_else(fail)?),

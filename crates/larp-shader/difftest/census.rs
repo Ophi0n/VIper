@@ -165,6 +165,10 @@ fn list(body: &[Stmt], m: &mut Made) {
                 form(m, "reload");
                 None
             }
+            Stmt::Uniform { .. } => {
+                form(m, "scalar buffer load");
+                None
+            }
             Stmt::Store { .. } => None,
             Stmt::Break(cmp) => {
                 form(m, "break");

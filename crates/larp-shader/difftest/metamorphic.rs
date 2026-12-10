@@ -145,6 +145,7 @@ fn rename_list(body: &mut [Stmt], pairs: u32) {
                 v(index);
             }
             Stmt::Reload { dst } => v(dst),
+            Stmt::Uniform { .. } => {}
             Stmt::Store { src: s, .. } => src(s, pairs),
             Stmt::If { cmp, then, els, .. } => {
                 inst(cmp);
@@ -309,7 +310,7 @@ fn first(s: &Stmt, flag: Flag) -> Option<Access> {
                 writes.then_some(Access::Write)
             }
         }
-        (Stmt::Load { .. } | Stmt::Reload { .. } | Stmt::Store { .. }, _) => None,
+        (Stmt::Load { .. } | Stmt::Reload { .. } | Stmt::Store { .. } | Stmt::Uniform { .. }, _) => None,
         // (a vector compare, then the mask operations)
         (Stmt::If { .. } | Stmt::Break(_) | Stmt::While { last: false, .. }, _) => Some(Access::Write),
         (Stmt::Branch { .. }, Flag::Scc) => Some(Access::Write),
