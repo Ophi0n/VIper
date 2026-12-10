@@ -61,10 +61,8 @@
     "refused": 422
   },
   "decoded": {
-    "agrees": 1846,
-    "fields_differ": 4,
+    "agrees": 1881,
     "name_differs": 3,
-    "no_name": 31,
     "phantom_fields": 3
   },
   "decoder_only": 120,
@@ -74,8 +72,8 @@
   "instructions": 1153,
   "ir": {
     "dropped": 31,
-    "modelled": 1813,
-    "refused": 43
+    "modelled": 1844,
+    "refused": 12
   },
   "levels": {
     "implemente_non_verifie": {
@@ -91,8 +89,8 @@
       "occurrences": 14997452
     },
     "non_implemente": {
-      "forms": 525,
-      "instructions": 422,
+      "forms": 506,
+      "instructions": 403,
       "label": "non implémenté",
       "occurrences": 0
     },
@@ -134,13 +132,12 @@
     }
   },
   "lowered": {
-    "inconclusive": 128,
+    "inconclusive": 147,
     "lowered": 1228,
-    "not_decoded": 31,
-    "not_lowered": 299,
-    "refused": 201
+    "not_lowered": 308,
+    "refused": 204
   },
-  "no_level": 102,
+  "no_level": 121,
   "smt": {
     "host_freedom": 4,
     "none": 1854,
@@ -460,6 +457,24 @@
     {
       "count": 0,
       "id": "ds_dec_u64/DS",
+      "share_pct": 0.0,
+      "why": "an LDS operation"
+    },
+    {
+      "count": 0,
+      "id": "ds_gws_barrier/DS",
+      "share_pct": 0.0,
+      "why": "an LDS operation"
+    },
+    {
+      "count": 0,
+      "id": "ds_gws_init/DS",
+      "share_pct": 0.0,
+      "why": "an LDS operation"
+    },
+    {
+      "count": 0,
+      "id": "ds_gws_sema_br/DS",
       "share_pct": 0.0,
       "why": "an LDS operation"
     },
@@ -1359,45 +1374,27 @@
     },
     {
       "count": 0,
-      "id": "image_gather4h/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_gather4h_pck/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_gather8h_pck/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
       "id": "image_load_by2/MIMG",
       "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
+      "why": "image_load_by2"
     },
     {
       "count": 0,
       "id": "image_load_by4/MIMG",
       "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
+      "why": "image_load_by4"
     },
     {
       "count": 0,
       "id": "image_load_mip_by2/MIMG",
       "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
+      "why": "image_load_mip_by2"
     },
     {
       "count": 0,
       "id": "image_load_mip_by4/MIMG",
       "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
+      "why": "image_load_mip_by4"
     },
     {
       "count": 0,
@@ -1409,13 +1406,13 @@
       "count": 0,
       "id": "image_load_mip_pck2/MIMG",
       "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
+      "why": "image_load_mip_pck2"
     },
     {
       "count": 0,
       "id": "image_load_mip_pck4/MIMG",
       "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
+      "why": "image_load_mip_pck4"
     },
     {
       "count": 0,
@@ -1433,13 +1430,13 @@
       "count": 0,
       "id": "image_load_pck2/MIMG",
       "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
+      "why": "image_load_pck2"
     },
     {
       "count": 0,
       "id": "image_load_pck4/MIMG",
       "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
+      "why": "image_load_pck4"
     },
     {
       "count": 0,
@@ -1452,102 +1449,6 @@
       "id": "image_msaa_load/MIMG",
       "share_pct": 0.0,
       "why": "image_msaa_load"
-    },
-    {
-      "count": 0,
-      "id": "image_sample_c_cd_cl_g16/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_sample_c_cd_cl_o_g16/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_sample_c_cd_g16/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_sample_c_cd_o_g16/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_sample_cd_cl_g16/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_sample_cd_cl_o_g16/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_sample_cd_g16/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_sample_cd_o_g16/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_store_by2/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_store_by4/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_store_mip_by2/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_store_mip_by4/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_store_mip_pck2/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_store_mip_pck4/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_store_pck2/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_store_pck4/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
     },
     {
       "count": 0,
@@ -2693,7 +2594,7 @@
       "count": 0,
       "id": "v_dot8_i32_i4/VOP3P",
       "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
+      "why": "v_dot8_i32_i4"
     },
     {
       "count": 0,
@@ -2886,24 +2787,6 @@
       "id": "v_frexp_mant_f64/VOP3",
       "share_pct": 0.0,
       "why": "v_frexp_mant_f64"
-    },
-    {
-      "count": 0,
-      "id": "v_interp_mov_f32/VOP3",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "v_interp_p1_f32/VOP3",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "v_interp_p2_f32/VOP3",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
     },
     {
       "count": 0,
@@ -3909,24 +3792,6 @@
     },
     {
       "count": 0,
-      "id": "ds_gws_barrier/DS",
-      "share_pct": 0.0,
-      "why": "inconclusive: an LDS address"
-    },
-    {
-      "count": 0,
-      "id": "ds_gws_init/DS",
-      "share_pct": 0.0,
-      "why": "inconclusive: an LDS address"
-    },
-    {
-      "count": 0,
-      "id": "ds_gws_sema_br/DS",
-      "share_pct": 0.0,
-      "why": "inconclusive: an LDS address"
-    },
-    {
-      "count": 0,
       "id": "ds_gws_sema_p/DS",
       "share_pct": 0.0,
       "why": "inconclusive: an LDS address"
@@ -4155,6 +4020,24 @@
     },
     {
       "count": 0,
+      "id": "image_gather4h/MIMG",
+      "share_pct": 0.0,
+      "why": "inconclusive: a descriptor neither loaded nor built"
+    },
+    {
+      "count": 0,
+      "id": "image_gather4h_pck/MIMG",
+      "share_pct": 0.0,
+      "why": "inconclusive: a descriptor neither loaded nor built"
+    },
+    {
+      "count": 0,
+      "id": "image_gather8h_pck/MIMG",
+      "share_pct": 0.0,
+      "why": "inconclusive: a descriptor neither loaded nor built"
+    },
+    {
+      "count": 0,
       "id": "image_get_lod/MIMG",
       "share_pct": 0.0,
       "why": "inconclusive: a descriptor neither loaded nor built"
@@ -4233,13 +4116,37 @@
     },
     {
       "count": 0,
+      "id": "image_sample_c_cd_cl_g16/MIMG",
+      "share_pct": 0.0,
+      "why": "inconclusive: a descriptor neither loaded nor built"
+    },
+    {
+      "count": 0,
       "id": "image_sample_c_cd_cl_o/MIMG",
       "share_pct": 0.0,
       "why": "inconclusive: a descriptor neither loaded nor built"
     },
     {
       "count": 0,
+      "id": "image_sample_c_cd_cl_o_g16/MIMG",
+      "share_pct": 0.0,
+      "why": "inconclusive: a descriptor neither loaded nor built"
+    },
+    {
+      "count": 0,
+      "id": "image_sample_c_cd_g16/MIMG",
+      "share_pct": 0.0,
+      "why": "inconclusive: a descriptor neither loaded nor built"
+    },
+    {
+      "count": 0,
       "id": "image_sample_c_cd_o/MIMG",
+      "share_pct": 0.0,
+      "why": "inconclusive: a descriptor neither loaded nor built"
+    },
+    {
+      "count": 0,
+      "id": "image_sample_c_cd_o_g16/MIMG",
       "share_pct": 0.0,
       "why": "inconclusive: a descriptor neither loaded nor built"
     },
@@ -4347,13 +4254,37 @@
     },
     {
       "count": 0,
+      "id": "image_sample_cd_cl_g16/MIMG",
+      "share_pct": 0.0,
+      "why": "inconclusive: a descriptor neither loaded nor built"
+    },
+    {
+      "count": 0,
       "id": "image_sample_cd_cl_o/MIMG",
       "share_pct": 0.0,
       "why": "inconclusive: a descriptor neither loaded nor built"
     },
     {
       "count": 0,
+      "id": "image_sample_cd_cl_o_g16/MIMG",
+      "share_pct": 0.0,
+      "why": "inconclusive: a descriptor neither loaded nor built"
+    },
+    {
+      "count": 0,
+      "id": "image_sample_cd_g16/MIMG",
+      "share_pct": 0.0,
+      "why": "inconclusive: a descriptor neither loaded nor built"
+    },
+    {
+      "count": 0,
       "id": "image_sample_cd_o/MIMG",
+      "share_pct": 0.0,
+      "why": "inconclusive: a descriptor neither loaded nor built"
+    },
+    {
+      "count": 0,
+      "id": "image_sample_cd_o_g16/MIMG",
       "share_pct": 0.0,
       "why": "inconclusive: a descriptor neither loaded nor built"
     },
@@ -4449,7 +4380,31 @@
     },
     {
       "count": 0,
+      "id": "image_store_by2/MIMG",
+      "share_pct": 0.0,
+      "why": "inconclusive: an image store to a mip level"
+    },
+    {
+      "count": 0,
+      "id": "image_store_by4/MIMG",
+      "share_pct": 0.0,
+      "why": "inconclusive: an image store to a mip level"
+    },
+    {
+      "count": 0,
       "id": "image_store_mip/MIMG",
+      "share_pct": 0.0,
+      "why": "inconclusive: an image store to a mip level"
+    },
+    {
+      "count": 0,
+      "id": "image_store_mip_by2/MIMG",
+      "share_pct": 0.0,
+      "why": "inconclusive: an image store to a mip level"
+    },
+    {
+      "count": 0,
+      "id": "image_store_mip_by4/MIMG",
       "share_pct": 0.0,
       "why": "inconclusive: an image store to a mip level"
     },
@@ -4461,7 +4416,31 @@
     },
     {
       "count": 0,
+      "id": "image_store_mip_pck2/MIMG",
+      "share_pct": 0.0,
+      "why": "inconclusive: an image store to a mip level"
+    },
+    {
+      "count": 0,
+      "id": "image_store_mip_pck4/MIMG",
+      "share_pct": 0.0,
+      "why": "inconclusive: an image store to a mip level"
+    },
+    {
+      "count": 0,
       "id": "image_store_pck/MIMG",
+      "share_pct": 0.0,
+      "why": "inconclusive: an image store to a mip level"
+    },
+    {
+      "count": 0,
+      "id": "image_store_pck2/MIMG",
+      "share_pct": 0.0,
+      "why": "inconclusive: an image store to a mip level"
+    },
+    {
+      "count": 0,
+      "id": "image_store_pck4/MIMG",
       "share_pct": 0.0,
       "why": "inconclusive: an image store to a mip level"
     },
@@ -4575,9 +4554,21 @@
     },
     {
       "count": 0,
+      "id": "v_interp_mov_f32/VOP3",
+      "share_pct": 0.0,
+      "why": "inconclusive: an interpolation form"
+    },
+    {
+      "count": 0,
       "id": "v_interp_p1_f32/VINTRP",
       "share_pct": 0.0,
       "why": "inconclusive: an interpolated attribute the stage data does not list"
+    },
+    {
+      "count": 0,
+      "id": "v_interp_p1_f32/VOP3",
+      "share_pct": 0.0,
+      "why": "inconclusive: an interpolation form"
     },
     {
       "count": 0,
@@ -4602,6 +4593,12 @@
       "id": "v_interp_p2_f32/VINTRP",
       "share_pct": 0.0,
       "why": "inconclusive: an interpolated attribute the stage data does not list"
+    },
+    {
+      "count": 0,
+      "id": "v_interp_p2_f32/VOP3",
+      "share_pct": 0.0,
+      "why": "inconclusive: an interpolation form"
     },
     {
       "count": 0,
@@ -4693,201 +4690,9 @@
     },
     {
       "count": 0,
-      "id": "ds_gws_barrier/DS",
-      "share_pct": 0.0,
-      "why": "ADDR: specification 32, decoder none"
-    },
-    {
-      "count": 0,
-      "id": "ds_gws_init/DS",
-      "share_pct": 0.0,
-      "why": "ADDR: specification 32, decoder none"
-    },
-    {
-      "count": 0,
-      "id": "ds_gws_sema_br/DS",
-      "share_pct": 0.0,
-      "why": "ADDR: specification 32, decoder none"
-    },
-    {
-      "count": 0,
-      "id": "ds_wrap_rtn_b32/DS",
-      "share_pct": 0.0,
-      "why": "DATA1: specification 80, decoder none"
-    },
-    {
-      "count": 0,
-      "id": "image_gather4h/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_gather4h_pck/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_gather8h_pck/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_load_by2/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_load_by4/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_load_mip_by2/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_load_mip_by4/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_load_mip_pck2/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_load_mip_pck4/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_load_pck2/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_load_pck4/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_sample_c_cd_cl_g16/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_sample_c_cd_cl_o_g16/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_sample_c_cd_g16/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_sample_c_cd_o_g16/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_sample_cd_cl_g16/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_sample_cd_cl_o_g16/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_sample_cd_g16/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_sample_cd_o_g16/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_store_by2/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_store_by4/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_store_mip_by2/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_store_mip_by4/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_store_mip_pck2/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_store_mip_pck4/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_store_pck2/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "image_store_pck4/MIMG",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
       "id": "v_add_co_ci_u32/VOP2_SDWA",
       "share_pct": 0.0,
       "why": "phantom_fields: the decoder reads DST_SEL=2, DST_UNUSED=1, CLAMP=1, OMOD=3 from bits the specification gives to other fields"
-    },
-    {
-      "count": 0,
-      "id": "v_dot8_i32_i4/VOP3P",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
     },
     {
       "count": 0,
@@ -4900,24 +4705,6 @@
       "id": "v_fmac_legacy_f32/VOP3",
       "share_pct": 0.0,
       "why": "name_differs: the decoder says v_mac_legacy_f32"
-    },
-    {
-      "count": 0,
-      "id": "v_interp_mov_f32/VOP3",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "v_interp_p1_f32/VOP3",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
-    },
-    {
-      "count": 0,
-      "id": "v_interp_p2_f32/VOP3",
-      "share_pct": 0.0,
-      "why": "no_name: the decoder has no name for the opcode"
     },
     {
       "count": 0,

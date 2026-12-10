@@ -13,7 +13,7 @@ Une forme peut tenir plusieurs niveaux ; aucun n'est fondu dans un pourcentage.
 
 | Niveau | Formes | Instructions | Occurrences |
 | --- | ---: | ---: | ---: |
-| non implémenté | 525 | 422 | 0 |
+| non implémenté | 506 | 403 | 0 |
 | implémenté non vérifié | 979 | 535 | 5650079 |
 | vérifié par tests | 207 | 157 | 14543900 |
 | vérifié par une référence indépendante | 185 | 104 | 21130910 |
@@ -23,15 +23,15 @@ Une forme peut tenir plusieurs niveaux ; aucun n'est fondu dans un pourcentage.
 | réfuté par un contre-exemple | 2 | 1 | 0 |
 | comportement indéterminé ou insuffisamment documenté | 220 | 76 | 14997452 |
 
-Formes sans aucun niveau : 102.
+Formes sans aucun niveau : 121.
 
 ## Couches
 
 | Couche | Résultat |
 | --- | --- |
-| Décodeur (contre la spécification) | agrees 1846, fields_differ 4, name_differs 3, no_name 31, phantom_fields 3 |
-| Traducteur (sonde) | inconclusive 128, lowered 1228, not_decoded 31, not_lowered 299, refused 201 |
-| IR (effets) | dropped 31, modelled 1813, refused 43 |
+| Décodeur (contre la spécification) | agrees 1881, name_differs 3, phantom_fields 3 |
+| Traducteur (sonde) | inconclusive 147, lowered 1228, not_lowered 308, refused 204 |
+| IR (effets) | dropped 31, modelled 1844, refused 12 |
 | Interpréteur console | absent 1122, family 179, name 164, refused 422 |
 | SMT | host_freedom 4, none 1854, out_of_domain 1, proved 26, refuted 2 |
 | Table `vir` | 323 formes |
@@ -83,7 +83,7 @@ Formes sans aucun niveau : 102.
 | `ds_and_rtn_b64/DS` | 0 | 0.000 | an LDS operation |
 | `ds_cmpst_b64/DS` | 0 | 0.000 | an LDS operation |
 
-… et 485 autres (`catalogue.json`, `gaps`).
+… et 466 autres (`catalogue.json`, `gaps`).
 
 ## Partielles (une forme ou un modificateur refusé)
 
@@ -146,9 +146,6 @@ Formes sans aucun niveau : 102.
 | `buffer_store_format_xyz/MUBUF` | 0 | 0.000 | inconclusive: a typed buffer store of some channels or at an offset |
 | `ds_append/DS` | 0 | 0.000 | inconclusive: an LDS address |
 | `ds_consume/DS` | 0 | 0.000 | inconclusive: an LDS address |
-| `ds_gws_barrier/DS` | 0 | 0.000 | inconclusive: an LDS address |
-| `ds_gws_init/DS` | 0 | 0.000 | inconclusive: an LDS address |
-| `ds_gws_sema_br/DS` | 0 | 0.000 | inconclusive: an LDS address |
 | `ds_gws_sema_p/DS` | 0 | 0.000 | inconclusive: an LDS address |
 | `ds_gws_sema_release_all/DS` | 0 | 0.000 | inconclusive: an LDS address |
 | `ds_gws_sema_v/DS` | 0 | 0.000 | inconclusive: an LDS address |
@@ -176,55 +173,22 @@ Formes sans aucun niveau : 102.
 | `image_gather4_c_cl/MIMG` | 0 | 0.000 | inconclusive: a descriptor neither loaded nor built |
 | `image_gather4_c_cl_o/MIMG` | 0 | 0.000 | inconclusive: a descriptor neither loaded nor built |
 | `image_gather4_c_l/MIMG` | 0 | 0.000 | inconclusive: a descriptor neither loaded nor built |
+| `image_gather4_c_l_o/MIMG` | 0 | 0.000 | inconclusive: a descriptor neither loaded nor built |
+| `image_gather4_c_lz/MIMG` | 0 | 0.000 | inconclusive: a descriptor neither loaded nor built |
+| `image_gather4_c_lz_o/MIMG` | 0 | 0.000 | inconclusive: a descriptor neither loaded nor built |
 
-… et 88 autres (`catalogue.json`, `gaps`).
+… et 107 autres (`catalogue.json`, `gaps`).
 
 ## Peut-être mal décodées
 
 | Forme | Occurrences | Part (%) | Pourquoi |
 | --- | ---: | ---: | --- |
 | `v_fma_legacy_f32/VOP3` | 22823 | 0.060 | name_differs: the decoder says v_mad_legacy_f32 |
-| `ds_gws_barrier/DS` | 0 | 0.000 | ADDR: specification 32, decoder none |
-| `ds_gws_init/DS` | 0 | 0.000 | ADDR: specification 32, decoder none |
-| `ds_gws_sema_br/DS` | 0 | 0.000 | ADDR: specification 32, decoder none |
-| `ds_wrap_rtn_b32/DS` | 0 | 0.000 | DATA1: specification 80, decoder none |
-| `image_gather4h/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_gather4h_pck/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_gather8h_pck/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_load_by2/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_load_by4/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_load_mip_by2/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_load_mip_by4/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_load_mip_pck2/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_load_mip_pck4/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_load_pck2/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_load_pck4/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_sample_c_cd_cl_g16/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_sample_c_cd_cl_o_g16/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_sample_c_cd_g16/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_sample_c_cd_o_g16/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_sample_cd_cl_g16/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_sample_cd_cl_o_g16/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_sample_cd_g16/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_sample_cd_o_g16/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_store_by2/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_store_by4/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_store_mip_by2/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_store_mip_by4/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_store_mip_pck2/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_store_mip_pck4/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_store_pck2/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `image_store_pck4/MIMG` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
 | `v_add_co_ci_u32/VOP2_SDWA` | 0 | 0.000 | phantom_fields: the decoder reads DST_SEL=2, DST_UNUSED=1, CLAMP=1, OMOD=3 from bits the specification gives to other fields |
-| `v_dot8_i32_i4/VOP3P` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
 | `v_fmac_legacy_f32/VOP2` | 0 | 0.000 | name_differs: the decoder says v_mac_legacy_f32 |
 | `v_fmac_legacy_f32/VOP3` | 0 | 0.000 | name_differs: the decoder says v_mac_legacy_f32 |
-| `v_interp_mov_f32/VOP3` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `v_interp_p1_f32/VOP3` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
-| `v_interp_p2_f32/VOP3` | 0 | 0.000 | no_name: the decoder has no name for the opcode |
 | `v_sub_co_ci_u32/VOP2_SDWA` | 0 | 0.000 | phantom_fields: the decoder reads DST_SEL=2, DST_UNUSED=1, CLAMP=1, OMOD=3 from bits the specification gives to other fields |
-
-… et 1 autres (`catalogue.json`, `gaps`).
+| `v_subrev_co_ci_u32/VOP2_SDWA` | 0 | 0.000 | phantom_fields: the decoder reads DST_SEL=2, DST_UNUSED=1, CLAMP=1, OMOD=3 from bits the specification gives to other fields |
 
 ## Modificateurs ignorés
 
