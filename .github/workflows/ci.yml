@@ -158,7 +158,7 @@ jobs:
       # its hooks note nothing without a watched program, and its outcome lines.
       - name: Test the capture
         timeout-minutes: 20
-        run: cargo test --locked -p larp-gpu --features capture -- passrec::package
+        run: cargo test --locked -p larp-gpu --features capture --lib
 
       # `viper-lab autolab run` end to end: the real viper-probe replays a synthetic package
       # of a console program and its three variants on WARP in smoke mode, two processes
@@ -170,7 +170,7 @@ jobs:
         run: |
           cargo build --locked -p viper-probe
           $env:VIPER_PROBE = (Resolve-Path target\debug\viper-probe.exe).Path
-          cargo test --locked -p viper-lab autolab::tests::a_run_on_warp_with_the_real_probe -- --nocapture
+          cargo test --locked -p viper-lab autolab::tests -- --nocapture
 
       # Not -D warnings and not blocking: the tree has warnings of its own today
       # (larp-gpu 1, larp-hle 3, larp 1). The count goes into the run's summary.
@@ -185,6 +185,7 @@ jobs:
           Write-Host $out
           if ($out -notmatch 'Order random, seed 7, 2 rounds of AB') { throw 'Run-Bench.ps1 did not announce its order' }
           if (Test-Path -LiteralPath (Join-Path $env:RUNNER_TEMP 'bench')) { throw 'Run-Bench.ps1 wrote runs under -WhatIf' }
+          & .\scripts\bench\Test-CaptureSmoke.ps1
 
       - name: Clippy (not blocking)
         continue-on-error: true
