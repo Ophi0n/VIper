@@ -1,0 +1,112 @@
+{
+  "schema": "viper.plan/1",
+  "id": "research-2026-12-10T14-16-23Z-autolab",
+  "seed": 7,
+  "kind": "gpu",
+  "rounds": 1,
+  "instances": [
+    {
+      "id": "autolab.replay",
+      "version": 1,
+      "params": {}
+    }
+  ],
+  "variants": [
+    {
+      "name": "base",
+      "settings": {}
+    },
+    {
+      "name": "bfe",
+      "settings": {
+        "LARP_SYNTH_RULES": "bfe"
+      }
+    },
+    {
+      "name": "bfm",
+      "settings": {
+        "LARP_SYNTH_RULES": "bfm"
+      }
+    },
+    {
+      "name": "mad24",
+      "settings": {
+        "LARP_SYNTH_RULES": "mad24"
+      }
+    },
+    {
+      "name": "med3",
+      "settings": {
+        "LARP_SYNTH_RULES": "med3"
+      }
+    },
+    {
+      "name": "mul24",
+      "settings": {
+        "LARP_SYNTH_RULES": "mul24"
+      }
+    }
+  ],
+  "tasks": [
+    {
+      "position": 1,
+      "round": 1,
+      "bench": {
+        "id": "autolab.replay",
+        "version": 1,
+        "params": {}
+      },
+      "variant": "mul24"
+    },
+    {
+      "position": 2,
+      "round": 1,
+      "bench": {
+        "id": "autolab.replay",
+        "version": 1,
+        "params": {}
+      },
+      "variant": "med3"
+    },
+    {
+      "position": 3,
+      "round": 1,
+      "bench": {
+        "id": "autolab.replay",
+        "version": 1,
+        "params": {}
+      },
+      "variant": "bfe"
+    },
+    {
+      "position": 4,
+      "round": 1,
+      "bench": {
+        "id": "autolab.replay",
+        "version": 1,
+        "params": {}
+      },
+      "variant": "mad24"
+    },
+    {
+      "position": 5,
+      "round": 1,
+      "bench": {
+        "id": "autolab.replay",
+        "version": 1,
+        "params": {}
+      },
+      "variant": "base"
+    },
+    {
+      "position": 6,
+      "round": 1,
+      "bench": {
+        "id": "autolab.replay",
+        "version": 1,
+        "params": {}
+      },
+      "variant": "bfm"
+    }
+  ]
+}
