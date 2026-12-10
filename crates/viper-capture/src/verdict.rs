@@ -18,6 +18,8 @@ pub enum Verdict {
     Nondeterministic,
     /// It could not be run (pipeline refused, device removed, package damaged).
     Failed,
+    /// A rule forbids making its pipeline on a card (`LARP_AMD_WIDEN=all`): it was not run.
+    Refused,
 }
 
 impl std::fmt::Display for Verdict {
@@ -28,6 +30,7 @@ impl std::fmt::Display for Verdict {
             Verdict::IncompatibleBinding => "incompatible-binding",
             Verdict::Nondeterministic => "nondeterministic",
             Verdict::Failed => "failed",
+            Verdict::Refused => "refused",
         };
         f.write_str(word)
     }
@@ -194,6 +197,7 @@ mod tests {
             (Verdict::IncompatibleBinding, "incompatible-binding"),
             (Verdict::Nondeterministic, "nondeterministic"),
             (Verdict::Failed, "failed"),
+            (Verdict::Refused, "refused"),
         ] {
             assert_eq!(serde_json::to_string(&v).unwrap(), format!("\"{text}\""));
             assert_eq!(v.to_string(), text);

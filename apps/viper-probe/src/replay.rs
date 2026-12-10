@@ -54,6 +54,10 @@ pub struct Replay {
     /// replay's own noise floor.
     #[arg(long)]
     pub aa: bool,
+    /// Runs variants whose settings widen every program (`LARP_AMD_WIDEN=all`), which
+    /// are otherwise refused unrun: for a deliberate study only.
+    #[arg(long)]
+    pub allow_widen_all: bool,
     /// A `viper.replay/1` record per variant, a JSON line each.
     #[arg(long)]
     pub out: Option<PathBuf>,
@@ -181,6 +185,17 @@ pub struct Variant {
     pub settings: Option<String>,
     /// Why it cannot run under the package's root signature: `incompatible-binding`.
     pub refused: Option<String>,
+    /// Why no pipeline of it may be made on a card: `refused`, never run.
+    pub forbidden: Option<String>,
+}
+
+const WIDEN_ALL: &str = "LARP_AMD_WIDEN=all widens every program: studied offline under RGA \
+                         only, never made a pipeline of on a card (--allow-widen-all for a \
+                         deliberate study)";
+
+/// Why a translation under `options` may not run, unless `allow`.
+fn forbidden(options: &Options, allow: bool) -> Option<String> {
+    (shader::widens_all(options) && !allow).then(|| WIDEN_ALL.to_owned())
 }
 
 /// Why `dxil` cannot run under `p`'s root signature, if it cannot.
@@ -188,12 +203,14 @@ fn refusal(p: &Package, dxil: &[u8]) -> Option<String> {
     bindings::check(dxil, &p.manifest.root).err()
 }
 
-fn base(p: &Package) -> Result<Variant, String> {
+fn base(p: &Package, allow: bool) -> Result<Variant, String> {
     let dxil = p.blob(&p.manifest.translation.dxil)?;
     let digest = &p.manifest.translation.settings_digest;
+    let captured = shader::options(&p.manifest.translation.settings);
     Ok(Variant {
         name: "base".to_owned(),
         refused: refusal(p, &dxil),
+        forbidden: forbidden(&captured, allow),
         dxil,
         settings_digest: (!digest.is_empty()).then(|| digest.clone()),
         settings: Some("as-captured".to_owned()),
@@ -213,6 +230,7 @@ fn file(p: &Package, path: &Path) -> Result<Variant, String> {
     Ok(Variant {
         name: format!("dxil:{}", path.display()),
         refused: refusal(p, &dxil),
+        forbidden: None,
         dxil,
         settings_digest: None,
         settings: None,
@@ -227,7 +245,7 @@ pub fn options_with(p: &Package, text: &str) -> Result<Options, String> {
         .map_err(|e| format!("--translate {text}: {e}"))
 }
 
-fn retranslated(p: &Package, text: &str) -> Result<Variant, String> {
+fn retranslated(p: &Package, text: &str, allow: bool) -> Result<Variant, String> {
     let console = p
         .manifest
         .translation
@@ -253,6 +271,7 @@ fn retranslated(p: &Package, text: &str) -> Result<Variant, String> {
         settings_digest: Some(options.digest()),
         settings: Some(text.to_owned()),
         refused,
+        forbidden: forbidden(&options, allow),
     })
 }
 
@@ -277,7 +296,7 @@ fn translations(args: &Replay) -> Result<Vec<String>, String> {
 
 /// The package's own DXIL (and its twin with `--aa`), then each variant `args` asks for.
 pub fn variants(p: &Package, args: &Replay) -> Result<Vec<Variant>, String> {
-    let base = base(p)?;
+    let base = base(p, args.allow_widen_all)?;
     let mut all = vec![base.clone()];
     if args.aa {
         all.push(twin(&base));
@@ -286,7 +305,7 @@ pub fn variants(p: &Package, args: &Replay) -> Result<Vec<Variant>, String> {
         all.push(file(p, path)?);
     }
     for text in translations(args)? {
-        all.push(retranslated(p, &text)?);
+        all.push(retranslated(p, &text, args.allow_widen_all)?);
     }
     Ok(all)
 }

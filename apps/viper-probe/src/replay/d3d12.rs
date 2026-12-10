@@ -67,6 +67,10 @@ pub fn replay(
     v: &Variant,
 ) -> (Replayed, Option<ID3D12PipelineState>) {
     let adapter = bench.adapter.name.clone();
+    if let Some(why) = &v.forbidden {
+        let r = record(p, v, &adapter, Verdict::Refused, Some(why.clone()), &[]);
+        return (r, None);
+    }
     if let Some(why) = &v.refused {
         let r = record(
             p,

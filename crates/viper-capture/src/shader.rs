@@ -52,3 +52,15 @@ pub fn host_model(settings: &BTreeMap<String, String>) -> HostModel {
 pub fn options(settings: &BTreeMap<String, String>) -> Options {
     Options::from_vars(|name| settings.get(name).cloned(), host_model(settings))
 }
+
+/// Whether `options` widen every console wave64 compute program (`LARP_AMD_WIDEN=all`, or
+/// any spelling of it). Such a translation is studied offline under RGA only: a widened
+/// shader crashed a driver's compiler, so no pipeline of it is made on a card unless a
+/// study asks for it.
+pub fn widens_all(options: &Options) -> bool {
+    let widen = options
+        .settings()
+        .into_iter()
+        .find(|(name, _)| *name == "LARP_AMD_WIDEN");
+    widen.is_some_and(|(_, value)| value == "all")
+}

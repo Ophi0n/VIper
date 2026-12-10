@@ -125,7 +125,7 @@ fn translation_changes_are_read() {
 fn both_forms_of_a_program_keep_the_packages_bindings() {
     let cases = text::cases(fixtures::CASES).expect("the cases");
     let p = fixture_package("forms", &cases[0], fixtures::WAVE_FAITHFUL);
-    let base = base(&p).expect("its DXIL");
+    let base = base(&p, false).expect("its DXIL");
     assert_eq!(base.refused, None);
     assert_eq!(base.dxil, fixtures::WAVE_FAITHFUL);
     assert_eq!(refusal(&p, fixtures::PER_LANE), None);
@@ -232,10 +232,54 @@ fn a_packages_settings_translate_under_the_same_options() {
 }
 
 #[test]
+fn a_translation_that_widens_every_program_is_refused_unless_asked_for() {
+    let cases = text::cases(fixtures::CASES).expect("the cases");
+    let mut p = fixture_package("widen", &cases[6], fixtures::WAVE_FAITHFUL);
+    for (text, widens) in [
+        ("LARP_AMD_WIDEN=all", true),
+        ("LARP_AMD_WIDEN=1", true),
+        ("LARP_AMD_WIDEN=off", false),
+        ("LARP_AMD_WIDEN=", false),
+        ("as-captured", false),
+    ] {
+        let options = options_with(&p, text).unwrap();
+        let why = forbidden(&options, false);
+        assert_eq!(why.is_some(), widens, "{text}");
+        assert!(why.is_none_or(|w| w.contains("LARP_AMD_WIDEN=all")));
+        assert_eq!(forbidden(&options, true), None, "{text}, asked for");
+    }
+    assert_eq!(base(&p, false).unwrap().forbidden, None);
+    p.manifest
+        .translation
+        .settings
+        .insert("LARP_AMD_WIDEN".to_owned(), "all".to_owned());
+    let refused = base(&p, false).unwrap();
+    assert!(refused.forbidden.is_some());
+    assert_eq!(base(&p, true).unwrap().forbidden, None);
+    let r = record(
+        &p,
+        &refused,
+        "WARP",
+        Verdict::Refused,
+        refused.forbidden.clone(),
+        &[],
+    );
+    assert_eq!(line(&r).split(" (").next(), Some("base: refused"));
+    let o = outcome(&p, &refused, &r, Mode::Isolated);
+    assert_eq!(o.status, Status::Refused);
+    assert!(
+        o.reason
+            .is_some_and(|w| w.starts_with("refused: LARP_AMD_WIDEN=all"))
+    );
+    assert!(args("viper-probe replay pkg --allow-widen-all").allow_widen_all);
+    assert!(!args("viper-probe replay pkg").allow_widen_all);
+}
+
+#[test]
 fn runs_are_judged_and_recorded() {
     let cases = text::cases(fixtures::CASES).expect("the cases");
     let p = fixture_package("judged", &cases[3], fixtures::WAVE_FAITHFUL);
-    let v = base(&p).unwrap();
+    let v = base(&p, false).unwrap();
     let right = p.manifest.outputs.clone();
     let wrong = vec![Output {
         resource: right[0].resource,
@@ -325,7 +369,7 @@ fn the_timing_is_a_lab_plan_with_its_seed() {
 fn only_an_ok_verdict_is_timed() {
     let cases = text::cases(fixtures::CASES).expect("the cases");
     let p = fixture_package("gate", &cases[4], fixtures::WAVE_FAITHFUL);
-    let v = base(&p).unwrap();
+    let v = base(&p, false).unwrap();
     let judged = |verdict, reason: Option<&str>| {
         record(&p, &v, "WARP", verdict, reason.map(str::to_owned), &[])
     };

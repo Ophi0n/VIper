@@ -60,6 +60,7 @@ fn variant(p: &Package, name: &str, dxil: Vec<u8>) -> Variant {
         dxil,
         settings_digest: None,
         settings: None,
+        forbidden: None,
     }
 }
 
@@ -265,7 +266,7 @@ fn synthetic_packages_replay_to_their_verdicts() {
         for (n, case) in cases.iter().take(3).enumerate() {
             let p = fixture_package(&format!("fixture-{n}"), case, fixtures::WAVE_FAITHFUL);
             assert_eq!(
-                verdict(&mut bench, &adapter, &p, &base(&p).unwrap()),
+                verdict(&mut bench, &adapter, &p, &base(&p, false).unwrap()),
                 Verdict::Ok,
                 "{adapter}, case {n}, wave-faithful"
             );
@@ -300,13 +301,18 @@ fn synthetic_packages_replay_to_their_verdicts() {
         );
         let table = table_package(&compile(dxc, &dir, "sum", SUM));
         assert_eq!(
-            verdict(&mut bench, &adapter, &table, &base(&table).unwrap()),
+            verdict(&mut bench, &adapter, &table, &base(&table, false).unwrap()),
             Verdict::Ok,
             "{adapter}, table"
         );
         let textures = texture_package(&compile(dxc, &dir, "texels", TEXELS));
         assert_eq!(
-            verdict(&mut bench, &adapter, &textures, &base(&textures).unwrap()),
+            verdict(
+                &mut bench,
+                &adapter,
+                &textures,
+                &base(&textures, false).unwrap()
+            ),
             Verdict::Ok,
             "{adapter}, textures"
         );
