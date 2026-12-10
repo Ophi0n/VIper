@@ -4216,10 +4216,11 @@ impl State {
         list.note_program(|| self.program_text("dispatch"));
         #[cfg(feature = "diagnostics")]
         let recorded = self.record_before(list, true, || format!("dispatch {x}x{y}x{z}"));
+        let parts = group_base(p).filter(|_| x > crate::indirect::PART);
         #[cfg(feature = "capture")]
-        let packaged = self.package_before(list, p, crate::passrec::package::Call::Groups([x, y, z]));
-        match group_base(p) {
-            Some((param, dword)) if x > crate::indirect::PART => {
+        let packaged = self.package_before(list, p, direct_package_call([x, y, z], parts.is_some()));
+        match parts {
+            Some((param, dword)) => {
                 // More than the host runs in one dimension: in parts.
                 // SAFETY: an open list with everything set; the parameter
                 // and dword are the pipeline's.
@@ -5203,6 +5204,12 @@ impl State {
                     let cells = self.cells_before(list);
                     #[cfg(feature = "diagnostics")]
                     let recorded = self.record_before(list, false, || format!("mesh {x}"));
+                    #[cfg(feature = "capture")]
+                    if crate::passrec::package::noting()
+                        && let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This)
+                    {
+                        let _ = self.package_before(list, p, mesh_package_call(false));
+                    }
                     // SAFETY: an open list with everything set.
                     unsafe { l6.DispatchMesh(x, 1, 1) };
                     #[cfg(feature = "diagnostics")]
@@ -7004,6 +7011,7 @@ impl State {
                     "an indirect execution of several records, or of a count the card reads",
                 )),
                 (DRAW | INDEXED, ..) => Some(Call::Unpackaged(Kind::Draw, "an indirect draw (its counts in a record)")),
+                (MESH, ..) => Some(mesh_package_call(true)),
                 _ => None,
             };
             call.and_then(|call| self.package_before(list, p, call))
@@ -7045,6 +7053,22 @@ impl State {
         }
         true
     }
+}
+
+#[cfg(feature = "capture")]
+fn direct_package_call(groups: [u32; 3], in_parts: bool) -> crate::passrec::package::Call<'static> {
+    use crate::passrec::package::{Call, Kind};
+    if in_parts {
+        return Call::Unpackaged(Kind::Dispatch, "a direct dispatch run in parts (more groups than the host runs at once)");
+    }
+    Call::Groups(groups)
+}
+
+#[cfg(feature = "capture")]
+fn mesh_package_call(indirect: bool) -> crate::passrec::package::Call<'static> {
+    use crate::passrec::package::{Call, Kind};
+    let reason = if indirect { "an indirect mesh dispatch" } else { "a direct mesh dispatch" };
+    Call::Unpackaged(Kind::Draw, reason)
 }
 
 /// The host's topology for the title's: its rectangles and the console's own
@@ -7722,6 +7746,27 @@ pub(crate) fn depth_bounds(list: &HostList, min: f32, max: f32) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn split_direct_dispatches_are_not_packaged_as_one_call() {
+        use crate::passrec::package::{Call, Kind};
+        let limit = crate::indirect::PART;
+        let groups = [limit, 2, 1];
+        assert!(matches!(direct_package_call(groups, false), Call::Groups(got) if got == groups));
+        assert!(matches!(
+            direct_package_call([limit + 1, 2, 1], true),
+            Call::Unpackaged(Kind::Dispatch, "a direct dispatch run in parts (more groups than the host runs at once)")
+        ));
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn mesh_capture_reports_unsupported_direct_and_indirect_calls() {
+        use crate::passrec::package::{Call, Kind};
+        assert!(matches!(mesh_package_call(false), Call::Unpackaged(Kind::Draw, "a direct mesh dispatch")));
+        assert!(matches!(mesh_package_call(true), Call::Unpackaged(Kind::Draw, "an indirect mesh dispatch")));
+    }
 
     /// Narrow and wide ranges, some of one byte or none, some at and past
     /// `WIDE_WATCH`; changes of up to 4 MiB, some empty.
