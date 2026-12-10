@@ -47,6 +47,9 @@ opus-pure = "0.2.4"
 # is the float written, so a record's digest survives a round trip.
 serde = { version = "1.0.230", features = ["derive"] }
 serde_json = { version = "1.0.157", features = ["float_roundtrip"] }
+# AMD's machine-readable ISA specification (XML), read by `viper-lab verify import` (MIT): a
+# streaming reader without dependencies of its own beside memchr.
+quick-xml = "0.42.0"
 # The CPU benches' timing (Apache-2.0/MIT), without its plots and thread pool.
 criterion = { version = "0.8.2", default-features = false, features = ["cargo_bench_support"] }
 

@@ -12,6 +12,7 @@ larp-shader.workspace = true
 anyhow.workspace = true
 blake3.workspace = true
 clap.workspace = true
+quick-xml.workspace = true
 serde.workspace = true
 serde_json.workspace = true
 viper-capture = { workspace = true, features = ["shader"] }

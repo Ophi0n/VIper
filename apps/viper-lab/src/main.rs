@@ -20,6 +20,7 @@ mod strategy;
 mod tests;
 mod translate;
 mod tune;
+mod verify;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -183,6 +184,12 @@ enum Command {
     Autolab {
         #[command(subcommand)]
         command: autolab::Command,
+    },
+    /// The console ISA's instructions from AMD's machine-readable specification, each
+    /// held against every layer of VIper: catalogue, coverage, gaps.
+    Verify {
+        #[command(subcommand)]
+        command: verify::Command,
     },
     /// One strategy of `translate`, in this process's environment.
     #[command(hide = true)]
@@ -366,6 +373,7 @@ fn main() -> Result<()> {
         Command::Results { command } => results::run(command),
         Command::Tune { command } => tune::run_command(command),
         Command::Autolab { command } => autolab::run_command(command),
+        Command::Verify { command } => verify::run(command),
         Command::Worker {
             paths,
             out,
