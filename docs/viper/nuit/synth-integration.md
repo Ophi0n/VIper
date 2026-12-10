@@ -35,7 +35,7 @@ S'y ajoute le commit de documentation qui porte ce fichier.
 - **H1** [P][H] : les trois lectures de `Ubfe`, `Ibfe` et `Bfi` côté modèle (interpréteur, lecteur SMT, moteur) suivent maintenant le texte de DXIL.rst et de D3D11. Reste à savoir si le validateur, WARP et le pilote AMD font de même.
 - **Fuzzer** [Mac] : six portes de 20 000 programmes, aucun désaccord avec la console, lignes de verdict identiques avec et sans le commutateur.
 - **Sans le commutateur** [D][Mac] : DXIL identique octet pour octet, par construction et sur 45 000 traductions comparées à la base. Seuls l'empreinte des `Options` et `SOURCES` changent, d'où une retraduction unique du cache.
-- **Autolab** [D] : le commutateur est un levier de `tune` et de `autolab variants`. L'espace exact sur hôte AMD passe de 288 à 2 016 points. Le rejeu seul choisit.
+- **Autolab** [D] : le commutateur est un levier de `tune` et de `autolab variants`. L'espace exact sur hôte AMD est multiplié par 7 : 4 032 points sur `viper/night`, une fois fusionnés l'arrondi f16 en une addition et la FMA exacte (2 016 sur la branche seule). Le rejeu seul choisit.
 - **Coûts** [E] : six règles moins chères, une égale, en estimation statique. Aucune n'est mesurée.
 - **Pas fait** [NF] : rien n'est poussé. Ni CI, ni WARP, ni RX 6700 XT, ni RGA, ni rejeu, ni A/B en jeu ; `synth applies` n'a vu que le corpus synthétique.
 
@@ -257,7 +257,7 @@ Inférence [I], non vérifiée programme par programme : les analyses propres du
 
 **Le levier** [D]. `apps/viper-lab/src/tune/space.rs` ajoute `LARP_SYNTH_RULES`, de valeurs `off` (défaut), `bfe`, `bfm`, `mad24`, `med3`, `mul24` et `all`, toutes marquées exactes. Pour `bfe`, `bfm`, `mul24` et `all`, une note dit que la règle est prouvée dans le modèle et repose sur `Ubfe`, `Ibfe` et `Bfi` tels que D3D11 les définit (H1). Le test `the_synthesised_rules_are_searched_by_family` vérifie que les valeurs sont `off`, les `FAMILIES` du traducteur, puis `all`.
 
-**La taille de l'espace** [D]. Espace exact sur hôte AMD : 288 → 2 016 points. Étude inexacte : 4 320 → 30 240. Hôte non AMD : 96 → 672. Pour `autolab variants`, par paquet : 2 016 points, dont 672 laissés de côté (`LARP_AMD_WIDEN=all`) et 1 344 traduits, contre 192 avant. Le temps de ces traductions n'est pas mesuré.
+**La taille de l'espace** [D]. Sur la branche seule : espace exact sur hôte AMD 288 → 2 016 points ; étude inexacte 4 320 → 30 240 ; hôte non AMD 96 → 672. Sur `viper/night`, avec l'arrondi f16 en une addition et la FMA exacte fusionnés : 4 032 points exacts, 40 320 en étude inexacte, 1 344 sur hôte non AMD. Pour `autolab variants`, par paquet : 4 032 points, dont 1 344 laissés de côté (`LARP_AMD_WIDEN=all`) et 2 688 traduits, contre 192 au commit de la campagne 17. Le temps de ces traductions n'est pas mesuré.
 
 **L'ordre des variantes** [D]. Les familles viennent avant `all`. Un programme qu'une seule famille change reçoit cette famille comme variante : le plus petit changement, premier dans l'ordre de l'espace. `all` n'apparaît que là où il fait un DXIL qu'aucune famille seule ne fait. Le test `the_synthesised_rules_are_variants_by_family`, sur des paquets console synthétiques, le montre. Le programme `median` (`v_med3_i32`, `v_med3_u32`) a pour seule variante du commutateur `LARP_SYNTH_RULES=med3`. Le programme `products` (deux `mul24`, deux `mad24`) a `mad24`, `mul24` et `all`.
 
@@ -362,7 +362,7 @@ Les variantes comprennent désormais `LARP_SYNTH_RULES=<famille>`, et `all` là 
 
 **Étape 6. Rapporter** `applies.json`, le rapport RGA, `autolab.md` et `autolab.json`, `program-options.txt`, `runs.jsonl`, `verify.md` et `verify.json`, et les lignes de la sonde P-H1. Jamais un paquet, un blob ou un DXIL.
 
-Le coût : l'espace exact compte maintenant 2 016 points sur AMD, et l'autolab traduit 1 344 variantes par paquet, contre 192 avant (section 9). Le temps que cela prend n'est pas mesuré.
+Le coût : l'espace exact compte maintenant 4 032 points sur AMD (sur `viper/night`), et l'autolab traduit 2 688 variantes par paquet, contre 192 au commit de la campagne 17 (section 9). Le temps que cela prend n'est pas mesuré.
 
 ## 12. Ce qui n'est pas fait
 
@@ -372,7 +372,7 @@ Le coût : l'espace exact compte maintenant 2 016 points sur AMD, et l'autolab t
 - Aucune famille n'est allumée par défaut, et aucune ne doit l'être avant un rejeu gagné et confirmé en jeu.
 - Règles non portées : `v_mad_i32_i24` et `v_med3_u32` (aucune règle au registre) ; `v_bfi_b32` et `v_min3_u32` (prouvées, mais ni entrée de `CONSOLE` ni ligne de sélection) ; les masques de `v_mbcnt` (précondition) ; la règle `|k| >= 1` du produit legacy (pas tentée). Le traducteur n'établit aucun fait, donc aucune règle sous précondition ne peut passer.
 - `u32_upper_bound` et le replieur de constantes ne connaissent pas les `dx.op` des règles (section 7).
-- Le temps des 1 344 traductions par paquet de l'autolab n'est pas mesuré.
+- Le temps des 2 688 traductions par paquet de l'autolab n'est pas mesuré.
 - Les comptes d'instructions DXIL ne sont connus que sur le dump synthétique, et ne sont pas des coûts.
 
 ## 13. Statut

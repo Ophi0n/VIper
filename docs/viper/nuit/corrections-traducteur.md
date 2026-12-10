@@ -120,7 +120,7 @@ Le test WARP est `emit::buffer_tests::gpu::the_exact_multiply_add_rounds_once_on
 
 **Interrupteur et défaut.** Défaut `unfused` (lecture GFX10.1, inchangée) ; valeurs `fused` et `unfused`. L'interrupteur est hors de l'espace d'autotuning : c'est un choix de sémantique (`Role::Workaround`), pas une optimisation. Stratégie Autolab : `legacy-fma-fused`. Portail du fuzzer : rejeté faute de rien à tester, le générateur ne faisant pas ces opcodes (section 6).
 
-**Ce qu'Autolab doit mesurer.** Le coût de `legacy-fma-fused` : 22 823 instructions VOP3 0x140, 0,06 % du titre. La question de la lecture ne se tranche pas sur la carte : la sonde P6 de [validation-traductions.md](validation-traductions.md) dirait ce que fait gfx1031, rien de la console.
+**Ce qu'Autolab doit mesurer.** `LARP_LEGACY_FMA` n'est pas un levier de l'espace d'autotuning : la variante se rejoue à la main (`viper-probe replay --translate LARP_LEGACY_FMA=fused`). Une variante qui corrige l'arrondi change la sortie par rapport à la capture (faite avec la lecture non fusionnée) : le rejeu la juge `output-mismatch` et ne la chronomètre pas ; mesurer son coût demande un rejeu qui chronomètre une variante non identique, à construire (voir [README.md](README.md)). Le coût de `legacy-fma-fused` : 22 823 instructions VOP3 0x140, 0,06 % du titre. La question de la lecture ne se tranche pas sur la carte : la sonde P6 de [validation-traductions.md](validation-traductions.md) dirait ce que fait gfx1031, rien de la console.
 
 ## 3. T5 : modificateurs des déplacements
 
