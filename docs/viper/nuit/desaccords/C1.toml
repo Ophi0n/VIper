@@ -1,0 +1,60 @@
+id = "C1"
+question = "v_mul_legacy_f32 : quel résultat quand un facteur est nul (même face à un infini ou un NaN) ?"
+etat = "convergente"
+vecteurs = ["mad1010-008", "mad1010-011", "mad1010-014", "mad1010-028"]
+independance = "Les documents (R1), LLVM (R2), le modèle hérité de rocjitsu (R3) et NIR/ACO (R4) disent +0, mais R2 à R4 dérivent en partie de R1 : une seule racine indépendante côté texte. La seule mesure (H-gfx1010) porte sur l'opcode voisin v_mad_legacy_f32 de RDNA 1 ; aucune capture RDNA 2 de v_mul_legacy_f32 n'est publiée."
+
+[[lecture]]
+nom = "PlusZero"
+enonce = "+0 dès qu'un facteur est un zéro de l'un ou l'autre signe, quel que soit l'autre facteur (infini et NaN compris)."
+
+[[lecture]]
+nom = "ZeroSigne"
+enonce = "Un zéro dont le signe suit le produit des signes (-0 pour -0 × 1)."
+
+[[source]]
+nom = "Guide ISA RDNA 2, section 12.7 (V_MUL_LEGACY_F32) ; guide RDNA 3, pseudo-code 0.0F"
+racine = "R1"
+nature = "document"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, 12.7 ; kuhar/amdgpu-isa-manuals rdna3/README.md"
+lecture = "PlusZero"
+
+[[source]]
+nom = "LLVM, repli de amdgcn_fmul_legacy"
+racine = "R2"
+nature = "modele-de-compilateur"
+lieu = "llvm-project@5c0da789 llvm/lib/Analysis/ConstantFolding.cpp:3879-3884"
+lecture = "PlusZero"
+
+[[source]]
+nom = "rocjitsu rj-arith, produit legacy hérité"
+racine = "R3"
+nature = "emulateur"
+lieu = "ROCm/rocm-systems@097bd950 emulation/rocjitsu/lib/arith/src/fp/legacy_mul.cpp ; COVERAGE.md:453-458"
+lecture = "PlusZero"
+
+[[source]]
+nom = "Mesa NIR fmulz, ACO"
+racine = "R4"
+nature = "modele-de-compilateur"
+lieu = "mesa@e9509d32726 src/compiler/nir/nir_opcodes.py:780-790 ; src/amd/compiler/aco_optimizer.cpp:3010-3025"
+lecture = "PlusZero"
+
+[[source]]
+nom = "Captures RX 5700 XT du MAD legacy : (-0) × 1 + (-0) donne +0, 0 × sNaN + 0 donne +0"
+racine = "H-gfx1010"
+nature = "capture-materielle"
+appareil = "gfx1010, AMD Radeon RX 5700 XT"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (vecteurs mad1010-011, -014, -028)"
+lecture = "PlusZero"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "HIP"
+d3d12 = "Non : le compilateur du pilote n'émet v_mul_legacy_f32 que s'il reconnaît un idiome (à vérifier dans RGA), et peut replier les constantes."
+protocole = "v_mul_legacy_f32 en assembleur en ligne sur (+0, -1), (-0, 1), (0, +inf), (0, qNaN), (0, sNaN), MODE f32 gardé puis vidé ; lire les bits du résultat."
+
+[viper]
+choix = "PlusZero : Bin::LegacyMul rend 0 dès que x == 0.0 ou y == 0.0 (vir/interp.rs) ; la traduction suit (LARP_LEGACY_MUL_FORM, forme Or par défaut)."
+lieu = "crates/larp-shader/vir/table.rs (v_mul_legacy_f32) ; crates/larp-shader/src/emit/lower.rs (LegacyMul)"
+risque = "Faible : toutes les racines convergent. Les formes Masked et Fast de la traduction donnent -0 là où la console donne +0, et sont documentées comme inexactes."

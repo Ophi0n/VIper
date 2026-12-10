@@ -1,0 +1,148 @@
+# Every difference between a vector of rocjitsu.toml and a reading of VIper (hardware.rs):
+# `derived` (the interpreter derived from vir/table.rs), `console` (difftest/console.rs) or
+# `translation` (the translation on the DXIL interpreter under the device's host model; `host`
+# where it stores a value DXIL leaves to the host). The cause is a question of the register,
+# docs/viper/nuit/desaccords/<cause>.toml, or `mode-...` for a MODE setting the title does not
+# use and VIper does not model. Generated from the test's report, causes checked by hand; the
+# comment gives the opcode run, the expected value and what each reading stored.
+
+"mad1010-003" = { readings = ["translation"], cause = "denormaux-f32" }  # v_madak_f32 exp 0x00000000 got 0x007fffff
+"mad1010-004" = { readings = ["translation"], cause = "denormaux-f32" }  # v_mad_legacy_f32 exp 0x00000000 got 0x007fffff
+"mad1010-004/mac" = { readings = ["derived", "translation"], cause = "denormaux-f32" }  # v_mac_legacy_f32 exp 0x00000000 got 0x007fffff 0x007fffff
+"mad1010-005" = { readings = ["translation"], cause = "denormaux-f32" }  # v_madak_f32 exp 0x80000000 got 0x80800001
+"mad1010-006" = { readings = ["translation"], cause = "denormaux-f32" }  # v_mad_legacy_f32 exp 0x80000000 got 0x80800001
+"mad1010-006/mac" = { readings = ["derived", "translation"], cause = "denormaux-f32" }  # v_mac_legacy_f32 exp 0x80000000 got 0x80800001 0x80800001
+"mad1010-007" = { readings = ["console", "translation"], cause = "nan-defaut" }  # v_mad_f32 exp 0xffc00000 got 0x7fc00000 0x7fc00000
+"mad1010-007/mac" = { readings = ["derived", "console", "translation"], cause = "nan-defaut" }  # v_mac_f32 exp 0xffc00000 got 0x7fc00000 0x7fc00000 0x7fc00000
+"mad1010-009" = { readings = ["console", "translation"], cause = "snan-ieee0" }  # v_mad_f32 exp 0x7f800001 got 0x7fc00001 0x7fc00001
+"mad1010-009/mac" = { readings = ["derived", "console", "translation"], cause = "snan-ieee0" }  # v_mac_f32 exp 0x7f800001 got 0x7fc00001 0x7fc00001 0x7fc00001
+"mad1010-012" = { readings = ["console", "translation"], cause = "snan-ieee0" }  # v_mad_f32 exp 0x7f800001 got 0x7fc00001 0x7fc00001
+"mad1010-012/mac" = { readings = ["derived", "console", "translation"], cause = "snan-ieee0" }  # v_mac_f32 exp 0x7f800001 got 0x7fc00001 0x7fc00001 0x7fc00001
+"mad1010-015" = { readings = ["console", "translation"], cause = "snan-ieee0" }  # v_mad_f32 exp 0x7f800001 got 0x7fc00001 0x7fc00001
+"mad1010-015/mac" = { readings = ["derived", "console", "translation"], cause = "snan-ieee0" }  # v_mac_f32 exp 0x7f800001 got 0x7fc00001 0x7fc00001 0x7fc00001
+"mad1010-017" = { readings = ["translation"], cause = "C2" }  # v_mad_legacy_f32 exp 0x00000000 got 0x7fc00001
+"mad1010-017/mac" = { readings = ["derived", "translation"], cause = "C2" }  # v_mac_legacy_f32 exp 0x00000000 got 0x7fc00001 0x7fc00001
+"mad1010-018" = { readings = ["console", "translation"], cause = "snan-ieee0" }  # v_mad_f32 exp 0x7f800001 got 0x7fc00001 0x7fc00001
+"mad1010-018/mac" = { readings = ["derived", "console", "translation"], cause = "snan-ieee0" }  # v_mac_f32 exp 0x7f800001 got 0x7fc00001 0x7fc00001 0x7fc00001
+"mad1010-020" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_legacy_f32 exp 0x7f800001 got 0x7fc00001
+"mad1010-020/mac" = { readings = ["derived", "translation"], cause = "snan-ieee0" }  # v_mac_legacy_f32 exp 0x7f800001 got 0x7fc00001 0x7fc00001
+"mad1010-024" = { readings = ["console", "translation"], cause = "nan-defaut" }  # v_mad_f32 exp 0xffc00000 got 0x7fc00000 0x7fc00000
+"mad1010-024/mac" = { readings = ["derived", "console", "translation"], cause = "nan-defaut" }  # v_mac_f32 exp 0xffc00000 got 0x7fc00000 0x7fc00000 0x7fc00000
+"mad1010-025" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_legacy_f32 exp 0x7f800001 got 0x7fc00001
+"mad1010-025/mac" = { readings = ["derived", "translation"], cause = "snan-ieee0" }  # v_mac_legacy_f32 exp 0x7f800001 got 0x7fc00001 0x7fc00001
+"mad1010-029" = { readings = ["console", "translation"], cause = "denormaux-f32" }  # v_mad_f32 exp 0x00000000 got 0x00400001 0x00400001
+"mad1010-029/mac" = { readings = ["derived", "console", "translation"], cause = "denormaux-f32" }  # v_mac_f32 exp 0x00000000 got 0x00400001 0x00400001 0x00400001
+"mad1010-030" = { readings = ["translation"], cause = "denormaux-f32" }  # v_mad_legacy_f32 exp 0x00000000 got 0x00400001
+"mad1010-030/mac" = { readings = ["derived", "translation"], cause = "denormaux-f32" }  # v_mac_legacy_f32 exp 0x00000000 got 0x00400001 0x00400001
+"mad1010-031" = { readings = ["console", "translation"], cause = "denormaux-f32" }  # v_mad_f32 exp 0x80000000 got 0x80000001 0x80000001
+"mad1010-031/mac" = { readings = ["derived", "console", "translation"], cause = "denormaux-f32" }  # v_mac_f32 exp 0x80000000 got 0x80000001 0x80000001 0x80000001
+"mad1010-032" = { readings = ["translation"], cause = "denormaux-f32" }  # v_mad_legacy_f32 exp 0x80000000 got 0x80000001
+"mad1010-032/mac" = { readings = ["derived", "translation"], cause = "denormaux-f32" }  # v_mac_legacy_f32 exp 0x80000000 got 0x80000001 0x80000001
+"mad1010-041" = { readings = ["console", "translation"], cause = "mode-arrondi" }  # v_mad_f32 exp 0x40490fdc got 0x40490fdb 0x40490fdb
+"mad1010-041/mac" = { readings = ["derived", "console", "translation"], cause = "mode-arrondi" }  # v_mac_f32 exp 0x40490fdc got 0x40490fdb 0x40490fdb 0x40490fdb
+"mad1010-042" = { readings = ["console", "translation"], cause = "mode-arrondi" }  # v_mad_f32 exp 0x00000000 got 0x00800000 0x00800000
+"mad1010-042/mac" = { readings = ["derived", "console", "translation"], cause = "mode-arrondi" }  # v_mac_f32 exp 0x00000000 got 0x00800000 0x00800000 0x00800000
+"mad1010-045" = { readings = ["translation"], cause = "mode-arrondi" }  # v_mad_legacy_f32 exp 0x40490fdc got 0x40490fdb
+"mad1010-045/mac" = { readings = ["derived", "translation"], cause = "mode-arrondi" }  # v_mac_legacy_f32 exp 0x40490fdc got 0x40490fdb 0x40490fdb
+"mad1010-046" = { readings = ["translation"], cause = "mode-arrondi" }  # v_mad_legacy_f32 exp 0x00000000 got 0x00800000
+"mad1010-046/mac" = { readings = ["derived", "translation"], cause = "mode-arrondi" }  # v_mac_legacy_f32 exp 0x00000000 got 0x00800000 0x00800000
+"mad1010-049" = { readings = ["console", "translation"], cause = "mode-arrondi" }  # v_mad_f32 exp 0x34c00000 got 0x34800000 0x34800000
+"mad1010-049/mac" = { readings = ["derived", "console", "translation"], cause = "mode-arrondi" }  # v_mac_f32 exp 0x34c00000 got 0x34800000 0x34800000 0x34800000
+"mad1010-050" = { readings = ["console", "translation"], cause = "mode-arrondi" }  # v_mad_f32 exp 0x80000000 got 0x00000000 0x00000000
+"mad1010-050/mac" = { readings = ["derived", "console", "translation"], cause = "mode-arrondi" }  # v_mac_f32 exp 0x80000000 got 0x00000000 0x00000000 0x00000000
+"mad1010-053" = { readings = ["translation"], cause = "mode-arrondi" }  # v_mad_legacy_f32 exp 0x34c00000 got 0x34800000
+"mad1010-053/mac" = { readings = ["derived", "translation"], cause = "mode-arrondi" }  # v_mac_legacy_f32 exp 0x34c00000 got 0x34800000 0x34800000
+"mad1010-054" = { readings = ["translation"], cause = "mode-arrondi" }  # v_mad_legacy_f32 exp 0x80000000 got 0x00000000
+"mad1010-054/mac" = { readings = ["derived", "translation"], cause = "mode-arrondi" }  # v_mac_legacy_f32 exp 0x80000000 got 0x00000000 0x00000000
+"mad1010-058" = { readings = ["translation"], cause = "omod-zero" }  # v_mad_f32 exp 0x00000000 got 0x80000000
+"mad1010-059" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_f32 exp 0x7f800001 got 0x7fc00001
+"mad1010-060" = { readings = ["translation"], cause = "mode-arrondi" }  # v_mad_f32 exp 0x7f7fffff got 0x7f800000
+"mad1010-061" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x00800000 got 0x01000000
+"mad1010-062" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x80800000 got 0x81000000
+"mad1010-063" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x7f7fffff got 0x7f800000
+"mad1010-069" = { readings = ["translation"], cause = "omod-zero" }  # v_mad_f32 exp 0x00000000 got 0x80000000
+"mad1010-070" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_f32 exp 0x7f800001 got 0x7fc00001
+"mad1010-071" = { readings = ["translation"], cause = "mode-arrondi" }  # v_mad_f32 exp 0x7f7fffff got 0x7f800000
+"mad1010-072" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x00800000 got 0x01800000
+"mad1010-073" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x80800000 got 0x81800000
+"mad1010-074" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x7f7fffff got 0x7f800000
+"mad1010-077" = { readings = ["translation"], cause = "denormaux-f32" }  # v_mad_f32 exp 0x00000000 got 0x00400000
+"mad1010-078" = { readings = ["translation"], cause = "denormaux-f32" }  # v_mad_f32 exp 0x80000000 got 0x80400000
+"mad1010-080" = { readings = ["translation"], cause = "omod-zero" }  # v_mad_f32 exp 0x00000000 got 0x80000000
+"mad1010-081" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_f32 exp 0x7f800001 got 0x7fc00001
+"mad1010-082" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x00800000 got 0x00400000
+"mad1010-083" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x80800000 got 0x80400000
+"mad1010-084" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x7f7fffff got 0x7effffff
+"mad1010-091" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_legacy_f32 exp 0x7f800001 got 0x7fc00001
+"mad1010-092" = { readings = ["translation"], cause = "mode-arrondi" }  # v_mad_legacy_f32 exp 0x7f7fffff got 0x7f800000
+"mad1010-093" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 exp 0x00800000 got 0x01000000
+"mad1010-094" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 exp 0x80800000 got 0x81000000
+"mad1010-095" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 exp 0x7f7fffff got 0x7f800000
+"mad1010-101" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_legacy_f32 exp 0x7f800001 got 0x7fc00001
+"mad1010-102" = { readings = ["translation"], cause = "mode-arrondi" }  # v_mad_legacy_f32 exp 0x7f7fffff got 0x7f800000
+"mad1010-103" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 exp 0x00800000 got 0x01800000
+"mad1010-104" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 exp 0x80800000 got 0x81800000
+"mad1010-105" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 exp 0x7f7fffff got 0x7f800000
+"mad1010-107" = { readings = ["translation"], cause = "denormaux-f32" }  # v_mad_legacy_f32 exp 0x00000000 got 0x00400000
+"mad1010-108" = { readings = ["translation"], cause = "denormaux-f32" }  # v_mad_legacy_f32 exp 0x80000000 got 0x80400000
+"mad1010-111" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_legacy_f32 exp 0x7f800001 got 0x7fc00001
+"mad1010-112" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 exp 0x00800000 got 0x00400000
+"mad1010-113" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 exp 0x80800000 got 0x80400000
+"mad1010-114" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 exp 0x7f7fffff got 0x7effffff
+"mad1010-116" = { readings = ["translation"], cause = "neg-nan" }  # v_mad_f32 exp 0x7fb983cb got 0xfff983cb
+"mad1010-117" = { readings = ["translation"], cause = "neg-nan" }  # v_mad_f32 exp 0x7ff983cb got 0xfff983cb
+"mad1010-118" = { readings = ["translation"], cause = "neg-nan" }  # v_mad_legacy_f32 exp 0x7fb983cb got 0xfff983cb
+"mad1010-119" = { readings = ["translation"], cause = "neg-nan" }  # v_mad_legacy_f32 exp 0x7ff983cb got 0xfff983cb
+"mad1010-133" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_f32 exp 0x7f800001 got 0x7fc00001
+"mad1010-135" = { readings = ["translation"], cause = "omod-zero" }  # v_mad_f32 exp 0x00000000 got 0x80000000
+"f16omod-001" = { readings = ["translation"], cause = "omod-ordre" }  # v_mul_f16 exp 0xa5a57c00 got 0xa5a579ff
+"f16omod-002" = { readings = ["translation"], cause = "omod-ordre" }  # v_mul_f16 exp 0xa5a57c00 got 0xa5a579ff
+"f16omod-003" = { readings = ["translation"], cause = "omod-ordre" }  # v_mul_f16 exp 0xa5a57c00 got 0xa5a579ff
+"f16omod-004" = { readings = ["translation"], cause = "omod-ordre" }  # v_mul_f16 exp 0xa5a57c00 got 0xa5a579ff
+"f16omod-005" = { readings = ["translation"], cause = "mode-fp16-ovfl" }  # v_mul_f16 exp 0xa5a577ff got 0xa5a579ff
+"f16omod-006" = { readings = ["translation"], cause = "mode-fp16-ovfl" }  # v_mul_f16 exp 0xa5a577ff got 0xa5a579ff
+"f16omod-007" = { readings = ["translation"], cause = "mode-fp16-ovfl" }  # v_mul_f16 exp 0xa5a57bff got 0xa5a579ff
+"f16omod-008" = { readings = ["translation"], cause = "mode-fp16-ovfl" }  # v_mul_f16 exp 0xa5a57bff got 0xa5a579ff
+"f16omod-009" = { readings = ["translation"], cause = "mode-denormaux-f16" }  # v_add_f16 exp 0xa5a58000 got 0xa5a58200
+"f16omod-010" = { readings = ["translation"], cause = "mode-denormaux-f16" }  # v_add_f16 exp 0xa5a58000 got 0xa5a58200
+"f16omod-011" = { readings = ["translation"], cause = "mode-denormaux-f16" }  # v_add_f16 exp 0xa5a58000 got 0xa5a58200
+"f16omod-012" = { readings = ["translation"], cause = "mode-denormaux-f16" }  # v_add_f16 exp 0xa5a58000 got 0xa5a58200
+"f16omod-013" = { readings = ["translation"], cause = "omod" }  # v_add_f16 exp 0xa5a58400 got 0xa5a58200
+"f16omod-014" = { readings = ["translation"], cause = "omod" }  # v_add_f16 exp 0xa5a58400 got 0xa5a58200
+"f16omod-015" = { readings = ["translation"], cause = "omod" }  # v_mul_f16 exp 0xa5a53c00 got 0xa5a53800
+"f16omod-016" = { readings = ["translation"], cause = "omod" }  # v_mul_f16 exp 0xa5a53c00 got 0xa5a53800
+"f16omod-017" = { readings = ["translation"], cause = "omod" }  # v_mul_f16 exp 0xa5a53c00 got 0xa5a53800
+"f16omod-018" = { readings = ["translation"], cause = "omod" }  # v_mul_f16 exp 0xa5a53c00 got 0xa5a53800
+"f16omod-019" = { readings = ["translation"], cause = "omod" }  # v_add_f16 exp 0xa5a58400 got 0xa5a58200
+"f16omod-020" = { readings = ["translation"], cause = "omod" }  # v_add_f16 exp 0xa5a58400 got 0xa5a58200
+"f16omod-021" = { readings = ["translation"], cause = "omod" }  # v_add_f16 exp 0xa5a58400 got 0xa5a58200
+"f16omod-022" = { readings = ["translation"], cause = "omod" }  # v_add_f16 exp 0xa5a58400 got 0xa5a58200
+"cvt1030-007" = { readings = ["translation"], cause = "omod-ordre" }  # v_cvt_f16_f32 exp 0xa5a50000 got 0xa5a587ff
+"cvt1030-008" = { readings = ["translation"], cause = "omod-ordre" }  # v_cvt_f32_f64 exp 0x00000000 got 0x81000000
+"cvt1030-009" = { readings = ["translation"], cause = "omod" }  # v_cvt_f16_f32 exp 0xa5a58400 got 0xa5a587ff
+"cvt1030-010" = { readings = ["translation"], cause = "omod" }  # v_cvt_f32_f64 exp 0x80800000 got 0x81000000
+"cvt1030-011" = { readings = ["translation"], cause = "omod" }  # v_cvt_f16_f32 exp 0xa5a58000 got 0xa5a587ff
+"cvt1030-012" = { readings = ["translation"], cause = "omod" }  # v_cvt_f32_f64 exp 0x80000000 got 0x81000000
+"cvt1030-013" = { readings = ["translation"], cause = "omod" }  # v_cvt_f16_f32 exp 0xa5a58400 got 0xa5a587ff
+"cvt1030-014" = { readings = ["translation"], cause = "omod" }  # v_cvt_f32_f64 exp 0x80800000 got 0x81000000
+"med3-001" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f32 exp 0x80000000 got host
+"med3-002" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f32 exp 0x80000000 got host
+"med3-003" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f16 exp 0xdead8000 got host
+"med3-004" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f16 exp 0xdead8000 got host
+"med3-005" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f32 exp 0x80000000 got host
+"med3-006" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f32 exp 0x80000000 got host
+"med3-007" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f16 exp 0xdead8000 got host
+"med3-008" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f16 exp 0xdead8000 got host
+"med3-009" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f32 exp 0x80000000 got host
+"med3-010" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f32 exp 0x80000000 got host
+"med3-011" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f16 exp 0xdead8000 got host
+"med3-012" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f16 exp 0xdead8000 got host
+"med3-013" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f32 exp 0x80000000 got host
+"med3-014" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f32 exp 0x80000000 got host
+"med3-015" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f16 exp 0xdead8000 got host
+"med3-016" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f16 exp 0xdead8000 got host
+"med3-017" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f32 exp 0x80000000 got host
+"med3-018" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f32 exp 0x80000000 got host
+"med3-019" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f16 exp 0xdead8000 got host
+"med3-020" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f16 exp 0xdead8000 got host
+"cvtu16-001" = { readings = ["translation"], cause = "omod-ordre" }  # v_cvt_f16_u16 exp 0x00007c00 got 0x00007800

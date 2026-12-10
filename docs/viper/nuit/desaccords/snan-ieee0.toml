@@ -1,0 +1,62 @@
+id = "snan-ieee0"
+question = "Avec MODE.IEEE = 0, un NaN signalant en opérande ressort-il tel quel (bit silencieux à 0) ou rendu silencieux ?"
+etat = "ouverte"
+vecteurs = ["mad1010-009", "mad1010-012", "mad1010-015", "mad1010-018", "mad1010-020", "mad1010-025", "mad1010-059", "interp1030-014"]
+independance = "Le champ IEEE du guide RDNA 3 (R1) et les captures RDNA 1 (H-gfx1010, MAD) et RDNA 2 (H-gfx1030, interpolation) disent « tel quel » ; les deux captures sont indépendantes entre elles et de R1. Le modèle hérité du produit legacy de rocjitsu (R3) rend tout NaN silencieux, sans mesure. VIper suit le NaN de l'interpréteur DXIL, sans source AMD."
+
+[[lecture]]
+nom = "PassThrough"
+enonce = "IEEE = 0 : le sNaN ressort avec ses bits, bit silencieux à 0 (0x7f800001 reste 0x7f800001)."
+
+[[lecture]]
+nom = "Quiet"
+enonce = "Le premier NaN opérande ressort rendu silencieux (0x7f800001 devient 0x7fc00001), quel que soit IEEE."
+
+[[source]]
+nom = "Guide RDNA 3, champ IEEE de MODE : « pass signaling NaN » quand IEEE = 0"
+racine = "R1"
+nature = "document"
+lieu = "kuhar/amdgpu-isa-manuals rdna3/README.md (MODE.IEEE)"
+lecture = "PassThrough"
+
+[[source]]
+nom = "rocjitsu, produit legacy hérité : NaN toujours rendu silencieux"
+racine = "R3"
+nature = "emulateur"
+lieu = "emulation/rocjitsu/lib/arith/src/fp/legacy_mul.cpp ; COVERAGE.md:453-458"
+lecture = "Quiet"
+
+[[source]]
+nom = "Captures RX 5700 XT : v_mad_f32 / v_mad_legacy_f32 avec un sNaN, IEEE = 0 : sNaN conservé ; IEEE = 1 : rendu silencieux"
+racine = "H-gfx1010"
+nature = "capture-materielle"
+appareil = "gfx1010, AMD Radeon RX 5700 XT"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (mad1010-009 à -021, -025, -059)"
+lecture = "PassThrough"
+
+[[source]]
+nom = "Capture RX 6800 XT : v_interp_p1_f32 sNaN, IEEE = 0, f32 vidés : 0x7f800001"
+racine = "H-gfx1030"
+nature = "capture-materielle"
+appareil = "gfx1030, AMD Radeon RX 6800 XT"
+lieu = "emulation/rocjitsu/lib/arith/tests/graphics/interp_gfx10_test.cpp:558-560 (vecteur interp1030-014)"
+lecture = "PassThrough"
+
+[[source]]
+nom = "VIper : premier NaN opérande rendu silencieux (spec.rs, interp.rs, nan_of de dxil.rs)"
+racine = "V"
+nature = "modele-de-compilateur"
+lieu = "crates/larp-shader/vir/spec.rs:13 ; vir/interp.rs:26-31"
+lecture = "Quiet"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "HIP"
+d3d12 = "Partiel : le bit IEEE d'un shader graphique est fixé par le pilote (à lire dans RGA, SPI_SHADER_PGM_RSRC1) et le compilateur peut canoniser un NaN chargé de mémoire ; seule une sonde HIP fixe IEEE à 0 et à 1 à coup sûr."
+protocole = "Sous IEEE = 0 puis 1 (s_setreg), v_add_f32, v_mul_f32, v_fma_f32, v_mul_legacy_f32 avec 0x7f800001 et 1.0 ; lire les bits."
+
+[viper]
+choix = "Quiet dans les deux interpréteurs et dans l'interpréteur DXIL ; la traduction rend ce que l'hôte fait d'un sNaN (D3D12 n'en garantit rien)."
+lieu = "crates/larp-shader/vir/interp.rs (float) ; difftest/dxil.rs (nan_of)"
+risque = "Faible pour l'image ; réel pour l'égalité bit à bit si le titre tourne en IEEE = 0 (probable pour les programmes graphiques, à lire dans RSRC1 des enregistrements du titre) et manipule des sNaN (asuint, données empaquetées dans des flottants)."
+correction_proposee = "spec.rs et interp.rs : hypothèse SnanIeee0::{PassThrough, Quiet}, PassThrough par défaut pour IEEE = 0 sur la foi de mad1010-009/-012/-015/-018/-020/-025 (gfx1010) et interp1030-014 (gfx1030) ; lire IEEE dans RSRC1 du titre avant d'en faire la politique de VIper."

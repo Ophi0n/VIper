@@ -1,0 +1,47 @@
+id = "omod-ordre"
+question = "Quand OMOD s'applique à un résultat f16 ou à une conversion vers un format plus étroit, est-il appliqué après l'arrondi au format de destination (puis mise à zéro de sortie) ou avant ?"
+etat = "ouverte"
+vecteurs = ["f16omod-001", "f16omod-003", "cvt1030-007", "cvt1030-008", "cvtu16-001", "sdwa1030-001", "sdwa1030-004"]
+independance = "Seules les captures (H-gfx1030 pour f16, conversions et SDWA ; H-gfx1010 pour MUL/ADD f16 selon le test) se prononcent : elles sont indépendantes des documents, qui sont muets sur l'ordre. VIper n'a pas de source pour son ordre : il découle de sa traduction, qui calcule en f32 puis convertit."
+
+[[lecture]]
+nom = "RoundThenScale"
+enonce = "Le résultat est d'abord arrondi au format de destination (dépassement vers l'infini, dénormal vidé selon MODE), puis multiplié par OMOD : 1.5 × 65504 en f16 avec div:2 donne +inf."
+
+[[lecture]]
+nom = "ScaleThenRound"
+enonce = "OMOD s'applique au résultat exact ou intermédiaire, puis l'arrondi au format de destination : 1.5 × 65504 / 2 = 49128 donne 0x79ff."
+
+[[source]]
+nom = "Guide ISA RDNA 2, 6.2.2"
+racine = "R1"
+nature = "document"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, 6.2.2 : muet sur l'ordre"
+lecture = "muet"
+
+[[source]]
+nom = "Captures RX 6800 XT : « these GPUs scale after rounding to half » ; v_cvt_f16_u16 SDWA div:2 de 65535 donne 0x7c00"
+racine = "H-gfx1030"
+nature = "capture-materielle"
+appareil = "gfx1030, AMD Radeon RX 6800 XT"
+lieu = "emulation/rocjitsu/tests/valu_fp_mode_test.cpp:2448-2456, 3951-3993 ; tests/instruction_execution_harness_test.cpp:13074-13075"
+lecture = "RoundThenScale"
+
+[[source]]
+nom = "Traduction de VIper : OMOD avant l'arrondi au format de destination"
+racine = "V"
+nature = "modele-de-compilateur"
+lieu = "crates/larp-shader/src/emit/lower.rs ; vecteurs f16omod-001 à -004 (0x79ff au lieu de 0x7c00), cvt1030-007/-008, cvtu16-001 (0x7800 au lieu de 0x7c00)"
+lecture = "ScaleThenRound"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "HIP"
+d3d12 = "Non : OMOD n'est pas exprimable en HLSL ; le pilote ne l'émet que s'il prouve l'équivalence."
+protocole = "MODE f16 vidés et IEEE = 0 ; v_mul_f16 div:2 sur (1.5, 65504), v_cvt_f16_f32 mul:2 sur 0xb87fe800, v_cvt_f32_f64 mul:2 sur 0xb80fffffe8000000 ; RoundThenScale donne 0x7c00, +0, +0."
+
+[viper]
+choix = "ScaleThenRound pour les opérations f16 et les conversions qui rétrécissent : la traduction calcule en f32, applique OMOD, puis convertit."
+lieu = "crates/larp-shader/src/emit/lower.rs (OMOD des opérations f16 et des conversions)"
+risque = "Faible à moyen : l'écart naît aux bords (dépassement f16, dénormaux) ; sous le MODE du titre (f16 gardés), RDNA 2 ignorerait de toute façon OMOD sur un résultat f16 (question omod)."
+correction_proposee = "Spec : OMOD après l'arrondi au format du résultat et avant la mise à zéro de sortie, sur la foi de f16omod-001/-003, cvt1030-007/-008 et cvtu16-001 (gfx1030)."

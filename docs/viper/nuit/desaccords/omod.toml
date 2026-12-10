@@ -1,0 +1,73 @@
+id = "omod"
+question = "Quand le modificateur de sortie OMOD (mul:2, mul:4, div:2) s'applique-t-il : toujours, seulement avec IEEE = 0, ou seulement avec IEEE = 0 et les dénormaux de sortie du type du résultat vidés ?"
+etat = "ouverte"
+vecteurs = ["mad1010-061", "mad1010-062", "mad1010-063", "mad1010-072", "mad1010-082", "mad1010-093", "mad1010-112", "f16omod-013", "f16omod-015", "f16omod-017", "f16omod-019", "f16omod-021", "cvt1030-009", "cvt1030-010", "cvt1030-011", "cvt1030-012", "sdwa1030-005", "sdwa1030-007", "sdwa1030-008"]
+independance = "Le guide (R1, 6.2.2), LLVM (R2, SIFoldOperands) et ACO (R4) disent « ignoré si IEEE = 1 ou si les dénormaux de sortie sont permis » ; R2 et R4 suivent R1. Les captures RX 6800 XT (H-gfx1030 : conversions, LDEXP/FRACT f16 en SDWA et VOP3, MUL/ADD f16) le confirment pour RDNA 2 et sont indépendantes. Les captures RX 5700 XT (H-gfx1010) montrent sur le MAD f32 une porte sur IEEE seul : RDNA 1 diffère, ce qui ne tranche rien pour RDNA 2."
+
+[[lecture]]
+nom = "IeeeAndFlushedOutput"
+enonce = "OMOD s'applique seulement si IEEE = 0 et que les dénormaux de sortie du type du résultat sont vidés (FP_DENORM) ; sinon il est ignoré."
+
+[[lecture]]
+nom = "IeeeOnly"
+enonce = "OMOD s'applique dès que IEEE = 0, quels que soient les dénormaux (RDNA 1 sur le MAD f32)."
+
+[[lecture]]
+nom = "Always"
+enonce = "OMOD s'applique toujours (ce que fait la traduction de VIper)."
+
+[[source]]
+nom = "Guide ISA RDNA 2, 6.2.2 : OMOD ignoré si les dénormaux de sortie sont permis ou si IEEE = 1"
+racine = "R1"
+nature = "document"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, 6.2.2"
+lecture = "IeeeAndFlushedOutput"
+
+[[source]]
+nom = "LLVM : « If output denormals are enabled, omod is ignored », « omod is ignored by hardware if IEEE bit is enabled »"
+racine = "R2"
+nature = "modele-de-compilateur"
+lieu = "llvm-project@5c0da789 llvm/lib/Target/AMDGPU/SIFoldOperands.cpp:2602, 3280"
+lecture = "IeeeAndFlushedOutput"
+
+[[source]]
+nom = "ACO : OMOD seulement si les dénormaux sont vidés"
+racine = "R4"
+nature = "modele-de-compilateur"
+lieu = "mesa@e9509d32726 src/amd/compiler/aco_optimizer.cpp:3263-3270"
+lecture = "IeeeAndFlushedOutput"
+
+[[source]]
+nom = "Captures RX 6800 XT : OMOD ignoré avec IEEE = 1 ou dénormaux de sortie gardés (conversions, f16, SDWA)"
+racine = "H-gfx1030"
+nature = "capture-materielle"
+appareil = "gfx1030, AMD Radeon RX 6800 XT"
+lieu = "emulation/rocjitsu/tests/valu_fp_mode_test.cpp:2448-2504, 3455-3462, 3951-3993"
+lecture = "IeeeAndFlushedOutput"
+
+[[source]]
+nom = "Captures RX 5700 XT : MAD f32 avec OMOD, dénormaux gardés et IEEE = 0 : OMOD appliqué"
+racine = "H-gfx1010"
+nature = "capture-materielle"
+appareil = "gfx1010, AMD Radeon RX 5700 XT"
+lieu = "emulation/rocjitsu/lib/arith/COVERAGE.md:553-569 ; lib/arith/tests/fp/separately_rounded_mad_test.cpp:354-397"
+lecture = "IeeeOnly"
+
+[[source]]
+nom = "Traduction de VIper : OMOD toujours appliqué"
+racine = "V"
+nature = "modele-de-compilateur"
+lieu = "crates/larp-shader/src/emit/lower.rs (omod) ; vecteurs mad1010-061 à -114, f16omod-*, cvt1030-*"
+lecture = "Always"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "HIP"
+d3d12 = "Non : le compilateur du pilote choisit seul d'émettre OMOD, et seulement quand il le sait actif ; on ne peut pas imposer le cas ignoré."
+protocole = "s_setreg MODE (FP_DENORM f32 et f16/f64, IEEE) ; v_mul_f32 et v_mul_f16 avec mul:2 et div:2 sur 1.0 et sur le plus petit normal ; quatre MODE : (vidés, IEEE 0), (gardés, IEEE 0), (vidés, IEEE 1), (f32 vidés, f16 gardés = MODE du titre)."
+
+[viper]
+choix = "Always : la traduction applique OMOD quel que soit MODE ; ni la table vir ni la console ne décrivent OMOD (refus)."
+lieu = "crates/larp-shader/src/emit/lower.rs"
+risque = "Moyen. Sous le MODE du titre (FLOAT_MODE 0xC0 : f32 vidés, f16 et f64 gardés), RDNA 2 ignorerait OMOD sur tout résultat f16 ou f64 alors que VIper l'applique ; sur un résultat f32, il s'applique si IEEE = 0 (à lire dans RSRC1). Un census des instructions f16/f64 avec OMOD dans le titre mesurerait l'exposition."
+correction_proposee = "Spec : décrire OMOD dans vir (spec.rs) avec la porte IeeeAndFlushedOutput lue dans le MODE du programme, sur la foi de cvt1030-009 à -014, f16omod-013 à -022 et sdwa1030-005/-007/-008 (gfx1030). Traduction : ne pas émettre OMOD pour un résultat f16/f64 quand FLOAT_MODE garde leurs dénormaux (hors de ce chantier)."

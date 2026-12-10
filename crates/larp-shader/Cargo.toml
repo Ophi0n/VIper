@@ -53,6 +53,8 @@ syn = { version = "2", features = ["full"] }
 proc-macro2 = "1"
 quote = "1"
 syn = { version = "2", features = ["full"] }
+# The fixtures and the register of `vir/oracle`.
+toml = "1"
 
 [features]
 # Host D3D12 pipeline checks (`emit::host`).
