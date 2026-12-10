@@ -487,11 +487,14 @@ fn judge(case: &Case) -> Judged {
 /// The translation's stores against the console's, on every dispatch and
 /// every host wave size tried.
 fn stores(case: &Case, side: &Side, (module, shader, required): &Translated, tally: &mut Tally) -> Outcome {
-    // (each thread alone, as the console code is and with each of the host's choices)
+    // (each thread alone, as the console code is, and with each of the host's choices; `near`:
+    // every dword theirs but the bits of NaN results, which are the host's too)
     let freedoms = Console::freedoms(case);
-    let stores_as = |host: Freedoms, alone: bool, world: &World, got: &World| side.console.run(world, alone, host).is_ok_and(|(w, ..)| w == *got);
-    let as_alone = |world: &World, got: &World| std::iter::once(Freedoms::default()).chain(freedoms.iter().map(|f| f.1)).any(|host| stores_as(host, true, world, got));
-    let chosen = |world: &World, got: &World| freedoms.iter().find(|f| stores_as(f.1, false, world, got)).map(|f| f.0);
+    let stores_as = |host: Freedoms, alone: bool, near: bool, world: &World, got: &World| {
+        side.console.run(world, alone, host).is_ok_and(|(w, ..)| w == *got || near && nan_bits(got, &w))
+    };
+    let as_alone = |near: bool, world: &World, got: &World| std::iter::once(Freedoms::default()).chain(freedoms.iter().map(|f| f.1)).any(|host| stores_as(host, true, near, world, got));
+    let chosen = |near: bool, world: &World, got: &World| freedoms.iter().find(|f| stores_as(f.1, false, near, world, got)).map(|f| f.0);
     let all = statements(&case.body);
     let first_lane = all.iter().any(|s| matches!(s, Stmt::Op(i) if i.op == "v_readfirstlane_b32"));
     let wave = !alike(&case.body);
@@ -541,23 +544,27 @@ fn stores(case: &Case, side: &Side, (module, shader, required): &Translated, tal
                 tally.exact += 1;
                 continue;
             }
-            let alone = || as_alone(world, &got);
+            // (on any host waves for a form with a wave-wide branch, `LARP_WAVE_FLOW`, which
+            // is held to the per-lane form below)
+            let scalars = (must || super::super::wave_flow()) && wave;
+            let area = |near: bool| match () {
+                _ if scalars && (first_lane || as_alone(near, world, &got)) => Some(WAVE_SCALAR),
+                _ => chosen(near, world, &got),
+            };
             known = Some(if !must && first_lane {
                 FIRST_LANE
             } else if must && long {
                 LOOP_LIMIT
-            // (on any host waves for a form with a wave-wide branch, `LARP_WAVE_FLOW`, which
-            // is held to the per-lane form below)
-            } else if (must || super::super::wave_flow()) && wave && (first_lane || alone()) {
-                WAVE_SCALAR
-            } else if let Some(area) = chosen(world, &got) {
+            } else if let Some(area) = area(false) {
                 area
             } else if nan_bits(&got, want) {
                 NAN_BITS
+            } else if let Some(area) = area(true) {
+                area
             } else {
                 let kind = if *no_first_lane { NO_FIRST_LANE } else { "stores" };
                 // (a hint: the difference is of what the wave's lanes share)
-                let hint = if alone() { ", as each thread stores run alone" } else { "" };
+                let hint = if as_alone(false, world, &got) { ", as each thread stores run alone" } else { "" };
                 return Disagree(kind, format!("{}{hint}", difference(&side.inputs[round], &got, want, lanes, round)));
             });
             tally.excused += differ;
