@@ -27,9 +27,11 @@ The script does not read `viper.plan/1` files: it draws its own order from its s
 
 ## Essai court de capture
 
-Le mode -CaptureSmokeTarget contrôle une seule passe. L'attente du premier relevé en jeu
-dure au plus 480 secondes depuis le lancement (-CaptureSmokeWorldTimeoutSeconds). La
-fenêtre de capture dure ensuite 30 secondes par défaut. Le superviseur s'arrête dès le
+Le mode -CaptureSmokeTarget contrôle une seule passe. L'attente du menu dure au plus
+480 secondes depuis le lancement (-CaptureSmokeMenuTimeoutSeconds). Le journal signale
+quand le menu accepte les entrées. Le joueur dispose alors de 120 secondes
+(-CaptureSmokeWorldTimeoutSeconds) pour charger sa sauvegarde et atteindre le premier
+relevé en jeu. La fenêtre de capture dure ensuite 30 secondes par défaut. Le superviseur s'arrête dès le
 premier paquet du programme demandé dont le journal confirme l'écriture et dont le
 manifeste est complet, même au menu. Les refus exacts donnés avec
 -CaptureSmokeStableRefusal comptent à partir du premier relevé en jeu. Un retrait du GPU
@@ -43,5 +45,6 @@ Le dossier destiné au paquet est absolu et neuf. Les causes de refus passées a
 sont des libellés complets du journal, sans le préfixe « dispatch package: not written, ».
 Un libellé sans préfixe de slot couvre aussi la même raison précédée de « slot N: ».
 Le lanceur doit transmettre les deux variables au jeu. Les résultats suivent le même dossier
-de passe que le banc et run.json ajoute l'issue de l'essai. Le superviseur ferme uniquement
+de passe que le banc. run.json conserve la date de disponibilité du menu, les durées des phases
+observées et l'issue de l'essai. Le superviseur ferme uniquement
 le jeu issu de ce lancement et son lanceur.

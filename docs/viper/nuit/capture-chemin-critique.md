@@ -74,3 +74,18 @@ Le budget d'une image à 60 FPS est de 16,67 ms. Ces chiffres motivent de
 chercher des gains de travail GPU en même temps que les attentes CPU/GPU.
 Le rejeu hors jeu isolera d'abord les gains par programme. Le seuil en jeu
 reste à mesurer sur un échantillon adapté.
+
+## Premier essai de prise en main
+
+Le build `a4b7b60` a repris les 19 048 programmes du manifeste de
+traduction. Le relevé à 20 000 lectures du cache signale zéro défaut.
+Le jeu a rendu la main au menu après 455,9 s depuis le lancement. Le
+compteur interne de préparation indique 97 307 pipelines et 420,5 s.
+L'ancienne échéance de 480 s ne laissait que 24,1 s pour charger la
+sauvegarde. Le banc a fermé le jeu au menu, avant le premier appel de la
+cible. Il n'y a donc eu aucune tentative de paquet dans cet essai.
+
+La limite de préparation, le délai de chargement depuis le menu et la
+fenêtre en jeu sont désormais distincts. Le test conserve le premier
+paquet confirmé même s'il est écrit durant le chargement. La durée
+chronométrée en jeu reste de 30 secondes au maximum.

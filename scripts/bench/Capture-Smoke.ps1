@@ -51,16 +51,20 @@ function Get-CaptureSmokeDecision(
     [string]$FrameLine,
     [int]$MinDraws,
     [int]$Seconds,
+    [int]$MenuTimeoutSeconds,
     [int]$WorldTimeoutSeconds,
+    [Nullable[datetimeoffset]]$MenuReady,
     [Nullable[datetimeoffset]]$World
 ) {
     $result = @{
+        MenuReady = $MenuReady
         World = $World
         Ended = $null
         Manifest = $null
         Refusal = $null
     }
-    $worldLimit = $Started.AddSeconds($WorldTimeoutSeconds)
+    $menuLimit = $Started.AddSeconds($MenuTimeoutSeconds)
+    $menuLine = '^\S+\s+INFO\s+larp_gpu::pipeline::make:\s+pipelines: (?:every queued one is made, the title gets its input|those drawn and dispatched before are made, the title gets its input \(LARP_PIPELINE_HOLD=drawn\))(?=\s+\w+=|\s*$)'
     foreach ($line in $Lines) {
         if ($line -notmatch '^(\S+)\s+') { continue }
         $instant = [datetimeoffset]::MinValue
@@ -76,12 +80,20 @@ function Get-CaptureSmokeDecision(
             return $result
         }
         if ($result.Ended) { continue }
-        if (-not $result.World -and $instant -le $worldLimit -and
-            $line -match $FrameLine -and [int]$Matches[1] -ge $MinDraws) {
-            $result.World = $instant
+        if (-not $result.MenuReady -and $instant -le $menuLimit -and $line -match $menuLine) {
+            $result.MenuReady = $instant
+        }
+        $afterMenu = $result.MenuReady -and $instant -ge $result.MenuReady
+        $limit = $menuLimit
+        if ($afterMenu) {
+            $limit = $result.MenuReady.AddSeconds($WorldTimeoutSeconds)
+            if (-not $result.World -and $instant -le $limit -and
+                $line -match $FrameLine -and [int]$Matches[1] -ge $MinDraws) {
+                $result.World = $instant
+            }
         }
         $inWorld = $result.World -and $instant -ge $result.World
-        $limit = if ($inWorld) { $result.World.AddSeconds($Seconds) } else { $worldLimit }
+        if ($inWorld) { $limit = $result.World.AddSeconds($Seconds) }
         if ($instant -gt $limit) { continue }
         if ($line -notmatch '\sprogram="?([a-f0-9]{16})"?(?=\s|$)' -or $Matches[1] -ne $Target) { continue }
         if ($line -match 'dispatch package: written\s+program=\S+\s+dir=(.+)\s+outputs=\d+\s*$') {
@@ -100,11 +112,16 @@ function Get-CaptureSmokeDecision(
         }
     }
     if (-not $result.Ended) {
-        if ($result.World -and $Now -ge $result.World.AddSeconds($Seconds)) {
-            $result.Ended = 'capture smoke window elapsed'
+        if ($result.World) {
+            if ($Now -ge $result.World.AddSeconds($Seconds)) { $result.Ended = 'capture smoke window elapsed' }
         }
-        elseif (-not $result.World -and $Now -ge $worldLimit) {
-            $result.Ended = 'capture smoke world wait elapsed'
+        elseif ($result.MenuReady) {
+            if ($Now -ge $result.MenuReady.AddSeconds($WorldTimeoutSeconds)) {
+                $result.Ended = 'capture smoke world wait elapsed'
+            }
+        }
+        elseif ($Now -ge $menuLimit) {
+            $result.Ended = 'capture smoke menu wait elapsed'
         }
     }
     return $result

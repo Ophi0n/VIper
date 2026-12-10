@@ -22,8 +22,9 @@ only under -OutDir and never opens the game's files.
 
 -CaptureSmokeTarget opts a single run into a short capture check. Set LARP_RECORD to
 <target>:p and LARP_RECORD_PACKAGES_DIR to a fresh absolute folder in the run's environment.
-The default world wait is 480 seconds from launch (-CaptureSmokeWorldTimeoutSeconds).
-The capture window is 30 seconds from the first in-world report. A confirmed written
+The default menu wait is 480 seconds from launch (-CaptureSmokeMenuTimeoutSeconds).
+After the menu gets its input, the first in-world report has 120 seconds
+(-CaptureSmokeWorldTimeoutSeconds). The capture window is then 30 seconds. A confirmed written
 package for the target can end the run as soon as it is written. An exact
 -CaptureSmokeStableRefusal counts only after the first in-world report.
 
@@ -57,7 +58,9 @@ param(
     [string]$CaptureSmokeTarget,
     [string[]]$CaptureSmokeStableRefusal = @(),
     [ValidateRange(1, 2147483647)]
-    [int]$CaptureSmokeWorldTimeoutSeconds = 480
+    [int]$CaptureSmokeMenuTimeoutSeconds = 480,
+    [ValidateRange(1, 2147483647)]
+    [int]$CaptureSmokeWorldTimeoutSeconds = 120
 )
 
 $ErrorActionPreference = 'Stop'
@@ -112,6 +115,7 @@ $chosen = @(
 
 $smoke = [bool]$CaptureSmokeTarget
 if (-not $smoke -and ($CaptureSmokeStableRefusal.Count -or
+    $PSBoundParameters.ContainsKey('CaptureSmokeMenuTimeoutSeconds') -or
     $PSBoundParameters.ContainsKey('CaptureSmokeWorldTimeoutSeconds'))) {
     throw 'Capture smoke options require CaptureSmokeTarget.'
 }
@@ -157,7 +161,7 @@ for ($n = 1; $n -le $Runs; $n++) {
         $variables = @($side.Env.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' '
         $what = "start $launch with [$variables], measure $Seconds s of the world, copy $log"
         if ($smoke) {
-            $what = "start $launch, check capture $CaptureSmokeTarget with a $CaptureSmokeWorldTimeoutSeconds s world wait and up to $Seconds s in-world, copy $log"
+            $what = "start $launch, check capture $CaptureSmokeTarget with $CaptureSmokeMenuTimeoutSeconds s for the menu, $CaptureSmokeWorldTimeoutSeconds s to enter the world and $Seconds s in-world, copy $log"
         }
         if (-not $PSCmdlet.ShouldProcess($dest, $what)) { continue }
         if (Get-Process -Name larp -ErrorAction SilentlyContinue) { throw 'larp.exe is running already: close it first.' }
@@ -169,6 +173,7 @@ for ($n = 1; $n -le $Runs; $n++) {
             Set-ProcessVariable $name ($side.Env[$name])
         }
         $start = Get-Date
+        $menuReady = $null
         $world = $null
         $started = $null
         $seen = $false
@@ -176,6 +181,7 @@ for ($n = 1; $n -le $Runs; $n++) {
         $ended = 'larp.exe exited'
         $captureGame = $null
         $smokeResult = $null
+        $smokeEndedAt = $null
         try {
             $started = Start-Process -FilePath $launch -WorkingDirectory $dir -PassThru
             if ($smoke) { $null = $started.Handle }
@@ -186,13 +192,19 @@ for ($n = 1; $n -le $Runs; $n++) {
                     $lines = @()
                     if ($captureGame) { $lines = @(Read-CaptureSmokeLog $log $start) }
                     $smokeResult = Get-CaptureSmokeDecision $lines $start (Get-Date) $CaptureSmokeTarget $packages `
-                        $CaptureSmokeStableRefusal $frameLine $MinDraws $Seconds $CaptureSmokeWorldTimeoutSeconds $world
+                        $CaptureSmokeStableRefusal $frameLine $MinDraws $Seconds $CaptureSmokeMenuTimeoutSeconds `
+                        $CaptureSmokeWorldTimeoutSeconds $menuReady $world
+                    if (-not $menuReady -and $smokeResult.MenuReady) {
+                        Write-Host "  the menu is ready: waiting up to $CaptureSmokeWorldTimeoutSeconds s to enter the world"
+                    }
+                    $menuReady = $smokeResult.MenuReady
                     if (-not $world -and $smokeResult.World) {
                         Write-Host "  the world is running: checking capture for up to $Seconds s"
                     }
                     $world = $smokeResult.World
                     if ($smokeResult.Ended) {
                         $ended = $smokeResult.Ended
+                        $smokeEndedAt = Get-Date
                         break
                     }
                     $running = $captureGame -and -not $captureGame.HasExited
@@ -255,9 +267,14 @@ for ($n = 1; $n -le $Runs; $n++) {
             ended        = $ended
         }
         if ($smoke) {
+            $record['menuReady'] = if ($menuReady) { $menuReady.ToUniversalTime().ToString('o') }
             $record['captureSmoke'] = @{
                 target = $CaptureSmokeTarget
+                menuTimeoutSeconds = $CaptureSmokeMenuTimeoutSeconds
                 worldTimeoutSeconds = $CaptureSmokeWorldTimeoutSeconds
+                launchToMenuSeconds = $(if ($menuReady) { [math]::Round(($menuReady - [datetimeoffset]$start).TotalSeconds, 3) })
+                menuToWorldSeconds = $(if ($world) { [math]::Round(($world - $menuReady).TotalSeconds, 3) })
+                checkEndedAt = $(if ($smokeEndedAt) { $smokeEndedAt.ToUniversalTime().ToString('o') })
                 manifest = $smokeResult.Manifest
                 refusal = $smokeResult.Refusal
             }
