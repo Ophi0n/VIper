@@ -148,7 +148,12 @@ impl Runner<'_> {
 }
 
 /// The benchmarks the ablation runs: those of a known size this small.
-const ABLATED: usize = 3;
+const ABLATED: usize = 4;
+/// A Brahma benchmark the ablation runs.
+fn ablated(p: &Problem) -> bool {
+    p.family == "hackers-delight" && p.known.is_some_and(|k| k <= ABLATED) && p.vars().len() <= 2
+}
+
 /// The budget of one ablated run, in milliseconds.
 const ABLATION_MS: u64 = 20_000;
 
@@ -189,10 +194,7 @@ pub fn run(c: &Campaign) -> Result<Ran> {
         r.one(p, &c.settings, "search", true)?;
     }
     if c.ablation {
-        let bench: Vec<Problem> = problems::bench()
-            .into_iter()
-            .filter(|p| p.known.is_some_and(|k| k <= ABLATED))
-            .collect();
+        let bench: Vec<Problem> = problems::bench().into_iter().filter(ablated).collect();
         for name in Knobs::NAMES {
             let s = Settings {
                 knobs: Knobs::without(name),
@@ -406,18 +408,14 @@ pub fn report(out: &Path) -> Result<()> {
     if !ablation.is_empty() {
         let _ = writeln!(
             md,
-            "\n## Ablation (benchmarks with known size <= 3, 20 s each at most)\n\n| Switched off | Problems | Found | Candidates | Time (ms) | Mean complete size |\n|---|---|---|---|---|---|"
+            "\n## Ablation (Brahma benchmarks of known size <= 4 over one or two operands, 20 s each at most)\n\n| Switched off | Problems | Found | Candidates | Time (ms) | Mean complete size |\n|---|---|---|---|---|---|"
         );
         let mut rows: Vec<(String, Vec<&Entry>)> = vec![(
             "nothing".into(),
             search
                 .iter()
                 .copied()
-                .filter(|e| {
-                    by_id
-                        .get(e.problem.as_str())
-                        .is_some_and(|p| p.known.is_some_and(|k| k <= ABLATED))
-                })
+                .filter(|e| by_id.get(e.problem.as_str()).is_some_and(|p| ablated(p)))
                 .collect(),
         )];
         for name in Knobs::NAMES {
