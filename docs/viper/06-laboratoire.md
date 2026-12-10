@@ -10,6 +10,8 @@ VIper a été développé sans Windows, sans carte AMD et sans fichiers du jeu. 
 | Fuzzer différentiel, réducteur, corpus, portail | `crates/larp-shader/difftest/` (`gen.rs`, `fuzz.rs`, `reduce.rs`, `corpus/`, `partition.rs`) | partout, sans GPU | oui, sur programmes aléatoires : trois constats, corrigés depuis (6.4) |
 | IR typée et ses outils dérivés | `crates/larp-shader/vir/` | partout, sans GPU (tests) | oui, sur la table et les fixtures : constats N1, N2, W1 et autres ([12-ir-typee.md](12-ir-typee.md)) |
 | Sondes matérielles et leur programme d'exécution `viper-probe` | `crates/larp-shader/vir/probes/*.hlsl`, `apps/viper-probe` | Windows, un adaptateur D3D12 de modèle de shader 6.6 (la carte, ou WARP) | oui, sur la carte du propriétaire : disposition des waves, 48 variantes sémantiques, conteneurs de la preuve de concept (6.4 bis) |
+
+**Le laboratoire autonome.** Les outils ajoutés ensuite sur `viper/autolab` (formats et statistiques `viper-record`, `viper-lab results`, `tune` et `console --legacy-constants`, options du traducteur en valeur, microbenchmarks CPU, `viper-probe experiment` et `replay`, preuves SMT, fuzzing avec couverture et tests métamorphiques, capture de niveaux A et C) sont décrits dans [lab/README.md](lab/README.md), avec leur statut ; leur première validation sur la carte est préparée dans [16-campagne-laboratoire.md](16-campagne-laboratoire.md). Les sections ci-dessous gardent les outils d'avant cette phase.
 | CI | `.github/workflows/ci.yml` | GitHub Actions, `windows-latest` et `ubuntu-latest` | passages verts jusqu'à `1f079d6` (6.5) |
 | Scripts de banc | `scripts/bench/*.ps1` | Windows PowerShell 5.1 | la première campagne n'en a rapporté aucun résultat : **non exécutés à notre connaissance** |
 

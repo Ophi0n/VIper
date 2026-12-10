@@ -7,6 +7,10 @@ tell it; keep both outside the repository.
 
 Builds and runs on Windows, Linux and macOS. Only `backend rga` needs Windows and RGA.
 
+The lab commands added since (`results`, `tune`, `console --legacy-constants`) and the rest of the
+laboratory are mapped, with their status, in `docs/viper/lab/README.md` (French); their first
+run on the owner's card is prepared in `docs/viper/16-campagne-laboratoire.md`.
+
 ```
 cargo build --release -p viper-lab
 ```

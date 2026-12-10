@@ -25,10 +25,27 @@ VIper est un fork privé de recherche sur la performance et l'exactitude de [lar
 | 13 | [13-flot-par-wave.md](13-flot-par-wave.md) | Flot de contrôle par wave : l'élargissement existant (`widen`, `LARP_AMD_WIDEN`), l'analyse d'invariance implémentée et ses preuves, `LARP_WAVE_FLOW=proven`, le cas W1 |
 | 14 | [14-soumission-anticipee.md](14-soumission-anticipee.md) | Les attentes de la carte : ce que mesure chaque catégorie « between lists », le portage de la PR larp-amd 832, le chemin critique de `cardtimes`, la soumission anticipée en cinq étapes (rien d'implémenté) |
 | 15 | [15-campagne-cache-chaud.md](15-campagne-cache-chaud.md) | La seconde campagne de mesure, à cache chaud : préconditions, texte pour l'agent (en anglais), décisions, outillage manquant |
+| 16 | [16-campagne-laboratoire.md](16-campagne-laboratoire.md) | La première validation matérielle du laboratoire : ce qu'elle valide, ce que le propriétaire prépare, texte pour l'agent (en anglais), décisions |
+| L | [lab/README.md](lab/README.md) | Le laboratoire autonome : la boucle, chaque outil et sa commande, statut, limitations, feuille de route, synthèse des recherches |
 | A | [research-architectures.md](research-architectures.md) | Annexe sourcée : faits matériels vérifiés, compilateurs, architectures, DXIL d'origine, avec URL et étiquettes de vérification |
 | B | [vir-design.md](vir-design.md) | Annexe technique en anglais de l'IR typée et du backend fidèle aux waves |
 
 Pour mesurer : [15-campagne-cache-chaud.md](15-campagne-cache-chaud.md), puis [07-protocole-de-mesure.md](07-protocole-de-mesure.md) pour lire les résultats. Pour savoir quoi faire ensuite : [08-feuille-de-route.md](08-feuille-de-route.md).
+
+## Le laboratoire
+
+La phase `viper/autolab` a construit un laboratoire autour de la boucle observer, hypothèse, variantes, vérification, compilation, mesure, sélection, apprentissage. Sa carte, le statut de chaque outil, ses limitations et sa feuille de route sont dans [lab/README.md](lab/README.md) ; sa première validation sur la carte du propriétaire dans [16-campagne-laboratoire.md](16-campagne-laboratoire.md). Les documents par outil :
+
+- résultats, statistiques et plans : [lab/resultats.md](lab/resultats.md) ; architecture : [lab/architecture.md](lab/architecture.md) ; état de départ : [lab/audit.md](lab/audit.md) ;
+- options du traducteur comme valeur : [lab/options.md](lab/options.md) ;
+- microbenchmarks CPU : [lab/microbenchmarks.md](lab/microbenchmarks.md) ; cycle de développement et réexamen des samplers : [lab/mesures-workflow.md](lab/mesures-workflow.md) ;
+- laboratoire GPU : [lab/laboratoire-gpu.md](lab/laboratoire-gpu.md) ;
+- preuves SMT : [lab/preuves-smt.md](lab/preuves-smt.md) ; fuzzing : [lab/fuzzing.md](lab/fuzzing.md) ;
+- capture et rejeu : [lab/capture-niveau-a.md](lab/capture-niveau-a.md), [lab/capture-niveau-c.md](lab/capture-niveau-c.md) ;
+- autoréglage : [lab/autotuning.md](lab/autotuning.md) ;
+- recherches : [lab/recherche-mesure.md](lab/recherche-mesure.md), [lab/recherche-gpu.md](lab/recherche-gpu.md), [lab/recherche-compilateurs.md](lab/recherche-compilateurs.md), [lab/recherche-autotuning.md](lab/recherche-autotuning.md), [lab/recherche-capture-rejeu.md](lab/recherche-capture-rejeu.md).
+
+Rien du laboratoire n'a encore tourné sur la carte : ses temps viennent du Mac ou de WARP et ne servent jamais de verdict.
 
 ## État des travaux
 
@@ -46,7 +63,7 @@ Classes de preuve : **mesuré sur la carte du propriétaire** (première campagn
 | Produit legacy : mode gardé (`LARP_FAST_LEGACY_MUL=guarded`), porté de `missionaryj/lisan-al-gaib` | fait, opt-in, **inexact** | mesuré par l'auteur de ce fork (−11,7 % de temps GPU sur ses programmes) ; non mesuré ici | [03](03-traducteur.md) |
 | Produit-somme fusionné (`LARP_FMA_FORM`) | commutateur d'expérience ; `FMad` mesuré non fusionné par le pilote | mesuré sur la carte du propriétaire (sondes) ; formes : non mesurées | [03](03-traducteur.md) |
 | Commutateur d'idiome du produit legacy (`LARP_LEGACY_MUL_FORM`) | fait ; **aucun idiome replié par le pilote** | mesuré sur la carte du propriétaire (RGA) | [03](03-traducteur.md), [09](09-journal-des-pistes.md) |
-| Chemin rapide des samplers | fait, dans `dev` | microbenchmark sur le CPU du propriétaire : 121,7 → 0,4 ns par lecture à huit threads (opération isolée) ; non mesuré en jeu | [05](05-chemin-cpu.md) |
+| Chemin rapide des samplers | fait, dans `dev` | microbenchmark sur le CPU du propriétaire publié comme « 121,7 → 0,4 ns », **mal lu** (temps mural divisé par threads × appels, dispositif sans les coûts réels) : environ 974 → 3,2 ns par thread et par appel (estimé) ; modèle sain depuis (`viper-bench`) ; **non mesuré en jeu** | [05](05-chemin-cpu.md), [09](09-journal-des-pistes.md) 9.5 |
 | Six changements du chemin CPU | faits, dans `dev` | revue sans défaut ; CI ; non mesurés | [05](05-chemin-cpu.md) |
 | Étude de refonte du chemin CPU ; soumission anticipée en cinq étapes | faites, **rien d'implémenté** | lecture du code ; hypothèse pour les gains | [05](05-chemin-cpu.md), [14](14-soumission-anticipee.md) |
 | Analyse d'uniformité | faite ; cinq règles non sûres trouvées en revue, corrigées | vérifié ici | [03](03-traducteur.md) |
@@ -68,10 +85,13 @@ Classes de preuve : **mesuré sur la carte du propriétaire** (première campagn
 | Architectures alternatives (Vulkan, RADV, CBV, passe-plat, super-optimisation) | évaluées, rien d'entrepris | estimé (coûts) ; hypothèse (gains) | [04](04-architectures-alternatives.md) |
 | Première campagne de mesure | **faite** (étapes 0 à 6) | mesuré sur la carte du propriétaire | [11](11-campagne-de-mesure.md) |
 | Seconde campagne, cache chaud | préparée, pas encore faite | — | [15](15-campagne-cache-chaud.md) |
+| Laboratoire autonome (`viper/autolab`) : résultats et statistiques, options en valeur, microbenchmarks, laboratoire GPU, preuves SMT, fuzzing, capture A et C, autoréglage | écrit ; testé sur le Mac ; job portable de la CI réussi, jobs Windows en cours ; rien sur la carte | vérifié ici | [lab/README.md](lab/README.md) |
+| Lecture déchirée d'un enregistrement de descripteur (`read_words`) | **corrigée** (`9f7cd57`) ; jamais exécutée sous Windows | vérifié ici (assembleur release Windows) | [09](09-journal-des-pistes.md) 9.4 |
+| Première validation matérielle du laboratoire | préparée, pas encore faite | — | [16](16-campagne-laboratoire.md) |
 
 ## Conventions
 
-- Langue : français ; identifiants de code, commutateurs et commandes en `code`, non traduits. Exceptions : l'annexe [vir-design.md](vir-design.md) et les textes pour l'agent de [11-campagne-de-mesure.md](11-campagne-de-mesure.md) et [15-campagne-cache-chaud.md](15-campagne-cache-chaud.md), en anglais.
+- Langue : français ; identifiants de code, commutateurs et commandes en `code`, non traduits. Exceptions : l'annexe [vir-design.md](vir-design.md) et les textes pour l'agent de [11-campagne-de-mesure.md](11-campagne-de-mesure.md), [15-campagne-cache-chaud.md](15-campagne-cache-chaud.md) et [16-campagne-laboratoire.md](16-campagne-laboratoire.md), en anglais.
 - Chaque chiffre porte son unité et sa provenance (qui a mesuré, sur quoi) ou le mot « estimé » ou « hypothèse ». « Rapport d'ingénierie » désigne les comptes rendus des branches de travail, quand le chiffre n'est pas écrit dans un fichier du dépôt.
 - Les références `fichier:ligne` sont celles de l'arbre indiqué en tête de chaque document ; le code a bougé depuis, les noms de fonctions sont la référence stable.
 - Les branches nommées (`viper/…`) sont celles du dépôt de VIper ; `dev` contient tout ce qui est dit « fait ».
