@@ -1,4 +1,14 @@
-use larp_shader::gfx10::{Fields, Operand, decode};
+use larp_shader::gfx10::{Fields, Instruction, Operand, decode};
+
+/// The instruction `words` decode to, followed by `s_endpgm`.
+fn one(words: &[u32]) -> Instruction {
+    let code: Vec<u8> = words.iter().chain(&[0xbf81_0000]).flat_map(|w| w.to_le_bytes()).collect();
+    decode(&code).expect("one instruction").swap_remove(0)
+}
+
+fn v(reg: u8) -> Operand {
+    Operand::Vector { reg, dwords: 1 }
+}
 
 #[test]
 fn operandless_vop1_keeps_the_next_instruction() {
@@ -26,4 +36,16 @@ fn vop3_cmpx_writes_exec_in_either_wave_size() {
         };
         assert_eq!(v.dst, Some(Operand::Scalar { code: 126, dwords }));
     }
+}
+
+/// LLVM's `ds_wrap_rtn_b32 v255, v1, v2, v3 offset:65535` (`gfx10_asm_ds.s`): DATA0 and
+/// DATA1 are both read, as AMD's RDNA 2 specification and LLVM's `DS_1A2D_RET` have it.
+#[test]
+fn ds_wrap_rtn_b32_reads_two_data_operands() {
+    let i = one(&[0xd8d0_ffff, 0xff03_0201]);
+    assert_eq!(i.name(), Some("ds_wrap_rtn_b32"));
+    let Fields::Ds { dst, addr, data, .. } = i.fields(false) else {
+        panic!("expected a DS instruction");
+    };
+    assert_eq!((dst, addr, data), (Some(v(255)), Some(v(1)), vec![v(2), v(3)]));
 }

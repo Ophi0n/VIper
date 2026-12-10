@@ -179,8 +179,7 @@ fn the_forms_keep_extensions_apart_and_fold_literals() {
 
 /// Where larp-shader's decoder and the specification part, and nowhere else: the names
 /// RDNA 1 gives three opcodes, the opcodes it has no name for, the SDWA carry forms'
-/// SDST read as destination selects, one data operand of `ds_wrap_rtn_b32`, and the GWS
-/// operand the specification puts in ADDR.
+/// SDST read as destination selects, and the GWS operand the specification puts in ADDR.
 #[test]
 fn the_decoder_agrees_with_the_specification_but_where_known() {
     let mut differ: Vec<(String, String)> = forms::forms(rdna2())
@@ -192,7 +191,7 @@ fn the_decoder_agrees_with_the_specification_but_where_known() {
         .collect();
     differ.sort();
     let count = |status: &str| differ.iter().filter(|d| d.1 == status).count();
-    assert_eq!(differ.len(), 41, "{differ:?}");
+    assert_eq!(differ.len(), 40, "{differ:?}");
     assert_eq!(
         (
             count("name_differs"),
@@ -200,14 +199,14 @@ fn the_decoder_agrees_with_the_specification_but_where_known() {
             count("phantom_fields"),
             count("fields_differ")
         ),
-        (3, 31, 3, 4)
+        (3, 31, 3, 3)
     );
     let named = |id: &str| differ.iter().find(|d| d.0 == id).map(|d| d.1.as_str());
     assert_eq!(named("v_fmac_legacy_f32/VOP2"), Some("name_differs"));
     assert_eq!(named("v_fma_legacy_f32/VOP3"), Some("name_differs"));
     assert_eq!(named("v_interp_p1_f32/VOP3"), Some("no_name"));
     assert_eq!(named("v_add_co_ci_u32/VOP2_SDWA"), Some("phantom_fields"));
-    assert_eq!(named("ds_wrap_rtn_b32/DS"), Some("fields_differ"));
+    assert_eq!(named("ds_gws_init/DS"), Some("fields_differ"));
     let add = decoder::check(&form("v_add_f32", "VOP3"));
     assert!(add.agrees() && add.fields_checked >= 8, "{add:?}");
 }
@@ -238,10 +237,8 @@ fn the_decoder_reads_the_sdst_of_the_sdwa_carry_forms() {
     }
 }
 
-/// A decoder bug: `ds_wrap_rtn_b32` reads DATA0 and DATA1; the decoder gives one data
-/// operand, so the IR misses the read of the second.
+/// `ds_wrap_rtn_b32` reads DATA0 and DATA1.
 #[test]
-#[ignore = "decoder bug: ds_wrap_rtn_b32 decodes one data operand of two"]
 fn the_decoder_reads_both_data_operands_of_ds_wrap_rtn_b32() {
     let d = decoder::check(&form("ds_wrap_rtn_b32", "DS"));
     assert!(d.fields_differ.is_empty(), "{:?}", d.fields_differ);
@@ -441,7 +438,7 @@ fn the_catalogue_holds_levels_with_their_evidence() {
     assert!(
         c.gaps["mis_decoded"]
             .iter()
-            .any(|g| g.id == "ds_wrap_rtn_b32/DS")
+            .any(|g| g.id == "v_add_co_ci_u32/VOP2_SDWA")
     );
     let read = |forms| -> serde_json::Value {
         serde_json::from_str(&page::json(&c, forms).unwrap()).unwrap()
