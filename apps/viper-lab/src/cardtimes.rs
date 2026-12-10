@@ -151,6 +151,17 @@ impl<'a> CardLine<'a> {
         sums
     }
 
+    /// The most a kind of work it does not list took, in each of its two
+    /// lists: the smallest it lists when the list is full (forty heaviest,
+    /// thirty draws), none when it lists them all.
+    fn floors(&self) -> [f64; 2] {
+        let floor = |list: &[(&str, f64)], full: usize| {
+            let least = list.iter().map(|e| e.1).fold(f64::INFINITY, f64::min);
+            if list.len() >= full { least } else { 0.0 }
+        };
+        [floor(&self.heaviest, 40), floor(&self.draws, 30)]
+    }
+
     /// The heaviest that are no program's: the layer's own work and the
     /// time between lists, without the draws of each pipeline.
     fn zones(&self) -> impl Iterator<Item = (&'a str, f64)> {
@@ -511,6 +522,23 @@ pub(crate) struct Samples {
     /// the present, summed over `by_ms_reports` reports.
     by_ms: [Vec<f64>; 2],
     by_ms_reports: u64,
+    /// Each card line kept: its frames and the floors of its two lists
+    /// ([`CardLine::floors`]).
+    card_lines: Vec<(f64, [f64; 2])>,
+    /// By `<hash>.<stage>`: the card lines that list it, by their place in
+    /// `card_lines`, and its milliseconds a frame there.
+    listed: BTreeMap<String, Vec<(usize, f64)>>,
+}
+
+/// A program's cost over every card line, not only those that list it: its
+/// milliseconds a frame summed by their frames over all the lines' frames, a
+/// line that does not list it counting none (`lower`) or its list's floor
+/// (`upper`, what it may have taken there at most).
+struct Covered<'a> {
+    program: &'a str,
+    listed: usize,
+    lower: f64,
+    upper: f64,
 }
 
 /// `row` added to `sum`, place by place.
@@ -600,7 +628,14 @@ impl Samples {
                 continue;
             };
             samples.add(&METRICS[10..], &[card.graphics_ms, card.compute_ms]);
+            let at = samples.card_lines.len();
+            samples.card_lines.push((card.frames, card.floors()));
             for (program, ms) in card.programs() {
+                samples
+                    .listed
+                    .entry(program.clone())
+                    .or_default()
+                    .push((at, ms));
                 samples.programs.entry(program).or_default().push(ms);
             }
             for (name, ms) in card.zones() {
@@ -615,6 +650,12 @@ impl Samples {
     }
 
     fn merge(&mut self, other: &Samples) {
+        let at = self.card_lines.len();
+        self.card_lines.extend(&other.card_lines);
+        for (name, lines) in &other.listed {
+            let mine = self.listed.entry(name.clone()).or_default();
+            mine.extend(lines.iter().map(|&(n, ms)| (at + n, ms)));
+        }
         self.frame_lines += other.frame_lines;
         self.kept += other.kept;
         self.withheld += other.withheld;
@@ -642,6 +683,32 @@ impl Samples {
         }
     }
 
+    /// Every program's cost over all card lines ([`Covered`]), the
+    /// heaviest by `lower` first: the ranking to choose captures by, which a
+    /// median over the lines that list a program does not give (it favours a
+    /// program listed rarely).
+    fn coverage(&self) -> Vec<Covered<'_>> {
+        let frames: f64 = self.card_lines.iter().map(|l| l.0).sum::<f64>().max(1.0);
+        let mut all: Vec<Covered> = (self.listed.iter())
+            .map(|(program, lines)| {
+                let list = usize::from(!program.ends_with(".compute"));
+                let listed: f64 = lines.iter().map(|&(n, ms)| ms * self.card_lines[n].0).sum();
+                let unlisted: f64 = (self.card_lines.iter().enumerate())
+                    .filter(|(n, _)| !lines.iter().any(|l| l.0 == *n))
+                    .map(|(_, (f, floors))| floors[list] * f)
+                    .sum();
+                Covered {
+                    program,
+                    listed: lines.len(),
+                    lower: listed / frames,
+                    upper: (listed + unlisted) / frames,
+                }
+            })
+            .collect();
+        all.sort_by(|a, b| b.lower.total_cmp(&a.lower));
+        all
+    }
+
     /// The counts a frame by the millisecond after the present: draws
     /// recorded, submissions begun.
     fn by_ms(&self) -> [Vec<f64>; 2] {
@@ -667,6 +734,18 @@ impl Samples {
             ("kept", Json::from(self.kept)),
             ("metrics", Json::obj(metrics)),
             ("programs", rows(&self.programs)),
+            ("coverage", {
+                let reports = self.card_lines.len() as u64;
+                Json::obj(self.coverage().into_iter().map(|c| {
+                    let row = Json::obj([
+                        ("listed", Json::from(c.listed as u64)),
+                        ("reports", Json::from(reports)),
+                        ("ms_per_frame", Json::from(c.lower)),
+                        ("ms_per_frame_at_most", Json::from(c.upper)),
+                    ]);
+                    (c.program.to_owned(), row)
+                }))
+            }),
             ("zones", rows(&self.zones)),
             ("names_withheld", Json::from(self.withheld)),
             (
@@ -1051,6 +1130,7 @@ fn section(md: &mut String, title: &str, samples: &Samples, shown: &Shown) {
     )
     .unwrap();
     table(md, "program", named.chain(others));
+    covered(md, samples, shown);
     let zones = by_median(&samples.zones);
     let (between, own): (Vec<_>, Vec<_>) = zones
         .into_iter()
@@ -1084,6 +1164,44 @@ fn section(md: &mut String, title: &str, samples: &Samples, shown: &Shown) {
     }
     by_ms(md, samples);
     critical(md, &Critical::of(samples));
+}
+
+/// The programs by their cost over every report ([`Samples::coverage`]), with
+/// the reports that list them: the programs asked for, then the heaviest.
+fn covered(md: &mut String, samples: &Samples, shown: &Shown) {
+    let all = samples.coverage();
+    let reports = samples.card_lines.len();
+    let is_named = |c: &&Covered| {
+        shown
+            .named
+            .iter()
+            .any(|h| c.program.starts_with(h.as_str()))
+    };
+    let named = all.iter().filter(is_named);
+    let others = all.iter().filter(|c| !is_named(c)).take(shown.top);
+    writeln!(
+        md,
+        "The same programs by their cost over every report, the ranking to choose captures by: their \
+         milliseconds a frame summed over all {reports} reports' frames, a report that does not list a program \
+         counting none, and at most its list's least entry (a program below a full list's forty, or thirty for \
+         draws, took less than that there).\n"
+    )
+    .unwrap();
+    writeln!(
+        md,
+        "| program over all reports | listed in | ms a frame | at most |"
+    )
+    .unwrap();
+    writeln!(md, "|---|---:|---:|---:|").unwrap();
+    for c in named.chain(others) {
+        writeln!(
+            md,
+            "| {} | {} of {reports} | {:.3} | {:.3} |",
+            c.program, c.listed, c.lower, c.upper
+        )
+        .unwrap();
+    }
+    writeln!(md).unwrap();
 }
 
 /// The summary of the logs' text: the page and the JSON. Each log is a
@@ -1315,6 +1433,55 @@ mod tests {
             Samples::read(&log, 100.0).programs["39f0e9aeb156a61c.compute"],
             [0.1, 4.0, 9.0]
         );
+    }
+
+    #[test]
+    fn a_program_listed_rarely_ranks_by_its_cost_over_every_report() {
+        let full: Vec<String> = (0..40)
+            .map(|n| format!("layer: work {n} 0.100 (1.0, 0.100)"))
+            .collect();
+        let full = full.join("; ");
+        let report =
+            |heaviest: &str| format!("{}\n{}\n", frame(30.0, 8000, 40.0), line(150, heaviest, ""));
+        let common = format!("compute bbbbbbbbbbbbbbbb 2.000 (1.0, 2.000); {full}");
+        let rare = format!("compute aaaaaaaaaaaaaaaa 4.000 (1.0, 4.000); {common}");
+        let log = [rare.as_str(), &common, &common, &common]
+            .map(report)
+            .concat();
+        let samples = Samples::read(&log, 2000.0);
+        assert_eq!(
+            by_median(&samples.programs)[0].0,
+            "aaaaaaaaaaaaaaaa.compute",
+            "the median over the reports that list it favours the rare one"
+        );
+        let ranked = samples.coverage();
+        let row = |c: &Covered| (c.program.to_owned(), c.listed, c.lower, c.upper);
+        assert_eq!(
+            row(&ranked[0]),
+            ("bbbbbbbbbbbbbbbb.compute".into(), 4, 2.0, 2.0)
+        );
+        let rare = row(&ranked[1]);
+        assert_eq!(
+            (rare.0.as_str(), rare.1, rare.2),
+            ("aaaaaaaaaaaaaaaa.compute", 1, 1.0)
+        );
+        assert!(
+            (rare.3 - 1.075).abs() < 1e-9,
+            "three reports at most 0.1 each: {}",
+            rare.3
+        );
+        let (md, doc) = summary(&[log], &shown(&[])).unwrap();
+        assert!(
+            md.contains("| bbbbbbbbbbbbbbbb.compute | 4 of 4 | 2.000 | 2.000 |"),
+            "{md}"
+        );
+        assert!(
+            md.contains("| aaaaaaaaaaaaaaaa.compute | 1 of 4 | 1.000 | 1.075 |"),
+            "{md}"
+        );
+        let covered = doc.at("all/coverage").get("aaaaaaaaaaaaaaaa.compute");
+        assert_eq!(covered.get("listed").num(), Some(1.0));
+        assert_eq!(covered.get("ms_per_frame").num(), Some(1.0));
     }
 
     fn shown(named: &[String]) -> Shown<'_> {
