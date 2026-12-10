@@ -122,6 +122,8 @@ impl Points {
 pub enum Prod {
     Leaf(Expr),
     App(Op, Ty, Vec<u32>),
+    /// `select(p, t, select(q, u, e))` of classes `[p, t, q, u, e]`: a case split two deep.
+    Nested([u32; 5]),
 }
 
 struct Class {
@@ -563,32 +565,50 @@ impl<'a> Search<'a> {
             )
         });
         terms.truncate(64);
+        let preds: Vec<(u32, Vec<u64>)> = (0..self.classes.len() as u32)
+            .filter(|&c| {
+                self.classes[c as usize].ty == Ty::I1 && !self.classes[c as usize].constant
+            })
+            .filter_map(|c| self.truth(c).map(|t| (c, t)))
+            .collect();
+        let size = |ids: &[u32]| {
+            ids.iter()
+                .map(|&c| self.classes[c as usize].size as usize)
+                .sum::<usize>()
+        };
+        let within =
+            |region: &[u64], cover: &[u64]| region.iter().zip(cover).all(|(r, c)| r & !c == 0);
         let mut found: Vec<(usize, Prod)> = Vec::new();
-        for (pid, class) in self.classes.iter().enumerate() {
-            if class.ty != Ty::I1 || class.constant {
-                continue;
-            }
-            let Some(t) = self.truth(pid as u32) else {
-                continue;
-            };
-            for (a, ca) in &terms {
-                if t.iter().zip(ca).any(|(x, c)| x & !c != 0) {
-                    continue;
+        let mut halves: Vec<(usize, u32, u32, Vec<u64>)> = Vec::new();
+        for (p, t) in &preds {
+            let rest: Vec<u64> = t.iter().zip(&full).map(|(x, f)| !x & f).collect();
+            for (a, _) in terms.iter().filter(|(_, ca)| within(t, ca)) {
+                halves.push((size(&[*p, *a]), *p, *a, rest.clone()));
+                for (b, _) in terms.iter().filter(|(b, cb)| b != a && within(&rest, cb)) {
+                    found.push((
+                        size(&[*p, *a, *b]) + 1,
+                        Prod::App(Op::Select, self.goal, vec![*p, *a, *b]),
+                    ));
                 }
-                for (b, cb) in &terms {
-                    let fits = t
+            }
+        }
+        if found.len() < limit {
+            halves.sort_by_key(|h| h.0);
+            for (_, p1, t1, rest) in halves.iter().take(32) {
+                for (p2, t) in &preds {
+                    let yes: Vec<u64> = rest.iter().zip(t).map(|(r, x)| r & x).collect();
+                    let no: Vec<u64> = rest.iter().zip(t).map(|(r, x)| r & !x).collect();
+                    if yes.iter().all(|&w| w == 0) || no.iter().all(|&w| w == 0) {
+                        continue;
+                    }
+                    let a = terms.iter().find(|(_, c)| within(&yes, c));
+                    let b = terms
                         .iter()
-                        .zip(cb)
-                        .zip(&full)
-                        .all(|((x, c), f)| !x & f & !c == 0);
-                    if a != b && fits {
-                        let size = class.size as usize
-                            + self.classes[*a as usize].size as usize
-                            + self.classes[*b as usize].size as usize
-                            + 1;
+                        .find(|(b, c)| Some(*b) != a.map(|x| x.0) && within(&no, c));
+                    if let (Some((a, _)), Some((b, _))) = (a, b) {
                         found.push((
-                            size,
-                            Prod::App(Op::Select, self.goal, vec![pid as u32, *a, *b]),
+                            size(&[*p1, *t1, *p2, *a, *b]) + 2,
+                            Prod::Nested([*p1, *t1, *p2, *a, *b]),
                         ));
                     }
                 }
@@ -636,9 +656,18 @@ impl<'a> Search<'a> {
     }
 
     fn forms(&self, prod: &Prod, memo: &mut HashMap<u32, Vec<Expr>>) -> Vec<Expr> {
-        let Prod::App(op, ret, args) = prod else {
-            let Prod::Leaf(e) = prod else { unreachable!() };
-            return vec![e.clone()];
+        let (op, ret, args) = match prod {
+            Prod::Leaf(e) => return vec![e.clone()],
+            Prod::App(op, ret, args) => (op, ret, args),
+            Prod::Nested([p, t, q, u, e]) => {
+                let inner = self.forms(&Prod::App(Op::Select, self.goal, vec![*q, *u, *e]), memo);
+                let (ps, ts) = (self.class_forms(*p, memo), self.class_forms(*t, memo));
+                let pick = |v: &[Expr]| v.first().cloned().expect("a class has a form");
+                return inner
+                    .into_iter()
+                    .map(|i| Expr::App(Op::Select, self.goal, vec![pick(&ps), pick(&ts), i]))
+                    .collect();
+            }
         };
         let mut combos: Vec<Vec<Expr>> = vec![Vec::new()];
         for &a in args {
