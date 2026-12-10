@@ -15,7 +15,7 @@ use viper_capture::{Package, Replayed};
 use windows::Win32::Graphics::Direct3D12::{ID3D12PipelineState, ID3D12Resource};
 
 use super::d3d12::{Pass, Replayer};
-use super::{Replay, Variant, calibration, card_time, dispatches_in_frame, outcome, timing};
+use super::{Replay, Variant, calibration, card_time, outcome, timing};
 use crate::bench::{Bench, Binding, Shape, Work};
 use crate::dxc::Dxc;
 use crate::experiment::{REFERENCE, REFERENCE_SMOKE};
@@ -232,8 +232,8 @@ fn calibrate(p: &Package, path: &Path, run: &mut Run) -> Result<(), String> {
     let program = &p.manifest.program.hash;
     let card = card_time(&doc, program)
         .ok_or(format!("{}: no time for program {program}", path.display()))?;
-    let dispatches =
-        dispatches_in_frame(p).ok_or("the package does not say its dispatches in the frame")?;
+    let dispatches = (p.manifest.calls_in_frame())
+        .ok_or("the package does not say its dispatches or draws in the frame")?;
     let replay = run
         .summary
         .as_ref()

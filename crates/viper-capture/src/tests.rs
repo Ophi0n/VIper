@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use crate::synthetic::{Layout, Synthetic, Written};
 use crate::*;
 
+mod draws;
+
 /// A fresh folder outside any repository, for one test.
 fn folder(test: &str) -> PathBuf {
     static N: AtomicU32 = AtomicU32::new(0);
@@ -123,7 +125,7 @@ fn the_reader_refuses_what_it_does_not_know_or_cannot_replay() {
             Box::new(|j| j["schema"] = "viper.dispatch/2".into()),
         ),
         (
-            "only compute",
+            "compute dispatches",
             Box::new(|j| j["program"]["stage"] = "pixel".into()),
         ),
         (
@@ -351,6 +353,7 @@ fn planned() -> Manifest {
             height: 2,
             layers: 1,
             mips: 2,
+            planes: 1,
             uav: false,
             subresources: vec![sub(8, 2), sub(4, 1)],
         },

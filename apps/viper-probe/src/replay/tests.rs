@@ -499,9 +499,9 @@ fn the_replay_is_set_beside_the_games_time() {
     assert_eq!(c[3], ("calibration.ratio".to_owned(), 2.0));
     let cases = text::cases(fixtures::CASES).expect("the cases");
     let mut p = fixture_package("calibration", &cases[5], fixtures::WAVE_FAITHFUL);
-    assert_eq!(dispatches_in_frame(&p), None);
+    assert_eq!(p.manifest.calls_in_frame(), None);
     p.manifest
         .capture
         .insert("dispatches_in_frame".to_owned(), "12".to_owned());
-    assert_eq!(dispatches_in_frame(&p), Some(12.0));
+    assert_eq!(p.manifest.calls_in_frame(), Some(12.0));
 }

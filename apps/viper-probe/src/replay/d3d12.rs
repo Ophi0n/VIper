@@ -363,6 +363,7 @@ fn fill(p: &Package, r: &Resource, places: &[Place], image: &mut [u8]) -> Result
 impl Replayer {
     pub fn new(host: &Host, p: &Package) -> Result<Replayer, String> {
         let m = &p.manifest;
+        let dispatch = m.dispatch.ok_or("a draw package: not replayed yet")?;
         let host = Host {
             device: host.device.clone(),
         };
@@ -449,7 +450,7 @@ impl Replayer {
             readback,
             reads,
             arguments: Vec::new(),
-            dispatch: m.dispatch,
+            dispatch,
         };
         replayer.describe(m)?;
         let arguments = replayer.bind(m)?;

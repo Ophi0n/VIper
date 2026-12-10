@@ -1148,6 +1148,7 @@ fn bound_package(dir: &Path, code: &[u32], expected: &str) -> Package {
             flags: HOST_ROOT_FLAGS,
             parameters,
             static_samplers: Vec::new(),
+            visibility: Vec::new(),
         },
         resources: vec![buffer(1 << 16, false), buffer(256, true)],
         heap: ViewHeap {
@@ -1164,7 +1165,8 @@ fn bound_package(dir: &Path, code: &[u32], expected: &str) -> Package {
             samplers: Vec::new(),
         },
         arguments,
-        dispatch: [1, 1, 1],
+        dispatch: Some([1, 1, 1]),
+        draw: None,
         outputs: vec![Output {
             resource: 1,
             hash: expected.to_owned(),

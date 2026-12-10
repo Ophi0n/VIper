@@ -9,6 +9,10 @@ use windows::core::Interface;
 
 use crate::manifest::*;
 
+mod graphics;
+
+pub use graphics::*;
+
 type Result<T> = std::result::Result<T, String>;
 
 fn range_type(kind: RangeKind) -> D3D12_DESCRIPTOR_RANGE_TYPE {
@@ -40,7 +44,7 @@ fn descriptor(register: u32, space: u32, flags: u32) -> D3D12_ROOT_PARAMETER1_0 
     }
 }
 
-fn static_sampler(s: &StaticSampler) -> D3D12_STATIC_SAMPLER_DESC {
+fn static_sampler(s: &StaticSampler, visibility: u32) -> D3D12_STATIC_SAMPLER_DESC {
     D3D12_STATIC_SAMPLER_DESC {
         Filter: D3D12_FILTER(s.filter as i32),
         AddressU: D3D12_TEXTURE_ADDRESS_MODE(s.address[0] as i32),
@@ -54,12 +58,12 @@ fn static_sampler(s: &StaticSampler) -> D3D12_STATIC_SAMPLER_DESC {
         MaxLOD: s.max_lod,
         ShaderRegister: s.register,
         RegisterSpace: s.space,
-        ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+        ShaderVisibility: D3D12_SHADER_VISIBILITY(visibility as i32),
     }
 }
 
-/// `layout` serialized as a version 1.1 root signature, every parameter visible to all
-/// stages (a compute dispatch has one).
+/// `layout` serialized as a version 1.1 root signature, each parameter and static sampler
+/// visible to the stages its visibility says (all of them when it says none).
 pub fn serialize_root(layout: &RootLayout) -> Result<Vec<u8>> {
     let ranges: Vec<Vec<D3D12_DESCRIPTOR_RANGE1>> = layout
         .parameters
@@ -83,7 +87,8 @@ pub fn serialize_root(layout: &RootLayout) -> Result<Vec<u8>> {
         .parameters
         .iter()
         .zip(&ranges)
-        .map(|(p, table)| {
+        .enumerate()
+        .map(|(i, (p, table))| {
             let (kind, body) = match *p {
                 Parameter::Constants {
                     register,
@@ -136,12 +141,14 @@ pub fn serialize_root(layout: &RootLayout) -> Result<Vec<u8>> {
             D3D12_ROOT_PARAMETER1 {
                 ParameterType: kind,
                 Anonymous: body,
-                ShaderVisibility: D3D12_SHADER_VISIBILITY_ALL,
+                ShaderVisibility: D3D12_SHADER_VISIBILITY(layout.visibility_of(i) as i32),
             }
         })
         .collect();
-    let samplers: Vec<D3D12_STATIC_SAMPLER_DESC> =
-        layout.static_samplers.iter().map(static_sampler).collect();
+    let first = layout.parameters.len();
+    let samplers: Vec<D3D12_STATIC_SAMPLER_DESC> = (layout.static_samplers.iter().enumerate())
+        .map(|(n, s)| static_sampler(s, layout.visibility_of(first + n)))
+        .collect();
     let desc = D3D12_VERSIONED_ROOT_SIGNATURE_DESC {
         Version: D3D_ROOT_SIGNATURE_VERSION_1_1,
         Anonymous: D3D12_VERSIONED_ROOT_SIGNATURE_DESC_0 {
@@ -209,8 +216,25 @@ pub fn root_layout(serialized: &[u8]) -> Result<RootLayout> {
             flags: d.Flags.0 as u32,
             parameters: params.iter().map(|p| parameter(p)).collect::<Result<_>>()?,
             static_samplers: samplers.iter().map(sampler_of_static).collect(),
+            visibility: visibility(
+                params.iter().map(|p| p.ShaderVisibility),
+                samplers.iter().map(|s| s.ShaderVisibility),
+            ),
         })
     }
+}
+
+/// The visibilities of the parameters then the static samplers, none where all are
+/// visible to every stage.
+fn visibility(
+    params: impl Iterator<Item = D3D12_SHADER_VISIBILITY>,
+    samplers: impl Iterator<Item = D3D12_SHADER_VISIBILITY>,
+) -> Vec<u32> {
+    let all: Vec<u32> = params.chain(samplers).map(|v| v.0 as u32).collect();
+    if all.iter().all(|&v| v == 0) {
+        return Vec::new();
+    }
+    all
 }
 
 /// # Safety
@@ -857,9 +881,29 @@ pub fn texture_desc(r: &Resource) -> Option<D3D12_RESOURCE_DESC> {
     })
 }
 
-/// The texture `d` describes, without its subresources; none for a buffer or a
-/// multisampled texture.
-pub fn texture(d: &D3D12_RESOURCE_DESC, uav: bool) -> Option<Resource> {
+/// The planes of a format: two for a depth format with stencil, one for most.
+pub fn planes(device: &ID3D12Device, format: DXGI_FORMAT) -> u32 {
+    let mut info = D3D12_FEATURE_DATA_FORMAT_INFO {
+        Format: format,
+        PlaneCount: 0,
+    };
+    // SAFETY: the feature's own structure, of its size.
+    let asked = unsafe {
+        device.CheckFeatureSupport(
+            D3D12_FEATURE_FORMAT_INFO,
+            (&raw mut info).cast(),
+            size_of::<D3D12_FEATURE_DATA_FORMAT_INFO>() as u32,
+        )
+    };
+    if asked.is_err() {
+        return 1;
+    }
+    u32::from(info.PlaneCount.max(1))
+}
+
+/// The texture `d` describes, of `planes` planes, without its subresources; none for a
+/// buffer or a multisampled texture.
+pub fn texture(d: &D3D12_RESOURCE_DESC, uav: bool, planes: u32) -> Option<Resource> {
     let dimension = match d.Dimension {
         D3D12_RESOURCE_DIMENSION_TEXTURE1D => TextureDimension::One,
         D3D12_RESOURCE_DIMENSION_TEXTURE2D => TextureDimension::Two,
@@ -873,6 +917,7 @@ pub fn texture(d: &D3D12_RESOURCE_DESC, uav: bool) -> Option<Resource> {
         height: d.Height,
         layers: u32::from(d.DepthOrArraySize),
         mips: u32::from(d.MipLevels),
+        planes,
         uav,
         subresources: Vec::new(),
     })
@@ -949,6 +994,7 @@ mod tests {
                 min_lod: 0.0,
                 max_lod: f32::MAX,
             }],
+            visibility: Vec::new(),
         }
     }
 
@@ -956,6 +1002,12 @@ mod tests {
     fn a_root_layout_survives_d3d12s_serializer() {
         let bytes = serialize_root(&layout()).expect("serialized");
         assert_eq!(root_layout(&bytes).expect("read back"), layout());
+        let staged = RootLayout {
+            visibility: vec![1, 5, 5, 0, 5, 5, 1],
+            ..layout()
+        };
+        let bytes = serialize_root(&staged).expect("serialized");
+        assert_eq!(root_layout(&bytes).expect("read back"), staged);
     }
 
     #[test]

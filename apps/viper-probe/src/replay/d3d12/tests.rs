@@ -161,6 +161,7 @@ fn texture_package(dxil: &[u8]) -> Package {
         height: 8,
         layers: 1,
         mips: 2,
+        planes: 1,
         uav: false,
         subresources: vec![sub(&mut w, &mip0, 8), sub(&mut w, &mip1, 4)],
     };
@@ -171,6 +172,7 @@ fn texture_package(dxil: &[u8]) -> Package {
         height: 8,
         layers: 1,
         mips: 1,
+        planes: 1,
         uav: true,
         subresources: vec![Subresource {
             row_bytes: 32,
@@ -208,6 +210,7 @@ fn texture_package(dxil: &[u8]) -> Package {
                 ranges: vec![range(RangeKind::Srv, 0), range(RangeKind::Uav, 1)],
             }],
             static_samplers: Vec::new(),
+            visibility: Vec::new(),
         },
         resources: vec![input, output],
         heap: ViewHeap {
@@ -244,7 +247,8 @@ fn texture_package(dxil: &[u8]) -> Package {
             samplers: Vec::new(),
         },
         arguments: vec![Argument::Table(0)],
-        dispatch: [1, 1, 1],
+        dispatch: Some([1, 1, 1]),
+        draw: None,
         outputs: vec![Output {
             resource: 1,
             hash: output_hash([&dwords(expected)[..]]),

@@ -434,7 +434,8 @@ fn plan(p: &HostPipeline, b: &Bound, dispatch: [u32; 3]) -> Result<(Manifest, Ve
         heap: ViewHeap { size: heap_size(views_heap), views: plan.views },
         samplers,
         arguments,
-        dispatch,
+        dispatch: Some(dispatch),
+        draw: None,
         outputs: Vec::new(),
         capture: Default::default(),
     };
@@ -479,7 +480,7 @@ fn rebase(m: &mut Manifest, planned: &mut [Planned]) -> Result<(), Refused> {
 fn texture_entry(r: &Planned) -> Result<Resource, Refused> {
     // SAFETY: a live resource.
     let d = unsafe { r.resource.GetDesc() };
-    let mut entry = viper_capture::d3d12::texture(&d, r.uav).ok_or("a multisampled texture")?;
+    let mut entry = viper_capture::d3d12::texture(&d, r.uav, planes(&d)?).ok_or("a multisampled texture")?;
     let (layouts, _) = footprints(&d, 0)?;
     if let Resource::Texture { subresources, .. } = &mut entry {
         *subresources = layouts
@@ -495,12 +496,18 @@ fn texture_entry(r: &Planned) -> Result<Resource, Refused> {
     Ok(entry)
 }
 
-/// Every subresource's placed footprint from `base`, its rows and row bytes, and the bytes
-/// all take.
+/// The planes of a texture's format: two for a depth format with stencil.
+fn planes(d: &D3D12_RESOURCE_DESC) -> Result<u32, Refused> {
+    let host = crate::host::host().ok_or("no host")?;
+    Ok(viper_capture::d3d12::planes(&host.device, d.Format))
+}
+
+/// Every subresource's placed footprint from `base` (each plane's), its rows and row bytes,
+/// and the bytes all take.
 fn footprints(d: &D3D12_RESOURCE_DESC, base: u64) -> Result<(Vec<(D3D12_PLACED_SUBRESOURCE_FOOTPRINT, u32, u64)>, u64), Refused> {
     let host = crate::host::host().ok_or("no host")?;
     let layers = if d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D { 1 } else { u32::from(d.DepthOrArraySize) };
-    let n = (u32::from(d.MipLevels) * layers) as usize;
+    let n = (u32::from(d.MipLevels) * layers * planes(d)?) as usize;
     let (mut layouts, mut rows, mut row_bytes, mut total) = (vec![Default::default(); n], vec![0u32; n], vec![0u64; n], 0u64);
     // SAFETY: outputs for `n` subresources of a texture's description.
     unsafe {

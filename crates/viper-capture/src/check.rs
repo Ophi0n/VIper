@@ -1,8 +1,10 @@
 //! What a manifest must hold to be replayed: arguments that match their parameters,
-//! views and tables inside their heaps and resources, blobs as long as what they fill.
+//! views and tables inside their heaps and resources, blobs as long as what they fill, and
+//! for a draw its own state ([`crate::draw::check`]).
 
 use std::collections::HashSet;
 
+use crate::draw::{self, DRAW_SCHEMA};
 use crate::manifest::*;
 
 type Result<T = ()> = std::result::Result<T, String>;
@@ -11,26 +13,10 @@ type Result<T = ()> = std::result::Result<T, String>;
 const MOST_GROUPS: u32 = 65_535;
 
 pub fn manifest(m: &Manifest) -> Result {
-    if m.schema != SCHEMA {
-        return Err(format!(
-            "schema {:?}: this reader knows {SCHEMA:?} only",
-            m.schema
-        ));
-    }
-    if m.program.stage != "compute" {
-        return Err(format!(
-            "stage {:?}: only compute dispatches are packaged",
-            m.program.stage
-        ));
-    }
+    call(m)?;
     hex(&m.translation.dxil, "the DXIL's blob")?;
     if let Some(console) = &m.translation.console {
         hex(console, "the console program's blob")?;
-    }
-    if let Some(n) = m.dispatch.iter().find(|n| !(1..=MOST_GROUPS).contains(*n)) {
-        return Err(format!(
-            "dispatch of {n} groups in a dimension: 1 to {MOST_GROUPS}"
-        ));
     }
     for (i, r) in m.resources.iter().enumerate() {
         resource(r).map_err(|e| format!("resource {i}: {e}"))?;
@@ -50,10 +36,46 @@ pub fn manifest(m: &Manifest) -> Result {
         "sampler heap",
     )?;
     arguments(m)?;
+    if let Some(d) = &m.draw {
+        draw::check(m, d)?;
+    }
     outputs(m)
 }
 
-fn hex(text: &str, what: &str) -> Result {
+/// The schema, the stage and the call agree: a dispatch of compute groups, or a draw.
+fn call(m: &Manifest) -> Result {
+    match (m.schema.as_str(), m.program.stage.as_str()) {
+        (SCHEMA, "compute") | (DRAW_SCHEMA, "vertex" | "pixel") => {}
+        (SCHEMA | DRAW_SCHEMA, stage) => {
+            return Err(format!(
+                "stage {stage:?} in a {:?} package: compute dispatches, vertex or pixel draws",
+                m.schema
+            ));
+        }
+        (schema, _) => {
+            return Err(format!(
+                "schema {schema:?}: this reader knows {SCHEMA:?} and {DRAW_SCHEMA:?} only"
+            ));
+        }
+    }
+    match (&m.dispatch, &m.draw, m.schema == SCHEMA) {
+        (Some(groups), None, true) => {
+            if let Some(n) = groups.iter().find(|n| !(1..=MOST_GROUPS).contains(*n)) {
+                return Err(format!(
+                    "dispatch of {n} groups in a dimension: 1 to {MOST_GROUPS}"
+                ));
+            }
+            Ok(())
+        }
+        (None, Some(_), false) => Ok(()),
+        _ => Err(format!(
+            "a {:?} package holds a dispatch's groups or a draw's state, the one its schema says",
+            m.schema
+        )),
+    }
+}
+
+pub(crate) fn hex(text: &str, what: &str) -> Result {
     let ok = text.len() == 64
         && text
             .bytes()
@@ -92,21 +114,20 @@ fn resource(r: &Resource) -> Result {
             height,
             layers,
             mips,
+            planes,
             subresources,
             ..
         } => {
-            if *width == 0 || *height == 0 || *layers == 0 || *mips == 0 {
-                return Err(
-                    "a texture with a side, a layer count or a mip count of zero".to_owned(),
-                );
+            if *width == 0 || *height == 0 || *layers == 0 || *mips == 0 || *planes == 0 {
+                return Err("a texture with a side, a layer, mip or plane count of zero".to_owned());
             }
             if *dimension == TextureDimension::One && *height != 1 {
                 return Err("a 1D texture of more than one row".to_owned());
             }
             let count = if *dimension == TextureDimension::Three {
-                *mips
+                mips * planes
             } else {
-                mips * layers
+                mips * layers * planes
             };
             if subresources.len() != count as usize {
                 return Err(format!(
@@ -124,17 +145,44 @@ fn resource(r: &Resource) -> Result {
     }
 }
 
+/// `D3D12_SHADER_VISIBILITY_MESH`, the last.
+const MESH: u32 = 7;
+/// The registers of a range past which its claim is not walked one by one.
+const MOST_CLAIMED: u32 = 1 << 16;
+
+/// The stages a `D3D12_SHADER_VISIBILITY` reaches: every one for `ALL`.
+fn stages(visibility: u32) -> std::ops::RangeInclusive<u32> {
+    if visibility == 0 {
+        1..=MESH
+    } else {
+        visibility..=visibility
+    }
+}
+
 fn root(r: &RootLayout) -> Result {
+    let declared = r.parameters.len() + r.static_samplers.len();
+    if !r.visibility.is_empty() && r.visibility.len() != declared {
+        return Err(format!(
+            "{} visibilities for {declared} parameters and static samplers",
+            r.visibility.len()
+        ));
+    }
+    if let Some(v) = r.visibility.iter().find(|&&v| v > MESH) {
+        return Err(format!("shader visibility {v}"));
+    }
     let mut registers = HashSet::new();
-    let mut claim = |class: char, space: u32, first: u32, count: u32| -> Result {
-        for register in first..first.saturating_add(count.max(1)) {
-            if !registers.insert((class, space, register)) {
-                return Err(format!("{class}{register} space{space} is declared twice"));
+    let mut claim = |i: usize, class: char, space: u32, first: u32, count: u32| -> Result {
+        let last = first.saturating_add(count.clamp(1, MOST_CLAIMED));
+        for stage in stages(r.visibility_of(i)) {
+            for register in first..last {
+                if !registers.insert((class, space, register, stage)) {
+                    return Err(format!("{class}{register} space{space} is declared twice"));
+                }
             }
         }
         Ok(())
     };
-    for p in &r.parameters {
+    for (i, p) in r.parameters.iter().enumerate() {
         match p {
             Parameter::Constants {
                 register,
@@ -144,17 +192,17 @@ fn root(r: &RootLayout) -> Result {
                 if *count == 0 {
                     return Err("root constants of no dword".to_owned());
                 }
-                claim('b', *space, *register, 1)?;
+                claim(i, 'b', *space, *register, 1)?;
             }
             Parameter::Cbv {
                 register, space, ..
-            } => claim('b', *space, *register, 1)?,
+            } => claim(i, 'b', *space, *register, 1)?,
             Parameter::Srv {
                 register, space, ..
-            } => claim('t', *space, *register, 1)?,
+            } => claim(i, 't', *space, *register, 1)?,
             Parameter::Uav {
                 register, space, ..
-            } => claim('u', *space, *register, 1)?,
+            } => claim(i, 'u', *space, *register, 1)?,
             Parameter::Table { ranges } => {
                 if ranges.is_empty() {
                     return Err("a table of no range".to_owned());
@@ -167,13 +215,13 @@ fn root(r: &RootLayout) -> Result {
                     return Err("a table of samplers and views at once".to_owned());
                 }
                 for g in ranges {
-                    claim(class(g.kind), g.space, g.register, g.count)?;
+                    claim(i, class(g.kind), g.space, g.register, g.count)?;
                 }
             }
         }
     }
-    for s in &r.static_samplers {
-        claim('s', s.space, s.register, 1)?;
+    for (n, s) in r.static_samplers.iter().enumerate() {
+        claim(r.parameters.len() + n, 's', s.space, s.register, 1)?;
     }
     Ok(())
 }
@@ -414,7 +462,8 @@ fn argument(m: &Manifest, p: &Parameter, a: &Argument) -> Result {
     }
 }
 
-/// The resources the dispatch can write: those of its root UAVs and unordered views.
+/// The resources the dispatch or draw can write: those of its root UAVs and unordered
+/// views, and a draw's targets.
 pub fn writable(m: &Manifest) -> Vec<u32> {
     let mut all: Vec<u32> = m
         .heap
@@ -434,6 +483,7 @@ pub fn writable(m: &Manifest) -> Vec<u32> {
             all.push(*r);
         }
     }
+    all.extend(m.draw.iter().flat_map(draw::Draw::written));
     all.sort_unstable();
     all.dedup();
     all
@@ -446,7 +496,7 @@ fn outputs(m: &Manifest) -> Result {
         hex(&o.hash, "an output's hash")?;
         if !writable.contains(&o.resource) {
             return Err(format!(
-                "output resource {} is not written through any view of the dispatch",
+                "output resource {} is not written through any view or target",
                 o.resource
             ));
         }
