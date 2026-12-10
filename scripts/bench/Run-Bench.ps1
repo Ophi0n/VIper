@@ -21,7 +21,7 @@ In a package this reads bin\larp.exe and logs\play.log and starts the launcher; 
 only under -OutDir and never opens the game's files.
 
 -CaptureSmokeTarget opts a single run into a short capture check. Set LARP_RECORD to
-<target>:p and LARP_RECORD_PACKAGES_DIR to a fresh absolute folder in the run's environment.
+<target>:p (or <target>:pa for an audit on refusal) and LARP_RECORD_PACKAGES_DIR to a fresh absolute folder in the run's environment.
 The default menu wait is 480 seconds from launch (-CaptureSmokeMenuTimeoutSeconds).
 After the menu gets its input, the first in-world report has 120 seconds
 (-CaptureSmokeWorldTimeoutSeconds). The capture window is then 30 seconds. A confirmed written
@@ -127,7 +127,7 @@ if ($smoke) {
     $pollSeconds = 1
     $smokeSide = $chosen[0].Env
     $expectedRecord = '{0}:p' -f $CaptureSmokeTarget
-    if ($smokeSide['LARP_RECORD'] -ne $expectedRecord) { throw "Set LARP_RECORD=$expectedRecord for the selected side." }
+    if ($smokeSide['LARP_RECORD'] -notin $expectedRecord, "${expectedRecord}a") { throw "Set LARP_RECORD=$expectedRecord or ${expectedRecord}a for the selected side." }
     $packages = [string]$smokeSide['LARP_RECORD_PACKAGES_DIR']
     if (-not $packages -or -not [IO.Path]::IsPathRooted($packages)) {
         throw 'Set LARP_RECORD_PACKAGES_DIR to an absolute, fresh folder.'

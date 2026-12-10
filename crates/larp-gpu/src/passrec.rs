@@ -59,8 +59,14 @@ struct Watch {
     prefix: String,
     /// Textures too (no `:c` suffix).
     textures: bool,
-    /// Dispatch packages instead (`:p`).
-    package: bool,
+    package: Option<PackageMode>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PackageMode {
+    Capture,
+    Audit,
+    CaptureWithAudit,
 }
 
 /// Frames the ring keeps, sized to the flash detector's 4 slots (`SLOTS`): a
@@ -124,15 +130,21 @@ fn read_config() -> Option<Config> {
         let (hash, mode) = entry.split_once(':').unwrap_or((entry, ""));
         let hash = hash.trim().trim_start_matches("0x").to_ascii_lowercase();
         let mode = mode.trim();
-        if !matches!(hash.len(), 8 | 16) || !hash.bytes().all(|b| b.is_ascii_hexdigit()) || !matches!(mode, "" | "c" | "p") {
-            tracing::warn!("LARP_RECORD: {entry:?} is not 8 or 16 hex digits with an optional :c or :p; left out");
+        if !matches!(hash.len(), 8 | 16) || !hash.bytes().all(|b| b.is_ascii_hexdigit()) || !matches!(mode, "" | "c" | "p" | "a" | "pa") {
+            tracing::warn!("LARP_RECORD: {entry:?} is not 8 or 16 hex digits with an optional :c, :p, :a or :pa; left out");
             continue;
         }
-        if mode != "p" && !cfg!(feature = "diagnostics") {
+        if !matches!(mode, "p" | "a" | "pa") && !cfg!(feature = "diagnostics") {
             tracing::warn!("LARP_RECORD: {entry:?} records passes, which only a diagnostics build does; left out");
             continue;
         }
-        watch.push(Watch { prefix: hash, textures: mode.is_empty(), package: mode == "p" });
+        let package = match mode {
+            "p" => Some(PackageMode::Capture),
+            "a" => Some(PackageMode::Audit),
+            "pa" => Some(PackageMode::CaptureWithAudit),
+            _ => None,
+        };
+        watch.push(Watch { prefix: hash, textures: mode.is_empty(), package });
     }
     if watch.is_empty() {
         tracing::warn!("LARP_RECORD: names no program, the pass recorder is off");
@@ -202,9 +214,11 @@ fn read_config() -> Option<Config> {
 
 fn label(w: &Watch) -> String {
     let mode = match (w.package, w.textures) {
-        (true, _) => ":p",
-        (false, true) => "",
-        (false, false) => ":c",
+        (Some(PackageMode::Audit), _) => ":a",
+        (Some(PackageMode::CaptureWithAudit), _) => ":pa",
+        (Some(PackageMode::Capture), _) => ":p",
+        (None, true) => "",
+        (None, false) => ":c",
     };
     format!("{}{mode}", w.prefix)
 }
@@ -222,7 +236,7 @@ fn watched(p: &HostPipeline) -> Option<(usize, bool)> {
     let mut textures = false;
     for s in &p.stages {
         let hash = s.shader.hash.as_bytes();
-        for (i, w) in c.watch.iter().enumerate().filter(|(_, w)| !w.package) {
+        for (i, w) in c.watch.iter().enumerate().filter(|(_, w)| w.package.is_none()) {
             if hash.len() >= w.prefix.len() && hash[..w.prefix.len()].eq_ignore_ascii_case(w.prefix.as_bytes()) {
                 found.get_or_insert(i);
                 textures |= w.textures;

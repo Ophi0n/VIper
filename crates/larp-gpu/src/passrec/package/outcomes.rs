@@ -12,7 +12,7 @@ use std::time::{Duration, Instant};
 use super::super::lock;
 
 /// How a watched program was called.
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Debug)]
 pub(crate) enum Kind {
     Dispatch,
     Indirect,

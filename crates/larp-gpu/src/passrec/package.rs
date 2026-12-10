@@ -16,6 +16,8 @@
 //! written, and the log says why. What became of each watched program, frame by frame, is
 //! said by [`outcomes`]. Packages go under `LARP_RECORD_PACKAGES_DIR` (else `packages/`
 //! beside the run's other records), never inside a git work tree; they never leave the PC.
+//! `LARP_RECORD=<hash>:a` audits the CPU preflight on up to twelve distinct frames without copies.
+//! `LARP_RECORD=<hash>:pa` collects the same diagnostics on a refused capture.
 
 use std::collections::HashMap;
 use std::path::{Path, PathBuf};
@@ -30,7 +32,7 @@ use viper_capture::{
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::core::Interface;
 
-use super::{ALIGN, GIVE_UP, lock};
+use super::{ALIGN, GIVE_UP, PackageMode, lock};
 use crate::descriptor::host::HostHeap;
 use crate::host::HostList;
 use crate::pipeline::host::{HostPipeline, Stage};
@@ -42,6 +44,7 @@ mod binding_matrix_tests;
 #[cfg(test)]
 mod draw_output_tests;
 mod draws;
+mod audit;
 #[cfg(test)]
 mod event_copy_tests;
 #[cfg(test)]
@@ -72,7 +75,7 @@ static NOTES: Mutex<Option<HashMap<usize, Noted>>> = Mutex::new(None);
 
 pub(crate) fn watching() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| super::config().is_some_and(|c| c.watch.iter().any(|w| w.package)))
+    *ON.get_or_init(|| super::config().is_some_and(|c| c.watch.iter().any(|w| w.package.is_some())))
 }
 
 /// Whether a program is watched for packages, and host descriptors are noted. The writer
@@ -428,7 +431,12 @@ fn unpackaged_stage(stage: &Stage) -> Option<&'static str> {
 /// The heap slot a table's shader-visible handle names.
 fn slot_of(heap: &HostHeap, handle: u64) -> Option<u32> {
     let (first, step) = (heap.gpu_handle(0).ptr, heap.gpu_handle(1).ptr - heap.gpu_handle(0).ptr);
-    u32::try_from(handle.checked_sub(first)? / step).ok()
+    let offset = handle.checked_sub(first)?;
+    if step == 0 || !offset.is_multiple_of(step) {
+        return None;
+    }
+    let slot = u32::try_from(offset / step).ok()?;
+    (slot < heap_size(heap)).then_some(slot)
 }
 
 fn heap_size(heap: &HostHeap) -> u32 {
@@ -441,27 +449,33 @@ fn heap_size(heap: &HostHeap) -> u32 {
 fn arguments(plan: &mut Plan, layout: &[Parameter], b: &Bound) -> Result<(Vec<Argument>, Vec<u32>), Refused> {
     let mut all = Vec::new();
     let mut slots = Vec::new();
-    for (i, (p, root)) in layout.iter().zip(&b.roots).enumerate() {
-        let argument = match (p, root) {
-            (Parameter::Constants { count, .. }, Root::Constants(words)) if words.len() == *count as usize => {
-                Argument::Constants(words.clone())
-            }
-            (Parameter::Table { .. }, Root::Table(handle)) => {
-                let slot = b.views.and_then(|h| slot_of(h, *handle)).ok_or(format!("root {i}: a table in no view heap"))?;
-                slots.push(slot);
-                Argument::Table(slot)
-            }
-            (Parameter::Srv { .. } | Parameter::Cbv { .. } | Parameter::Uav { .. }, Root::Srv(va) | Root::Cbv(va) | Root::Uav(va)) => {
-                root_view(plan, b, *va, matches!(root, Root::Uav(_))).ok_or(format!("root {i}: a view at {va:#x} in no known buffer"))?
-            }
-            _ => return Err(format!("root {i}: an argument the list does not say")),
-        };
+    for (i, p) in layout.iter().enumerate() {
+        let argument = argument(plan, b, p, i)?;
+        if let Argument::Table(slot) = argument {
+            slots.push(slot);
+        }
         all.push(argument);
     }
-    if all.len() != layout.len() {
-        return Err(format!("{} root arguments for {} parameters", all.len(), layout.len()));
-    }
     Ok((all, slots))
+}
+
+fn argument(plan: &mut Plan, b: &Bound, parameter: &Parameter, index: usize) -> Result<Argument, Refused> {
+    let root = b.roots.get(index).ok_or_else(|| format!("root {index}: missing argument"))?;
+    match (parameter, root) {
+        (Parameter::Constants { count, .. }, Root::Constants(words)) if words.len() == *count as usize => {
+            Ok(Argument::Constants(words.clone()))
+        }
+        (Parameter::Table { .. }, Root::Table(handle)) => b.views
+            .and_then(|heap| slot_of(heap, *handle))
+            .map(Argument::Table)
+            .ok_or_else(|| format!("root {index}: a table outside the bound view heap")),
+        (Parameter::Srv { .. }, Root::Srv(va))
+        | (Parameter::Cbv { .. }, Root::Cbv(va))
+        | (Parameter::Uav { .. }, Root::Uav(va)) => {
+            root_view(plan, b, *va, matches!(root, Root::Uav(_))).ok_or_else(|| format!("root {index}: a view in no known buffer"))
+        }
+        _ => Err(format!("root {index}: an argument the list does not say")),
+    }
 }
 
 /// A root view at host address `va`: in which buffer, and the bytes from there it reads
@@ -526,39 +540,17 @@ fn plan(
     slots.extend(listed);
     slots.sort_unstable();
     slots.dedup();
-    let noted = |heap: &HostHeap, slots: &mut dyn Iterator<Item = u32>| -> Vec<(u32, Option<Noted>)> {
-        let notes = lock(&NOTES);
-        slots.map(|slot| (slot, notes.as_ref().and_then(|n| n.get(&heap.cpu(slot).ptr).cloned()))).collect()
-    };
     let finished = crate::host::finished();
-    for (slot, note) in noted(views_heap, &mut slots.iter().copied()) {
-        let view = match note {
-            Some(Noted::EventSrv(..) | Noted::Srv(_, Some(_), _) | Noted::Uav(_, Some(_), _))
-                if !views_heap.held_by_lists(slot) =>
-            {
-                return Err(format!("slot {slot}: a texture in a mutable title slot"));
-            }
-            Some(noted) => {
-                let live = showable(views_heap, slot, &noted);
-                view_of(&mut plan, slot, noted, live, heap_view, finished)?
-            }
-            None if slot == views_heap.title_null() => View::NullSrv { dimension: ViewDimension::Buffer, format: 0, raw: true },
-            None => return Err(format!("slot {slot}: made where the recorder notes nothing")),
-        };
-        if slot == heap_view
-            && let Some(index) = view.resource()
-        {
-            for &(start, len) in &in_place {
-                let (_, first, whole) = view.buffer_bytes().ok_or("the heap view is no buffer view")?;
-                let end = (first + whole).min(first + start + len);
-                plan.read(index, first + start, end.saturating_sub(first + start), 16, false);
-            }
+    for (slot, note) in notes(views_heap, slots.iter().copied()) {
+        let view = resolve_slot(&mut plan, views_heap, slot, note, heap_view, finished)?;
+        if slot == heap_view {
+            read_in_place(&mut plan, &view, &in_place)?;
         }
         plan.views.push(HeapView { slot, view });
     }
     let samplers = b.samplers.map_or(SamplerHeap { size: 0, samplers: Vec::new() }, |h| {
         let size = heap_size(h);
-        let samplers = noted(h, &mut (0..size))
+        let samplers = notes(h, 0..size)
             .into_iter()
             .filter_map(|(slot, note)| match note {
                 Some(Noted::Sampler(d)) => Some(HeapSampler { slot, sampler: viper_capture::d3d12::sampler(&d) }),
@@ -595,6 +587,55 @@ fn plan(
     };
     rebase(device, &mut manifest, &mut plan.resources)?;
     Ok((manifest, plan.resources))
+}
+
+fn read_in_place(plan: &mut Plan, view: &View, ranges: &[(u64, u64)]) -> Result<(), Refused> {
+    let Some(index) = view.resource() else { return Ok(()) };
+    if ranges.is_empty() {
+        return Ok(());
+    }
+    let (_, first, whole) = view.buffer_bytes().ok_or("the heap view is no buffer view")?;
+    for &(start, len) in ranges {
+        let at = first.checked_add(start).ok_or("an in-place heap view with an overflowing offset")?;
+        let bytes = len.min(whole.checked_sub(start).ok_or("an in-place range beyond the heap view")?);
+        plan.read(index, at, bytes, 16, false);
+    }
+    Ok(())
+}
+
+fn notes(heap: &HostHeap, slots: impl Iterator<Item = u32>) -> Vec<(u32, Option<Noted>)> {
+    let count = heap_size(heap);
+    let notes = lock(&NOTES);
+    slots.map(|slot| {
+        let note = notes.as_ref().filter(|_| slot < count).and_then(|n| n.get(&heap.cpu(slot).ptr).cloned());
+        (slot, note)
+    }).collect()
+}
+
+fn resolve_slot(
+    plan: &mut Plan,
+    heap: &HostHeap,
+    slot: u32,
+    note: Option<Noted>,
+    heap_view: u32,
+    finished: u64,
+) -> Result<View, Refused> {
+    if slot >= heap_size(heap) {
+        return Err(format!("slot {slot}: outside the bound view heap"));
+    }
+    match note {
+        Some(Noted::EventSrv(..) | Noted::Srv(_, Some(_), _) | Noted::Uav(_, Some(_), _))
+            if !heap.held_by_lists(slot) =>
+        {
+            Err(format!("slot {slot}: a texture in a mutable title slot"))
+        }
+        Some(noted) => {
+            let live = showable(heap, slot, &noted);
+            view_of(plan, slot, noted, live, heap_view, finished)
+        }
+        None if slot == heap.title_null() => Ok(View::NullSrv { dimension: ViewDimension::Buffer, format: 0, raw: true }),
+        None => Err(format!("slot {slot}: made where the recorder notes nothing")),
+    }
 }
 
 /// Each buffer's ranges captured from the last 64 KiB boundary before its first that keeps
@@ -1079,28 +1120,43 @@ const RECORD: u64 = 12;
 
 /// The watched prefixes of packages, as `LARP_RECORD` names them.
 fn prefixes() -> Vec<&'static str> {
-    super::config().map_or_else(Vec::new, |c| c.watch.iter().filter(|w| w.package).map(|w| w.prefix.as_str()).collect())
+    super::config().map_or_else(Vec::new, |c| c.watch.iter().filter(|w| w.package.is_some()).map(|w| w.prefix.as_str()).collect())
 }
 
-fn watched(hash: &str) -> bool {
-    let hash = hash.as_bytes();
-    prefixes()
-        .iter()
-        .any(|w| hash.len() >= w.len() && hash[..w.len()].eq_ignore_ascii_case(w.as_bytes()))
-}
-
-/// The stage of `p` watched for packages, if one is: the program under test.
-fn tested(p: &HostPipeline) -> Option<&Stage> {
-    p.stages.iter().find(|s| watched(&s.shader.hash))
+/// The first stage watched for packages, with any matching audit scope.
+fn tested(p: &HostPipeline) -> Option<(&Stage, PackageMode)> {
+    let watch = &super::config()?.watch;
+    p.stages.iter().find_map(|s| {
+        let hash = s.shader.hash.as_bytes();
+        let mut mode = None;
+        for w in watch {
+            if hash.get(..w.prefix.len()).is_none_or(|p| !p.eq_ignore_ascii_case(w.prefix.as_bytes())) {
+                continue;
+            }
+            match w.package {
+                Some(PackageMode::Audit) => return Some((s, PackageMode::Audit)),
+                Some(PackageMode::CaptureWithAudit) => mode = w.package,
+                Some(PackageMode::Capture) if mode.is_none() => mode = w.package,
+                _ => {}
+            }
+        }
+        mode.map(|mode| (s, mode))
+    })
 }
 
 /// Before a dispatch or a draw of `p` called as `call` and bound as `bound` on `list`: if
 /// one of its programs is watched for packages, its call counted and, while a package is
 /// wanted, its plan and the copies of what it reads. `bound` is asked for only then.
 pub(crate) fn before<'a>(list: &HostList, p: &HostPipeline, call: Call, bound: impl FnOnce() -> Bound<'a>) -> Option<Token> {
-    let stage = tested(p)?;
+    let (stage, mode) = tested(p)?;
     let program = &stage.shader.hash;
     outcomes::called(program, call.kind());
+    if mode == PackageMode::Audit {
+        if audit::sample(program) {
+            audit::inspect(p, stage, list, &call, &bound());
+        }
+        return None;
+    }
     if !outcomes::wanted(program, config().most) {
         return None;
     }
@@ -1109,16 +1165,23 @@ pub(crate) fn before<'a>(list: &HostList, p: &HostPipeline, call: Call, bound: i
         Call::Indirect(..) | Call::Draw => None,
         Call::Unpackaged(_, why) => {
             outcomes::refused(program, why);
+            if mode == PackageMode::CaptureWithAudit && audit::sample(program) {
+                audit::inspect(p, stage, list, &call, &bound());
+            }
             return None;
         }
     };
-    match start(list, p, stage, (groups, &call), &bound()) {
+    let bound = bound();
+    match start(list, p, stage, (groups, &call), &bound) {
         Ok(token) => {
             outcomes::started(program);
             Some(token)
         }
         Err(why) => {
             outcomes::refused(program, &why);
+            if mode == PackageMode::CaptureWithAudit && audit::sample(program) {
+                audit::inspect(p, stage, list, &call, &bound);
+            }
             None
         }
     }
@@ -1127,7 +1190,7 @@ pub(crate) fn before<'a>(list: &HostList, p: &HostPipeline, call: Call, bound: i
 /// A dispatch of watched `p` (`indirect` or not) that did not run, and why: counted with
 /// its frame's outcome.
 pub(crate) fn dropped(p: &HostPipeline, indirect: bool, why: &str) {
-    let Some(stage) = tested(p) else {
+    let Some((stage, _)) = tested(p) else {
         return;
     };
     let kind = if indirect { Kind::Indirect } else { Kind::Dispatch };
