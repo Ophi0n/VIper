@@ -159,7 +159,23 @@ it): the decoder's mnemonic, the encoding class and opcode number as the code ha
 count and its share of all instructions, the most frequent first; `opcodes.json` with `--out`.
 With `--mnemonics`, a row for every opcode the decoder gives one of those names, zero where it
 does not occur: `v_mac_legacy_f32` is VOP2 `0x6` and VOP3 `0x106`, `v_mad_legacy_f32` VOP3
-`0x140`. The class and number stand whatever the right name of the opcode is.
+`0x140`. The class and number stand whatever the right name of the opcode is. A VOP1, VOP2 or
+VOPC row also counts its SDWA, DPP16 and DPP8 words (`sdwa`, `dpp16`, `dpp8`, where not zero);
+`--per-program` keeps each program's counts in `opcodes.json` (`per_program`).
+
+## The ISA catalogue
+
+```powershell
+viper-lab console D:\lab\dump --opcodes --per-program --out D:\lab\run
+viper-lab cardtimes D:\lab\play.log --out D:\lab\run
+viper-lab verify catalog --usage D:\lab\run\opcodes.json --cost D:\lab\run\cardtimes.json --out D:\lab\catalogue
+```
+
+Every instruction form of AMD's RDNA 2 specification, held against the decoder, the IR, the
+translator, `vir/table.rs`, the console interpreter, the fuzzer and the SMT tests, with its
+confidence levels and the gaps weighted by the title's use: `catalogue.json` (`viper.isa/1`),
+`gaps.json` and `catalogue.md`. `--usage` and `--cost` are optional; `--tv` reads verdicts of
+`viper.tv/1`. `docs/viper/nuit/catalogue.md`.
 
 ## Strategies
 
