@@ -66,6 +66,10 @@ enum Command {
             requires = "opcodes"
         )]
         mnemonics: Vec<String>,
+        /// With `--opcodes`: each program's counts too, in `opcodes.json`
+        /// (for `viper-lab verify catalog --cost`).
+        #[arg(long, requires = "opcodes")]
+        per_program: bool,
     },
     /// Translate every console program under each strategy and record
     /// statistics of the DXIL: `<out>/<strategy>/dxil.json`.
@@ -271,8 +275,9 @@ fn main() -> Result<()> {
             out,
             opcodes: true,
             mnemonics,
+            per_program,
             ..
-        } => console::opcodes(&paths, &mnemonics, out.as_deref()),
+        } => console::opcodes(&paths, &mnemonics, out.as_deref(), per_program),
         Command::Console {
             paths,
             out,

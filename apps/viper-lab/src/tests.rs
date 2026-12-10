@@ -278,7 +278,7 @@ fn opcodes_are_counted_by_class_and_number() {
     let dump = [dir.join("dump")];
     let rows = |only: &[&str]| {
         let only: Vec<String> = only.iter().map(|m| (*m).to_owned()).collect();
-        console::opcodes(&dump, &only, Some(&dir)).unwrap();
+        console::opcodes(&dump, &only, Some(&dir), false).unwrap();
         let doc = read(&dir.join("opcodes.json"));
         assert_eq!(doc.get("programs").num(), Some(3.0));
         assert_eq!(doc.get("not_decoded").num(), Some(0.0));
@@ -331,7 +331,41 @@ fn opcodes_are_counted_by_class_and_number() {
         ]
     );
     let unknown = ["v_no_such_thing".to_owned()];
-    assert!(console::opcodes(&dump, &unknown, None).is_err());
+    assert!(console::opcodes(&dump, &unknown, None, false).is_err());
+    std::fs::remove_dir_all(&dir).unwrap();
+}
+
+/// An SDWA word is counted under its VOP2 opcode and apart as `sdwa`; with
+/// `per_program`, each program's counts are kept by its key.
+#[test]
+fn opcodes_count_extension_words_and_each_program() {
+    const V_ADD_F32: u32 = 0x03;
+    let mut code = prologue();
+    // v_add_f32_sdwa v4, v1, v2 with every select a dword.
+    code.extend([
+        vop2(V_ADD_F32, 4, 0xF9, V + 2),
+        1 | 6 << 8 | 6 << 16 | 6 << 24,
+    ]);
+    code.extend(STORE);
+    let (dir, keys) = dump_dir("opcodes-sdwa", &[code]);
+    console::opcodes(&[dir.join("dump")], &[], Some(&dir), true).unwrap();
+    let doc = read(&dir.join("opcodes.json"));
+    let Json::Arr(rows) = doc.get("opcodes") else {
+        panic!("no rows")
+    };
+    let add = rows
+        .iter()
+        .find(|r| r.get("mnemonic").str() == Some("v_add_f32"))
+        .unwrap();
+    assert_eq!(
+        (add.get("count").num(), add.get("sdwa").num()),
+        (Some(1.0), Some(1.0))
+    );
+    let program = doc.get("per_program").get(&keys[0]);
+    assert_eq!(
+        program.get("instructions").num(),
+        doc.get("instructions").num()
+    );
     std::fs::remove_dir_all(&dir).unwrap();
 }
 

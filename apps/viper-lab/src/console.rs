@@ -153,23 +153,60 @@ fn named(mnemonic: &str) -> Vec<Opcode> {
 }
 
 /// How often each opcode occurs in the code counted, and the decoder's
-/// name for it (`?` where it has none).
+/// name for it (`?` where it has none); of VOP1, VOP2 and VOPC opcodes, how
+/// often in an SDWA, DPP16 and DPP8 word.
 #[derive(Default)]
 pub struct Opcodes {
     counts: BTreeMap<Opcode, (&'static str, u64)>,
+    extensions: BTreeMap<Opcode, [u64; 3]>,
     instructions: u64,
 }
+
+/// The extension a VOP1, VOP2 or VOPC word announces in its source 0: SDWA,
+/// DPP16, DPP8.
+fn extension(inst: &Instruction) -> Option<usize> {
+    if !matches!(
+        inst.encoding,
+        Encoding::Vop1 | Encoding::Vop2 | Encoding::Vopc
+    ) {
+        return None;
+    }
+    match inst.words[0] & 0x1FF {
+        0xF9 => Some(0),
+        0xFA => Some(1),
+        0xE9 | 0xEA => Some(2),
+        _ => None,
+    }
+}
+
+const EXTENSIONS: [&str; 3] = ["sdwa", "dpp16", "dpp8"];
 
 impl Opcodes {
     pub fn add(&mut self, code: &[Instruction]) {
         self.instructions += code.len() as u64;
         for inst in code {
             let entry = (inst.name().unwrap_or("?"), 0);
-            self.counts
-                .entry(opcode(inst.encoding, inst.opcode))
-                .or_insert(entry)
-                .1 += 1;
+            let key = opcode(inst.encoding, inst.opcode);
+            if let Some(k) = extension(inst) {
+                self.extensions.entry(key.clone()).or_default()[k] += 1;
+            }
+            self.counts.entry(key).or_insert(entry).1 += 1;
         }
+    }
+
+    /// The JSON of a program's counts: its instructions and `[class, opcode, count]`.
+    fn program_json(&self) -> Json {
+        let row = |((class, number), (_, n)): (&Opcode, &(&str, u64))| {
+            Json::Arr(vec![
+                Json::from(class.as_str()),
+                Json::from(u32::from(*number)),
+                Json::from(*n),
+            ])
+        };
+        Json::obj([
+            ("instructions", Json::from(self.instructions)),
+            ("opcodes", Json::Arr(self.counts.iter().map(row).collect())),
+        ])
     }
 
     /// A row for each opcode counted: mnemonic, class, number, count, the
@@ -199,13 +236,28 @@ impl Opcodes {
 
 /// `viper-lab console --opcodes`: the opcodes of the console code under
 /// `paths`, each program counted once however often the title runs it;
-/// with `out`, also as `opcodes.json` there.
-pub fn opcodes(paths: &[PathBuf], only: &[String], out: Option<&Path>) -> Result<()> {
+/// with `out`, also as `opcodes.json` there, with each program's counts too
+/// with `per_program` (what `viper-lab verify catalog --cost` shares card
+/// time by).
+pub fn opcodes(
+    paths: &[PathBuf],
+    only: &[String],
+    out: Option<&Path>,
+    per_program: bool,
+) -> Result<()> {
     let mut counted = Opcodes::default();
+    let mut each = BTreeMap::new();
     let (mut programs, mut undecoded) = (0u64, 0u64);
     for p in dump::programs(paths)? {
         match gfx10::decode(&p.native.code) {
-            Ok(code) => counted.add(&code),
+            Ok(code) => {
+                counted.add(&code);
+                if per_program {
+                    let mut own = Opcodes::default();
+                    own.add(&code);
+                    each.insert(p.key.clone(), own.program_json());
+                }
+            }
             Err(_) => undecoded += 1,
         }
         programs += 1;
@@ -227,22 +279,35 @@ pub fn opcodes(paths: &[PathBuf], only: &[String], out: Option<&Path>) -> Result
         );
     }
     let Some(out) = out else { return Ok(()) };
-    let row = |(mnemonic, (class, number), n): &(&str, Opcode, u64)| {
-        Json::obj([
+    let row = |(mnemonic, key, n): &(&str, Opcode, u64)| {
+        let mut fields = vec![
             ("mnemonic", Json::from(*mnemonic)),
-            ("class", Json::from(class.as_str())),
-            ("opcode", Json::from(u32::from(*number))),
+            ("class", Json::from(key.0.as_str())),
+            ("opcode", Json::from(u32::from(key.1))),
             ("count", Json::from(*n)),
             ("share_pct", Json::from(share(*n))),
-        ])
+        ];
+        let extended = counted.extensions.get(key).copied().unwrap_or_default();
+        fields.extend(
+            EXTENSIONS
+                .iter()
+                .zip(extended)
+                .filter(|(_, n)| *n > 0)
+                .map(|(k, n)| (*k, Json::from(n))),
+        );
+        Json::obj(fields)
     };
-    let doc = Json::obj([
+    let mut doc = vec![
         ("kind", Json::from("opcodes")),
         ("programs", Json::from(programs)),
         ("not_decoded", Json::from(undecoded)),
         ("instructions", Json::from(counted.instructions)),
         ("opcodes", Json::Arr(rows.iter().map(row).collect())),
-    ]);
+    ];
+    if per_program {
+        doc.push(("per_program", Json::Obj(each)));
+    }
+    let doc = Json::obj(doc);
     std::fs::create_dir_all(out)?;
     let path = out.join("opcodes.json");
     std::fs::write(&path, doc.write()).with_context(|| format!("writing {}", path.display()))?;
