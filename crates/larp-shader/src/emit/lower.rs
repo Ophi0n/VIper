@@ -2487,6 +2487,20 @@ pub(super) fn mad64_carry_on_dwords() -> bool {
     *ON.get_or_init(|| matches!(std::env::var("LARP_MAD64_CARRY").ok().as_deref().map(str::trim), Some("dwords")))
 }
 
+/// Whether a wave32 pixel or vertex program's own lane number (`v_mbcnt` of every lane) is
+/// the console's, below 32, rather than the host's lane (`LARP_LANE32=1`; LarpCity 00779b82).
+/// The same on a host whose waves for these stages are 32 lanes; on one of 64 (RADV's pixel
+/// waves) the host's lanes 32 to 63 are lanes 0 to 31 of a second console wave, and without
+/// it they all count 32. Whether AMD's D3D12 driver runs the RX 6700 XT's pixel programs in
+/// waves of 64 is not known (Radeon GPU Analyzer, `gfx1031`, tells).
+pub(super) fn console_lane32() -> bool {
+    if let Some(on) = super::options::scoped(|o| o.lane32) {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| matches!(std::env::var("LARP_LANE32").ok().as_deref().map(str::trim), Some("1")))
+}
+
 /// Programs whose every non-constant heap index is marked non-uniform (`NonUniformResourceIndex`)
 /// in [`super::shader::Shader::heap_handle`], by the 16-hex-digit hash the log names them by.
 ///
@@ -6244,6 +6258,18 @@ impl<'a> Lower<'a> {
         self.s.flags |= flags::WAVE_OPS;
         self.clane = Some(cl);
         cl
+    }
+
+    /// Whether `v_mbcnt` `inst` counts every lane below this one in a wave32 program whose lanes
+    /// are the host's (pixel, vertex), the count then taken below 32 ([`console_lane32`]).
+    fn counts_a_wave32_lane(&self, inst: &Inst) -> bool {
+        let Fields::Valu(v) = &inst.fields else {
+            return false;
+        };
+        self.mask_data == MaskData::Host
+            && !self.x.native.wave64
+            && matches!(v.src.first(), Some(&Operand::Const(193)))
+            && console_lane32()
     }
 
     /// A group barrier with an LDS fence in `block`.
@@ -13355,6 +13381,7 @@ impl<'a> Lower<'a> {
                     self.cross_lane(false)?;
                 }
                 let lane = self.console_lane();
+                let lane = if self.counts_a_wave32_lane(inst) { m31(self, lane) } else { lane };
                 // With every bit set, the population is the length of the
                 // prefix in this half. Adjacent low and high counts then add
                 // to the lane number (up to 64) without building either mask.
