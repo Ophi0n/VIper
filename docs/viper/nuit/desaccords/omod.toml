@@ -1,7 +1,7 @@
 id = "omod"
 question = "Quand le modificateur de sortie OMOD (mul:2, mul:4, div:2) s'applique-t-il : toujours, seulement avec IEEE = 0, ou seulement avec IEEE = 0 et les dénormaux de sortie du type du résultat vidés ?"
 etat = "ouverte"
-vecteurs = ["mad1010-061", "mad1010-062", "mad1010-063", "mad1010-072", "mad1010-082", "mad1010-093", "mad1010-112", "f16omod-013", "f16omod-015", "f16omod-017", "f16omod-019", "f16omod-021", "cvt1030-009", "cvt1030-010", "cvt1030-011", "cvt1030-012", "sdwa1030-004", "sdwa1030-005", "sdwa1030-006", "sdwa1030-007", "sdwa1030-008"]
+vecteurs = ["mad1010-061", "mad1010-062", "mad1010-063", "mad1010-072", "mad1010-082", "mad1010-093", "mad1010-112", "f16omod-013", "f16omod-015", "f16omod-017", "f16omod-019", "f16omod-021", "cvt1030-009", "cvt1030-010", "cvt1030-011", "cvt1030-012", "sdwa1030-004", "sdwa1030-005", "sdwa1030-006", "sdwa1030-007", "sdwa1030-008", "mad1010-055", "mad1010-066", "mad1010-087", "mad1010-097", "mad1010-130"]
 independance = "Le guide (R1, 6.2.2), LLVM (R2, SIFoldOperands) et ACO (R4) disent « ignoré si IEEE = 1 ou si les dénormaux de sortie sont permis » ; R2 et R4 suivent R1. Les captures RX 6800 XT (H-gfx1030 : conversions, LDEXP/FRACT f16 en SDWA et VOP3, MUL/ADD f16) le confirment pour RDNA 2 et sont indépendantes. Les captures RX 5700 XT (H-gfx1010) montrent sur le MAD f32 une porte sur IEEE seul : RDNA 1 diffère, ce qui ne tranche rien pour RDNA 2."
 
 [[lecture]]
@@ -54,10 +54,10 @@ lieu = "emulation/rocjitsu/lib/arith/COVERAGE.md:553-569 ; lib/arith/tests/fp/se
 lecture = "IeeeOnly"
 
 [[source]]
-nom = "Traduction de VIper depuis viper/verify-fixes : la porte du guide sous le MODE du titre (résultat f32 mis à l'échelle, f16 non) ; LARP_OMOD=always rend l'ancienne règle"
+nom = "Traduction de VIper depuis viper/mode-bits : la porte du guide sous les bits MODE du programme (FLOAT_MODE lu à +0x44 de l'enregistrement, IEEE quand il est donné, sinon pris clair) ; sous le MODE du titre, résultat f32 mis à l'échelle, f16 non, comme depuis viper/verify-fixes ; LARP_OMOD=always rend l'ancienne règle"
 racine = "V"
 nature = "modele-de-compilateur"
-lieu = "crates/larp-shader/src/emit/lower.rs (OmodRule) ; vecteurs f16omod-013 à -022, cvt1030-009, -013, sdwa1030-005, -006 désormais d'accord"
+lieu = "crates/larp-shader/src/emit/lower.rs (OmodRule, omod_applies) ; crates/larp-shader/src/native.rs (ModeBits) ; vecteurs f16omod-013 à -022, cvt1030-009, -013, sdwa1030-005, -006 d'accord depuis viper/verify-fixes ; rejoués sous leur MODE (vir/oracle/hardware.rs), sdwa1030-004, cvt1030-010, -014 et mad1010-061 à -064, -072 à -075, -082 à -085, -093 à -095, -103 à -105, -112 à -114 (IEEE = 1) désormais d'accord"
 lecture = "IeeeAndFlushedOutput"
 
 [test_materiel]
@@ -67,7 +67,7 @@ d3d12 = "Non : le compilateur du pilote choisit seul d'émettre OMOD, et seuleme
 protocole = "s_setreg MODE (FP_DENORM f32 et f16/f64, IEEE) ; v_mul_f32 et v_mul_f16 avec mul:2 et div:2 sur 1.0 et sur le plus petit normal ; quatre MODE : (vidés, IEEE 0), (gardés, IEEE 0), (vidés, IEEE 1), (f32 vidés, f16 gardés = MODE du titre)."
 
 [viper]
-choix = "IeeeAndFlushedOutput, figée sur le MODE du titre (FLOAT_MODE 0xC0, IEEE pris clair) : OMOD sur un résultat f32 (un zéro rendu +0), rien sur un résultat f16. Ni la table vir ni la console ne décrivent OMOD (refus)."
+choix = "IeeeAndFlushedOutput sous les bits MODE de chaque programme (viper/mode-bits) : FLOAT_MODE lu à +0x44 de l'enregistrement, IEEE pris clair faute de champ qui le donne (ASSUMED_IEEE). Sous le MODE du titre (FLOAT_MODE 0xC0), rien ne change : OMOD sur un résultat f32 (un zéro rendu +0), rien sur un résultat f16. IEEE donné posé, ou dénormaux de sortie du type du résultat gardés : le résultat reste tel quel. Sous un FLOAT_MODE qui vide les dénormaux f16 de sortie, un résultat f16 est mis à l'échelle après l'arrondi au demi. Prouvé dans le modèle pour f32 ; les formes f16, que la table vir ne décrit pas, sont couvertes sur nombres et par les vecteurs."
 lieu = "crates/larp-shader/src/emit/lower.rs"
-risque = "Faible si le titre tourne en IEEE clair, comme LLVM le pose pour les programmes graphiques : les écarts restants sont aux MODE que le titre n'utilise pas (IEEE = 1 : mad1010-061 à -114 sur gfx1010, cvt1030-012/-014 ; f32 de sortie gardés : cvt1030-010 ; f16 vidés : sdwa1030-004). Si un programme du titre pose IEEE, OMOD y serait appliqué à tort ; la règle ne suit pas non plus un MODE écrit en cours de programme."
-correction_proposee = "Traduction faite (viper/verify-fixes). Reste : lire IEEE dans RSRC1 des enregistrements du titre pour confirmer l'hypothèse IEEE clair, et décrire OMOD dans spec.rs avec la même porte."
+risque = "Faible si le titre tourne en IEEE clair, comme LLVM le pose pour les programmes graphiques : aucun champ décodé ne donne IEEE, et si un programme du titre le pose, OMOD y serait appliqué à tort ; la règle ne suit pas non plus un MODE écrit en cours de programme. Rejoués sous leur propre MODE, des vecteurs RDNA 1 diffèrent désormais là où ils donnent IEEE 0 avec les dénormaux f32 de sortie gardés, où RDNA 1 applique OMOD (IeeeOnly) et où la traduction suit la porte de RDNA 2 : mad1010-055 à -058, -066 à -069, -079, -080, -087 à -089, -097 à -099, -109, -130, -134, -135. Les vecteurs IEEE = 1 encore en désaccord relèvent d'autres questions (mode-arrondi, mode-fp16-ovfl, mode-denormaux-f16, denormaux-f32)."
+correction_proposee = "Traduction faite (viper/verify-fixes, puis viper/mode-bits : la porte lit les bits du programme). Reste : trouver IEEE dans les conteneurs du titre ; le recensement de la campagne 18 (viper-lab console --mode-bits, étape 2e de docs/viper/18-campagne-nuit.md) cherche où un RSRC1 entier pourrait se trouver et compte les programmes qui écrivent IEEE dans leur code."

@@ -10,7 +10,7 @@ Tout ce qui suit est prouvé ou réfuté **dans un modèle** : la console est la
 2. **Preuve par parties** : la question entière reste `unknown` à 300 s. Découpée, chaque partie est prouvée dans le modèle sauf l'exactitude du TwoSum quand les exposants du produit et du troisième opérande sont à au plus 60 l'un de l'autre : z3 ne la décide pas (30 minutes, entière ou découpée par signe et par écart), elle repose sur le théorème de Knuth. Le banc différentiel (96 544 valeurs spéciales et « dures », dont des produits exactement sur un milieu f32, puis 2^26 triplets aléatoires, soit 268 435 456 valeurs) ne trouve aucun écart avec `f32::mul_add`.
 3. **Lecture GFX10.3 fusionnée** (`LARP_LEGACY_FMA=fused`, opt-in) : VOP2 0x06, VOP3 0x106 et VOP3 0x140 traduits `(a ou b nul) ? +0 + c : fma(a, b, c)` avec la fma exacte. Le défaut `unfused` est inchangé octet pour octet. 22 823 instructions du titre.
 4. **T5 corrigé par défaut** : `abs` et `neg` sur `v_cndmask_b32` et `v_mov_b32` (VOP3) deviennent des opérations de bits ; prouvé bit pour bit, NaN compris, sous les deux MODE.
-5. **OMOD corrigé par défaut** (règle `guide`) : sous le MODE du titre, un résultat f32 est multiplié puis un zéro rendu +0, un résultat f16 n'est pas multiplié. `LARP_OMOD=always` rend l'ancien comportement. Prouvé sous le MODE du titre, réfuté dénormaux gardés, comme voulu (O1). Rejoués à travers la traduction, 16 des 39 vecteurs gfx1030 de rocjitsu que la traduction exécute sont en accord, contre 5 avec l'ancienne règle.
+5. **OMOD corrigé par défaut** (règle `guide`) : sous le MODE du titre, un résultat f32 est multiplié puis un zéro rendu +0, un résultat f16 n'est pas multiplié. `LARP_OMOD=always` rend l'ancien comportement. Prouvé sous le MODE du titre, réfuté dénormaux gardés, comme voulu (O1) (voir section 11 : la règle suit désormais le MODE du programme ; FLOAT_MODE lu, IEEE et DX10_CLAMP toujours pris par hypothèse faute de champ connu). Rejoués à travers la traduction, 16 des 39 vecteurs gfx1030 de rocjitsu que la traduction exécute sont en accord, contre 5 avec l'ancienne règle.
 6. **Catalogue et fuzzer** : les verdicts d'une variante (champ `settings`) sont tenus à part de ceux de la traduction par défaut. Le portail `LARP_FMA_FORM=exact` passe 20 000 programmes sans constat ajouté ni désaccord. Les portails `LARP_LEGACY_FMA=fused` et `LARP_OMOD=always` sont rejetés, rien à tester : le générateur ne fait ni ces opcodes ni OMOD. `verdicts.json` régénéré : 476 formes, 349 prouvées (343 avant), 53 réfutées (54) ; sous le MODE du titre, 383 prouvées (347) et 9 réfutées (50).
 7. **Rien n'a tourné sur la carte, en CI ni sur WARP** : le test WARP de la FMA exacte est écrit, pas exécuté. Autolab doit mesurer le coût de `fma-exact` (`autolab run --cost-of LARP_FMA_FORM=exact`, même quand la sortie diffère de la capture) et vérifier que le pilote AMD garde l'IEEE des opérations f64.
 
@@ -146,7 +146,7 @@ Le test WARP est `emit::buffer_tests::gpu::the_exact_multiply_add_rounds_once_on
 
 **Règle.** Guide RDNA 2 (6.2.2), LLVM (`SIFoldOperands`), ACO, et les captures rocjitsu de gfx1030 en f16, conversions et SDWA : OMOD est ignoré si IEEE vaut 1 ou si les dénormaux de sortie du type du résultat sont gardés ; sinon le résultat est mis à l'échelle et un -0 rendu +0 (captures RDNA 1 de `v_mad_f32` : (-0) × 1 + (-0) `mul:2` donne +0 ; guide ; ACO). La règle est appliquée par défaut sur la consigne du coordinateur, au vu des captures de la RX 6800 XT.
 
-**Correction** (`a23ba2ea`). Sous le FLOAT_MODE du titre (0xC0 : f32 vidés, f16 et f64 gardés), IEEE pris clair (défaut de LLVM pour les programmes graphiques ; le bit n'est pas lu dans RSRC1) :
+**Correction** (`a23ba2ea`). Sous le FLOAT_MODE du titre (0xC0 : f32 vidés, f16 et f64 gardés), IEEE pris clair (défaut de LLVM pour les programmes graphiques ; le bit n'est pas lu dans RSRC1 ; voir section 11 : FLOAT_MODE lu, IEEE et DX10_CLAMP toujours pris par hypothèse faute de champ connu) :
 
 | Résultat | Dénormaux de sortie sous le MODE du titre | Traduction | Coût |
 |---|---|---|---|
@@ -219,7 +219,7 @@ Pour `LARP_LEGACY_FMA=fused` et `LARP_OMOD=always` (20 000 programmes chacun, m�
 
 **Ordre de l'arrondi et de l'échelle d'OMOD en f32.** Les captures f16 placent l'échelle après l'arrondi au format et avant la mise à zéro (désaccord « omod-ordre »). Pour f32, la table et la traduction vident le résultat de l'opération puis multiplient. Aucune capture f32 ne tranche : l'ordre f32 n'est pas changé. Noté, non corrigé. Les captures gfx1030 citées portent sur f16, les conversions et SDWA ; l'effacement du -0 en f32 s'appuie sur des captures RDNA 1 de `v_mad_f32`, sur le guide et sur ACO.
 
-**Le bit IEEE n'est pas lu.** La règle d'OMOD dépend de MODE.IEEE, que VIper ne lit pas dans RSRC1. La traduction le prend clair, défaut de LLVM pour les programmes graphiques. S'il valait 1, OMOD serait ignoré partout et la correction f32 serait fausse.
+**Le bit IEEE n'est pas lu.** (Voir section 11 : FLOAT_MODE lu, IEEE et DX10_CLAMP toujours pris par hypothèse faute de champ connu.) La règle d'OMOD dépend de MODE.IEEE, que VIper ne lit pas dans RSRC1. La traduction le prend clair, défaut de LLVM pour les programmes graphiques. S'il valait 1, OMOD serait ignoré partout et la correction f32 serait fausse.
 
 **Les modificateurs de `v_mov_b32`.** Aucune source ne dit si `v_mov_b32` VOP3 honore `abs` et `neg`. L'entrée de la table et la traduction les appliquent comme pour `v_cndmask_b32` ; la note `open` de `table.rs` le garde visible. Si la console les ignorait, la preuve de `v_mov_b32 v9, -|v1|` serait celle d'une entrée fausse.
 
@@ -252,7 +252,7 @@ Les questions de sémantique (lecture GFX10.1 ou GFX10.3, règle d'OMOD, modific
 - Pas de test exhaustif (2^96 triplets) : 2^22 et 2^26 triplets aléatoires seulement, plus les triplets spéciaux et durs.
 - Portails `LARP_LEGACY_FMA=fused` et `LARP_OMOD=always` : rejetés, rien à tester ; il faudrait au générateur les multiplications-additions legacy et OMOD, et à `console.rs` leurs lectures (une plage de graines nouvelle, pour ne changer aucun programme des graines d'aujourd'hui).
 - `LARP_FMA_FORM=exact` et `LARP_LEGACY_FMA=fused` ne sont pas le défaut : la traduction livrée reste inexacte sur la carte pour les produits fusionnés (L1) tant qu'une variante ne choisit pas la forme exacte.
-- Ordre d'OMOD en f32 non corrigé ; bit IEEE non lu.
+- Ordre d'OMOD en f32 non corrigé ; bit IEEE non lu (voir section 11 : FLOAT_MODE lu, IEEE et DX10_CLAMP toujours pris par hypothèse faute de champ connu).
 - F3 (`v_fract_f32`) et F4 (`v_div_fmas_f32`) restent ouverts.
 - La fusion dans `viper/night` (refusée par les permissions de la session) et la mise à jour du registre rocjitsu qui l'accompagne (section 4) restent à faire.
 
@@ -270,3 +270,160 @@ Les questions de sémantique (lecture GFX10.1 ou GFX10.3, règle d'OMOD, modific
 | Portails du fuzzer | oui | oui | `LARP_FMA_FORM=exact` : accepté (20 000 programmes) ; `LARP_LEGACY_FMA=fused`, `LARP_OMOD=always` : rejetés, aucune traduction changée (le générateur ne fait ni ces opcodes ni OMOD) | sans objet | non (branche non poussée) | sans objet | non |
 | Rejeu des vecteurs rocjitsu (OMOD) | oui | harnais temporaire, non commité (fusion refusée) | oui : gfx1030 16 sur 39 en accord (5 avant), gfx1010 102 sur 208 (94) | sans objet | non | sans objet | non (ce sont déjà des captures matérielles, RX 6800 XT et RX 5700 XT) |
 | Test WARP (`the_exact_multiply_add_rounds_once_on_the_gpu`) | oui | oui | non (Windows seulement) | sans objet | non (branche non poussée) | non (branche non poussée) : écrit, jamais exécuté | oui : le même programme sur la carte |
+
+## 11. Les bits MODE du programme
+
+Branche `viper/mode-bits`, partie de `viper/night` à `3943dae4`. Commits : `5229a763` (décodeur : FLOAT_MODE lu), `5e5e7ce9` (traduction : OMOD et clamp selon les bits du programme), `a937535c` (vecteurs rocjitsu sous leur MODE), `9c1e359d` (portails du fuzzer), `7a0578c7` (recensement `viper-lab console --mode-bits`), `68ceb451` (le juge du fuzzer n'offre la liberté d'OMOD que là où le MODE du programme l'applique), puis ce texte.
+
+Les sections 4 et 7 figeaient la règle d'OMOD sur le MODE du titre, IEEE pris clair, et la traduction du clamp supposait DX10_CLAMP posé. Chaque programme porte désormais les bits MODE avec lesquels il commence, et la traduction d'OMOD et du clamp en dépend. Comme dans le reste de ce document, les preuves sont faites dans le modèle et les mesures sur le Mac ; rien n'a tourné sur la carte.
+
+### 11.1 D'où viennent les bits
+
+L'enregistrement FSSM de chaque programme natif (0x54 octets, `crates/larp-shader/src/native.rs`) a des champs décodés : les drapeaux à +0x14 (wave32 au bit 5), les octets de LDS à +0x4c, les VGPR (bits 0 à 9) et les SGPR (bits 20 à 27) à +0x50. À +0x44 se trouve un mot que l'auteur amont a vu valoir 0xC0 dans chaque enregistrement du titre (commentaire porté depuis l'import de larp, `round16` de `lower.rs`). Aucun code ne le lisait avant cette branche : `Mode::TITLE` de `vir/smt_expr.rs` et la règle d'OMOD le tenaient en dur.
+
+Chaque programme porte maintenant `NativeProgram.mode: ModeBits { float, ieee, dx10_clamp }` (`native.rs`). `float` est l'octet bas du mot +0x44, lu comme FLOAT_MODE, dans la disposition des bits 7:0 de MODE et des bits 19:12 de `*_PGM_RSRC1` sur RDNA 2 :
+
+| Bits de FLOAT_MODE | Champ |
+|---|---|
+| 1:0 | arrondi f32 |
+| 3:2 | arrondi f16 et f64 |
+| 5:4 | dénormaux f32 |
+| 7:6 | dénormaux f16 et f64 |
+
+Dans chaque paire de dénormaux, le bit haut garde les dénormaux de sortie, le bit bas ceux d'entrée. La disposition des paires est vérifiée sur les valeurs `hw_reg_mode` de rocjitsu (`vir/oracle/rocjitsu.toml`) : flush_out = 0x050 (paire à 1), flush_in = 0x0a0 (2), keep = 0x0f0 (3) ; IEEE est le bit 9 de MODE (0x200), FP16_OVFL le bit 23 (0x800000).
+
+IEEE_MODE et DX10_CLAMP ne sont portés par aucun champ que VIper décode, dans aucun étage : le décodeur rend `ieee: None` et `dx10_clamp: None` pour chaque programme qu'il lit. Les données d'étage portent le RSRC2 de chaque étage (CS : COMPUTE_PGM_RSRC2 à +0x24 ; PS : SPI_SHADER_PGM_RSRC2_PS à +0x128, d'après `emit/by_hash/code.rs` ; MS : SPI_SHADER_PGM_RSRC2_GS parmi les registres de +0x18c), mais aucun RSRC1 n'y a été identifié. La disposition de RSRC1 sur RDNA 2, telle que la donnent le coordinateur et LLVM, est FLOAT_MODE en 19:12, PRIV en 20, DX10_CLAMP en 21, DEBUG_MODE en 22, IEEE_MODE en 23. Elle n'est vérifiée ici que contre les valeurs MODE de rocjitsu et la disposition que VIper employait déjà : le dépôt n'a ni XML de l'ISA ni `SIDefines`, et rien n'a été téléchargé.
+
+**Pourquoi +0x44 n'est lu que comme FLOAT_MODE.** Rien n'établit si ce mot est FLOAT_MODE seul, une image de MODE (DX10_CLAMP au bit 8, IEEE au bit 9) ou RSRC1 décalé de 12 (DX10_CLAMP au bit 9, IEEE au bit 11). Dans les deux dernières lectures, 0xC0 voudrait dire les deux bits clairs, ce qui contredirait l'hypothèse DX10_CLAMP posé : elles ne sont pas retenues. Le seul format de console que l'histoire de VIper connaisse pour porter RSRC1 entier est le paquet FidelityFX `ACCC`/`FSPX` (COMPUTE_PGM_RSRC1 à +0x14, dans `darner-shader/src/native.rs` de la référence larp), que le décodeur de VIper ne lit pas.
+
+Là où l'enregistrement ne donne pas un bit, la traduction garde l'hypothèse d'avant, écrite en clair dans `lower.rs` : `ASSUMED_IEEE = false`, `ASSUMED_DX10_CLAMP = true`, les défauts de LLVM pour les programmes graphiques. Pour les programmes du titre, c'est le cas des deux bits.
+
+### 11.2 Les règles
+
+`omod_applies(mode, kept)` (`lower.rs`) : OMOD s'applique si IEEE est clair (celui du programme, sinon l'hypothèse) et si le bit de FLOAT_MODE qui garde les dénormaux de sortie du type du résultat est clair (bit 5 pour f32, bit 7 pour f16 et f64). La règle `guide` (`OmodRule::Guide`, le défaut) s'en sert ; `LARP_OMOD=always` est inchangé. `clamp_passes_nan` : le clamp laisse passer un NaN si DX10_CLAMP est clair, celui du programme, sinon l'hypothèse (posé).
+
+| Cas | Forme DXIL |
+|---|---|
+| OMOD, résultat f32, porte ouverte (`scaled`) | `%r = fmul %x, k` ; `%z = fcmp oeq %r, 0.0` ; `select %z, 0.0, %r` (forme inchangée) |
+| OMOD, résultat f32, porte fermée (IEEE posé, ou dénormaux f32 de sortie gardés) | `%x` tel quel |
+| OMOD, résultat f16, porte ouverte (`scaled_half`, nouveau) | `h = narrow(x)` (l'arrondi de `round16`) ; `w = legacyF16ToF32(h)` ; `g = fmul w, k` ; clamp de `g` s'il y en a un ; `h2 = narrow(g)` ; `select ((h2 & 0x7FFF) == 0), 0, h2` |
+| Clamp, DX10_CLAMP posé ou non donné (`clamped`) | `dx.op.unary(Saturate = 7, %x)` (inchangé) |
+| Clamp, DX10_CLAMP clair | `%n = fcmp uno %x, %x` ; `%s = Saturate(%x)` ; `select %n, %x, %s` |
+
+La forme f16 ne sert que sous un FLOAT_MODE qui vide les dénormaux f16 de sortie avec IEEE clair, jamais sous le 0xC0 du titre. Elle suit l'ordre des captures : l'échelle après l'arrondi au demi (désaccord `omod-ordre`). Le vidage des dénormaux f16 de sortie lui-même n'est toujours pas modélisé (`mode-denormaux-f16`). Le clamp suit le bit à chacun de ses sites : résultats f32, `v_fma_mix*` bas et haut, f16 calculé en f32, f16 natif, f16 empaqueté. Sous les bits du titre (FLOAT_MODE 0xC0, IEEE et DX10_CLAMP non donnés), chaque forme est celle d'avant (11.5).
+
+### 11.3 Preuves
+
+z3 5.5.0 sur le Mac, à la manière de `smt_tv`, sur le DXIL émis (`vir/smt_tests.rs`). `the_output_modifier_is_exact_under_the_programs_mode` traduit `v_add_f32 v8, v1, v2 mul:2` et `v_mul_f32 v9, v1, v2 div:2` comme des programmes qui commencent avec les bits donnés et les compare à la table :
+
+| Bits du programme | Table et hôte | Verdict | Temps |
+|---|---|---|---|
+| IEEE posé (FLOAT_MODE 0xC0) | MODE du titre avec IEEE posé, hôte qui vide | prouvé | 63 ms |
+| IEEE posé (FLOAT_MODE 0xC0) | dénormaux gardés avec IEEE posé, hôte qui garde | prouvé | 28 ms |
+| IEEE clair, donné | MODE du titre | prouvé | 44 ms |
+| FLOAT_MODE 0xF0 (f32 gardés) | MODE gardé | prouvé | 25 ms |
+| IEEE posé | MODE du titre avec IEEE clair | réfuté : v1 = 1,0, v2 = 0,5, console 3,0, hôte 1,5 | non relevé |
+
+La réfutation O1 disparaît pour un programme dont le MODE garde les dénormaux ; la dernière ligne montre que le bit est lu. `the_output_modifier_is_exact_under_the_titles_mode` passe toujours : avec les bits du titre, prouvé dénormaux vidés, réfuté dénormaux gardés.
+
+`the_clamp_is_exact_under_either_dx10_clamp_bit` fait de même pour `v_add_f32 v8, v1, v2 clamp` et `v_mul_f32 v9, v1, v2 clamp` :
+
+| DX10_CLAMP du programme | Table | Verdict | Temps |
+|---|---|---|---|
+| posé | MODE du titre (dénormaux vidés) | prouvé | 214 ms |
+| posé | dénormaux gardés | prouvé | 29 ms |
+| clair | dénormaux vidés, DX10_CLAMP clair | prouvé | 36 ms |
+| clair | dénormaux gardés, DX10_CLAMP clair | prouvé | 25 ms |
+| posé | DX10_CLAMP clair | réfuté : v1 = +inf, v2 = -inf, console NaN, hôte 0 | non relevé |
+| clair | DX10_CLAMP posé | réfuté : console 0, hôte NaN | non relevé |
+
+Ces preuves du clamp sont faites sur des hôtes stricts : chaque choix que DXIL laisse à l'hôte y est celui de la console, sauf les dénormaux. Sur l'hôte D3D libre, le signe du zéro que donne Saturate est laissé à l'hôte par DXIL (v1 = -1, v2 = 1 : console +0, hôte -0), la même liberté de l'hôte que toute forme avec clamp a dans `smt_forms.rs`.
+
+Sur nombres (interpréteur DXIL) : `the_output_modifier_follows_the_programs_mode` (IEEE posé, FLOAT_MODE 0xF0, 0x00 et 0x20 ; un résultat f16 mis à l'échelle sous 0x00 et 0x20, -0 rendu +0) et `the_clamp_passes_a_nan_where_dx10_clamp_is_clear` (NaN f32 passé ; le clamp de `v_cvt_f16_f32` sur 0x7FC00001 donne 0x7E00).
+
+Non prouvé par z3 : les formes f16, la table de `vir` ne décrivant ni OMOD ni clamp sur un résultat f16 ; elles sont couvertes sur nombres et par les vecteurs. `smt_forms.rs` n'est pas changé : il traduit toujours chaque forme avec les bits du titre, et sa passe « DX10_CLAMP clair » reste rapportée hors verdict. `verdicts.json` n'est pas régénéré.
+
+### 11.4 Vecteurs rocjitsu
+
+La lecture « translation » de `vir/oracle/hardware.rs` rejoue désormais chaque vecteur à travers la traduction sous chaque combinaison des valeurs de MODE qu'il donne (dénormaux f32 et f16, IEEE, DX10_CLAMP) ; un champ qu'il ne donne pas est celui du titre. Un vecteur est en accord si toutes ses combinaisons le sont. Avant, la traduction supposait le MODE du titre quel que soit le vecteur.
+
+| Appareil | Avant : accord, désaccord, non exécutés | Après |
+|---|---|---|
+| gfx1030 (RX 6800 XT) | 16, 23, 53 | 21, 18, 53 |
+| gfx1010 (RX 5700 XT) | 102, 106, 77 | 105, 103, 77 |
+| Tous | 118, 129, 130 | 126, 121, 130 |
+
+**Clamp sous DX10_CLAMP clair** (13 passages) : 6 en accord, 6 en désaccord et 1 non exécuté avant ; 10, 2 et 1 après (gfx1030 : 4, 0 et 1, contre 2, 2 et 1). Les deux qui restent, `mad1010-123` et `-128` (gfx1010, IEEE 0), ne diffèrent plus que par le sNaN rendu silencieux (`snan-ieee0`) : le clamp laisse passer le NaN comme le matériel. Non exécuté : `interp1030-016` (interpolation).
+
+**IEEE = 1 avec OMOD** (48 passages) : 13, 30 et 5 avant ; 35, 8 et 5 après (gfx1010 : 10 en accord et 26 en désaccord, puis 31 et 5 ; gfx1030 : 3 et 4, puis 4 et 3). Les 8 qui restent : `mad1010-060`, `-071`, `-092`, `-102` (`mode-arrondi`, arrondi vers zéro), `f16omod-007`, `-008` (`mode-fp16-ovfl`), `cvt1030-011` (`mode-denormaux-f16`) et `cvt1030-012` (désormais `denormaux-f32` : OMOD ignoré des deux côtés, le matériel vide le résultat f32 minuscule avant l'arrondi).
+
+**Registre des constats** (`vir/oracle/rocjitsu_findings.toml`). 28 constats réglés : `cvt1030-001`, `-003`, `-010`, `-014`, `mad1010-061` à `-064`, `-072` à `-075`, `-082` à `-085`, `-093` à `-095`, `-103` à `-105`, `-112` à `-114`, `mad1010-124`, `-129`, `sdwa1030-004`. 20 constats nouveaux, tous gfx1010, cause `omod` : `mad1010-055` à `-058`, `-066` à `-069`, `-079`, `-080`, `-087` à `-089`, `-097` à `-099`, `-109`, `-130`, `-134`, `-135`. Chacun compte parmi ses MODE IEEE 0 avec les dénormaux f32 de sortie gardés : RDNA 1 y applique OMOD (IEEE seul le commande, lecture `IeeeOnly` du registre), la traduction suit la règle de RDNA 2 et l'ignore. Ils n'étaient en accord que parce que la traduction supposait les f32 vidés du titre, quel que soit le MODE du vecteur. `mad1010-058`, `-069`, `-080` et `-135`, comptés « désormais d'accord » pour `omod-zero` par `viper/verify-fixes`, le restent sous le MODE flush_out ; sous keep, ils diffèrent par la porte de RDNA 1.
+
+Causes changées : `mad1010-123` et `-128` passent de `dx10-clamp` à `snan-ieee0`, `cvt1030-012` d'`omod` à `denormaux-f32`. `cvt1030-007` reste `mode-denormaux-f16` : les deux côtés mettent à l'échelle, le matériel vide d'abord le demi minuscule (la traduction donne 0xa5a58800).
+
+### 11.5 Identité octet pour octet et corpus synthétique
+
+`the_digests_of_the_seeds` (BLAKE3 du DXIL de chaque graine ; hôtes plain, RDNA 2 wave64 et wave32 ; générateurs classic, full, swarm et spec, 20 000 graines chacun) : 240 000 traductions identiques octet pour octet entre `viper/night` à `3943dae4` et cette branche. Les programmes du générateur commencent avec les bits du titre.
+
+Les conteneurs du dump synthétique de `viper-lab` (9 programmes, `the_synthetic_programs_as_a_dump`) portent 0 à +0x44, donc FLOAT_MODE 0x00, d'autres bits que ceux du titre ; aucun programme n'a de modificateur de sortie. `viper-lab translate --emit` du build de base et de cette branche : 9 fichiers DXIL identiques.
+
+`difftest::fuzz::tests::only_the_output_modifiers_read_the_mode_bits` (commité ; générateur spec ; `LARP_FUZZ_SEEDS`, 300 par défaut) traduit les programmes sous IEEE posé, FLOAT_MODE 0xF0, FLOAT_MODE 0x00 et DX10_CLAMP clair : chaque programme dont la traduction change a un modificateur de sortie (pour DX10_CLAMP, un clamp). Aucun programme sans modificateur ne change.
+
+| Bits | 300 graines | 20 000 graines (501 s, debug) |
+|---|---|---|
+| IEEE posé (`ieee`) | 59 des 67 programmes avec OMOD changent | 4 387 sur 5 113 |
+| FLOAT_MODE 0xF0 (`kept`) | 59 sur 67 | 4 387 sur 5 113 |
+| FLOAT_MODE 0x00 (`flushed`) | 0 sur 67 (le générateur ne fait pas de résultat f16 avec OMOD) | 0 sur 5 113 |
+| DX10_CLAMP clair (`dx10-clear`) | 50 des 67 programmes avec clamp | 3 089 sur 4 256 |
+
+### 11.6 Portails du fuzzer
+
+`LARP_FUZZ_MODE=<bits>` est une variable nouvelle, de test seulement, lue par `native_of` de `difftest/mod.rs` : `ieee`, `dx10-clear`, `kept` (FLOAT_MODE 0xF0), `flushed` (0x00). Sous DX10_CLAMP clair, la console de la table (`oracle.rs`) laisse passer un NaN par le clamp. Générateur spec, 20 000 programmes, `LARP_FUZZ_PASSES=default`, build release :
+
+```sh
+LARP_FUZZ_SEEDS=20000 LARP_FUZZ_PASSES=default LARP_FUZZ_GEN=spec LARP_FUZZ_GATE=LARP_FUZZ_MODE=<bits> cargo test -p larp-shader --release --lib fuzz::campaign -- --ignored --nocapture
+```
+
+| Portail | Passage | Programmes | Traductions changées | Constats ajoutés | Résultat |
+|---|---|---:|---:|---:|---|
+| `LARP_FUZZ_MODE=dx10-clear` | premier (`9c1e359d`) | 20 000 | 3 936 | 0 | accepté (306 s pour 40 000 jugements) |
+| `LARP_FUZZ_MODE=ieee` | premier (`9c1e359d`) | 20 000 | 4 382 | 1 (graine 0x300000997) | rejeté |
+| `LARP_FUZZ_MODE=ieee` | après le correctif (`68ceb451`) | 20 000 | 4 382 | 0 | accepté (181 s pour 40 000 jugements) |
+| `LARP_FUZZ_MODE=kept` | après le correctif | 20 000 | 4 382 | 0 | accepté (182 s) |
+| `LARP_FUZZ_MODE=dx10-clear` | après le correctif | 20 000 | 3 936 | 0 | accepté (195 s) |
+
+Dans chaque passage, le seul désaccord (« disagree: stores ») est la graine 0x3000042b9, en désaccord aussi sans portail.
+
+Au premier passage sous `ieee`, le juge offrait encore la liberté d'OMOD (le côté console réécrit pour mettre à l'échelle comme le fait le MODE du titre), et l'ensemble « toutes les libertés à la fois » ne pouvait plus expliquer le signe et la charge d'un NaN. Avec IEEE posé, OMOD n'a besoin d'aucune liberté : la traduction et la console de la table laissent le résultat tel quel. Le correctif `68ceb451` (`fix(difftest)`) n'offre la liberté d'OMOD que là où le MODE du programme applique OMOD (`omod_applies` de `lower.rs`) ; la graine est alors jugée comme sans portail (constat connu : un scalaire que la vague écrit sous une branche que chaque voie prend seule). Sous `ieee`, les 1 484 programmes connus par « the output modifier where output denormals are kept (O1) » tombent à 0.
+
+`flushed` n'est pas lancé comme portail : le contrôle sur 20 000 graines (11.5) montre qu'il ne change aucune traduction, le générateur ne faisant pas de résultat f16 avec OMOD, et le portail serait rejeté, « nothing was tested ».
+
+### 11.7 Le recensement de la campagne 18
+
+```text
+& $lab console $W\dump --mode-bits --out $W\night\mode-bits 2>&1 | Tee-Object "$W\night\logs\2e-mode-bits.txt"
+```
+
+La commande écrit `mode_bits.json` (comptes agrégés seulement) et imprime, par étage, quatre tableaux. Le premier compte les programmes par (FLOAT_MODE, IEEE_MODE, DX10_CLAMP) tels que le décodeur les lit (« - » : bit que l'enregistrement ne donne pas). Le deuxième donne le mot +0x44 de l'enregistrement tel qu'il est stocké. Le troisième cherche où un RSRC1 entier pourrait se trouver : les cinq emplacements de mots, dans l'enregistrement (+0x00 à +0x53) et les 0x200 premiers octets des données d'étage, où le plus de programmes portent leur FLOAT_MODE en bits 19:12, avec combien y ont aussi leurs blocs de VGPR en 5:0 et combien le bit 21 ou le bit 23 posé. Le quatrième compte les programmes dont le code écrit l'arrondi, les dénormaux, DX10_CLAMP ou IEEE de MODE (`s_setreg` de HW_REG_MODE, `s_round_mode`, `s_denorm_mode`).
+
+Le build épinglé de la campagne 18, `51ad095`, n'a pas `--mode-bits`. L'étape 2e de [18-campagne-nuit.md](../18-campagne-nuit.md) vérifie l'option et consigne « not run » sans elle ; le recensement demande un build qui contient cette branche.
+
+### 11.8 Ce qui n'est pas fait
+
+IEEE et DX10_CLAMP ne sont toujours lus dans aucun conteneur du titre : faute de champ connu, la traduction prend IEEE clair et DX10_CLAMP posé pour chacun de ses programmes, et le recensement de la campagne 18 est le pas suivant. Le vidage des dénormaux f16 de sortie n'est pas modélisé (`mode-denormaux-f16`). Les bits d'arrondi de FLOAT_MODE ne fixent pas le départ de `round16`, qui part toujours de l'arrondi au plus proche pair. `smt_forms.rs` n'est pas changé et `verdicts.json` n'est pas régénéré ; les formes f16 ne sont pas prouvées par z3. Le portail `flushed` n'est pas lancé. Rien n'a tourné sur la RX 6700 XT, en CI ni sur WARP.
+
+`cargo check -p larp-shader --features lab` échoue déjà à `3943dae4` (`difftest/gen.rs` : `super::pool` introuvable sous le montage lab) : ce n'est pas le fait de cette branche, et ce n'est pas corrigé.
+
+### 11.9 Statut
+
+Sur le Mac : `cargo tfast`, 160 tests passés à chaque commit ; `LARP_SMT_REQUIRED=1 LARP_TV_THREADS=1 cargo test -p larp-shader -- --test-threads=4` (au plus 4 z3 à la fois), lancé à `7a0578c7` puis à `68ceb451` : 256 passés, 0 échec, 23 ignorés (lib), les autres cibles vertes ; `cargo test -p viper-lab` : 121 passés, 4 ignorés. clippy (`-p larp-shader -p viper-lab --all-targets`) n'imprime aucun avertissement dans le code de cette branche ; ceux qu'il imprime sont plus anciens. La vérification de types Windows (`cargo check -p larp -p viper-lab -p viper-probe --tests --target x86_64-pc-windows-msvc`, avec les bouchons MSVC) passe.
+
+| Élément | Conçu | Implémenté | Testé sur Mac | Vérifié mathématiquement | Validé en CI | Testé sur WARP | En attente de validation matérielle |
+|---|---|---|---|---|---|---|---|
+| FLOAT_MODE lu à +0x44 (`ModeBits`) | oui | oui (`5229a763`) | oui : suites `larp-shader` et `viper-lab` ; 240 000 traductions et 9 DXIL synthétiques identiques | sans objet | non | sans objet | oui : ce que portent les enregistrements du titre (recensement, campagne 18) |
+| IEEE et DX10_CLAMP | hypothèse explicite | `ASSUMED_IEEE`, `ASSUMED_DX10_CLAMP` (`5e5e7ce9`) ; non lus, aucun champ connu | sans objet | sans objet | non | sans objet | oui : trouver les bits dans les conteneurs du titre (recensement) |
+| OMOD sous le MODE du programme (`omod_applies`, `scaled`, `scaled_half`) | oui | oui (`5e5e7ce9`) | oui : `the_output_modifier_follows_the_programs_mode` ; vecteurs IEEE = 1 avec OMOD, 35 sur 48 passages en accord (13 avant) | oui, dans le modèle, pour f32 : IEEE posé, IEEE clair, FLOAT_MODE 0xF0 ; formes f16 non prouvées | non | non | oui : sonde P2 ; bit IEEE du titre |
+| Clamp sous le DX10_CLAMP du programme (`clamped`) | oui | oui (`5e5e7ce9`) | oui : `the_clamp_passes_a_nan_where_dx10_clamp_is_clear` ; vecteurs DX10_CLAMP clair, 10 sur 13 passages en accord (6 avant) | oui, dans le modèle, pour f32, sous les deux bits, hôtes stricts ; formes f16 non prouvées | non | non | oui : bit DX10_CLAMP du titre |
+| Vecteurs rocjitsu sous leur MODE (`hardware.rs`) | oui | oui (`a937535c`) | oui : 126 en accord, 121 en désaccord, 130 non exécutés (118, 129, 130 avant) ; 28 constats réglés, 20 nouveaux (RDNA 1, `omod`) | sans objet | non | sans objet | non (ce sont déjà des captures matérielles, RX 6800 XT et RX 5700 XT) |
+| Portails du fuzzer (`LARP_FUZZ_MODE`) | oui | oui (`9c1e359d`, correctif `68ceb451`) | premier passage : `dx10-clear` accepté, `ieee` rejeté (1 constat) ; repassage après `68ceb451` : `ieee`, `kept` et `dx10-clear` acceptés, 0 constat ajouté ; `flushed` non lancé | sans objet | non | sans objet | non |
+| Recensement `viper-lab console --mode-bits` | oui | oui (`7a0578c7`) | oui : `cargo test -p viper-lab` | sans objet | non | sans objet | oui : campagne 18, étape 2e, avec un build qui contient cette branche (`51ad095` ne l'a pas) |

@@ -14,7 +14,7 @@ Ce document prépare la campagne qui fait tourner sur le PC du propriétaire (Wi
 |---|---|---|---|
 | 0. Environnement, CI, paquet, outils | la CI du commit, l'inventaire du dossier, le paquet `pkg-night` | non | 1 h |
 | 1. Tests Windows et GPU | H1, FMA exacte, retenue de `v_mad_u64_u32`, arrondis f16, constantes 64 bits sur l'adaptateur matériel ; tests des fences | non, jeu fermé | 1 h 30 |
-| 2. Comptes sur le dump | recensement par programme, catalogue pondéré par l'usage et le temps de carte, sites des règles, constantes legacy | non | 1 h |
+| 2. Comptes sur le dump | recensement par programme, catalogue pondéré par l'usage et le temps de carte, sites des règles, constantes legacy, bits MODE des programmes | non | 1 h |
 | 3. RGA sur l'ensemble chaud | ISA du pilote sous chaque famille synthétisée, sous `fma-exact` et `legacy-fma-fused` | non | 2 h 30 |
 | 4. Préchauffage du build de la nuit | la retraduction unique ; l'adoption du manifeste | oui | durée du préchauffage, puis 15 min |
 | 5. Manifeste de traduction | `larp shader-manifest` sur le vrai corpus | non | 30 min |
@@ -290,6 +290,16 @@ STEP 2. Counts on the dump (no game; $W\dump of campaign 17)
   2d. The constant factors of the legacy products with this build (campaign 16, step 5a):
         & $lab console $W\dump --legacy-constants --out $W\night\legacy 2>&1 | Tee-Object "$W\night\logs\2d-legacy.txt"
       Record the printed lines.
+  2e. The MODE bits each program starts with, by stage
+      (docs/viper/nuit/corrections-traducteur.md, section 11). First check that the built tool
+      has the flag:
+        & $lab console --help | Select-String -SimpleMatch -Pattern 'mode-bits'
+      If nothing is found, record "not run: the pinned build has no --mode-bits" and go on.
+      Else run exactly:
+        & $lab console $W\dump --mode-bits --out $W\night\mode-bits 2>&1 | Tee-Object "$W\night\logs\2e-mode-bits.txt"
+      Record its four tables as printed (stage, values and counts only); never its "wrote"
+      line, which holds a path. Its mode_bits.json holds aggregated counts only: add it as
+      results/02-mode-bits.json.
   Artefacts: results/02-counts.md; results/02-catalogue/ catalogue.md and gaps.json;
   results/02-applies.json; results/02-legacy-constants.json; after the rule-2 search. Never
   opcodes.json or catalogue.json.
@@ -542,3 +552,4 @@ Chaque commande du texte vient de [nuit/cache.md](nuit/cache.md), [nuit/upstream
 17. **Le rejeu de la lecture fusionnée** (8b) : la syntaxe de la 16, étape 4d, avec `LARP_LEGACY_FMA=fused` ; composé, parce que l'autolab ne fait jamais varier ce commutateur.
 18. **Pas de vérification en jeu d'un gagnant de l'étape 8** dans cette campagne : choix de budget ; les trois commandes sont recopiées pour la suivante.
 19. **Les phrases ajoutées aux règles de la 17** : à la règle 2, ce qui reste sur la machine (manifeste, `translation-host.txt`, `opcodes.json`) ; à la règle 6, seul `larp-release` et rien à installer ; à la règle 8, les tests `cargo` ; à la règle 10, les étapes 1 et 8 ; à la règle 11, les comptes statiques.
+20. **Le recensement des bits MODE** (2e) : la commande s'ajoute après l'épinglage (branche `viper/mode-bits`, [nuit/corrections-traducteur.md](nuit/corrections-traducteur.md), 11) ; avec le build épinglé `51ad095`, qui n'a pas `--mode-bits`, elle est consignée « not run ». Le contrôle par `--help` est composé. Elle compte, par étage, les programmes selon les bits FLOAT_MODE, IEEE_MODE et DX10_CLAMP que lit le décodeur, le mot +0x44 de l'enregistrement tel qu'il est stocké, les emplacements où un RSRC1 entier pourrait se trouver et les programmes qui écrivent MODE dans leur code.

@@ -50,10 +50,10 @@ lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp (m
 lecture = "muet"
 
 [[source]]
-nom = "VIper : la traduction rend clamp par Saturate, la table par Un::Clamp (NaN rendu +0)"
+nom = "VIper depuis viper/mode-bits : la traduction suit le DX10_CLAMP du programme ; posé ou non donné (tout programme du titre, faute de champ qui le donne), clamp par Saturate, NaN rendu +0 ; un DX10_CLAMP clair est traduit Clear, le NaN passe"
 racine = "V"
 nature = "modele-de-compilateur"
-lieu = "crates/larp-shader/vir/spec.rs:32 ; docs/viper/nuit/validation-traductions.md 8.4"
+lieu = "crates/larp-shader/src/emit/lower.rs (clamped, clamp_passes_nan, ASSUMED_DX10_CLAMP) ; crates/larp-shader/vir/spec.rs:32 ; docs/viper/nuit/validation-traductions.md 8.4 ; docs/viper/nuit/corrections-traducteur.md 11"
 lecture = "Set"
 
 [test_materiel]
@@ -63,7 +63,7 @@ d3d12 = "Pour la carte : RGA montre le DX10_CLAMP que le pilote pose dans RSRC1 
 protocole = "Recenser le bit 21 de SPI_SHADER_PGM_RSRC1 dans les enregistrements du titre ; sur la carte, asuint(saturate(asfloat(0x7fc00001))) et la liste RGA du shader."
 
 [viper]
-choix = "Set : la traduction suppose DX10_CLAMP posé (Saturate). Les vecteurs qui le posent s'accordent (mad1010-120, -125, cvt1030-002, -004) ; ceux qui le clairent diffèrent (mad1010-123, -124, -128, -129, cvt1030-001, -003)."
-lieu = "crates/larp-shader/src/emit/lower.rs (clamp) ; vir/spec.rs (Un::Clamp)"
-risque = "Faible si le titre pose DX10_CLAMP (défaut de LLVM et probablement du compilateur de la console) ; un NaN devient 0 au lieu de NaN partout où un programme qui le claire utilise clamp."
-correction_proposee = "Lire DX10_CLAMP (et IEEE) dans RSRC1 des enregistrements du titre ; tant qu'il n'est pas lu, garder les deux lectures dans les preuves (smt_forms.rs le fait déjà : DX10_CLAMP clear rapporté hors verdict)."
+choix = "Set par hypothèse pour tout programme du titre, aucun champ d'enregistrement ne donnant le bit (ASSUMED_DX10_CLAMP) ; Clear honoré là où les bits du programme le disent (viper/mode-bits : le NaN passe le clamp). Les vecteurs qui posent le bit s'accordent (mad1010-120, -125, cvt1030-002, -004). Des six qui le clairent, rejoués sous leur MODE, quatre sont désormais d'accord (mad1010-124, -129, cvt1030-001, -003) ; mad1010-123 et -128 (gfx1010, IEEE 0) ne diffèrent plus que par le sNaN rendu silencieux (snan-ieee0)."
+lieu = "crates/larp-shader/src/emit/lower.rs (clamped, clamp_passes_nan) ; vir/spec.rs (Un::Clamp)"
+risque = "Faible si le titre pose DX10_CLAMP (défaut de LLVM et probablement du compilateur de la console) ; aucun champ décodé ne donne le bit, et l'hypothèse vaut pour chaque programme du titre : un NaN devient 0 au lieu de NaN partout où un programme qui le claire utilise clamp. Lu comme une image de MODE ou comme RSRC1 décalé de 12, le 0xC0 de +0x44 voudrait dire DX10_CLAMP clair ; ces lectures ne sont pas établies et ne sont pas retenues."
+correction_proposee = "Le recensement de la campagne 18 (viper-lab console --mode-bits, étape 2e de docs/viper/18-campagne-nuit.md) : où, dans l'enregistrement et les données d'étage, un RSRC1 entier pourrait se trouver (FLOAT_MODE en bits 19:12, combien ont le bit 21 posé), et quels programmes écrivent DX10_CLAMP dans leur code. La traduction suit déjà le bit d'un programme qui le donne. Tant qu'il n'est pas lu, les preuves gardent les deux lectures (smt_tests.rs : clamp prouvé sous les deux bits ; smt_forms.rs : DX10_CLAMP clear rapporté hors verdict)."
