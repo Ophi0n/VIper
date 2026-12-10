@@ -3,8 +3,13 @@
 Runs the A/B/A/B benchmark of docs/viper/07-protocole-de-mesure.md, step 4.
 
 .DESCRIPTION
-Starts a release package's launcher once per run, A then B, -Runs times, with each side's
+Starts a release package's launcher once per run, -Runs rounds of A and B, with each side's
 LARP_* variables set for that run only. You load the save and drive the route.
+
+Within each round the sides run in an order drawn from -Seed (-Order random, the default),
+or A then B (-Order fixed); the seed, the round and the position are kept in run.json. Three
+rounds can never give an exact rank test below p = 0.10: six is the floor, eight to ten is
+better (docs/viper/lab/recherche-mesure.md). -Sides A or -Sides B runs one side only.
 
 A run ends when larp.exe exits, or -Seconds after the world is on screen; the game is then
 closed. The source has no log line for "the world is running" ("the title gets its input"
@@ -29,7 +34,12 @@ param(
     [string]$Package,
     [hashtable]$EnvA = @{},
     [hashtable]$EnvB = @{},
-    [int]$Runs = 3,
+    [int]$Runs = 6,
+    [ValidateSet('random', 'fixed')]
+    [string]$Order = 'random',
+    [int]$Seed = (Get-Random -Maximum ([int]::MaxValue)),
+    [ValidateSet('AB', 'A', 'B')]
+    [string]$Sides = 'AB',
     [int]$Seconds = 180,
     [string]$Label = (Get-Date -Format 'yyyyMMdd-HHmmss'),
     # The package's own start file, as double-clicked: series-s.cmd or series-x.cmd.
@@ -84,12 +94,18 @@ foreach ($name in @($EnvA.Keys) + @($EnvB.Keys)) {
 $sides = @(
     @{ Name = 'A'; Package = (Resolve-Path -LiteralPath $PackageA).Path; Env = $EnvA },
     @{ Name = 'B'; Package = (Resolve-Path -LiteralPath $PackageB).Path; Env = $EnvB }
-)
+) | Where-Object { $Sides.Contains($_.Name) }
 $root = Join-Path $OutDir $Label
 if (Test-Path -LiteralPath $root) { throw "$root exists already: give another -Label." }
+$draw = [System.Random]::new($Seed)
+Write-Host "Order $Order, seed $Seed, $Runs rounds of $Sides"
 
 for ($n = 1; $n -le $Runs; $n++) {
-    foreach ($side in $sides) {
+    $round = @($sides)
+    if ($Order -eq 'random') { $round = @($round | Sort-Object { $draw.Next() }) }
+    $position = 0
+    foreach ($side in $round) {
+        $position++
         $dir = $side.Package
         $exe = Join-Path $dir 'bin\larp.exe'
         $launch = Join-Path $dir $Launcher
@@ -152,6 +168,9 @@ for ($n = 1; $n -le $Runs; $n++) {
             label        = $Label
             side         = $side.Name
             run          = $n
+            position     = $position
+            order        = $Order
+            seed         = $Seed
             package      = $dir
             launcher     = $Launcher
             env          = $side.Env
