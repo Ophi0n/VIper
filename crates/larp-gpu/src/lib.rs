@@ -104,8 +104,7 @@ pub mod rootsize;
 mod rt;
 mod sampler;
 pub mod shader_cache;
-#[cfg(test)]
-mod shader_manifest;
+pub mod shader_manifest;
 pub mod shader_replace;
 pub mod sharpen;
 mod memory;

@@ -994,6 +994,12 @@ pub fn use_pipeline_cache(dir: std::path::PathBuf) {
     blobs::use_pipeline_cache(dir);
 }
 
+/// The file of the containers the title's creations name (`created`), the
+/// corpus of the shader cache's manifest (`shader_manifest`).
+pub(crate) fn created_shaders_file() -> Option<std::path::PathBuf> {
+    blobs::dir().map(|dir| dir.join(created::SHADERS_FILE))
+}
+
 /// The title's watchdog heartbeat is at `at` (`larp_loader::watchdog_heartbeat`):
 /// while the title's threads wait for pipelines it is fed ([`make`]).
 pub fn feed_watchdog_at(at: usize) {

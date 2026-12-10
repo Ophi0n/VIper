@@ -1,162 +1,104 @@
 //! What the shader cache keys a translation on in place of the translator's
-//! sources ([`crate::SOURCES`]), on a host whose settings the check tool
-//! verified (larp-gpu's `shader_manifest`, `translation-manifest.txt`):
+//! sources ([`crate::SOURCES`]): the output this very build makes of the
+//! program on this host, as a manifest in the cache folder names it
+//! ([`Manifest`], [`FILE`]).
 //!
-//! - [`EPOCH`]: raised by hand for a change to what the translation makes
-//!   on every host.
-//! - [`REVISIONS`]: one for each code path only some hosts take, raised by
-//!   hand for a change to what that path makes. A revision goes into the
-//!   key only on a host that takes its path ([`active`]): a change to the
-//!   RDNA 2 path translates again on RDNA 2 hosts and nowhere else.
-//! - The manifest ([`MANIFEST`]), which the check tool writes and nothing
-//!   else: the sources it verified (a digest, [`crate::SOURCES`]), and for
-//!   each host profile it translated every shader of a corpus with, the
-//!   profile's settings ([`Profile::signature`]), the epoch and revisions
-//!   in effect there ([`revisions_digest`]) and the digest of what was
-//!   made. The tool refuses to write it when a profile's output changed
-//!   and neither the epoch nor a revision in effect there did.
-//!
-//! The cache keys on this only where the manifest is for these very
-//! sources and names the host's settings among its profiles (larp-gpu
-//! `shader_cache`); anywhere else, and after a kept translation was found
-//! to differ from this translator's, it keys on the sources as before: a
-//! change not verified translates everything again instead of serving an
-//! old translation.
+//! The manifest tool (larp-gpu's `shader_manifest`, `larp shader-manifest`)
+//! translates every program of the title's corpus with the settings the game
+//! last ran with ([`HostRecord`], [`HOST_FILE`]) and writes the digest of
+//! each entry the cache keeps ([`output_digest`]). Where the manifest stands
+//! for the build and the host's settings ([`Manifest::check`]), the cache
+//! keys a listed program's entry on that digest ([`by_output`]), as long as
+//! the program's settings and rules of its own are those the tool had
+//! ([`Own`]), and checks what it reads against it; every other program keys
+//! on the sources as before. A change to the translator that leaves a
+//! program's output as it was keeps its entry; one that changes it changes
+//! its key: the next start translates again only the programs whose output
+//! changed.
 
-use std::sync::OnceLock;
+use std::collections::BTreeMap;
 
-/// Raised for a change to what the translation makes on every host.
-pub const EPOCH: u32 = 2;
+use super::HostModel;
 
-/// The code paths only some hosts take, each with its revision ([`active`]
-/// says which a host takes). Raised for a change to what that path makes.
-pub const REVISIONS: &[(&str, u32)] = &[
-    // Native float-to-half conversion on devices that passed the probe.
-    ("native_half", 3),
-    // Programs lowered with the forms for 32-lane waves (`host_uses_wave32`).
-    ("wave32", 1),
-    // A host of 64-lane waves retrying with the 32-lane forms what does not
-    // translate for 64 (`host_runs_wave64`).
-    ("wave64_retry", 1),
-    // Heap indices read as one value for the wave (`heap_first_lane`).
-    ("heap_first_lane", 1),
-    // Programs whose heap indices are marked non-uniform (`heap_nonuniform_programs`).
-    ("heap_nonuniform", 1),
-    // AMD BVH atomic fences (`bvh_fences_enabled`).
-    ("bvh_fences", 1),
-    // `LARP_MESH_COUNTS=exact`.
-    ("mesh_counts_exact", 1),
-    // `LARP_MESH_EDGE_FLAGS=1`.
-    ("mesh_edge_flags", 1),
-    // AMD: a scalar descriptor joined after a per-lane skip made non-uniform, not widened
-    // (`lower::Lower::split_join`).
-    ("amd_split_joins", 1),
-    // AMD-native med3/arcp rcp lowering.
-    ("amd_fast_math", 1),
-    ("fast_legacy_mul", 1),
-    // `LARP_FAST_LEGACY_MUL=guarded`.
-    ("guarded_legacy_mul", 1),
-    ("native_half_ops", 1),
-    ("native_min_max", 1),
-    ("rdna4", 1),
-    // `LARP_WAVE_FLOW=proven`: proven regions taken by the whole host wave.
-    ("wave_flow", 1),
-];
+/// The manifest's name in the cache folder.
+pub const FILE: &str = "translation-manifest.txt";
 
-/// Whether this host takes the path of the revision named `name`; one not
-/// known here is taken everywhere.
-fn takes(name: &str) -> bool {
-    use super::lower;
-    match name {
-        "native_half" => super::half_convert::native(),
-        "wave32" => lower::host_uses_wave32(),
-        "wave64_retry" => lower::host_runs_wave64() && !lower::host_uses_wave32(),
-        "heap_first_lane" => lower::heap_first_lane(),
-        "heap_nonuniform" => !lower::heap_nonuniform_programs().is_empty(),
-        "bvh_fences" => lower::bvh_fences_enabled(),
-        "mesh_counts_exact" => lower::mesh_counts_exact(),
-        "mesh_edge_flags" => super::mesh_edge_flags(),
-        "amd_split_joins" => lower::host_is_amd(),
-        "amd_fast_math" => lower::host_is_amd(),
-        "fast_legacy_mul" => lower::fast_legacy_mul(),
-        "guarded_legacy_mul" => lower::guarded_legacy_mul(),
-        "native_half_ops" => super::half_convert::native_ops(),
-        "native_min_max" => super::half_convert::native_min_max(),
-        "rdna4" => lower::host_is_rdna4(),
-        "wave_flow" => super::wave_flow(),
-        _ => true,
-    }
-}
+/// The name, in the cache folder, of what the game told the translator of
+/// its host ([`HostRecord`]).
+pub const HOST_FILE: &str = "translation-host.txt";
 
-/// The revisions of the paths this host takes, in [`REVISIONS`]' order.
-pub fn active() -> Vec<(&'static str, u32)> {
-    REVISIONS.iter().copied().filter(|&(name, _)| takes(name)).collect()
-}
+/// Whether this build of the translator has its diagnostics, which change
+/// some programs' output (`emit::differs_by_diagnostics`).
+pub const DIAGNOSTICS: bool = cfg!(feature = "diagnostics");
 
-/// The epoch and the revisions in effect on this host ([`active`]), as one
-/// digest (hex): the part of the key that stands for the translator's code.
-pub fn revisions_digest() -> String {
-    digest_of(EPOCH, &active())
-}
+/// The entries the cache keeps of a program: its translation and its quad
+/// mask variant's (larp-gpu `shader_cache::ENTRIES`).
+pub const ENTRIES: usize = 2;
 
-fn digest_of(epoch: u32, active: &[(&str, u32)]) -> String {
-    let mut hash = blake3::Hasher::new();
-    hash.update(b"larp-shader epoch and revisions\0");
-    hash.update(&epoch.to_le_bytes());
-    for (name, revision) in active {
-        hash.update(name.as_bytes());
-        hash.update(&[0]);
-        hash.update(&revision.to_le_bytes());
-    }
-    hash.finalize().to_hex().to_string()
-}
+/// An entry's output as a manifest names it ([`output_digest`]).
+pub type Digest = [u8; 16];
 
-/// The manifest as the check tool last wrote it.
-pub const MANIFEST: &str = include_str!("../../translation-manifest.txt");
-
-/// What [`MANIFEST`] says.
+/// What a manifest says: the build and the host's settings it was made
+/// with, and each program's outputs there.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct Manifest {
-    /// The [`crate::SOURCES`] it verified.
+    /// [`crate::SOURCES`] of the build that made it.
     pub sources: String,
-    /// larp-gpu's `shader_cache.rs` digest it verified (the entries' encoding).
+    /// larp-gpu's `shader_cache.rs` digest (the entries' encoding).
     pub cache_source: String,
-    /// The corpus's digest and its programs' count.
-    pub corpus: String,
-    pub profiles: Vec<Profile>,
+    /// [`DIAGNOSTICS`] of that build.
+    pub diagnostics: Option<bool>,
+    /// The digest of the settings the translation read (larp-gpu
+    /// `shader_cache::host_signature`).
+    pub signature: String,
+    /// By program hash (`emit::program_hash`).
+    pub programs: BTreeMap<u64, Verified>,
 }
 
-/// One host profile the check tool translated the corpus with.
-#[derive(Clone, Debug, Default, PartialEq, Eq)]
-pub struct Profile {
-    pub name: String,
-    /// The digest of the settings the translation read there (larp-gpu
-    /// `shader_cache::host_signature`): a host with the same uses this
-    /// profile's verification.
-    pub signature: String,
-    /// [`revisions_digest`] there.
-    pub revisions: String,
-    /// The digest of every program's translations there.
-    pub outputs: String,
+/// A program's outputs as the tool made them.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Verified {
+    pub own: Own,
+    /// Each entry's output; none where it did not translate.
+    pub outputs: [Option<Digest>; ENTRIES],
+}
+
+/// What a program's entries are keyed on of its own beside the translator,
+/// which its outputs in a manifest hold for alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Own {
+    /// Its settings of its own (larp-gpu `shader_cache::per_program`).
+    pub per_program: u8,
+    /// Its rules by hash ([`super::rules_for`]), which are not among the
+    /// sources a manifest is made for: the first 16 bytes.
+    pub rules: Digest,
+}
+
+impl Own {
+    pub fn new(per_program: u8, rules: &[u8; 32]) -> Own {
+        let mut first = [0; 16];
+        first.copy_from_slice(&rules[..16]);
+        Own { per_program, rules: first }
+    }
 }
 
 impl Manifest {
-    /// Reads a manifest's text; lines it does not know and `#` comments are
-    /// passed over, so a damaged one verifies nothing.
+    /// Reads a manifest's text; a line it does not read is passed over, so a
+    /// damaged manifest verifies nothing more.
     pub fn parse(text: &str) -> Manifest {
         let mut m = Manifest::default();
-        for line in text.lines().map(str::trim).filter(|l| !l.is_empty() && !l.starts_with('#')) {
-            let words: Vec<&str> = line.split_whitespace().collect();
-            match words.as_slice() {
+        for line in text.lines().filter(|l| !l.starts_with('#')) {
+            match line.split_whitespace().collect::<Vec<_>>().as_slice() {
                 ["sources", v] => m.sources = (*v).to_owned(),
                 ["cache_source", v] => m.cache_source = (*v).to_owned(),
-                ["corpus", v @ ..] => m.corpus = v.join(" "),
-                ["profile", name, "signature", s, "revisions", r, "outputs", o] => m.profiles.push(Profile {
-                    name: (*name).to_owned(),
-                    signature: (*s).to_owned(),
-                    revisions: (*r).to_owned(),
-                    outputs: (*o).to_owned(),
-                }),
+                ["diagnostics", "0"] => m.diagnostics = Some(false),
+                ["diagnostics", "1"] => m.diagnostics = Some(true),
+                ["signature", v] => m.signature = (*v).to_owned(),
+                ["p", program, per_program, rules, outputs @ ..] if outputs.len() == ENTRIES => {
+                    let (Some(program), Ok(per_program)) = (program_of(program), per_program.parse()) else { continue };
+                    let (Some(rules), Some(outputs)) = (digest_of(rules), outputs_of(outputs)) else { continue };
+                    m.programs.insert(program, Verified { own: Own { per_program, rules }, outputs });
+                }
                 _ => {}
             }
         }
@@ -166,69 +108,370 @@ impl Manifest {
     /// The manifest's text ([`Manifest::parse`] reads it back).
     pub fn render(&self) -> String {
         let mut out = String::from(
-            "# The shader cache's translation manifest (larp-shader emit::key). Written by the check tool\n\
-             # (cargo test -p larp-gpu --release --lib shader_manifest::translation_manifest -- --ignored --nocapture),\n\
-             # never by hand: an edit makes the cache key on the sources again.\n",
+            "# The shader cache's translation manifest (larp-shader emit::key), written by `larp shader-manifest`\n\
+             # from this folder's corpus and translation-host.txt; never by hand.\n",
         );
-        out.push_str(&format!("sources {}\n", self.sources));
-        out.push_str(&format!("cache_source {}\n", self.cache_source));
-        out.push_str(&format!("corpus {}\n", self.corpus));
-        for p in &self.profiles {
-            out.push_str(&format!(
-                "profile {} signature {} revisions {} outputs {}\n",
-                p.name, p.signature, p.revisions, p.outputs
-            ));
+        out.push_str(&format!("sources {}\ncache_source {}\n", self.sources, self.cache_source));
+        if let Some(on) = self.diagnostics {
+            out.push_str(&format!("diagnostics {}\n", u8::from(on)));
+        }
+        out.push_str(&format!("signature {}\n", self.signature));
+        for (program, v) in &self.programs {
+            let outputs: Vec<String> = v.outputs.iter().map(|o| o.map_or("-".to_owned(), |d| hex(&d))).collect();
+            let Own { per_program, rules } = v.own;
+            out.push_str(&format!("p {program:016x} {per_program} {} {}\n", hex(&rules), outputs.join(" ")));
+        }
+        out
+    }
+
+    /// Why the manifest does not stand for this build and these settings,
+    /// if it does not.
+    pub fn check(&self, sources: &str, cache_source: &str, diagnostics: bool, signature: &str) -> Result<(), &'static str> {
+        if self.sources != sources {
+            return Err("the manifest is for another build of the translator");
+        }
+        if self.cache_source != cache_source {
+            return Err("the manifest is for another shader_cache.rs (the entries' encoding)");
+        }
+        if self.diagnostics != Some(diagnostics) {
+            return Err("the manifest is for a build with other diagnostics");
+        }
+        if self.signature != signature {
+            return Err("the manifest is for other translation settings (switches or host)");
+        }
+        if self.programs.is_empty() {
+            return Err("the manifest names no program");
+        }
+        Ok(())
+    }
+
+    /// The output the manifest names for `entry` of `program`, where the
+    /// tool translated it with what it is keyed on of its own now (`own`).
+    pub fn expected(&self, program: u64, own: Own, entry: usize) -> Option<Digest> {
+        let verified = self.programs.get(&program)?;
+        if verified.own != own {
+            return None;
+        }
+        *verified.outputs.get(entry)?
+    }
+}
+
+/// The digest of an entry's bytes, as a manifest names it: the first 16
+/// bytes of their BLAKE3.
+pub fn output_digest(bytes: &[u8]) -> Digest {
+    let mut digest = [0; 16];
+    digest.copy_from_slice(&blake3::hash(bytes).as_bytes()[..16]);
+    digest
+}
+
+/// The translator part of the key of an entry a manifest names the output
+/// of: the host's settings (`signature`) and that output.
+pub fn by_output(signature: &str, output: &Digest) -> [u8; 32] {
+    let mut hash = blake3::Hasher::new();
+    hash.update(b"translator by the output a manifest names\0");
+    hash.update(&(signature.len() as u64).to_le_bytes());
+    hash.update(signature.as_bytes());
+    hash.update(output);
+    *hash.finalize().as_bytes()
+}
+
+fn hex(digest: &Digest) -> String {
+    digest.iter().map(|b| format!("{b:02x}")).collect()
+}
+
+fn program_of(hex: &str) -> Option<u64> {
+    let digits = hex.len() == 16 && hex.bytes().all(|b| b.is_ascii_hexdigit());
+    digits.then(|| u64::from_str_radix(hex, 16).ok()).flatten()
+}
+
+fn digest_of(hex: &str) -> Option<Digest> {
+    if hex.len() != 32 || !hex.bytes().all(|b| b.is_ascii_hexdigit()) {
+        return None;
+    }
+    let mut digest = [0; 16];
+    for (at, byte) in digest.iter_mut().enumerate() {
+        *byte = u8::from_str_radix(&hex[2 * at..2 * at + 2], 16).ok()?;
+    }
+    Some(digest)
+}
+
+fn outputs_of(words: &[&str]) -> Option<[Option<Digest>; ENTRIES]> {
+    let mut outputs = [None; ENTRIES];
+    for (output, word) in outputs.iter_mut().zip(words) {
+        *output = match *word {
+            "-" => None,
+            hex => Some(digest_of(hex)?),
+        };
+    }
+    Some(outputs)
+}
+
+/// What the game told the translator of its host at its first translation
+/// ([`HOST_FILE`]), for the manifest tool to translate as the game does:
+/// the host model's values but the learned list (the tool reads it from the
+/// cache folder, as the game does), the switches set, where the corpus is,
+/// and the settings' digest with the encoding of the build that wrote it.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct HostRecord {
+    pub cache_source: String,
+    pub signature: String,
+    /// The title's `created-shaders.bin`.
+    pub corpus: String,
+    pub host: HostModel,
+    /// Each of [`crate::SWITCHES`] set, with its value.
+    pub switches: Vec<(String, String)>,
+}
+
+impl HostRecord {
+    /// Reads a record; `None` if a line does not read or a value is missing.
+    pub fn parse(text: &str) -> Option<HostRecord> {
+        let mut fields = BTreeMap::new();
+        let mut switches = Vec::new();
+        for line in text.lines().filter(|l| !l.is_empty() && !l.starts_with('#')) {
+            let (key, value) = line.split_once(' ')?;
+            if key == "switch" {
+                let (name, value) = value.split_once('=')?;
+                switches.push((name.to_owned(), value.to_owned()));
+            } else {
+                fields.insert(key, value);
+            }
+        }
+        let field = |name: &str| fields.get(name).map(|v| (*v).to_owned());
+        let flag = |name: &str| match fields.get(name) {
+            Some(&"0") => Some(false),
+            Some(&"1") => Some(true),
+            _ => None,
+        };
+        let number = |name: &str| fields.get(name)?.parse().ok();
+        let host = HostModel {
+            amd: flag("host.amd")?,
+            rdna2: flag("host.rdna2")?,
+            rdna4: flag("host.rdna4")?,
+            max_wave: number("host.max_wave")?,
+            view_heap_limit: number("host.view_heap_limit")?,
+            view_title_limit: number("host.view_title_limit")?,
+            native_half: flag("host.native_half")?,
+            native_half_ops: flag("host.native_half_ops")?,
+            native_min_max: flag("host.native_min_max")?,
+            learned_no_live_quads: Vec::new(),
+        };
+        Some(HostRecord {
+            cache_source: field("cache_source")?,
+            signature: field("signature")?,
+            corpus: field("corpus")?,
+            host,
+            switches,
+        })
+    }
+
+    /// The record's text ([`HostRecord::parse`] reads it back).
+    pub fn render(&self) -> String {
+        let h = &self.host;
+        let flag = |on: bool| u8::from(on).to_string();
+        let lines = [
+            ("cache_source", self.cache_source.clone()),
+            ("signature", self.signature.clone()),
+            ("corpus", self.corpus.clone()),
+            ("host.amd", flag(h.amd)),
+            ("host.rdna2", flag(h.rdna2)),
+            ("host.rdna4", flag(h.rdna4)),
+            ("host.max_wave", h.max_wave.to_string()),
+            ("host.view_heap_limit", h.view_heap_limit.to_string()),
+            ("host.view_title_limit", h.view_title_limit.to_string()),
+            ("host.native_half", flag(h.native_half)),
+            ("host.native_half_ops", flag(h.native_half_ops)),
+            ("host.native_min_max", flag(h.native_min_max)),
+        ];
+        let mut out = String::from("# What the game told the translator of this PC, for `larp shader-manifest`; never by hand.\n");
+        for (key, value) in lines {
+            out.push_str(&format!("{key} {value}\n"));
+        }
+        for (name, value) in &self.switches {
+            out.push_str(&format!("switch {name}={value}\n"));
         }
         out
     }
 }
 
-/// [`MANIFEST`], read once.
-pub fn manifest() -> &'static Manifest {
-    static READ: OnceLock<Manifest> = OnceLock::new();
-    READ.get_or_init(|| Manifest::parse(MANIFEST))
+/// The switches of [`crate::SWITCHES`] that `var` gives a value, as the
+/// shader cache's key takes them (larp-gpu `shader_cache::host_values`):
+/// `NAME=VALUE` and a zero byte for each switch set, in the list's order,
+/// then a zero byte. A switch unset adds nothing, so one added to the list
+/// changes no key while it is unset; set to the empty value it is there.
+/// Not `LARP_AMD_WIDEN`: each program's key takes whether it widens.
+pub fn hash_switches(hash: &mut blake3::Hasher, var: impl Fn(&str) -> Option<std::ffi::OsString>) {
+    hash_set(hash, crate::SWITCHES, var);
+}
+
+fn hash_set(hash: &mut blake3::Hasher, names: &[&str], var: impl Fn(&str) -> Option<std::ffi::OsString>) {
+    for &name in names.iter().filter(|&&name| name != "LARP_AMD_WIDEN") {
+        let Some(value) = var(name) else { continue };
+        hash.update(name.as_bytes());
+        hash.update(b"=");
+        hash.update(value.as_encoded_bytes());
+        hash.update(&[0]);
+    }
+    hash.update(&[0]);
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
 
+    const D1: Digest = [1; 16];
+    const D2: Digest = [2; 16];
+    const PLAIN: Own = Own { per_program: 0, rules: [0; 16] };
+
+    fn manifest() -> Manifest {
+        let mut programs = BTreeMap::new();
+        programs.insert(0x39f0_e9ae_b156_a61c, Verified { own: PLAIN, outputs: [Some(D1), Some(D2)] });
+        let own = Own { per_program: 2, rules: [3; 16] };
+        programs.insert(0x0000_0000_0000_00ff, Verified { own, outputs: [Some(D2), None] });
+        Manifest {
+            sources: "src".into(),
+            cache_source: "cache".into(),
+            diagnostics: Some(false),
+            signature: "sig".into(),
+            programs,
+        }
+    }
+
     #[test]
     fn a_manifest_reads_back_what_it_wrote() {
-        let m = Manifest {
-            sources: "aa".into(),
-            cache_source: "bb".into(),
-            corpus: "cc 3".into(),
-            profiles: vec![
-                Profile { name: "one".into(), signature: "s1".into(), revisions: "r1".into(), outputs: "o1".into() },
-                Profile { name: "two".into(), signature: "s2".into(), revisions: "r2".into(), outputs: "o2".into() },
-            ],
-        };
+        let m = manifest();
         assert_eq!(Manifest::parse(&m.render()), m);
-        // A line it does not know verifies nothing more.
-        assert_eq!(Manifest::parse("profile x signature y\nsources z").profiles, vec![]);
+        let with = Manifest { diagnostics: Some(true), ..manifest() };
+        assert_eq!(Manifest::parse(&with.render()), with);
+        let line = format!("p 00000000000000ff 2 {} {} -\n", "03".repeat(16), "02".repeat(16));
+        assert!(m.render().contains(&line), "{}", m.render());
     }
 
     #[test]
-    fn a_revision_goes_in_only_where_its_path_is_taken() {
-        let none = digest_of(1, &[]);
-        assert_ne!(digest_of(2, &[]), none);
-        assert_ne!(digest_of(1, &[("wave32", 1)]), none);
-        assert_ne!(digest_of(1, &[("wave32", 2)]), digest_of(1, &[("wave32", 1)]));
-        assert_ne!(digest_of(1, &[("wave32", 1)]), digest_of(1, &[("heap_first_lane", 1)]));
-        // Every revision is of a path [`takes`] knows.
-        for (name, _) in REVISIONS {
-            assert_ne!(*name, "", "unnamed revision");
+    fn a_line_that_does_not_read_verifies_nothing() {
+        let (rules, out) = ("00".repeat(16), "01".repeat(16));
+        assert_eq!(Manifest::parse(&format!("p 39f0e9aeb156a61c 0 {rules} {out} -")).programs.len(), 1);
+        for bad in [
+            format!("p 39f0e9aeb156a61 0 {rules} {out} -"),
+            format!("p +9f0e9aeb156a61c 0 {rules} {out} -"),
+            format!("p 39f0e9aeb156a61c x {rules} {out} -"),
+            format!("p 39f0e9aeb156a61c 256 {rules} {out} -"),
+            format!("p 39f0e9aeb156a61c 0 {rules} {out}"),
+            format!("p 39f0e9aeb156a61c 0 {rules} {out} - -"),
+            format!("p 39f0e9aeb156a61c 0 {out} -"),
+            format!("p 39f0e9aeb156a61c 0 - {out} -"),
+            format!("p 39f0e9aeb156a61c 0 {rules} {} -", "01".repeat(15)),
+            format!("p 39f0e9aeb156a61c 0 {rules} +{} -", "1".repeat(31)),
+        ] {
+            assert!(Manifest::parse(&bad).programs.is_empty(), "{bad}");
         }
-        let names: std::collections::HashSet<_> = REVISIONS.iter().map(|(n, _)| n).collect();
-        assert_eq!(names.len(), REVISIONS.len(), "a revision named twice");
+        assert_eq!(Manifest::parse("diagnostics 2").diagnostics, None);
     }
 
     #[test]
-    fn the_manifest_in_the_tree_parses() {
-        let m = Manifest::parse(MANIFEST);
-        for p in &m.profiles {
-            assert!(!p.signature.is_empty() && !p.revisions.is_empty() && !p.outputs.is_empty(), "{p:?}");
+    fn a_manifest_stands_only_for_its_build_and_settings() {
+        let m = manifest();
+        assert_eq!(m.check("src", "cache", false, "sig"), Ok(()));
+        for (sources, cache, diagnostics, signature) in [
+            ("other", "cache", false, "sig"),
+            ("src", "other", false, "sig"),
+            ("src", "cache", true, "sig"),
+            ("src", "cache", false, "other"),
+        ] {
+            assert!(m.check(sources, cache, diagnostics, signature).is_err(), "{sources} {cache} {diagnostics} {signature}");
         }
+        assert!(Manifest { diagnostics: None, ..manifest() }.check("src", "cache", false, "sig").is_err());
+        assert!(Manifest { programs: BTreeMap::new(), ..manifest() }.check("src", "cache", false, "sig").is_err());
+        assert!(Manifest::default().check("", "", false, "").is_err());
+    }
+
+    #[test]
+    fn an_entry_is_named_only_for_what_its_program_had_of_its_own() {
+        let m = manifest();
+        let program = 0x39f0_e9ae_b156_a61c;
+        assert_eq!(m.expected(program, PLAIN, 0), Some(D1));
+        assert_eq!(m.expected(program, PLAIN, 1), Some(D2));
+        assert_eq!(m.expected(program, Own { per_program: 1, ..PLAIN }, 0), None, "learned since");
+        assert_eq!(m.expected(program, Own { per_program: 2, ..PLAIN }, 0), None, "widened since");
+        assert_eq!(m.expected(program, Own::new(0, &[9; 32]), 0), None, "a rule by hash since");
+        assert_eq!(m.expected(program, PLAIN, ENTRIES), None);
+        let own = Own::new(2, &[[3; 16], [4; 16]].concat().try_into().unwrap());
+        assert_eq!(m.expected(0xff, own, 0), Some(D2), "the rules' first 16 bytes");
+        assert_eq!(m.expected(0xff, own, 1), None, "did not translate");
+        assert_eq!(m.expected(0x3e28_ebd6_128b_d351, PLAIN, 0), None, "not in the corpus");
+    }
+
+    #[test]
+    fn the_key_by_output_changes_with_the_output_and_the_settings_alone() {
+        let key = by_output("sig", &D1);
+        assert_eq!(by_output("sig", &D1), key);
+        assert_ne!(by_output("sig", &D2), key);
+        assert_ne!(by_output("other", &D1), key);
+        assert_eq!(output_digest(b"entry")[..], blake3::hash(b"entry").as_bytes()[..16]);
+        assert_ne!(output_digest(b"entry"), output_digest(b"entry "));
+    }
+
+    fn record() -> HostRecord {
+        let host = HostModel {
+            amd: true,
+            rdna2: true,
+            rdna4: false,
+            max_wave: 64,
+            view_heap_limit: 999_999,
+            view_title_limit: 606_782,
+            native_half: false,
+            native_half_ops: true,
+            native_min_max: false,
+            learned_no_live_quads: Vec::new(),
+        };
+        HostRecord {
+            cache_source: "cache".into(),
+            signature: "sig".into(),
+            corpus: "C:\\Larp A\\cache\\pipelines\\created-shaders.bin".into(),
+            host,
+            switches: vec![("LARP_AMD_WIDEN".into(), "all".into()), ("LARP_SHADER_OPT".into(), "a=b c".into())],
+        }
+    }
+
+    #[test]
+    fn a_host_record_reads_back_what_it_wrote() {
+        let r = record();
+        assert_eq!(HostRecord::parse(&r.render()), Some(r.clone()));
+        assert_eq!(HostRecord::parse(&r.render().replace('\n', "\r\n")), Some(r.clone()));
+        let none = HostRecord { switches: Vec::new(), ..record() };
+        assert_eq!(HostRecord::parse(&none.render()), Some(none));
+        for missing in ["cache_source", "signature", "corpus", "host.amd", "host.max_wave", "host.native_min_max"] {
+            let text: String = r.render().lines().filter(|l| !l.starts_with(missing)).map(|l| format!("{l}\n")).collect();
+            assert_eq!(HostRecord::parse(&text), None, "{missing}");
+        }
+        assert_eq!(HostRecord::parse(&r.render().replace("host.amd 1", "host.amd yes")), None);
+        assert_eq!(HostRecord::parse(&r.render().replace("switch LARP_AMD_WIDEN=all", "switch LARP_AMD_WIDEN")), None);
+    }
+
+    fn switches(names: &[&str], set: &[(&str, &str)]) -> blake3::Hash {
+        let mut hash = blake3::Hasher::new();
+        let var = |name: &str| set.iter().find(|(n, _)| *n == name).map(|(_, v)| (*v).into());
+        hash_set(&mut hash, names, var);
+        hash.finalize()
+    }
+
+    #[test]
+    fn a_switch_is_keyed_only_when_set() {
+        let none = switches(crate::SWITCHES, &[]);
+        let mut seen = vec![none];
+        for &name in crate::SWITCHES.iter().filter(|&&n| n != "LARP_AMD_WIDEN") {
+            for value in ["1", "0", ""] {
+                let one = switches(crate::SWITCHES, &[(name, value)]);
+                assert!(!seen.contains(&one), "{name}={value}");
+                seen.push(one);
+            }
+        }
+        assert_eq!(switches(crate::SWITCHES, &[("LARP_AMD_WIDEN", "all")]), none);
+        let added = [crate::SWITCHES, &["NEW_SWITCH"]].concat();
+        assert_eq!(switches(&added, &[]), none, "a switch added unset changes no key");
+        assert_eq!(switches(&added, &[("LARP_SHADER_OPT", "0")]), switches(crate::SWITCHES, &[("LARP_SHADER_OPT", "0")]));
+        assert_ne!(switches(&added, &[("NEW_SWITCH", "1")]), none);
+        let two = switches(crate::SWITCHES, &[("LARP_FMA_FORM", "fast"), ("LARP_SHADER_OPT", "0")]);
+        assert_ne!(two, switches(crate::SWITCHES, &[("LARP_FMA_FORM", "fast")]));
+        assert_ne!(two, switches(crate::SWITCHES, &[("LARP_FMA_FORM", "fastLARP_SHADER_OPT=0")]));
     }
 }

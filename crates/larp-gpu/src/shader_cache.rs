@@ -1,6 +1,6 @@
 //! Translated shaders kept on disk (decision 0003): under the configured
 //! cache folder, keyed by the container's content, by the translator
-//! that translated it (the BLAKE3 of its sources and settings, [`build`]),
+//! that translated it (the BLAKE3 of its sources and settings, [`keys`]),
 //! and by the rules by hash that apply to the container's program
 //! (`larp_shader::emit::rules_for`), so a changed translator never serves
 //! an old translation, one that did not change keeps its translations
@@ -13,27 +13,37 @@
 //! must be added to `encode` and `decode` too (entries of older builds
 //! are ignored anyway).
 //!
-//! The translator part of the key ([`build`]) is its epoch and revisions
-//! where the check tool verified them for this build and this host's
-//! settings (`larp_shader::emit::key`, `shader_manifest`), else its
-//! sources ([`keyed_by`]); with the revisions some kept translations are
-//! made again and compared ([`spot_check`]).
+//! The translator part of a program's key is the output the cache folder's
+//! manifest names for it where the manifest stands for this build and this
+//! host's settings (`larp_shader::emit::key`, `shader_manifest`), else the
+//! translator's sources ([`translator_of`]). An entry keyed on its output is
+//! served only if it is that output ([`cached`]), and some are made again
+//! and compared ([`spot_check`]).
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use larp_pipeline::{Cache, Converter};
-use larp_shader::emit::key::Manifest;
-use larp_shader::emit::{HostShader, Options, StaticSampler, UserData};
+use larp_pipeline::{Cache, CacheKey, Converter};
+use larp_shader::emit::key::{self, Digest, HostRecord, Manifest, Own};
+use larp_shader::emit::{HostModel, HostShader, Options, StaticSampler, UserData};
 use larp_shader::resource::RootIndexedView;
 use larp_shader::{HwStage, RootType};
 
 static CACHE: OnceLock<Cache> = OnceLock::new();
-/// The cache's folder: where the stale mark goes ([`stale_mark`]).
+/// The cache's folder: where the manifest, the host record and the stale
+/// mark are ([`keys`], [`stale_mark`]).
 static DIR: OnceLock<PathBuf> = OnceLock::new();
 static HITS: AtomicU64 = AtomicU64::new(0);
 static MISSES: AtomicU64 = AtomicU64::new(0);
+/// The hits and misses of entries keyed on the output the manifest names.
+static VERIFIED_HITS: AtomicU64 = AtomicU64::new(0);
+static VERIFIED_MISSES: AtomicU64 = AtomicU64::new(0);
+
+/// The entries the cache keeps of a program, in the manifest's order
+/// (`larp_shader::emit::key::ENTRIES`): its translation, and the quad mask
+/// variant of a pixel program's.
+pub(crate) const ENTRIES: [&str; key::ENTRIES] = ["shader.dxil", "shader-quad-mask.dxil"];
 
 /// Keeps translated shaders in `dir` from now on.
 /// Where the pixel programs device removals were seen at are kept, beside the translations
@@ -41,13 +51,18 @@ static MISSES: AtomicU64 = AtomicU64::new(0);
 const LEARNED_FILE: &str = "no-live-quads-learned.txt";
 static LEARNED_PATH: OnceLock<PathBuf> = OnceLock::new();
 
-pub fn use_shader_cache(dir: PathBuf) {
-    let learned_path = dir.join(LEARNED_FILE);
-    let learned: Vec<u64> = std::fs::read_to_string(&learned_path)
+/// The programs [`LEARNED_FILE`] in the cache folder `dir` names.
+pub(crate) fn learned_programs(dir: &Path) -> Vec<u64> {
+    std::fs::read_to_string(dir.join(LEARNED_FILE))
         .unwrap_or_default()
         .lines()
         .filter_map(|l| u64::from_str_radix(l.trim(), 16).ok().filter(|_| l.trim().len() == 16))
-        .collect();
+        .collect()
+}
+
+pub fn use_shader_cache(dir: PathBuf) {
+    let learned_path = dir.join(LEARNED_FILE);
+    let learned = learned_programs(&dir);
     if !learned.is_empty() {
         tracing::info!(
             programs = %learned.iter().map(|h| format!("{h:016x}")).collect::<Vec<_>>().join(","),
@@ -71,14 +86,14 @@ pub(crate) fn counts() -> (u64, u64) {
 }
 
 /// The translation settings this host runs with, as both keys take them
-/// ([`build`]): the package version, the loop limit, the view heap's null
-/// slot and the end of the title's slots there (the caller probes them
-/// first), the wave forms, the BVH fences, the heap index forms, the host's
-/// vendor, the programs marked non-uniform, every `LARP_` switch a
-/// translation reads (`larp_shader::SWITCHES`) but `LARP_AMD_WIDEN`, which
-/// each program's key takes ([`cached`]), and the clean-up passes.
+/// ([`keys`]): the loop limit, the view heap's null slot and the end of
+/// the title's slots there (the caller probes them first), the wave forms,
+/// the BVH fences, the heap index forms, the host's vendor, the programs
+/// marked non-uniform, the `LARP_` switches a translation reads that are
+/// set (`larp_shader::emit::key::hash_switches`), and the clean-up passes.
+/// Not the package's version, which no translation reads (Darner's
+/// `shader_cache::build`).
 fn host_values(hash: &mut blake3::Hasher) {
-    hash.update(env!("CARGO_PKG_VERSION").as_bytes());
     hash.update(&larp_shader::emit::loop_limit().to_le_bytes());
     // So are the view heap's null slot (it differs by host GPU) and the
     // null slot that ends the title's slots there (it follows from the
@@ -117,14 +132,7 @@ fn host_values(hash: &mut blake3::Hasher) {
     // So are the switches a translation reads: without them here a
     // run with a translator switch set is served the translations an
     // earlier run of the same executable cached with the switch unset.
-    for name in larp_shader::SWITCHES.iter().filter(|&&name| name != "LARP_AMD_WIDEN") {
-        hash.update(name.as_bytes());
-        hash.update(b"=");
-        if let Some(value) = std::env::var_os(name) {
-            hash.update(value.as_encoded_bytes());
-        }
-        hash.update(&[0]);
-    }
+    larp_shader::emit::key::hash_switches(hash, |name| std::env::var_os(name));
     // And which clean-up passes ran over the translated code.
     // And `LARP_NO_LIVE_QUADS` as it comes out on this host, an AMD card's default included
     // (the host device is made by now): nothing when it takes no program, so the keys of
@@ -138,81 +146,38 @@ fn host_values(hash: &mut blake3::Hasher) {
 }
 
 /// The digest (hex) of this host's translation settings ([`host_values`]):
-/// a profile of the check tool with the same verified the translator's
-/// epoch and revisions for them (`larp_shader::emit::key`).
+/// a manifest made with the same names this build's outputs for them
+/// (`larp_shader::emit::key`).
 pub(crate) fn host_signature() -> String {
     let mut hash = blake3::Hasher::new();
     host_values(&mut hash);
     hash.finalize().to_hex().to_string()
 }
 
-/// What the key stands for the translator's code by ([`build`]).
-#[derive(Debug, PartialEq, Eq)]
-enum Keyed {
-    /// The epoch and the revisions in effect (`larp_shader::emit::key`),
-    /// verified by the check tool for the profile named.
-    Revisions { profile: String },
-    /// The translator's sources and this file's code, and why not by the
-    /// revisions.
-    Sources { why: &'static str },
+/// The digest (hex) of this file's code, the entries' encoding (`build.rs`).
+pub(crate) const CACHE_SOURCE: &str = env!("LARP_SHADER_CACHE_SOURCE");
+
+/// What this process keys its translations on ([`keys`]).
+struct Keys {
+    /// The translator by its sources (`larp_shader::SOURCES`, their code
+    /// without comments, doc comments and tests, with what else it is built
+    /// from: the rules by hash are not among them, each program's key takes
+    /// its own, [`translation`]), this file's code likewise and this host's
+    /// settings ([`host_values`]).
+    by_sources: [u8; 32],
+    /// [`host_signature`].
+    signature: String,
+    /// The cache folder's manifest, where it stands for this build and
+    /// these settings ([`verified_manifest`]).
+    manifest: Option<Manifest>,
 }
 
-/// Whether the key may stand for the translator's code by its epoch and
-/// revisions: only where the manifest `m` is for these very sources
-/// (`sources`, `cache_source`), names this host's settings (`signature`)
-/// among its profiles with this build's `revisions` there, and no kept
-/// translation was found to differ from this translator's (`stale`).
-/// Anywhere else by the sources, as before the manifest: a change the check
-/// tool did not verify translates everything again, never serves an old
-/// translation.
-fn keyed_by(m: &Manifest, sources: &str, cache_source: &str, signature: &str, revisions: &str, stale: bool) -> Keyed {
-    if m.sources != sources {
-        return Keyed::Sources { why: "the manifest is for other sources (the check tool did not verify this build)" };
-    }
-    if m.cache_source != cache_source {
-        return Keyed::Sources { why: "the manifest is for another shader_cache.rs (the entries' encoding)" };
-    }
-    let Some(profile) = m.profiles.iter().find(|p| p.signature == signature) else {
-        return Keyed::Sources { why: "this host's translation settings are none of the manifest's profiles" };
-    };
-    if profile.revisions != revisions {
-        return Keyed::Sources { why: "the manifest's revisions for these settings are not this build's" };
-    }
-    if stale {
-        return Keyed::Sources { why: "a kept translation differed from this translator's (the stale mark in the cache)" };
-    }
-    Keyed::Revisions { profile: profile.name.clone() }
-}
-
-/// Whether the key stands for the translator's code by its revisions
-/// ([`build`]): kept translations are then checked now and then
-/// ([`spot_check`]).
-static BY_REVISIONS: AtomicBool = AtomicBool::new(false);
-
-/// The mark a kept translation that differed from this translator's
-/// leaves for the key by revisions `key` ([`spot_check`]): with it the next
-/// start keys on the sources ([`keyed_by`]).
-fn stale_mark(key: &[u8; 32]) -> Option<PathBuf> {
-    let hex = blake3::Hash::from_bytes(*key).to_hex();
-    Some(DIR.get()?.join(format!("stale-translations-{}.txt", &hex[..16])))
-}
-
-/// The key by revisions ([`build`]), for the stale mark.
-static REVISIONS_KEY: OnceLock<[u8; 32]> = OnceLock::new();
-/// The key by sources ([`build`]), for the programs translated under options of their own
-/// ([`translator_key`]).
-static SOURCES_KEY: OnceLock<[u8; 32]> = OnceLock::new();
-
-/// What identifies this translator: the translation settings it runs with
-/// ([`host_values`]) and either its epoch and revisions, verified by the
-/// check tool for these settings, or its sources (`larp_shader::SOURCES`,
-/// their code without comments, doc comments and tests: the rules by hash
-/// are not among them, each program's key takes its own, [`cached`]) with
-/// this file's code likewise (the entries' encoding,
-/// `LARP_SHADER_CACHE_SOURCE` from `build.rs`): [`keyed_by`].
-fn build() -> &'static [u8; 32] {
-    static BUILD: OnceLock<[u8; 32]> = OnceLock::new();
-    BUILD.get_or_init(|| {
+/// [`Keys`], made at the first translation (the host's settings are set by
+/// then), when this host's settings are also recorded for the manifest tool
+/// ([`record_host`]).
+fn keys() -> &'static Keys {
+    static KEYS: OnceLock<Keys> = OnceLock::new();
+    KEYS.get_or_init(|| {
         let limit = larp_shader::emit::loop_limit();
         if limit != larp_shader::emit::DEFAULT_LOOP_LIMIT {
             tracing::info!(
@@ -221,56 +186,104 @@ fn build() -> &'static [u8; 32] {
             );
         }
         crate::descriptor::host::probe_view_limit();
-        let revisions = larp_shader::emit::key::revisions_digest();
-        let by_revisions = {
-            let mut hash = blake3::Hasher::new();
-            hash.update(b"translator by revisions\0");
-            hash.update(revisions.as_bytes());
-            host_values(&mut hash);
-            *hash.finalize().as_bytes()
-        };
+        let signature = host_signature();
         let by_sources = {
             let mut hash = blake3::Hasher::new();
             hash.update(b"translator by sources\0");
-            for source in [larp_shader::SOURCES, env!("LARP_SHADER_CACHE_SOURCE")] {
+            for source in [larp_shader::SOURCES, CACHE_SOURCE] {
                 hash.update(&(source.len() as u64).to_le_bytes());
                 hash.update(source.as_bytes());
             }
             host_values(&mut hash);
             *hash.finalize().as_bytes()
         };
-        let _ = REVISIONS_KEY.set(by_revisions);
-        let _ = SOURCES_KEY.set(by_sources);
-        let stale = stale_mark(&by_revisions).is_some_and(|p| p.exists());
-        let keyed = keyed_by(
-            larp_shader::emit::key::manifest(),
-            larp_shader::SOURCES,
-            env!("LARP_SHADER_CACHE_SOURCE"),
-            &host_signature(),
-            &revisions,
-            stale,
-        );
-        match keyed {
-            Keyed::Revisions { profile } => {
-                BY_REVISIONS.store(true, Ordering::Relaxed);
-                tracing::info!(
-                    profile,
-                    epoch = larp_shader::emit::key::EPOCH,
-                    revisions = ?larp_shader::emit::key::active(),
-                    "shader cache: keyed by the translator's epoch and revisions, which the check tool verified for \
-                     these settings: a change to its code translates again only where it changes what is made"
-                );
-                by_revisions
-            }
-            Keyed::Sources { why } => {
-                tracing::info!(
-                    why,
-                    "shader cache: keyed by the translator's sources: a change to its code translates every shader again"
-                );
-                by_sources
-            }
+        record_host(&signature);
+        let stale = stale_mark(&signature);
+        let manifest = verified_manifest(&signature, stale.as_deref());
+        if let Some(mark) = stale {
+            let _ = STALE.set(mark);
         }
+        Keys { by_sources, signature, manifest }
     })
+}
+
+/// The cache folder's manifest (`larp_shader::emit::key::FILE`), if it
+/// stands for this build and the settings `signature` and no entry keyed on
+/// it was found to be other than it says (the mark `stale`). Anywhere else
+/// every program keys on the sources, as without a manifest: a change the
+/// tool did not see translates everything again, never serves an old
+/// translation.
+fn verified_manifest(signature: &str, stale: Option<&Path>) -> Option<Manifest> {
+    let dir = DIR.get()?;
+    let text = std::fs::read_to_string(dir.join(key::FILE)).ok();
+    let manifest = Manifest::parse(text.as_deref().unwrap_or_default());
+    let stale = stale.is_some_and(Path::exists);
+    let checked = match text {
+        None => Err("the cache folder has no translation manifest (larp shader-manifest writes it)"),
+        Some(_) if stale => Err("an entry was found to differ from what the manifest says (the stale mark in the cache)"),
+        Some(_) => manifest.check(larp_shader::SOURCES, CACHE_SOURCE, key::DIAGNOSTICS, signature),
+    };
+    match checked {
+        Ok(()) => {
+            tracing::info!(
+                programs = manifest.programs.len(),
+                "shader cache: keyed by the outputs the translation manifest names for its programs, any other program \
+                 by the translator's sources: a change to its code translates again only where it changes what is made"
+            );
+            Some(manifest)
+        }
+        Err(why) => {
+            tracing::info!(
+                why,
+                "shader cache: keyed by the translator's sources: a change to its code translates every shader again"
+            );
+            None
+        }
+    }
+}
+
+/// Writes what this process told the translator of its host into the cache
+/// folder (`larp_shader::emit::key::HOST_FILE`), for the manifest tool
+/// (`shader_manifest`) to translate as this process does.
+fn record_host(signature: &str) {
+    let Some(dir) = DIR.get() else { return };
+    let corpus = crate::pipeline::created_shaders_file().unwrap_or_default();
+    let switches = larp_shader::SWITCHES
+        .iter()
+        .filter_map(|&name| Some((name.to_owned(), std::env::var_os(name)?.to_string_lossy().into_owned())))
+        .collect();
+    let record = HostRecord {
+        cache_source: CACHE_SOURCE.to_owned(),
+        signature: signature.to_owned(),
+        corpus: corpus.to_string_lossy().into_owned(),
+        host: HostModel { learned_no_live_quads: Vec::new(), ..HostModel::current() },
+        switches,
+    };
+    if let Err(e) = std::fs::write(dir.join(key::HOST_FILE), record.render()) {
+        tracing::debug!(error = %e, "shader cache: this host's settings could not be recorded for larp shader-manifest");
+    }
+}
+
+/// The mark an entry that is not the output the manifest names leaves for
+/// this build and the settings `signature` ([`cached`], [`spot_check`]):
+/// with it the next starts key on the sources ([`verified_manifest`]).
+fn stale_mark(signature: &str) -> Option<PathBuf> {
+    let mut hash = blake3::Hasher::new();
+    for part in [larp_shader::SOURCES, CACHE_SOURCE, signature] {
+        hash.update(&(part.len() as u64).to_le_bytes());
+        hash.update(part.as_bytes());
+    }
+    Some(DIR.get()?.join(format!("stale-translations-{}.txt", &hash.finalize().to_hex()[..16])))
+}
+
+/// This process's stale mark ([`stale_mark`]), once [`keys`] are made.
+static STALE: OnceLock<PathBuf> = OnceLock::new();
+
+/// Leaves the stale mark, naming the entry that differed.
+fn mark_stale(program: &str, id: &str) {
+    if let Some(mark) = STALE.get() {
+        let _ = std::fs::write(mark, format!("program {program} entry {id}\n"));
+    }
 }
 
 /// Adds the pixel programs of the commands lists stopped at in a device removal
@@ -331,10 +344,10 @@ struct SpotCheck {
     kept: Vec<u8>,
 }
 
-/// With the key by revisions ([`build`]), now and then a kept translation
+/// Now and then an entry keyed on the output the manifest names
 /// ([`spot_check_due`]) is made again on a thread of its own at the lowest
-/// priority and compared with the entry. One that differs means the check
-/// tool's verification missed what this host makes: a warning, and the
+/// priority and compared with the entry. One that differs means the
+/// manifest tool did not translate as this process does: a warning, and the
 /// stale mark ([`stale_mark`]), with which the next start keys on the
 /// sources and translates every shader again. The run goes on with what it
 /// has (an old translation was served already).
@@ -351,9 +364,12 @@ fn spot_check(id: &'static str, container: &[u8], kept: &[u8]) {
             }
             let [mut checked, mut differing] = [0u64; 2];
             for job in receive {
-                let made = crate::program_options::translating(&job.container, || match job.id {
-                    "shader-quad-mask.dxil" => larp_shader::emit::translate_quad_masked(&job.container),
-                    _ => larp_shader::emit::translate(&job.container),
+                let made = crate::program_options::translating(&job.container, || {
+                    if job.id == ENTRIES[1] {
+                        larp_shader::emit::translate_quad_masked(&job.container)
+                    } else {
+                        larp_shader::emit::translate(&job.container)
+                    }
                 });
                 checked += 1;
                 if made.map(|s| encode(&s)).ok().as_deref() != Some(&job.kept[..]) {
@@ -365,9 +381,7 @@ fn spot_check(id: &'static str, container: &[u8], kept: &[u8]) {
                         "shader cache: a kept translation differs from this translator's; the next start keys on the \
                          sources and translates every shader again"
                     );
-                    if let Some(mark) = REVISIONS_KEY.get().and_then(stale_mark) {
-                        let _ = std::fs::write(&mark, format!("program {} entry {}\n", &program[..16], job.id));
-                    }
+                    mark_stale(&program[..16], job.id);
                 }
                 if checked == SPOT_CHECKS {
                     tracing::info!(checked, differing, "shader cache: kept translations checked against this translator");
@@ -391,7 +405,7 @@ fn spot_check(id: &'static str, container: &[u8], kept: &[u8]) {
 /// there is one.
 pub(crate) fn host_shader(container: &[u8]) -> Result<HostShader, String> {
     let translate = |c: &[u8]| larp_shader::emit::translate(c).map_err(|e| e.to_string());
-    translation(container, "shader.dxil", translate)
+    translation(container, 0, translate)
 }
 
 /// The quad mask variant of a pixel program's translation
@@ -399,43 +413,87 @@ pub(crate) fn host_shader(container: &[u8]) -> Result<HostShader, String> {
 /// is one: an entry of its own, beside the program's translation.
 pub(crate) fn host_shader_quad_masked(container: &[u8]) -> Result<HostShader, String> {
     let translate = |c: &[u8]| larp_shader::emit::translate_quad_masked(c).map_err(|e| e.to_string());
-    translation(container, "shader-quad-mask.dxil", translate)
+    translation(container, 1, translate)
 }
 
-/// The translation of `container` by `translate`, from the cache when there is one. A program
+/// The translation of `container` by `translate`, the program's entry `entry`
+/// ([`ENTRIES`]), from the cache when there is one. A program
 /// `LARP_PROGRAM_OPTIONS` lists is translated, and its entry keyed, under its own options;
-/// [`build`] is made outside them, as the process's.
+/// [`keys`] are made outside them, as the process's.
 fn translation(
     container: &[u8],
-    id: &'static str,
+    entry: usize,
     translate: impl Fn(&[u8]) -> Result<HostShader, String> + Send + Sync,
 ) -> Result<HostShader, String> {
     let options = crate::program_options::of(container);
     let Some(cache) = CACHE.get() else {
         return crate::program_options::under(options, || translate(container));
     };
-    let build = build();
-    let translator = translator_key(build, SOURCES_KEY.get().unwrap_or(build), options);
+    let keys = keys();
     crate::program_options::under(options, || {
-        cached(
-            cache,
-            id,
-            &translator,
-            larp_shader::emit::host_uses_wave32(),
-            larp_shader::emit::differs_by_diagnostics(container),
-            &larp_shader::emit::rules_for(container),
-            container,
-            translate,
-        )
+        let rules = larp_shader::emit::rules_for(container);
+        let own = Own::new(per_program(container), &rules);
+        let program = larp_shader::emit::program_hash(container);
+        let output = expected(keys.manifest.as_ref(), program, own, entry, options);
+        let marks = [
+            u8::from(larp_shader::emit::host_uses_wave32()),
+            u8::from(larp_shader::emit::differs_by_diagnostics(container)),
+        ];
+        let tail = [&marks[..], &rules[..], &[own.per_program]].concat();
+        let head = [&translator_of(keys, output.as_ref(), options)[..], &tail].concat();
+        let expected = output.map(|output| Expected { output, by_sources: [&keys.by_sources[..], &tail].concat() });
+        cached(cache, ENTRIES[entry], &head, expected.as_ref(), container, translate)
     })
 }
 
-/// The translator part of a program's key: `build`, or for a program translated under options
-/// of its own the key by the sources with the digest of those options. Its entries are then
-/// those options' alone, and no revisions the check tool verified for this host's settings
-/// stand for them.
-fn translator_key(build: &[u8; 32], by_sources: &[u8; 32], options: Option<&Options>) -> [u8; 32] {
-    let Some(options) = options else { return *build };
+/// The output the manifest names for an entry, and the head of the entry's
+/// key by the sources ([`KEYED`] bytes), under which this build may have kept
+/// it already: a start of this build before its manifest was written.
+struct Expected {
+    output: Digest,
+    by_sources: Vec<u8>,
+}
+
+/// The settings of its own a program's entries are keyed on, in one byte:
+/// whether a device removal on this PC put it on the learned list, so that a
+/// program learned later costs its own translation, not every one's; and
+/// whether `LARP_AMD_WIDEN` takes it, 0 or 1 as before for every program it
+/// does not take.
+pub(crate) fn per_program(container: &[u8]) -> u8 {
+    u8::from(larp_shader::emit::learned_takes(container)) | (u8::from(larp_shader::emit::amd_widen_takes(container)) << 1)
+}
+
+/// The output `manifest` names for `entry` of `program`, made with what it
+/// has of its own now (`own`): none for a program translated under `options`
+/// of its own, which no manifest was made with.
+fn expected(
+    manifest: Option<&Manifest>,
+    program: Option<u64>,
+    own: Own,
+    entry: usize,
+    options: Option<&Options>,
+) -> Option<Digest> {
+    if options.is_some() {
+        return None;
+    }
+    manifest?.expected(program?, own, entry)
+}
+
+/// The translator part of a program's key: the output the manifest names
+/// for the entry (`expected`), else the key by the sources
+/// ([`translator_key`]).
+fn translator_of(keys: &Keys, expected: Option<&Digest>, options: Option<&Options>) -> [u8; 32] {
+    match expected {
+        Some(output) => key::by_output(&keys.signature, output),
+        None => translator_key(&keys.by_sources, options),
+    }
+}
+
+/// The key by the sources, or for a program translated under options of its
+/// own that key with the digest of those options: its entries are then those
+/// options' alone.
+fn translator_key(by_sources: &[u8; 32], options: Option<&Options>) -> [u8; 32] {
+    let Some(options) = options else { return *by_sources };
     let mut hash = blake3::Hasher::new();
     hash.update(b"translator by sources, under a program's options\0");
     hash.update(by_sources);
@@ -443,14 +501,24 @@ fn translator_key(build: &[u8; 32], by_sources: &[u8; 32], options: Option<&Opti
     *hash.finalize().as_bytes()
 }
 
-/// The cache entry's converter: the build, host wave mode, diagnostics mark,
-/// rules and container in ([`KEYED`] bytes before the container), the encoded
-/// translation out. `ran` tells a miss from a hit.
+/// The cache entry's converter: the key's head ([`KEYED`] bytes) and the
+/// container in, the encoded translation out. `ran` tells a miss from a
+/// hit.
 struct Translate<F> {
     /// The converter's name: the translation or its quad mask variant.
     id: &'static str,
     translate: F,
     ran: AtomicBool,
+    /// Another entry, and the output the manifest names: where that entry is
+    /// that output, it is kept under this key too, not translated again.
+    reuse: Option<(PathBuf, Digest)>,
+}
+
+impl<F> Translate<F> {
+    fn reused(&self) -> Option<Vec<u8>> {
+        let (path, output) = self.reuse.as_ref()?;
+        std::fs::read(path).ok().filter(|bytes| key::output_digest(bytes) == *output)
+    }
 }
 
 impl<F: Fn(&[u8]) -> Result<HostShader, String> + Send + Sync> Converter for Translate<F> {
@@ -462,6 +530,9 @@ impl<F: Fn(&[u8]) -> Result<HostShader, String> + Send + Sync> Converter for Tra
         2
     }
     fn convert(&self, input: &[u8]) -> anyhow::Result<Vec<u8>> {
+        if let Some(bytes) = self.reused() {
+            return Ok(bytes);
+        }
         self.ran.store(true, Ordering::Relaxed);
         let shader = (self.translate)(&input[KEYED..]).map_err(anyhow::Error::msg)?;
         let _zone = larp_tracy::zone!("shader cache: encode");
@@ -469,40 +540,41 @@ impl<F: Fn(&[u8]) -> Result<HostShader, String> + Send + Sync> Converter for Tra
     }
 }
 
-/// The key's bytes before the container: the build, the host wave mode, the
-/// diagnostics mark and the rules.
+/// The key's bytes before the container: the translator, the host wave mode,
+/// the diagnostics mark, the rules and the program's own settings.
 const KEYED: usize = 32 + 1 + 1 + 32 + 1;
 
-/// `diagnostics`: whether this build's translation of the container is one a
-/// build without the diagnostics feature does not make
-/// (`larp_shader::emit::differs_by_diagnostics`). Only those entries are
-/// kept apart: every other translation is the same in both builds, which
-/// share them. `rules`: the digest of the rules by hash that apply to the
-/// container's program (`larp_shader::emit::rules_for`).
+/// The entry `id` of `container` keyed on `head` ([`KEYED`] bytes, made by
+/// [`translation`]), from the cache when there is one, else translated by
+/// `translate` and kept. The diagnostics mark: whether this build's
+/// translation of the container is one a build without the diagnostics
+/// feature does not make (`larp_shader::emit::differs_by_diagnostics`); only
+/// those entries are kept apart, every other translation is the same in both
+/// builds, which share them. With `expected`, the output the manifest names
+/// for the entry, an entry that is not that output is never served
+/// ([`unexpected`]), and one this build kept by the sources that is that
+/// output is not translated again ([`Translate::reuse`]).
 fn cached(
     cache: &Cache,
     id: &'static str,
-    build: &[u8; 32],
-    wave32: bool,
-    diagnostics: bool,
-    rules: &[u8; 32],
+    head: &[u8],
+    expected: Option<&Expected>,
     container: &[u8],
     translate: impl Fn(&[u8]) -> Result<HostShader, String> + Send + Sync,
 ) -> Result<HostShader, String> {
-    // And whether a device removal on this PC put the program on the learned list: keyed per
-    // program, so a program learned later costs its own translation, not every one's.
-    let learned = larp_shader::emit::learned_takes(container);
-    // And whether `LARP_AMD_WIDEN` takes it, in the same byte: 0 or 1 as before for every
-    // program it does not take, so their keys stay as they were.
-    let widen = larp_shader::emit::amd_widen_takes(container);
-    let per_program = u8::from(learned) | (u8::from(widen) << 1);
-    let input = [&build[..], &[u8::from(wave32)], &[u8::from(diagnostics)], &rules[..], &[per_program], container].concat();
-    debug_assert_eq!(input.len(), KEYED + container.len());
-    let converter = Translate {
+    debug_assert_eq!(head.len(), KEYED);
+    let input = [head, container].concat();
+    let mut converter = Translate {
         id,
         translate,
         ran: AtomicBool::new(false),
+        reuse: None,
     };
+    converter.reuse = expected.map(|e| {
+        let by_sources = CacheKey::new(&converter, &[&e.by_sources[..], container].concat());
+        (cache.path_for(&by_sources), e.output)
+    });
+    let expected = expected.map(|e| e.output);
     for _ in 0..2 {
         let path = cache
             .get_or_convert(&converter, &input)
@@ -511,21 +583,66 @@ fn cached(
             let _zone = larp_tracy::zone!("shader cache: read");
             std::fs::read(&path).ok()
         };
-        if let Some(shader) = bytes.as_deref().and_then(decode) {
-            let ran = converter.ran.load(Ordering::Relaxed);
-            let (counter, what) = if ran { (&MISSES, "translated and cached") } else { (&HITS, "from the cache") };
-            let count = counter.fetch_add(1, Ordering::Relaxed) + 1;
-            if !ran && BY_REVISIONS.load(Ordering::Relaxed) && spot_check_due(count) {
-                spot_check(id, container, bytes.as_deref().unwrap_or_default());
+        let Some((bytes, shader)) = bytes.as_deref().and_then(|b| Some((b, decode(b)?))) else {
+            tracing::debug!(path = %path.display(), "shader cache: entry unreadable, translated again");
+            let _ = std::fs::remove_file(&path);
+            continue;
+        };
+        let ran = converter.ran.load(Ordering::Relaxed);
+        if expected.is_some_and(|output| key::output_digest(bytes) != output) {
+            unexpected(id, container, &path, ran);
+            if !ran {
+                continue;
             }
-            tracing::trace!(path = %path.display(), "shader cache: {what}");
-            return Ok(shader);
         }
-        tracing::debug!(path = %path.display(), "shader cache: entry unreadable, translated again");
-        let _ = std::fs::remove_file(&path);
+        let (all, verified) = if ran { (&MISSES, &VERIFIED_MISSES) } else { (&HITS, &VERIFIED_HITS) };
+        let count = all.fetch_add(1, Ordering::Relaxed) + 1;
+        let checked = expected.map(|_| verified.fetch_add(1, Ordering::Relaxed) + 1);
+        say_progress(ran, count);
+        if !ran && checked.is_some_and(spot_check_due) {
+            spot_check(id, container, bytes);
+        }
+        tracing::trace!(path = %path.display(), "shader cache: {}", if ran { "translated and cached" } else { "from the cache" });
+        return Ok(shader);
     }
     MISSES.fetch_add(1, Ordering::Relaxed);
     (converter.translate)(container)
+}
+
+/// An entry that is not the output the manifest names for it: a warning, the
+/// entry removed, and the stale mark ([`stale_mark`]). `ran`: it was
+/// translated just now, so this process's translation is not what the
+/// manifest tool made.
+fn unexpected(id: &'static str, container: &[u8], path: &Path, ran: bool) {
+    let program = blake3::hash(container).to_hex();
+    tracing::warn!(
+        program = &program[..16],
+        entry = id,
+        translated_now = ran,
+        "shader cache: an entry is not the output the translation manifest names; the next starts of this build key \
+         on the translator's sources"
+    );
+    let _ = std::fs::remove_file(path);
+    mark_stale(&program[..16], id);
+}
+
+/// The lines in play.log that say how far the run's translations got: at the
+/// 1st, 10th, 100th... translation, and at every 10,000th entry served.
+/// `verified_misses`: those translated of the entries keyed on the output the
+/// manifest names (none after a change the manifest tool found no output
+/// changed by).
+fn say_progress(ran: bool, count: u64) {
+    let translated = ran && 10u64.pow(count.ilog10()) == count;
+    let served = !ran && count.is_multiple_of(10_000);
+    if !translated && !served {
+        return;
+    }
+    let [hits, misses, verified_misses] = [&HITS, &MISSES, &VERIFIED_MISSES].map(|c| c.load(Ordering::Relaxed));
+    if translated {
+        tracing::info!(hits, misses, verified_misses, "shader cache: translated so far");
+    } else {
+        tracing::info!(hits, misses, verified_misses, "shader cache: served from the cache so far");
+    }
 }
 
 const MAGIC: &[u8; 4] = b"VSH1";
@@ -564,15 +681,9 @@ fn root_type(code: u32) -> RootType {
     }
 }
 
-/// [`encode`], for the check tool (`shader_manifest`): what it compares is
-/// what the cache keeps.
-#[cfg(test)]
-pub(crate) fn encode_for_check(s: &HostShader) -> Vec<u8> {
-    encode(s)
-}
-
-/// Little-endian words and length-prefixed lists.
-fn encode(s: &HostShader) -> Vec<u8> {
+/// Little-endian words and length-prefixed lists: what an entry holds, and
+/// what the manifest tool (`shader_manifest`) digests.
+pub(crate) fn encode(s: &HostShader) -> Vec<u8> {
     let mut out = MAGIC.to_vec();
     let word = |out: &mut Vec<u8>, v: u32| out.extend(v.to_le_bytes());
     let stage = STAGES.iter().position(|&x| x == s.stage).unwrap_or(0) as u32;
@@ -751,56 +862,137 @@ fn decode(bytes: &[u8]) -> Option<HostShader> {
 
 #[cfg(test)]
 mod tests {
+    use std::collections::{BTreeMap, HashMap};
+
     use super::*;
-    use larp_shader::emit::key::Profile;
+    use larp_shader::emit::key::Verified;
 
-    fn manifest() -> Manifest {
-        Manifest {
-            sources: "src".into(),
-            cache_source: "cache".into(),
-            corpus: "corpus 1".into(),
-            profiles: vec![Profile {
-                name: "amd-wave64".into(),
-                signature: "sig".into(),
-                revisions: "rev".into(),
-                outputs: "out".into(),
-            }],
-        }
-    }
+    const OPT: u64 = 0x39f0_e9ae_b156_a61c;
+    const FMA: u64 = 0x3e28_ebd6_128b_d351;
+    const UNLISTED: u64 = 0xa53a_7977_fe76_2268;
 
-    #[test]
-    fn keyed_by_revisions_only_where_the_manifest_verified_these_sources_and_settings() {
-        let m = manifest();
-        assert_eq!(keyed_by(&m, "src", "cache", "sig", "rev", false), Keyed::Revisions { profile: "amd-wave64".into() });
-        // Anything else keys on the sources.
-        for (sources, cache, sig, rev, stale) in [
-            ("other", "cache", "sig", "rev", false),
-            ("src", "other", "sig", "rev", false),
-            ("src", "cache", "other", "rev", false),
-            ("src", "cache", "sig", "other", false),
-            ("src", "cache", "sig", "rev", true),
-        ] {
-            assert!(matches!(keyed_by(&m, sources, cache, sig, rev, stale), Keyed::Sources { .. }), "{sources} {cache} {sig} {rev} {stale}");
-        }
-        // An empty manifest verifies nothing.
-        assert!(matches!(keyed_by(&Manifest::default(), "", "", "sig", "rev", false), Keyed::Sources { .. }));
+    fn listed() -> HashMap<u64, Options> {
+        let base = Options::from_vars(|_| None, HostModel::default());
+        let file = "39f0e9aeb156a61c LARP_SHADER_OPT=0\n3e28ebd6128bd351 LARP_FMA_FORM=fast\nc1eee35dbc50a9ef LARP_SHADER_OPT=0x0";
+        let (listed, refused) = crate::program_options::parse(file, &base);
+        assert!(refused.is_empty());
+        listed
     }
 
     #[test]
     fn only_the_programs_the_file_lists_change_their_key() {
-        let (build, by_sources) = ([1; 32], [2; 32]);
-        let base = Options::from_vars(|_| None, larp_shader::emit::HostModel::default());
-        let file = "39f0e9aeb156a61c LARP_SHADER_OPT=0\n3e28ebd6128bd351 LARP_FMA_FORM=fast\nc1eee35dbc50a9ef LARP_SHADER_OPT=0x0";
-        let (listed, refused) = crate::program_options::parse(file, &base);
-        assert!(refused.is_empty());
-        let key = |program: u64| translator_key(&build, &by_sources, listed.get(&program));
-        assert_eq!(key(0xa53a_7977_fe76_2268), build);
-        assert_eq!(translator_key(&build, &by_sources, None), build);
-        let [opt, fma, again] = [0x39f0_e9ae_b156_a61c, 0x3e28_ebd6_128b_d351, 0xc1ee_e35d_bc50_a9ef].map(key);
-        assert!(opt != build && fma != build && opt != fma);
+        let by_sources = [2; 32];
+        let listed = listed();
+        let key = |program: u64| translator_key(&by_sources, listed.get(&program));
+        assert_eq!(key(UNLISTED), by_sources);
+        assert_eq!(translator_key(&by_sources, None), by_sources);
+        let [opt, fma, again] = [OPT, FMA, 0xc1ee_e35d_bc50_a9ef].map(key);
+        assert!(opt != by_sources && fma != by_sources && opt != fma);
         assert_eq!(opt, again);
-        assert_ne!(translator_key(&build, &[3; 32], listed.get(&0x39f0_e9ae_b156_a61c)), opt);
-        assert_eq!(translator_key(&[4; 32], &by_sources, listed.get(&0x39f0_e9ae_b156_a61c)), opt);
+        assert_ne!(translator_key(&[3; 32], listed.get(&OPT)), opt);
+    }
+
+    fn keys_with(by_sources: [u8; 32], manifest: Option<Manifest>) -> Keys {
+        Keys { by_sources, signature: "sig".into(), manifest }
+    }
+
+    const PLAIN: Own = Own { per_program: 0, rules: [0; 16] };
+
+    /// Names `OPT` and `UNLISTED`, each with its translation's output and no
+    /// quad mask variant's.
+    fn manifest() -> Manifest {
+        let verified = Verified { own: PLAIN, outputs: [Some([7; 16]), None] };
+        Manifest {
+            sources: larp_shader::SOURCES.into(),
+            cache_source: CACHE_SOURCE.into(),
+            diagnostics: Some(key::DIAGNOSTICS),
+            signature: "sig".into(),
+            programs: BTreeMap::from([(OPT, verified), (UNLISTED, verified)]),
+        }
+    }
+
+    #[test]
+    fn a_program_keys_on_the_output_the_manifest_names_else_on_the_sources() {
+        let keys = keys_with([2; 32], Some(manifest()));
+        let listed = listed();
+        let translator = |program: u64, own: Own, entry: usize| {
+            let options = listed.get(&program);
+            let expected = expected(keys.manifest.as_ref(), Some(program), own, entry, options);
+            translator_of(&keys, expected.as_ref(), options)
+        };
+        let by_output = key::by_output("sig", &[7; 16]);
+        assert_eq!(translator(UNLISTED, PLAIN, 0), by_output);
+        assert_eq!(translator(UNLISTED, PLAIN, 1), keys.by_sources, "an entry that did not translate");
+        assert_eq!(translator(UNLISTED, Own { per_program: 2, ..PLAIN }, 0), keys.by_sources, "widened since");
+        assert_eq!(translator(UNLISTED, Own::new(0, &[1; 32]), 0), keys.by_sources, "a rule by hash since");
+        assert_eq!(translator(0x1234, PLAIN, 0), keys.by_sources, "not in the corpus");
+        assert_eq!(translator(FMA, PLAIN, 0), translator_key(&keys.by_sources, listed.get(&FMA)), "LARP_PROGRAM_OPTIONS");
+        assert_eq!(translator(OPT, PLAIN, 0), translator_key(&keys.by_sources, listed.get(&OPT)), "in the corpus, listed");
+        let rebuilt = keys_with([5; 32], Some(manifest()));
+        assert_eq!(translator_of(&rebuilt, Some(&[7; 16]), None), by_output, "a change to the sources keeps it");
+        assert_ne!(translator_of(&keys, Some(&[8; 16]), None), by_output, "a change to the output does not");
+        assert_eq!(expected(None, Some(UNLISTED), PLAIN, 0, None), None, "no manifest");
+        assert_eq!(expected(keys.manifest.as_ref(), None, PLAIN, 0, None), None, "no container");
+    }
+
+    fn shader(dxil: &[u8]) -> HostShader {
+        HostShader {
+            stage: HwStage::Cs,
+            dxil: dxil.to_vec(),
+            user_data: Vec::new(),
+            samplers: Vec::new(),
+            static_samplers: Vec::new(),
+            root_cbvs: Vec::new(),
+            root_srvs: Vec::new(),
+            root_uavs: Vec::new(),
+            root_indexed_views: Vec::new(),
+            half_views: Vec::new(),
+            half_accesses: 0,
+            lds_meetings: [0; 2],
+            constant_reads: Vec::new(),
+            slot_views: Vec::new(),
+        }
+    }
+
+    /// An entry keyed on the output the manifest names is served only as that
+    /// output: one this build kept by the sources is taken when it is that
+    /// output, one that is not is never served.
+    #[test]
+    fn an_entry_keyed_on_its_output_is_served_only_as_that_output() {
+        let dir = std::env::temp_dir().join(format!("larp-shader-cache-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cache = Cache::open(&dir).unwrap();
+        let container = b"container";
+        let made = AtomicU64::new(0);
+        let serve = |head: &[u8], expected: Option<&Expected>, dxil: &'static [u8]| {
+            let translate = |_: &[u8]| {
+                made.fetch_add(1, Ordering::Relaxed);
+                Ok(shader(dxil))
+            };
+            cached(&cache, ENTRIES[0], head, expected, container, translate).unwrap().dxil
+        };
+        let head = |translator: u8| [&[translator; 32][..], &[0; KEYED - 32]].concat();
+        let output = |dxil: &[u8]| key::output_digest(&encode(&shader(dxil)));
+        let expected = |dxil: &[u8], by_sources: u8| Expected { output: output(dxil), by_sources: head(by_sources) };
+
+        assert_eq!(serve(&head(2), None, b"good"), b"good");
+        assert_eq!(made.load(Ordering::Relaxed), 1);
+        let good = expected(b"good", 2);
+        assert_eq!(serve(&head(9), Some(&good), b"never"), b"good", "kept by the sources, that output");
+        assert_eq!(serve(&head(9), Some(&good), b"never"), b"good");
+        assert_eq!(made.load(Ordering::Relaxed), 1, "neither translated again");
+
+        let third = expected(b"third", 2);
+        assert_eq!(serve(&head(7), Some(&third), b"third"), b"third", "kept by the sources, another output");
+        assert_eq!(made.load(Ordering::Relaxed), 2);
+
+        let wrong = expected(b"other", 3);
+        assert_eq!(serve(&head(8), Some(&wrong), b"good"), b"good", "this run's own translation");
+        assert_eq!(made.load(Ordering::Relaxed), 3);
+        let probe = Translate { id: ENTRIES[0], translate: |_: &[u8]| Ok(shader(b"")), ran: AtomicBool::new(false), reuse: None };
+        let kept = cache.path_for(&CacheKey::new(&probe, &[&head(8)[..], container].concat()));
+        assert!(!kept.exists(), "not kept under a key that names another output");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
