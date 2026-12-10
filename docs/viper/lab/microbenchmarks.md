@@ -10,7 +10,7 @@ Les temps mesurés sur le Mac (Apple M3) servent à comprendre les algorithmes e
 |---|---|---|---|
 | `larp-shader` | `benches/translator.rs`, `passes.rs`, `memory.rs`, `instructions.rs`, `catalogue.json` | tout système ; `instructions.rs` ne mesure que sous Linux | `cargo bench -p larp-shader --features lab` |
 | `viper-bench` (nouveau) | `benches/sampler.rs`, `catalogue.json` ; `src/sampler.rs` (le modèle), `src/threads.rs` (chronométrage par thread) ; `tests/catalogue.rs` | tout système | `cargo bench -p viper-bench --features lab` |
-| `larp-gpu` | `benches/descriptor.rs`, `catalogue.json` ; `src/descriptor/lab.rs` | Windows seulement | `cargo bench -p larp-gpu --features lab` |
+| `larp-gpu` | `benches/descriptor.rs`, `benches/heappass.rs`, `catalogue.json` ; `src/descriptor/lab.rs`, `src/draw/lab.rs` | Windows seulement | `cargo bench -p larp-gpu --features lab` |
 
 Chaque crate a une fonctionnalité Cargo `lab` qui apporte Criterion (et Gungraun pour `larp-shader`) comme dépendances optionnelles, et chaque banc la demande (`required-features`). Sans elle, `cargo test` et `cargo build` ne compilent ni Criterion ni Gungraun. Ce choix est mesuré : en dépendances de développement, ils ajoutaient 66 unités et 83 s de CPU à la compilation froide de `cargo test -p larp-shader` (111 unités au lieu de 31, `--timings`, charge 10 à 12), avec `serde_derive` (11,7 s), `serde_core`, `serde_json` et `criterion` sur le chemin critique du binaire de test. La boucle de développement du traducteur ([mesures-workflow.md](mesures-workflow.md), section 8) n'en paie plus rien. La contrepartie : `cargo bench --no-run` sans `--features lab` saute ces bancs sans le dire ; la vérification est `cargo bench -p larp-shader -p viper-bench --features larp-shader/lab,viper-bench/lab --no-run`.
 
@@ -63,6 +63,7 @@ Les formes pathologiques demandées (imbrication profonde, longues lignes droite
 | `cpu.descriptor.sampler_lookup` | le même regard sur un vrai `HostHeap` de samplers, sur le périphérique hôte | chemin, threads, distribution, travail, écrivain | ns par appel et par thread, débit | PC | compilé pour Windows |
 | `cpu.descriptor.read_record` | `read_record::<3>` et `staged_record` (verrou de séquence de la bande), chaque lecture désignant la suivante | mots (trois, entier), écrivain | ns, latence | PC, CI Windows | compilé pour Windows |
 | `cpu.descriptor.views` | `view_at` sous le verrou global de la table des vues | threads 1/2/4/8 | ns par appel et par thread, débit | PC, CI Windows | compilé pour Windows |
+| `cpu.heap_pass.watches` | recherche, par la passe du tas, des emplacements qu'un changement de l'image touche : chaque plage testée (`scanned`) contre recherche par début de plage (`met`, `LARP_OPT_HEAP_PASS=1`) ; [../nuit/upstream-runtime.md](../nuit/upstream-runtime.md), section 2 | plages et changements (`w90000/c1`, `c8`, `c64`, `w20000/c8`) | ns, latence | PC, CI Windows | compilé pour Windows ; copie autonome `scripts/bench/heap_pass_met.rs` exécutée sur le Mac |
 
 Les programmes de l'axe « programme » sont les 15 couples forme/taille du tableau précédent, nommés `forme/taille`. Une passe seule ne tourne qu'à la taille du milieu de chaque forme ; toutes les passes ensemble, à chaque taille.
 
