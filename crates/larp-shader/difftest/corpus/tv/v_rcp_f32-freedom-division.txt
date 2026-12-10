@@ -1,0 +1,18 @@
+# allowed host freedom: a division within D3D's 2.5 ULP
+form v_rcp_f32 v8, v1
+opcode v_rcp_f32
+verdict host_freedom
+at kept
+column v8
+floats 1 0 0 0
+v1 0x00800000
+v2 0x00000020
+v3 0x00000020
+s0 0x00000020
+s1 0x00000020
+s2 0x00000020
+s3 0x00000020
+console 0x7e800000
+words 7e105501
+program
+v_rcp_f32 v8, v1

@@ -80,15 +80,26 @@ pub struct Profile {
     pub denormals: Denormals,
     pub fmad: Fusion,
     pub fast: FastMath,
+    /// Every freedom but the denormals' taken the console's way: FMad fused, the flags
+    /// read as none, a conversion out of range saturated, a shift by the width or more
+    /// masked, the zeros of FMin and FMax and of Saturate as the console orders them, a
+    /// division exact, Frc's 1 kept. A counterexample on a free host that this one proves
+    /// is made of the host's freedom only.
+    pub strict: bool,
 }
 
 impl Profile {
     /// What `difftest/dxil.rs` runs: denormals kept, FMad not fused, flags read as none.
-    pub const INTERPRETER: Profile = Profile { denormals: Denormals::Preserve, fmad: Fusion::Unfused, fast: FastMath::Plain };
+    pub const INTERPRETER: Profile = Profile { denormals: Denormals::Preserve, fmad: Fusion::Unfused, fast: FastMath::Plain, strict: false };
 
     /// A D3D12 host with `denormals`, FMad and the flags as free as DXIL leaves them.
     pub const fn d3d(denormals: Denormals) -> Profile {
-        Profile { denormals, fmad: Fusion::Any, fast: FastMath::Poison }
+        Profile { denormals, fmad: Fusion::Any, fast: FastMath::Poison, strict: false }
+    }
+
+    /// A host with `denormals` and every other choice the console's.
+    pub const fn strict(denormals: Denormals) -> Profile {
+        Profile { denormals, fmad: Fusion::Fused, fast: FastMath::Plain, strict: true }
     }
 
     /// A host with `denormals` and every other choice fixed as `dxil.rs` makes it.
@@ -105,7 +116,8 @@ impl Profile {
             Denormals::Tests(false) => "kept, tests free",
             Denormals::Tests(true) => "flushed, tests free",
         };
-        format!("host denormals {d}")
+        let rest = if self.strict { ", every other choice the console's" } else { "" };
+        format!("host denormals {d}{rest}")
     }
 }
 
@@ -136,6 +148,11 @@ pub struct Host<'a> {
 impl<'a> Host<'a> {
     pub fn new(q: &'a mut Query, p: Profile) -> Self {
         Host { q, p, choices: Vec::new(), uniform: None }
+    }
+
+    /// A free choice of the host, or on a strict host `console`, the console's.
+    pub fn choose_or(&mut self, stem: &str, sort: &str, console: &str) -> String {
+        if self.p.strict { console.to_string() } else { self.choose(stem, sort) }
     }
 
     /// A free choice of the host, of `sort`, which a counterexample shows.
@@ -238,16 +255,70 @@ impl<'a> Host<'a> {
     pub fn min_max(&mut self, a: &str, b: &str, max: bool) -> String {
         let d = self.flushes(Reading::TestInput);
         let (x, y) = (format!("(fl {d} {a})"), format!("(fl {d} {b})"));
-        let first = self.choose("zero", "Bool");
+        let first = self.choose_or("zero", "Bool", &format!("(= (fp.isNegative {x}) {})", !max));
         let order = if max { "fp.gt" } else { "fp.lt" };
         let o = self.flushes(Reading::TestOutput);
         let r = format!("(ite (fp.isNaN {x}) {y} (ite (fp.isNaN {y}) {x} (ite (and (fp.isZero {x}) (fp.isZero {y})) (ite {first} {x} {y}) (ite ({order} {x} {y}) {x} {y}))))");
         self.bind(&format!("(fl {o} {r})"))
     }
 
+    /// `fsub -0, x`, the negation of LLVM 3.7 (it has no `fneg`): `-x` for a number, a
+    /// NaN for a NaN (its sign and payload the host's).
+    pub fn neg(&mut self, a: &str) -> String {
+        let x = self.flushed(a, Reading::Input);
+        let r = self.flushed(&format!("(fp.neg {x})"), Reading::Output);
+        self.bind(&r)
+    }
+
     /// `dx.op` FAbs (6): the sign cleared.
     pub fn abs(&mut self, a: &str) -> String {
         format!("(fp.abs {a})")
+    }
+
+    /// `x` read and a result written as this host treats denormals.
+    fn flushed(&mut self, x: &str, r: Reading) -> String {
+        let d = self.flushes(r);
+        format!("(fl {d} {x})")
+    }
+
+    /// `dx.op` Round_ne, Round_ni, Round_pi, Round_z (26 to 29): to an integral float.
+    pub fn round(&mut self, rm: &str, a: &str) -> String {
+        let x = self.flushed(a, Reading::Input);
+        let r = self.flushed(&format!("(fp.roundToIntegral {rm} {x})"), Reading::Output);
+        self.bind(&r)
+    }
+
+    /// `dx.op` Frc (22): `x - floor(x)` rounded; where that is 1, 1 or the largest float
+    /// below it (D3D keeps the result below 1; whether by that is the host's).
+    pub fn frc(&mut self, a: &str) -> String {
+        let x = self.flushed(a, Reading::Input);
+        let r = self.bind(&format!("(fp.sub RNE {x} (fp.roundToIntegral RTN {x}))"));
+        let below = self.choose_or("below_one", "Bool", "false");
+        let r = self.flushed(&format!("(ite (and {below} (fp.eq {r} (f #x3f800000))) (f #x3f7fffff) {r})"), Reading::Output);
+        self.bind(&r)
+    }
+
+    /// `dx.op` Saturate (7): to `[0, 1]`, a NaN to +0; the sign of a zero is the host's.
+    pub fn saturate(&mut self, a: &str) -> String {
+        let x = self.flushed(a, Reading::Input);
+        let sign = self.choose_or("zero_sign", "Bool", &format!("(fp.isNegative {x})"));
+        let zero = format!("(ite {sign} nz pz)");
+        self.bind(&format!("(ite (or (fp.isNaN {x}) (fp.lt {x} pz)) pz (ite (fp.gt {x} (f #x3f800000)) (f #x3f800000) (ite (fp.isZero {x}) {zero} {x})))"))
+    }
+
+    /// `fdiv`: the quotient rounded to nearest even, then up to two floats away where it is
+    /// finite and not zero (D3D's 2.5 ULP for a division; not re-read for this work).
+    pub fn div(&mut self, a: &str, b: &str) -> String {
+        let d = self.flushes(Reading::Input);
+        let r = self.bind(&format!("(fp.div RNE (fl {d} {a}) (fl {d} {b}))"));
+        let w = self.q.fresh("quotient", "(_ BitVec 32)");
+        self.q.assert(&format!("(= (f {w}) {r})"));
+        let step = self.choose_or("ulps", "(_ BitVec 32)", "#x00000000");
+        self.q.assert(&format!("(or (= {step} #x00000000) (= {step} #x00000001) (= {step} #x00000002) (= {step} #xffffffff) (= {step} #xfffffffe))"));
+        let near = format!("(f (bvadd {w} {step}))");
+        let moved = format!("(and (fp.isNormal {r}) (fp.isNormal {near}) (= (fp.isNegative {r}) (fp.isNegative {near})))");
+        let o = self.flushes(Reading::Output);
+        self.bind(&format!("(fl {o} (ite {moved} {near} {r}))"))
     }
 }
 

@@ -25,10 +25,32 @@
 //!   payload, quieted; [`Un::F16ToF32`] is exact;
 //! - [`Tri::BfeU`], [`Tri::BfeI`]: five bits of the offset, five of the width; width 0
 //!   gives 0; a signed field that runs past bit 31 extends from bit 31;
+//! - [`Un::Floor`], [`Un::Ceil`], [`Un::Trunc`], [`Un::Rndne`]: to an integral float in
+//!   that direction (ties to even); [`Un::Fract`]: `x - floor(x)`, rounded, a NaN for an
+//!   infinity; [`Un::Rcp`]: `1 / x` rounded (the hardware's is good to one ULP, which is
+//!   not modelled); all read MODE as arithmetic does;
+//! - [`Un::Clamp`]: the output clamp, to `[0, 1]`: a NaN gives +0 (MODE's DX10_CLAMP
+//!   set), a value below +0 gives +0, above 1 gives 1, a zero keeps its sign;
+//! - [`Un::F32ToF16Rtz`]: toward zero, a finite value past the largest half gives the
+//!   largest half, a NaN as [`Un::F32ToF16`];
+//! - [`Un::Ffbh`], [`Un::Ffbl`]: the index of the first set bit from the top, from the
+//!   bottom, all ones for 0; [`Un::FfbhI`]: from the top, of the first bit that differs
+//!   from the sign, all ones for 0 and -1;
+//! - [`Bin::MulHiU`], [`Bin::MulHiI`]: the high word of the 64-bit product;
+//! - [`Bin::Omod`]: the output modifier, which AMD's guide (6.2.2) makes apply only where
+//!   output denormals are flushed and MODE's IEEE bit is clear, and turn -0 into +0; with
+//!   denormals kept (this model's MODE) it changes nothing. rocjitsu's RDNA 2 captures
+//!   agree for f16; its RDNA 1 captures apply it whenever IEEE is clear;
+//! - [`Tri::Perm`]: each byte of the result by the selector byte of the third operand
+//!   over the eight bytes of the first (high) and second (low): 0 to 7 a byte, 8 to 11
+//!   the sign of byte 1, 3, 5 or 7 made a byte, 12 a zero byte, 13 and above 0xFF;
+//! - [`Tri::FMed3`]: the middle of three floats; where one is a NaN, the minimum of the
+//!   other two (the first NaN found from the left); zeros as [`Bin::FMin`] and
+//!   [`Bin::FMax`] order them;
 //! - compares: the float conditions named `n..` hold for unordered operands, `u` too;
 //!   the others do not.
 
-use crate::gfx10::{Fields, Instruction, NULL, Operand};
+use crate::gfx10::{Encoding, Fields, Instruction, NULL, Operand};
 use crate::ir::Reg;
 
 use super::types::Class;
@@ -64,7 +86,21 @@ pub enum Un {
     /// The low half of a word.
     Low,
     F32ToF16,
+    F32ToF16Rtz,
     F16ToF32,
+    Floor,
+    Ceil,
+    Trunc,
+    Rndne,
+    Fract,
+    /// `1 / x`, rounded as arithmetic is.
+    Rcp,
+    Clamp,
+    Popcount,
+    BitRev,
+    Ffbh,
+    Ffbl,
+    FfbhI,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -91,6 +127,12 @@ pub enum Bin {
     FMax,
     /// The first operand with its low half replaced by the second (a half).
     WithLow,
+    MulHiU,
+    MulHiI,
+    /// The output modifier: the first operand times the second (2, 4 or 0.5) where MODE
+    /// flushes output denormals and its IEEE bit is clear, a zero made +0; else the first
+    /// operand as it is.
+    Omod,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -98,6 +140,8 @@ pub enum Tri {
     Fma,
     BfeU,
     BfeI,
+    Perm,
+    FMed3,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -379,17 +423,118 @@ impl Bound {
     }
 }
 
+/// The source and output modifiers of a VOP3 or VOP3P instruction, a bit a source where
+/// a field is one. They are no entry's: [`Modifiers::apply`] wraps an entry's value in
+/// primitives, AMD's order (the RDNA 2 guide, as LLVM's `AMDGPUModifierSyntax` and the
+/// encoders read it): a source made a float of its half (`v_fma_mix_f32`), its absolute
+/// value taken, then negated, as bits; the result multiplied by `omod`, then clamped.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Modifiers {
+    pub abs: u8,
+    pub neg: u8,
+    pub clamp: bool,
+    /// 1: times 2, 2: times 4, 3: halved.
+    pub omod: u8,
+    /// `v_fma_mix_f32`: the sources that are halves (`op_sel_hi`), and of those the high
+    /// ones (`op_sel`).
+    pub half: u8,
+    pub high: u8,
+}
+
+impl Modifiers {
+    /// `e`, a write's value of `b`'s entry, with the modifiers applied.
+    pub fn apply(&self, e: &Expr) -> Expr {
+        let bit = |field: u8, k: usize| field >> k & 1 != 0;
+        let e = e.with_sources(&mut |k| {
+            let mut x = Expr::Src(k);
+            if bit(self.half, k) {
+                let half = if bit(self.high, k) { Expr::Bin(Bin::Shr, Box::new(x), Box::new(Expr::Imm(16))) } else { x };
+                x = Expr::Un(Un::F16ToF32, Box::new(Expr::Un(Un::Low, Box::new(half))));
+            }
+            if bit(self.abs, k) {
+                x = Expr::Bin(Bin::And, Box::new(x), Box::new(Expr::Imm(0x7FFF_FFFF)));
+            }
+            if bit(self.neg, k) {
+                x = Expr::Bin(Bin::Xor, Box::new(x), Box::new(Expr::Imm(0x8000_0000)));
+            }
+            x
+        });
+        match e {
+            Expr::Masked(v) => Expr::Masked(Box::new(self.output(*v))),
+            other => other,
+        }
+    }
+
+    fn output(&self, v: Expr) -> Expr {
+        let scale = [None, Some(0x4000_0000), Some(0x4080_0000), Some(0x3F00_0000)][usize::from(self.omod & 3)];
+        let v = scale.map_or(v.clone(), |k| Expr::Bin(Bin::Omod, Box::new(v), Box::new(Expr::Imm(k))));
+        if self.clamp { Expr::Un(Un::Clamp, Box::new(v)) } else { v }
+    }
+
+    /// Why the modifiers do not apply to `b`, if they do not.
+    fn refused(&self, b: &Bound) -> Option<&'static str> {
+        if *self == Modifiers::default() {
+            return None;
+        }
+        let value = match &b.entry.writes[..] {
+            [w] => match &w.value {
+                Expr::Masked(v) => Some(v.as_ref()),
+                _ => None,
+            },
+            _ => None,
+        };
+        let integer_source = value.is_some_and(|v| matches!(v, Expr::Un(Un::FromI32 | Un::FromU32, _)));
+        let float = (b.entry.mode && !integer_source) || b.entry.name == "v_cndmask_b32";
+        let values = b.entry.roles.iter().enumerate().filter(|r| *r.1 == Role::Value).fold(0u8, |m, (k, _)| m | 1 << k);
+        let output = self.clamp || self.omod != 0;
+        let float_result = value.is_some_and(is_float) && b.entry.name != "v_cndmask_b32";
+        match () {
+            _ if (self.abs | self.neg | self.half) != 0 && !float => Some("a source modifier on an integer operand"),
+            _ if output && !float_result => Some("an output modifier on what writes no f32"),
+            _ if (self.abs | self.neg | self.half) & !values != 0 => Some("a modifier on what is no value operand of the entry (an accumulator, a mask)"),
+            _ if self.half != 0 && b.entry.name != "v_fma_mix_f32" => Some("a half source outside v_fma_mix_f32"),
+            _ => None,
+        }
+    }
+}
+
+/// Whether `e`, the value of a lane write, is an f32 (compared as a float).
+pub fn is_float(e: &Expr) -> bool {
+    match e {
+        Expr::Masked(x) => is_float(x),
+        Expr::Bin(Bin::FAdd | Bin::FSub | Bin::FMul | Bin::LegacyMul | Bin::FMin | Bin::FMax | Bin::Omod, ..) | Expr::Tri(Tri::Fma | Tri::FMed3, ..) => true,
+        Expr::Un(Un::FromI32 | Un::FromU32 | Un::F16ToF32 | Un::Floor | Un::Ceil | Un::Trunc | Un::Rndne | Un::Fract | Un::Rcp | Un::Clamp, _) => true,
+        Expr::Select(_, a, b) => is_float(a) && is_float(b),
+        _ => false,
+    }
+}
+
 /// The entry of `inst` bound to its operands, or why the table does not describe it: no
 /// entry, an operand modifier, or a source the entry's roles do not cover.
 pub fn bind(inst: &Instruction, wave64: bool) -> Result<Bound, &'static str> {
+    let (b, m) = bind_modified(inst, wave64)?;
+    if m != Modifiers::default() {
+        return Err("an operand modifier");
+    }
+    Ok(b)
+}
+
+/// [`bind`], with the source and output modifiers of a float instruction ([`Modifiers`])
+/// instead of a refusal. SDWA, DPP and VOP3's `op_sel` are refused.
+pub fn bind_modified(inst: &Instruction, wave64: bool) -> Result<(Bound, Modifiers), &'static str> {
     let entry = inst.name().and_then(super::table::entry).ok_or("no table entry")?;
     let bound = |src: Vec<Operand>, dst, carry, offset| Bound { entry, src, dst, carry, offset, lanes: 1 + u8::from(wave64) };
+    let mut m = Modifiers::default();
     let b = match inst.fields(wave64) {
         Fields::Valu(v) => {
-            let plain = v.neg == 0 && v.abs == 0 && v.neg_hi == 0 && v.opsel == 0 && v.opsel_hi == 0 && !v.clamp && v.omod == 0;
-            if !plain || v.sdwa.is_some() || v.dpp.is_some() {
+            if v.sdwa.is_some() || v.dpp.is_some() {
                 return Err("an operand modifier");
             }
+            let mix = inst.encoding == Encoding::Vop3p;
+            if !mix && (v.opsel != 0 || v.neg_hi != 0 || v.opsel_hi != 0) {
+                return Err("an operand modifier");
+            }
+            m = Modifiers { abs: if mix { v.neg_hi } else { v.abs }, neg: v.neg, clamp: v.clamp, omod: v.omod, half: v.opsel_hi, high: v.opsel & v.opsel_hi };
             bound(v.src, v.dst, v.carry, 0)
         }
         Fields::Sop { dst, src, imm: None } => bound(src, dst, None, 0),
@@ -403,5 +548,8 @@ pub fn bind(inst: &Instruction, wave64: bool) -> Result<Bound, &'static str> {
     if b.src.iter().any(|op| matches!(op, Operand::Const(249..) | Operand::Attr { .. })) {
         return Err("a special source");
     }
-    Ok(b)
+    if let Some(why) = m.refused(&b) {
+        return Err(why);
+    }
+    Ok((b, m))
 }

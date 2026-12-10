@@ -50,6 +50,43 @@ fn f32_to_f16(x: u32) -> u32 {
     sign | half
 }
 
+/// Toward zero: the bits that do not fit are dropped, a finite value past the largest
+/// half is the largest half.
+fn f32_to_f16_rtz(x: u32) -> u32 {
+    let (sign, abs) = (x >> 16 & 0x8000, x & 0x7FFF_FFFF);
+    let half = match abs {
+        0x7F80_0001.. => 0x7E00 | abs >> 13 & 0x3FF,
+        0x7F80_0000 => 0x7C00,
+        0x4780_0000.. => 0x7BFF,
+        0x3880_0000.. => (abs - 0x3800_0000) >> 13,
+        0x3300_0000.. => (abs & 0x7F_FFFF | 0x80_0000) >> (126 - (abs >> 23)),
+        _ => 0,
+    };
+    sign | half
+}
+
+/// The selector byte `sel` of `perm` over the bytes of `data` (`{a, b}`, `b` low).
+fn perm_byte(data: u64, sel: u32) -> u32 {
+    let byte = |k: u32| (data >> (8 * k) & 0xFF) as u32;
+    match sel {
+        13.. => 0xFF,
+        12 => 0,
+        8..=11 => if byte(2 * (sel - 8) + 1) & 0x80 != 0 { 0xFF } else { 0 },
+        _ => byte(sel),
+    }
+}
+
+/// The middle of three floats, `spec.rs`'s way.
+fn med3(a: u32, b: u32, c: u32) -> u32 {
+    let nan = |x: u32| f32::from_bits(x).is_nan();
+    match (nan(a), nan(b), nan(c)) {
+        (true, ..) => bin(Bin::FMin, b, c),
+        (_, true, _) => bin(Bin::FMin, a, c),
+        (.., true) => bin(Bin::FMin, a, b),
+        _ => bin(Bin::FMax, bin(Bin::FMin, a, b), bin(Bin::FMin, bin(Bin::FMax, a, b), c)),
+    }
+}
+
 fn f16_to_f32(h: u32) -> u32 {
     let (sign, e, f) = (h >> 15 & 1, h >> 10 & 0x1F, h & 0x3FF);
     let magnitude = match e {
@@ -61,6 +98,7 @@ fn f16_to_f32(h: u32) -> u32 {
 }
 
 pub fn un(op: Un, a: u32) -> u32 {
+    let x = f32::from_bits(a);
     match op {
         Un::FAbs => a & 0x7FFF_FFFF,
         Un::FromI32 => (a as i32 as f32).to_bits(),
@@ -70,7 +108,24 @@ pub fn un(op: Un, a: u32) -> u32 {
         Un::ToU32 => f32::from_bits(a) as u32,
         Un::Low => a & 0xFFFF,
         Un::F32ToF16 => f32_to_f16(a),
+        Un::F32ToF16Rtz => f32_to_f16_rtz(a),
         Un::F16ToF32 => f16_to_f32(a),
+        Un::Floor => float(x.floor(), &[x]),
+        Un::Ceil => float(x.ceil(), &[x]),
+        Un::Trunc => float(x.trunc(), &[x]),
+        Un::Rndne => float(x.round_ties_even(), &[x]),
+        Un::Fract => float(x - x.floor(), &[x]),
+        Un::Rcp => float(1.0 / x, &[x]),
+        Un::Clamp if x.is_nan() || x < 0.0 => 0,
+        Un::Clamp if x > 1.0 => 0x3F80_0000,
+        Un::Clamp => a,
+        Un::Popcount => a.count_ones(),
+        Un::BitRev => a.reverse_bits(),
+        Un::Ffbh if a == 0 => u32::MAX,
+        Un::Ffbh => a.leading_zeros(),
+        Un::Ffbl if a == 0 => u32::MAX,
+        Un::Ffbl => a.trailing_zeros(),
+        Un::FfbhI => un(Un::Ffbh, a ^ (a as i32 >> 31) as u32),
     }
 }
 
@@ -104,6 +159,10 @@ pub fn bin(op: Bin, a: u32, b: u32) -> u32 {
         Bin::FMin => if x < y { a } else { b },
         Bin::FMax => if x >= y { a } else { b },
         Bin::WithLow => a & 0xFFFF_0000 | b & 0xFFFF,
+        Bin::MulHiU => ((u64::from(a) * u64::from(b)) >> 32) as u32,
+        Bin::MulHiI => ((i64::from(a as i32) * i64::from(b as i32)) >> 32) as u32,
+        // (denormals kept: the output modifier changes nothing)
+        Bin::Omod => a,
     }
 }
 
@@ -119,6 +178,8 @@ pub fn tri(op: Tri, a: u32, b: u32, c: u32) -> u32 {
         Tri::BfeI if width == 0 => 0,
         Tri::BfeI if offset + width >= 32 => (a as i32 >> offset) as u32,
         Tri::BfeI => ((field << (32 - width)) as i32 >> (32 - width)) as u32,
+        Tri::Perm => (0..4).fold(0, |r, k| r | perm_byte(u64::from(a) << 32 | u64::from(b), c >> (8 * k) & 0xFF) << (8 * k)),
+        Tri::FMed3 => med3(a, b, c),
     }
 }
 

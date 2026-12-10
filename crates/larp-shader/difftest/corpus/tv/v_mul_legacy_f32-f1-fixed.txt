@@ -1,0 +1,10 @@
+# finding F1, fixed: the inline integer 1 is a denormal constant, which keeps the legacy product's guard; exact with the title's MODE on a flushing host (docs/viper/nuit/validation-traductions.md, 6)
+form v_mul_legacy_f32 v8, 1, v2
+opcode v_mul_legacy_f32
+verdict proved
+at flushed
+column v8
+floats 1 0 0 0
+words 0e100481
+program
+v_mul_legacy_f32 v8, 1, v2

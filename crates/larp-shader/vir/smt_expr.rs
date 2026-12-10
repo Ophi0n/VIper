@@ -29,6 +29,20 @@ pub enum ZeroTest {
     BeforeFlush,
 }
 
+/// The NaN an operation gives.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Nan {
+    /// The convention of the three interpreters of the tests (`spec.rs`, `console.rs`,
+    /// `dxil.rs`): the first NaN operand quieted, else `0x7FC0_0000`; of two NaNs,
+    /// `v_min_f32` and `v_max_f32` give the second (AMD's pseudo-code).
+    Harness,
+    /// What rocjitsu declares of RDNA 1 and RDNA 2 captures with MODE's IEEE bit clear
+    /// (`docs/viper/nuit/references-isa.md`, 1.3): a NaN operand passes as it is, a
+    /// signalling one too; an operation that makes one gives `0xFFC0_0000` (also the
+    /// guide's examples); of two NaNs `v_min_f32` and `v_max_f32` give the first.
+    Captured,
+}
+
 /// The console's MODE for f32 operations.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct Mode {
@@ -38,11 +52,17 @@ pub struct Mode {
     /// The rounding of arithmetic: an SMT-LIB rounding mode, or the name of a declared
     /// `RoundingMode` constant (any of the five).
     pub rm: &'static str,
+    /// MODE's DX10_CLAMP: the output clamp makes a NaN +0 (set) or passes it (clear).
+    pub dx10_clamp: bool,
+    /// MODE's IEEE bit; clear, the output modifier `omod` applies where output denormals
+    /// are flushed (AMD's guide, 6.2.2, as `references-isa.md` reads it).
+    pub ieee: bool,
+    pub nan: Nan,
 }
 
 impl Mode {
     /// `spec.rs`'s: denormals kept (both interpreters of the tests run this).
-    pub const SPEC: Mode = Mode { daz: false, ftz: false, zero_test: ZeroTest::AfterFlush, rm: "RNE" };
+    pub const SPEC: Mode = Mode { daz: false, ftz: false, zero_test: ZeroTest::AfterFlush, rm: "RNE", dx10_clamp: true, ieee: false, nan: Nan::Harness };
     /// The title's FLOAT_MODE (0xC0 in every program record: `FP_DENORM` 0 for f32,
     /// denormals flushed on input and output; rounding to nearest even).
     pub const TITLE: Mode = Mode { daz: true, ftz: true, ..Mode::SPEC };
@@ -54,7 +74,16 @@ impl Mode {
             (true, false) => "flushed in",
             (false, true) => "flushed out",
         };
-        let rounding = if self.rm == "RNE" { String::new() } else { format!(", rounding {}", self.rm) };
+        let mut rounding = if self.rm == "RNE" { String::new() } else { format!(", rounding {}", self.rm) };
+        if !self.dx10_clamp {
+            rounding += ", DX10_CLAMP clear";
+        }
+        if self.ieee {
+            rounding += ", IEEE set";
+        }
+        if self.nan == Nan::Captured {
+            rounding += ", NaNs as captured";
+        }
         match self.zero_test {
             ZeroTest::AfterFlush => format!("{flush}{rounding}"),
             ZeroTest::BeforeFlush => format!("{flush}{rounding}, zero test before the flush"),
@@ -74,9 +103,14 @@ fn bool_word(b: &str) -> String {
     format!("(ite {b} #x00000001 #x00000000)")
 }
 
-/// The NaN rule of `spec.rs`: the first NaN of `operands` quieted, else the default NaN.
-fn nan_rule(operands: &[&str]) -> String {
-    operands.iter().rev().fold("#x7fc00000".to_string(), |rest, x| format!("(ite (fp.isNaN (f {x})) (bvor {x} #x00400000) {rest})"))
+/// The NaN an operation of `operands` gives under `nan`: the first NaN operand (quieted
+/// by the harness's convention), else the default NaN.
+fn nan_rule(nan: Nan, operands: &[&str]) -> String {
+    let (default, quiet) = match nan {
+        Nan::Harness => ("#x7fc00000", "#x00400000"),
+        Nan::Captured => ("#xffc00000", "#x00000000"),
+    };
+    operands.iter().rev().fold(default.to_string(), |rest, x| format!("(ite (fp.isNaN (f {x})) (bvor {x} {quiet}) {rest})"))
 }
 
 impl Words<'_> {
@@ -89,19 +123,25 @@ impl Words<'_> {
         Ok(match e {
             Expr::Src(k) => self.src.get(*k).cloned().ok_or_else(|| format!("operand {k} of {} given", self.src.len()))?,
             Expr::Imm(x) => hex(*x),
+            Expr::Un(op, a) if rounding(*op).is_some() || matches!(op, Un::Fract | Un::Rcp) => {
+                let r = self.float(e)?;
+                let a = self.word(a)?;
+                self.bits(&r, &nan_rule(self.mode.nan, &[&a]))
+            }
             Expr::Un(op, a) => {
                 let a = self.word(a)?;
                 self.un(*op, &a)
             }
-            Expr::Bin(Bin::FAdd | Bin::FSub | Bin::FMul | Bin::LegacyMul, a, b) => {
+            Expr::Bin(Bin::Omod, a, _) if !self.mode.ftz || self.mode.ieee => self.word(a)?,
+            Expr::Bin(Bin::FAdd | Bin::FSub | Bin::FMul | Bin::LegacyMul | Bin::Omod, a, b) => {
                 let r = self.float(e)?;
                 let (a, b) = (self.word(a)?, self.word(b)?);
-                self.bits(&r, &nan_rule(&[&a, &b]))
+                self.bits(&r, &nan_rule(self.mode.nan, &[&a, &b]))
             }
             Expr::Tri(Tri::Fma, a, b, c) => {
                 let r = self.float(e)?;
                 let (a, b, c) = (self.word(a)?, self.word(b)?, self.word(c)?);
-                self.bits(&r, &nan_rule(&[&a, &b, &c]))
+                self.bits(&r, &nan_rule(self.mode.nan, &[&a, &b, &c]))
             }
             Expr::Bin(op, a, b) => {
                 let (a, b) = (self.word(a)?, self.word(b)?);
@@ -150,6 +190,28 @@ impl Words<'_> {
                 let (x, y, z) = (self.read(a)?, self.read(b)?, self.read(c)?);
                 self.output(format!("(fp.fma {rm} {x} {y} {z})"))
             }
+            Expr::Un(op, a) if rounding(*op).is_some() => {
+                let x = self.read(a)?;
+                self.output(format!("(fp.roundToIntegral {} {x})", rounding(*op).expect("a rounding")))
+            }
+            Expr::Un(Un::Fract, a) => {
+                let x = self.read(a)?;
+                self.output(format!("(fp.sub {rm} {x} (fp.roundToIntegral RTN {x}))"))
+            }
+            Expr::Un(Un::Rcp, a) => {
+                let x = self.read(a)?;
+                self.output(format!("(fp.div {rm} (f #x3f800000) {x})"))
+            }
+            // (the same floats as the words', written as the host's reading writes them)
+            Expr::Bin(Bin::Xor, a, k) if **k == Expr::Imm(0x8000_0000) => return Ok(format!("(fp.neg {})", self.float(a)?)),
+            Expr::Bin(Bin::And, a, k) if **k == Expr::Imm(0x7FFF_FFFF) => return Ok(format!("(fp.abs {})", self.float(a)?)),
+            Expr::Un(Un::F16ToF32, a) => return Ok(format!("((_ to_fp 8 24) RNE ((_ to_fp 5 11) ((_ extract 15 0) {})))", self.word(a)?)),
+            Expr::Bin(Bin::Omod, a, k) if self.mode.ftz && !self.mode.ieee => {
+                let (x, k) = (self.float(a)?, self.float(k)?);
+                let r = self.q.bind("r", "Float32", &self.output(format!("(fp.mul {rm} {x} {k})")));
+                format!("(ite (fp.isZero {r}) pz {r})")
+            }
+            Expr::Bin(Bin::Omod, a, _) => return self.float(a),
             _ => return Ok(format!("(f {})", self.word(e)?)),
         };
         Ok(self.q.bind("r", "Float32", &term))
@@ -198,8 +260,9 @@ impl Words<'_> {
             ),
             Un::ToU32 => format!("(ite (fp.isNaN {x}) #x00000000 (ite (fp.geq {x} (f #x4f800000)) #xffffffff (ite (fp.lt {x} pz) #x00000000 ((_ fp.to_ubv 32) RTZ {x}))))"),
             Un::Low => format!("(bvand {a} #x0000ffff)"),
-            Un::F32ToF16 => {
-                let half = format!("((_ to_fp 5 11) RNE {x})");
+            Un::F32ToF16 | Un::F32ToF16Rtz => {
+                let rm = if op == Un::F32ToF16 { "RNE" } else { "RTZ" };
+                let half = format!("((_ to_fp 5 11) {rm} {x})");
                 let h = self.q.fresh("h", "(_ BitVec 16)");
                 self.q.assert(&format!("(= ((_ to_fp 5 11) {h}) {half})"));
                 let nan = format!("(bvor (bvand (bvlshr {a} #x00000010) #x00008000) #x00007e00 (bvand (bvlshr {a} #x0000000d) #x000003ff))");
@@ -212,6 +275,19 @@ impl Words<'_> {
                 self.q.assert(&format!("(= (f {w}) ((_ to_fp 8 24) RNE {half}))"));
                 format!("(ite (fp.isNaN {half}) {nan} {w})")
             }
+            Un::Clamp => {
+                let nan = if self.mode.dx10_clamp { "#x00000000" } else { a };
+                format!("(ite (fp.isNaN {x}) {nan} (ite (fp.lt {x} pz) #x00000000 (ite (fp.gt {x} (f #x3f800000)) #x3f800000 {a})))")
+            }
+            Un::Popcount => {
+                let bits: Vec<String> = (0..32).map(|k| format!("((_ zero_extend 31) ((_ extract {k} {k}) {a}))")).collect();
+                format!("(bvadd {})", bits.join(" "))
+            }
+            Un::BitRev => format!("(concat {})", (0..32).map(|k| format!("((_ extract {k} {k}) {a})")).collect::<Vec<_>>().join(" ")),
+            Un::Ffbh => first_set(a, true),
+            Un::Ffbl => first_set(a, false),
+            Un::FfbhI => first_set(&format!("(bvxor {a} (bvashr {a} #x0000001f))"), true),
+            Un::Floor | Un::Ceil | Un::Trunc | Un::Rndne | Un::Fract | Un::Rcp => unreachable!("`word` encodes arithmetic through `float`"),
         }
     }
 
@@ -233,19 +309,28 @@ impl Words<'_> {
             Bin::MaxI => format!("(ite (bvsgt {a} {b}) {a} {b})"),
             Bin::MinU => format!("(ite (bvult {a} {b}) {a} {b})"),
             Bin::MaxU => format!("(ite (bvugt {a} {b}) {a} {b})"),
-            Bin::FAdd | Bin::FSub | Bin::FMul | Bin::LegacyMul => unreachable!("`word` encodes arithmetic through `float`"),
+            Bin::FAdd | Bin::FSub | Bin::FMul | Bin::LegacyMul | Bin::Omod => unreachable!("`word` encodes arithmetic through `float`"),
             Bin::FMin | Bin::FMax => {
                 let (a, b) = (self.input_bits(a), self.input_bits(b));
-                let (x, y) = (format!("(f {a})"), format!("(f {b})"));
-                let (zeros, pick) = match op {
-                    Bin::FMin => (format!("(bvor {a} {b})"), format!("(ite (fp.lt {x} {y}) {a} {b})")),
-                    _ => (format!("(bvand {a} {b})"), format!("(ite (fp.geq {x} {y}) {a} {b})")),
-                };
-                let r = format!("(ite (fp.isNaN {x}) {b} (ite (fp.isNaN {y}) {a} (ite (and (fp.isZero {x}) (fp.isZero {y})) {zeros} {pick})))");
-                self.output_bits(r)
+                self.output_bits(self.min_max(&a, &b, op == Bin::FMax))
             }
             Bin::WithLow => format!("(bvor (bvand {a} #xffff0000) (bvand {b} #x0000ffff))"),
+            Bin::MulHiU => format!("((_ extract 63 32) (bvmul ((_ zero_extend 32) {a}) ((_ zero_extend 32) {b})))"),
+            Bin::MulHiI => format!("((_ extract 63 32) (bvmul ((_ sign_extend 32) {a}) ((_ sign_extend 32) {b})))"),
         }
+    }
+
+    /// The smaller (`max` false) or larger of two float words as `FMin` and `FMax` give
+    /// them, the words already read under MODE: of two NaNs, the second (the harness's
+    /// convention, AMD's pseudo-code) or the first (`Nan::Captured`).
+    fn min_max(&self, a: &str, b: &str, max: bool) -> String {
+        let (x, y) = (format!("(f {a})"), format!("(f {b})"));
+        let (zeros, pick) = match max {
+            false => (format!("(bvor {a} {b})"), format!("(ite (fp.lt {x} {y}) {a} {b})")),
+            true => (format!("(bvand {a} {b})"), format!("(ite (fp.geq {x} {y}) {a} {b})")),
+        };
+        let both = if self.mode.nan == Nan::Captured { a } else { b };
+        format!("(ite (and (fp.isNaN {x}) (fp.isNaN {y})) {both} (ite (fp.isNaN {x}) {b} (ite (fp.isNaN {y}) {a} (ite (and (fp.isZero {x}) (fp.isZero {y})) {zeros} {pick}))))")
     }
 
     fn tri(&mut self, op: Tri, a: &str, b: &str, c: &str) -> String {
@@ -253,6 +338,18 @@ impl Words<'_> {
         let field = format!("(ite (= {width} #x00000000) #x00000000 (bvand (bvlshr {a} {offset}) (bvlshr #xffffffff (bvsub #x00000020 {width}))))");
         match op {
             Tri::Fma => unreachable!("`word` encodes arithmetic through `float`"),
+            Tri::Perm => perm(a, b, c),
+            Tri::FMed3 => {
+                let [a, b, c] = [a, b, c].map(|x| self.input_bits(x)).map(|x| self.q.bind("m", "(_ BitVec 32)", &x));
+                let nan = |x: &str| format!("(fp.isNaN (f {x}))");
+                let mm = |x: &str, y: &str, max| self.min_max(x, y, max);
+                let upper = mm(&mm(&a, &b, true), &c, false);
+                let upper = self.q.bind("m", "(_ BitVec 32)", &upper);
+                let mm = |x: &str, y: &str, max| self.min_max(x, y, max);
+                let middle = mm(&mm(&a, &b, false), &upper, true);
+                let r = format!("(ite {} {} (ite {} {} (ite {} {} {middle})))", nan(&a), mm(&b, &c, false), nan(&b), mm(&a, &c, false), nan(&c), mm(&a, &b, false));
+                self.output_bits(r)
+            }
             Tri::BfeU => field,
             Tri::BfeI => {
                 let up = format!("(bvsub #x00000020 {width})");
@@ -291,6 +388,44 @@ impl Words<'_> {
             Cond::Nlt => not(lt),
         }
     }
+}
+
+/// The rounding of an operation to an integral float.
+fn rounding(op: Un) -> Option<&'static str> {
+    match op {
+        Un::Floor => Some("RTN"),
+        Un::Ceil => Some("RTP"),
+        Un::Trunc => Some("RTZ"),
+        Un::Rndne => Some("RNE"),
+        _ => None,
+    }
+}
+
+/// The index of the first set bit of `a`, from the top or from the bottom, else all ones.
+fn first_set(a: &str, from_top: bool) -> String {
+    (0..32).rev().fold("#xffffffff".to_string(), |rest, n| {
+        let bit = if from_top { 31 - n } else { n };
+        format!("(ite (= ((_ extract {bit} {bit}) {a}) #b1) {} {rest})", hex(n))
+    })
+}
+
+/// `v_perm_b32`'s bytes: each selector byte of `c` over `{a, b}`, `b` low.
+fn perm(a: &str, b: &str, c: &str) -> String {
+    let data = format!("(concat {a} {b})");
+    let byte = |k: u32| format!("((_ extract {} {}) {data})", 8 * k + 7, 8 * k);
+    let sign = |k: u32| format!("(ite (= ((_ extract {0} {0}) {data}) #b1) #xff #x00)", 8 * k + 7);
+    let pick = |sel: String| {
+        let mut r = format!("(ite (= {sel} #x0c) #x00 #xff)");
+        for k in (8..12).rev() {
+            r = format!("(ite (= {sel} (_ bv{k} 8)) {} {r})", sign(2 * (k - 8) + 1));
+        }
+        for k in (0..8).rev() {
+            r = format!("(ite (= {sel} (_ bv{k} 8)) {} {r})", byte(k));
+        }
+        r
+    };
+    let bytes: Vec<String> = (0..4).rev().map(|k| pick(format!("((_ extract {} {}) {c})", 8 * k + 7, 8 * k))).collect();
+    format!("(concat {})", bytes.join(" "))
 }
 
 fn node(e: &Expr) -> &'static str {

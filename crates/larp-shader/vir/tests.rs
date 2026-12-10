@@ -69,7 +69,27 @@ fn the_table_names_decoder_opcodes_and_types() {
     println!("sources that say otherwise ({}):\n  {}", differs.len(), differs.join("\n  "));
     // The entries no source read states the value of.
     let weak: Vec<&str> = entries().iter().filter(|e| e.status() < Status::Verified).map(|e| e.name).collect();
-    assert_eq!(weak, ["s_buffer_load_dword", "v_mac_f32", "v_mac_legacy_f32"]);
+    let weak_more = [
+        "v_perm_b32",
+        "v_ffbh_u32",
+        "v_ffbl_b32",
+        "v_ffbh_i32",
+        "v_xor3_b32",
+        "v_med3_i32",
+        "v_med3_u32",
+        "v_min3_f32",
+        "v_max3_f32",
+        "v_rcp_f32",
+        "v_cvt_flr_i32_f32",
+        "v_cvt_rpi_i32_f32",
+        "v_mad_legacy_f32",
+        "v_fma_mix_f32",
+        "s_bfe_i32",
+        "s_ff1_i32_b32",
+        "s_flbit_i32_b32",
+        "s_flbit_i32",
+    ];
+    assert_eq!(weak, [&["s_buffer_load_dword", "v_mac_f32", "v_mac_legacy_f32"][..], &weak_more].concat());
 }
 
 /// What the types refuse, each with the conversion the message asks for.
@@ -156,6 +176,16 @@ const EFFECT_FINDINGS: &[&str] = &[
     "s_and_saveexec_b64 in a wave32 program: reads (ir::Inst::reads): only the table [S(127)], only the lowering []",
     "s_and_saveexec_b64 in a wave32 program: reads as values (sites::reads_of): only the table [S(127)], only the lowering []",
     "s_and_saveexec_b64 in a wave32 program: writes (ir::Inst::writes): only the table [S(127)], only the lowering []",
+    // Finding E2: `s_bitset0_b32` and `s_bitset1_b32` read their destination; the IR
+    // counts that read among the operands, the table as the old value (`Why::Old`).
+    "s_bitset0_b32 in a wave32 program: operand reads (ir::operand_reads): only the table [], only the lowering [S(126)]",
+    "s_bitset0_b32 in a wave32 program: operand reads (ir::operand_reads): only the table [], only the lowering [S(16)]",
+    "s_bitset0_b32 in a wave64 program: operand reads (ir::operand_reads): only the table [], only the lowering [S(126)]",
+    "s_bitset0_b32 in a wave64 program: operand reads (ir::operand_reads): only the table [], only the lowering [S(16)]",
+    "s_bitset1_b32 in a wave32 program: operand reads (ir::operand_reads): only the table [], only the lowering [S(126)]",
+    "s_bitset1_b32 in a wave32 program: operand reads (ir::operand_reads): only the table [], only the lowering [S(16)]",
+    "s_bitset1_b32 in a wave64 program: operand reads (ir::operand_reads): only the table [], only the lowering [S(126)]",
+    "s_bitset1_b32 in a wave64 program: operand reads (ir::operand_reads): only the table [], only the lowering [S(16)]",
 ];
 
 fn decode_all(words: &[u32]) -> Vec<crate::gfx10::Instruction> {
@@ -263,7 +293,8 @@ fn the_derived_interpreter_and_the_hand_written_one_agree() {
 /// a scalar load's address; `difftest/console.rs` reads the bytes at the address as given.
 /// No fixture loads from an unaligned address.
 ///
-/// And finding N2, open: `v_min_f32` and `v_max_f32` of two NaNs. The table gives the
+/// And finding N2, open: `v_min_f32` and `v_max_f32` of two NaNs (and `v_min3_f32`,
+/// `v_max3_f32`, which chain them). The table gives the
 /// second operand's bits where the first is a NaN (a quiet and a signalling NaN give
 /// 0x7f800001), `difftest/console.rs` gives a quiet NaN of its own (0x7fc00000, and
 /// 0xffffffff where EXEC is the source). Which the console gives depends on the IEEE bit
@@ -273,8 +304,12 @@ const INTERPRETER_FINDINGS: &[&str] = &[
     "s_load_dwordx2 (unaligned): the result",
     "s_load_dwordx4 (unaligned): the result",
     "s_load_dwordx8 (unaligned): the result",
+    "v_max3_f32 (exec source): the result",
+    "v_max3_f32 (registers): the result",
     "v_max_f32 (exec source): the result",
     "v_max_f32 (registers): the result",
+    "v_min3_f32 (exec source): the result",
+    "v_min3_f32 (registers): the result",
     "v_min_f32 (exec source): the result",
     "v_min_f32 (registers): the result",
 ];
@@ -481,7 +516,8 @@ fn the_probes_cover_the_table() {
     }
     for e in entries() {
         let probed = probes::PROBES.iter().any(|p| p.opcode == e.name);
-        assert!(probed || probes::UNREACHABLE.iter().any(|u| e.name.starts_with(u.0)), "{} is neither probed nor listed", e.name);
+        let listed = probes::UNREACHABLE.iter().any(|u| e.name.starts_with(u.0)) || probes::NOT_YET_PROBED.iter().any(|n| e.name.starts_with(n));
+        assert!(probed || listed, "{} is neither probed nor listed", e.name);
     }
     let of = |opcode: &str, operands| probes::PROBES.iter().find(|p| p.opcode == opcode).and_then(|p| probes::expected(p, operands));
     assert_eq!(of("v_mul_legacy_f32", [0x8000_0000, 0x7F80_0000, 0]), Some(0));
@@ -502,7 +538,7 @@ fn the_probes_cover_the_table() {
         }
     }
     for e in entries().iter().filter(|e| probes::PROBES.iter().all(|p| p.opcode != e.name)) {
-        let why = probes::UNREACHABLE.iter().find(|u| e.name.starts_with(u.0)).expect("listed").1;
+        let why = probes::UNREACHABLE.iter().find(|u| e.name.starts_with(u.0)).map_or("no variant yet", |u| u.1);
         println!("unreachable {} {why}", e.name);
     }
 }

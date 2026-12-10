@@ -1,0 +1,18 @@
+# allowed host freedom: the sign of Saturate's zero
+form v_sub_f32 v8, v1, v2 clamp
+opcode v_sub_f32
+verdict host_freedom
+at kept
+column v8
+floats 1 0 0 0
+v1 0x40000000
+v2 0x40000000
+v3 0x00000000
+s0 0x00000000
+s1 0x00000000
+s2 0x00000000
+s3 0x00000000
+console 0x00000000
+words d5048008 02020501
+program
+v_sub_f32 v8, v1, v2 clamp

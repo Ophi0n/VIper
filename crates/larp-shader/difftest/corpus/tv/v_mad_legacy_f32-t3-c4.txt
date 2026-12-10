@@ -1,0 +1,18 @@
+# translator suspect T3/C4: GFX10.3's slot is the fused v_fma_legacy_f32, the translation rounds twice (22 823 instructions of the title)
+form v_mad_legacy_f32 v8, v1, v2, v3 [GFX10.3: v_fma_legacy_f32, fused]
+opcode v_mad_legacy_f32
+verdict refuted
+at kept strict
+column v8
+floats 1 0 0 0
+v1 0x007fffff
+v2 0x7f7fffff
+v3 0x3f800000
+s0 0x00000000
+s1 0x00000000
+s2 0x00000000
+s3 0x00000000
+console 0x409fffff
+words d5400008 040e0501
+program
+v_mad_legacy_f32 v8, v1, v2, v3

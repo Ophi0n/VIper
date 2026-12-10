@@ -1,0 +1,19 @@
+# translator inexactness T5: v_cndmask_b32's source modifiers written as float operations (-0 - x) flush a denormal and may change a NaN's sign; the console moves bits
+form v_cndmask_b32 v8, -v1, abs(v2), s20
+opcode v_cndmask_b32
+verdict refuted
+at flushed strict
+column v8
+floats 0 0 0 0
+v1 0x007fffff
+v2 0xffffffff
+v3 0x007fffff
+s0 0x00000000
+s1 0x00000000
+s2 0x00000000
+s3 0x00000000
+console 0x807fffff
+words d4c40014 02020303 d5010208 20520501
+program
+v_cmp_gt_u32 s20, v3, v1
+v_cndmask_b32 v8, -v1, abs(v2), s20

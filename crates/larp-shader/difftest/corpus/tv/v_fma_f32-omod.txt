@@ -1,0 +1,18 @@
+# MODE question O1/O2: the guide makes OMOD do nothing where output denormals are kept and turn -0 into +0 (ACO, LLVM agree); the translation always multiplies
+form v_fma_f32 v8, v1, v2, v3 mul:2
+opcode v_fma_f32
+verdict refuted
+at kept strict
+column v8
+floats 1 0 0 0
+v1 0x3f800000
+v2 0x00000001
+v3 0x00000020
+s0 0x00000000
+s1 0x00000000
+s2 0x00000000
+s3 0x00000000
+console 0x00000021
+words d54b0008 0c0e0501
+program
+v_fma_f32 v8, v1, v2, v3 mul:2

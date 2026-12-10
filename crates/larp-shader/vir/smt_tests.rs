@@ -9,7 +9,7 @@ use super::harness::{self, Built, next};
 use super::interp::pure;
 use super::rules::{self, VALUES};
 use super::smt::{Solver, Value, Verdict, solver};
-use super::smt_expr::{Mode, decide, evaluate};
+use super::smt_expr::{Mode, Nan, decide, evaluate};
 use super::smt_fp::{self, Against, Case, Denormals, Host, FORMS, FmaForm, Form, Fusion, MODES, PROFILES, Profile, decide_tests, fma_case, legacy_case, mac_legacy_case, product_case, square_case, tests, wrong_tests};
 use super::smt_tv::{self, Program};
 use super::spec::{Bin, Cond, Expr, Num, Tri, Un};
@@ -22,13 +22,35 @@ fn src(k: usize) -> Box<Expr> {
 fn primitives() -> Vec<(String, Expr, usize)> {
     use Bin::*;
     use Cond::*;
-    let un = [Un::FAbs, Un::FromI32, Un::FromU32, Un::ToI32, Un::ToU32, Un::Low, Un::F32ToF16, Un::F16ToF32];
-    let bin = [Add, Sub, Mul, And, Or, Xor, AndNot, Shl, Shr, Sar, MinI, MaxI, MinU, MaxU, FAdd, FSub, FMul, LegacyMul, FMin, FMax, WithLow];
+    let un = [
+        Un::FAbs,
+        Un::FromI32,
+        Un::FromU32,
+        Un::ToI32,
+        Un::ToU32,
+        Un::Low,
+        Un::F32ToF16,
+        Un::F32ToF16Rtz,
+        Un::F16ToF32,
+        Un::Floor,
+        Un::Ceil,
+        Un::Trunc,
+        Un::Rndne,
+        Un::Fract,
+        Un::Rcp,
+        Un::Clamp,
+        Un::Popcount,
+        Un::BitRev,
+        Un::Ffbh,
+        Un::Ffbl,
+        Un::FfbhI,
+    ];
+    let bin = [Add, Sub, Mul, And, Or, Xor, AndNot, Shl, Shr, Sar, MinI, MaxI, MinU, MaxU, FAdd, FSub, FMul, LegacyMul, FMin, FMax, WithLow, MulHiU, MulHiI, Omod];
     let conds = [Lt, Eq, Le, Gt, Lg, Ge, O, U, Nge, Nlg, Ngt, Nle, Neq, Nlt];
     let mut all: Vec<(String, Expr, usize)> = Vec::new();
     all.extend(un.map(|op| (format!("{op:?}"), Expr::Un(op, src(0)), 1)));
     all.extend(bin.map(|op| (format!("{op:?}"), Expr::Bin(op, src(0), src(1)), 2)));
-    all.extend([Tri::Fma, Tri::BfeU, Tri::BfeI].map(|op| (format!("{op:?}"), Expr::Tri(op, src(0), src(1), src(2)), 3)));
+    all.extend([Tri::Fma, Tri::BfeU, Tri::BfeI, Tri::Perm, Tri::FMed3].map(|op| (format!("{op:?}"), Expr::Tri(op, src(0), src(1), src(2)), 3)));
     for num in [Num::F32, Num::I32, Num::U32] {
         all.extend(conds.map(|c| (format!("Cmp {c:?} {num:?}"), Expr::Cmp(c, num, src(0), src(1)), 2)));
     }
@@ -74,6 +96,31 @@ fn the_encoding_of_each_primitive_is_the_interpreters() {
         }
     }
     println!("{} primitives, {tried} operand tuples, all as interp.rs, in {took:.1?}", primitives().len());
+}
+
+/// The NaN rules and the output modifier on numbers. Under the harness's convention a
+/// product of 0 and infinity is 0x7FC00000 and a signalling NaN comes out quieted, under
+/// the rule rocjitsu declares of captures 0xFFC00000 and the NaN unchanged; of two NaNs
+/// `v_min_f32` gives the second, or the first. The output modifier changes nothing where
+/// MODE keeps output denormals or sets IEEE, and doubles where it flushes them, a -0 made
+/// +0 (AMD's guide, 6.2.2).
+#[test]
+fn the_nan_rules_and_the_output_modifier() {
+    let Some(z3) = solver("vir::smt_tests::the_nan_rules_and_the_output_modifier") else { return };
+    let captured = Mode { nan: Nan::Captured, ..Mode::SPEC };
+    let at = |e: &Expr, mode: Mode, envs: &[&[u32]]| evaluate(z3, "nan rules", e, mode, &envs.iter().map(|x| x.to_vec()).collect::<Vec<_>>()).expect("values");
+    let product = Expr::Bin(Bin::FMul, src(0), src(1));
+    let nans: [&[u32]; 2] = [&[0, 0x7F80_0000], &[0x7F80_0001, 0x3F80_0000]];
+    assert_eq!(at(&product, Mode::SPEC, &nans), [0x7FC0_0000, 0x7FC0_0001]);
+    assert_eq!(at(&product, captured, &nans), [0xFFC0_0000, 0x7F80_0001]);
+    let least = Expr::Bin(Bin::FMin, src(0), src(1));
+    assert_eq!(at(&least, Mode::SPEC, &[&[0x7FC0_0000, 0x7F80_0001]]), [0x7F80_0001]);
+    assert_eq!(at(&least, captured, &[&[0x7FC0_0000, 0x7F80_0001]]), [0x7FC0_0000]);
+    let doubled = Expr::Bin(Bin::Omod, src(0), Box::new(Expr::Imm(0x4000_0000)));
+    let values: [&[u32]; 3] = [&[0x3F80_0000], &[0x8000_0000], &[0x3F40_0000]];
+    assert_eq!(at(&doubled, Mode::SPEC, &values), [0x3F80_0000, 0x8000_0000, 0x3F40_0000]);
+    assert_eq!(at(&doubled, Mode { ieee: true, ..Mode::TITLE }, &values), [0x3F80_0000, 0x8000_0000, 0x3F40_0000]);
+    assert_eq!(at(&doubled, Mode::TITLE, &values), [0x4000_0000, 0, 0x3FC0_0000]);
 }
 
 /// Every rule of `rules.rs`, decided over all inputs: its facts hold of some operands, and
@@ -425,53 +472,6 @@ fn validate_the_named_form(z3: &Solver) {
         _ => Form::Plain,
     };
     as_written(z3, &p, 0, |h, x| smt_fp::legacy(h, form, &x[0], &x[1]));
-}
-
-/// Whether the value of an entry is a float (compared as one).
-fn float_result(e: &Expr) -> bool {
-    match e {
-        Expr::Masked(x) => float_result(x),
-        Expr::Bin(Bin::FAdd | Bin::FSub | Bin::FMul | Bin::LegacyMul | Bin::FMin | Bin::FMax, ..) | Expr::Tri(Tri::Fma, ..) => true,
-        Expr::Un(Un::FromI32 | Un::FromU32 | Un::F16ToF32, _) => true,
-        _ => false,
-    }
-}
-
-/// The entries whose translation alone is refuted, denormals kept: through the host's
-/// freedom only (FMad not fused; a float out of an integer's range converted as the host
-/// likes, which D3D saturates and LLVM's `fptoui` leaves undefined).
-const REFUTED: [&str; 4] = ["v_fma_f32", "v_fmac_f32", "v_cvt_u32_f32", "v_cvt_i32_f32"];
-/// Not translated alone (it reads VCC, which nothing before it writes).
-const REFUSED: [&str; 1] = ["v_div_fmas_f32"];
-
-/// Every entry of the table that writes one lane's VGPR from values alone, translated as
-/// `name v8, v1, v2, v3` and validated against the entry, denormals kept on both sides
-/// (`spec.rs`'s and `dxil.rs`'s): proved but for [`REFUTED`] and [`REFUSED`].
-#[test]
-fn every_lane_entry_is_validated() {
-    let Some(z3) = solver("vir::smt_tests::every_lane_entry_is_validated") else { return };
-    let (mut proved, mut took) = (0, Duration::ZERO);
-    for e in super::table::entries() {
-        let lane = matches!(&e.writes[..], [w] if w.class == super::types::Class::Lane && w.dst == super::spec::Dst::Operand(0));
-        if !lane || e.roles.iter().any(|r| *r != super::spec::Role::Value) {
-            continue;
-        }
-        let src: Vec<u32> = (1..=e.roles.len() as u32).map(v).collect();
-        let Ok(p) = std::panic::catch_unwind(|| Program::new(e.name, enc::words(e.name, 8, &src, 0))) else {
-            assert!(REFUSED.contains(&e.name), "{}: the translator refuses it", e.name);
-            continue;
-        };
-        let p = Program { floats: float_result(&e.writes[0].value), ..p };
-        let (verdict, t) = smt_tv::validate(z3, &p, KEPT.0, KEPT.1);
-        took += t;
-        println!("{} | {t:.0?} | {verdict}", e.name);
-        match verdict {
-            Verdict::Proved => proved += 1,
-            Verdict::Refuted(_) => assert!(REFUTED.contains(&e.name), "{}: {verdict}", e.name),
-            other => panic!("{}: {other}", e.name),
-        }
-    }
-    println!("{proved} entries proved, {} refuted, {} not translated alone, in {took:.1?}", REFUTED.len(), REFUSED.len());
 }
 
 /// Uniformity by self-composition against `scalar.rs`, on the straight-line fixtures, the

@@ -87,7 +87,7 @@ impl Query {
         self.line(&format!("(assert {term})"));
     }
 
-    /// `self` with the float operations `ops` (`add`, `sub`, `mul`, `fma`) to nearest even
+    /// `self` with the float operations `ops` (`add`, `sub`, `mul`, `fma`, `div`) to nearest even
     /// read as unknown functions of their floats: a claim proved so holds of every such
     /// function, the operations among them (it needs equal results only of equal operands,
     /// which spares the solver comparing two multipliers bit by bit); a counterexample
@@ -178,6 +178,12 @@ impl Verdict {
         let Verdict::Refuted(values) = self else { return None };
         values.iter().find(|(n, _)| n == name).map(|&(_, v)| v)
     }
+
+    /// The first value whose name starts with `prefix`.
+    pub fn value_of(&self, prefix: &str) -> Option<Value> {
+        let Verdict::Refuted(values) = self else { return None };
+        values.iter().find(|(n, _)| n.starts_with(prefix)).map(|&(_, v)| v)
+    }
 }
 
 impl std::fmt::Display for Verdict {
@@ -265,10 +271,18 @@ impl Solver {
         (verdict, took + rest)
     }
 
-    /// [`Self::prove_staged`], after a proof with sums and products unknown functions
-    /// ([`Query::uninterpreted`]), which holds of the operations if it holds.
+    /// [`Self::prove_staged`], after proofs with operations read as unknown functions
+    /// ([`Query::uninterpreted`]), which hold of the operations if they hold: first every
+    /// arithmetic operation, given a tenth of the limit (it settles negations and
+    /// multiply-adds, and can take long where it does not), then sums and products alone.
     pub fn prove_abstracted(&self, name: &str, q: Query, claim: &str, operands: &[&str], values: &[u32]) -> (Verdict, Duration) {
-        let (proved, took) = self.prove(&format!("{name} (sums and products unknown)"), q.uninterpreted(&["add", "mul"]), claim);
+        let quick = Solver { path: self.path.clone(), version: self.version.clone(), limit: self.limit / 10 };
+        let (proved, mut took) = quick.prove(&format!("{name} (arithmetic unknown)"), q.uninterpreted(&["add", "sub", "mul", "fma", "div"]), claim);
+        if proved == Verdict::Proved {
+            return (proved, took);
+        }
+        let (proved, more) = self.prove(&format!("{name} (sums and products unknown)"), q.uninterpreted(&["add", "mul"]), claim);
+        took += more;
         if proved == Verdict::Proved {
             return (proved, took);
         }

@@ -9,6 +9,10 @@
 //! 2026-12-09 (places are theirs of that day); nothing of them is copied. A cite with
 //! [`Status::Differs`] is a source that says otherwise: the entry's `open` says which side
 //! the entry took and why. No entry was run on hardware (`vir/probes`).
+//!
+//! The entries of [`more`] were added for translation validation
+//! (`docs/viper/nuit/validation-traductions.md`), from gem5 and LLVM read on 2026-12-10
+//! ([`GEM5_NOW`]); none of them comes from the translator's code.
 
 use std::sync::OnceLock;
 
@@ -19,6 +23,11 @@ pub const AMD: &str = "AMD, RDNA 2 Instruction Set Architecture reference guide 
 pub const LLVM: &str = "LLVM AMDGPU backend (llvm-project main, llvm/lib/Target/AMDGPU)";
 pub const ACO: &str = "Mesa ACO (mesa main, src/amd/compiler)";
 pub const GEM5: &str = "gem5 Vega GPU model (stable 9d368896, src/arch/amdgpu/vega/insts)";
+pub const GEM5_NOW: &str = "gem5 Vega GPU model (branch stable as read on 2026-12-10, src/arch/amdgpu/vega/insts)";
+/// Read for VIper by another work of the same night (`docs/viper/nuit/references-isa.md`,
+/// branch `viper/night`); cited as that document reports them.
+pub const XML: &str = "AMD machine-readable ISA, RDNA 2 XML (as docs/viper/nuit/references-isa.md, 1.2, reads it)";
+pub const ROCJITSU: &str = "AMD rocjitsu, rj-arith (rocm-systems 097bd950, as docs/viper/nuit/references-isa.md, 1.3, reads it)";
 
 type E = Box<Expr>;
 
@@ -222,7 +231,8 @@ fn vector() -> Vec<Entry> {
                 cite(GEM5, C, "vop2.cc, Inst_VOP2__V_MIN_F32 / V_MAX_F32", "the C library's fmin/fmax: a NaN gives the other operand; zeros left to the library"),
                 cite(ACO, C, "aco_optimizer.cpp, create_med3_cb; opcode table", "number-returning (v_min_num_f32 from GFX12 on)"),
             ])
-            .open("With MODE's IEEE bit a signalling NaN is quieted and returned instead (AMD, LLVM): the entry is the bit clear, and which the console sets is not public.")
+            .cites(&[cite(ROCJITSU, D, "tests/legacy_minmax_test.cpp; src/fp/minmax_impl.h", "declared of RDNA 1 to 3 hardware: of two NaNs, src0; with IEEE set a signalling NaN first, quieted")])
+            .open("With MODE's IEEE bit a signalling NaN is quieted and returned instead (AMD, LLVM): the entry is the bit clear, and which the console sets is not public. Of two NaNs the entry gives src1 (AMD's pseudo-code, finding N2); rocjitsu declares src0 of RDNA 1 to 3 captures: `smt_expr::Nan::Captured` is that reading.")
     };
     let convert = |name, op, amd: &'static str, gem5: &'static str| {
         lane(name, 1, un(op, s(0))).mode().cites(&[cite(AMD, V, "section 12.9, VOP1", amd), cite(GEM5, C, "vop1.cc", gem5)])
@@ -240,8 +250,10 @@ fn vector() -> Vec<Entry> {
                 cite(AMD, V, "section 12.8", "DX9 rules: 0.0 times anything is 0.0"),
                 cite(ACO, V, "README-ISA.md; aco_optimizer.cpp, label_instruction", "zero wins; x times a +0 constant folds to +0 unconditionally"),
                 cite(GEM5, D, "vop2.cc, Inst_VOP2__V_MUL_LEGACY_F32", "a plain IEEE product: 0 times infinity is NaN"),
+                cite(ROCJITSU, C, "src/fp/legacy_mul.cpp (a model for gfx1030, not calibrated)", "inputs flushed as MODE says, then +0 where a factor is a zero (C2: the test after the flush)"),
+                cite(LLVM, C, "test/Transforms/InstCombine/AMDGPU/fmul_legacy.ll", "with denormals flushed a denormal is a logical zero to the legacy rule (C2)"),
             ])
-            .open("gem5's model does not implement the legacy rule: three sources against one, the entry follows the three. The sign of the zero is stated by LLVM only (+0)."),
+            .open("gem5's model does not implement the legacy rule: the other sources agree, the entry follows them. +0 (C1): LLVM, NIR, rocjitsu, and a declared RDNA 1 capture of the neighbouring v_mad_legacy_f32. The zero test after the input flush (C2): LLVM, NIR, rocjitsu's model and that RDNA 1 capture; no RDNA 2 capture is public."),
         minmax("v_min_f32", Bin::FMin, "a NaN operand gives the other; of +0 and -0 the minimum is -0; else S0 < S1 ? S0 : S1"),
         minmax("v_max_f32", Bin::FMax, "a NaN operand gives the other; of +0 and -0 the maximum is +0"),
         lane("v_fma_f32", 3, tri(Tri::Fma, s(0), s(1), s(2)))
@@ -273,6 +285,8 @@ fn vector() -> Vec<Entry> {
             .cites(&[
                 cite(LLVM, D, "VOP2Instructions.td, DecoderNamespace GFX10_B", "on GFX10.3 this opcode (VOP2 0x06) is v_fmac_legacy_f32, fused"),
                 cite(ACO, D, "aco_opcodes.py; aco_ir.cpp", "0x06 is v_mac_legacy_f32 on GFX10 only, v_fmac_legacy_f32 from GFX10.3"),
+                cite(XML, D, "amdgpu_isa_rdna2.xml", "VOP2 6 is V_FMAC_LEGACY_F32 on RDNA 2; V_MAC_LEGACY_F32 exists on RDNA 1 only"),
+                cite(ROCJITSU, D, "codegen/execute/rj_arith_float.py (GFX10_LEGACY_FMA)", "gfx1030's V_FMAC_LEGACY_F32 is a fused multiply-add of +0 x 1 where a factor is zero, then + C"),
             ])
             .open("The decoder's name is GFX10.1's. If the console is GFX10.3 the opcode is the fused form, (a or b zero) ? +0 + D : fma(a, b, D): the entry and the lowering round the product first. Unverified either way."),
         int2("v_add_nc_u32", Bin::Add, "D = S0 + S1, no carry in or out"),
@@ -420,10 +434,292 @@ fn compare_cites(x: bool) -> Vec<Cite> {
     cites
 }
 
+fn not(x: E) -> E {
+    bin(Bin::Xor, x, imm(u32::MAX))
+}
+fn u24(x: E) -> E {
+    bin(Bin::And, x, imm(0xFF_FFFF))
+}
+fn i24(x: E) -> E {
+    bin(Bin::Sar, bin(Bin::Shl, x, imm(8)), imm(8))
+}
+fn both(a: E, b: E) -> E {
+    bin(Bin::And, a, b)
+}
+fn either(a: E, b: E) -> E {
+    bin(Bin::Or, a, b)
+}
+fn ucmp(c: Cond, a: E, b: E) -> E {
+    cmp(c, Num::U32, a, b)
+}
+fn one_if(b: E) -> E {
+    select(b, imm(1), imm(0))
+}
+fn now(place: &'static str, says: &'static str) -> Cite {
+    cite(GEM5_NOW, V, place, says)
+}
+fn now_c(place: &'static str, says: &'static str) -> Cite {
+    cite(GEM5_NOW, C, place, says)
+}
+
+/// A scalar instruction that writes SCC alone.
+fn flag(name: &'static str, value: Expr) -> Entry {
+    make(name, Domain::Wave, vec![Role::Value; 2], vec![Write { dst: Dst::Scc, class: Class::Flag, value }])
+}
+
+/// A vector instruction that writes a VGPR under EXEC and a carry out (VOP3B).
+fn carried(name: &'static str, roles: Vec<Role>, value: E, carry: E) -> Entry {
+    let writes = vec![
+        Write { dst: Dst::Operand(0), class: Class::Lane, value: Expr::Masked(value) },
+        Write { dst: Dst::Carry, class: Class::Mask, value: Expr::Ballot(carry) },
+    ];
+    make(name, Domain::Lane, roles, writes)
+}
+
+/// Whether float `x` is of a class mask `m` names: bit 0 a signalling NaN, 1 a quiet
+/// one, then -inf, -normal, -denormal, -0, +0, +denormal, +normal, +inf.
+fn class(x: fn() -> E, m: fn() -> E) -> E {
+    let a = || bin(Bin::And, x(), imm(0x7FFF_FFFF));
+    let neg = || cmp(Cond::Lt, Num::I32, x(), imm(0));
+    let pos = || cmp(Cond::Ge, Num::I32, x(), imm(0));
+    let inf = || ucmp(Cond::Eq, a(), imm(0x7F80_0000));
+    let normal = || both(ucmp(Cond::Ge, a(), imm(0x0080_0000)), ucmp(Cond::Lt, a(), imm(0x7F80_0000)));
+    let denormal = || both(ucmp(Cond::Gt, a(), imm(0)), ucmp(Cond::Lt, a(), imm(0x0080_0000)));
+    let zero = || ucmp(Cond::Eq, a(), imm(0));
+    let classes = [
+        both(ucmp(Cond::Gt, a(), imm(0x7F80_0000)), ucmp(Cond::Lt, a(), imm(0x7FC0_0000))),
+        ucmp(Cond::Ge, a(), imm(0x7FC0_0000)),
+        both(neg(), inf()),
+        both(neg(), normal()),
+        both(neg(), denormal()),
+        both(neg(), zero()),
+        both(pos(), zero()),
+        both(pos(), denormal()),
+        both(pos(), normal()),
+        both(pos(), inf()),
+    ];
+    let named = |k: usize| ucmp(Cond::Lg, bin(Bin::And, m(), imm(1 << k)), imm(0));
+    classes.into_iter().enumerate().map(|(k, c)| both(named(k), c)).reduce(either).expect("ten classes")
+}
+
+/// The entries added for translation validation: integer and bit operations, carries,
+/// rounding and conversions, the scalar unit's, and a compare by class.
+fn more() -> Vec<Entry> {
+    use Bin::*;
+    let int = |name, n, value, place, says| lane(name, n, value).cites(&[now(place, says)]);
+    let min_max3 = |name, op| int(name, 3, bin(op, bin(op, s(0), s(1)), s(2)), "vop3.cc, Inst_VOP3__V_MIN3_I32 and neighbours", "chained std::min / std::max of the three");
+    let med3 = |name, lo, hi, node| {
+        lane(name, 3, bin(hi, bin(lo, s(0), s(1)), bin(lo, bin(hi, s(0), s(1)), s(2))))
+            .cites(&[now_c("vop3.cc, Inst_VOP3__V_MED3_I32 / _U32", "median() of the three (the helper was not read)"), cite(LLVM, C, "VOP3Instructions.td", node)])
+    };
+    let rounding = |name, op, says| lane(name, 1, un(op, s(0))).mode().cites(&[now("vop1.cc, Inst_VOP1__V_FLOOR_F32 and neighbours", says)]).open(OPEN_NAN);
+    let ubyte = |name, n: u32| {
+        lane(name, 1, un(Un::FromU32, bin(And, bin(Shr, s(0), imm(8 * n)), imm(0xFF)))).cites(&[now("vop1.cc, Inst_VOP1__V_CVT_F32_UBYTE0 to 3", "the float of byte n of the source")])
+    };
+    let f3 = |name, op, says| {
+        lane(name, 3, bin(op, bin(op, s(0), s(1)), s(2)))
+            .mode()
+            .cites(&[now_c("vop3.cc, Inst_VOP3__V_MIN3_F32 / V_MAX3_F32", says)])
+            .open("As v_min_f32 and v_max_f32: MODE's IEEE bit, which the console sets, is not public.")
+    };
+    let sub_ci = |name, a: fn() -> E, b: fn() -> E, says| {
+        let cin = || bit(s(2));
+        carried(name, vec![Role::Value, Role::Value, Role::Mask], bin(Sub, bin(Sub, a(), b()), one_if(cin())), either(ucmp(Cond::Lt, a(), b()), both(cin(), ucmp(Cond::Eq, a(), b()))))
+            .cites(&[
+                now("vop2.cc, Inst_VOP2__V_SUBB_CO_U32 / V_SUBBREV_CO_U32", says),
+                cite(GEM5_NOW, D, "vop2.cc, the same", "reads VCC first, so the borrow bits of lanes outside EXEC are kept"),
+            ])
+            .open("As v_add_co_ci_u32: the borrow bits of lanes outside EXEC are cleared here (AMD's general rule as v_add_co_ci_u32 cites it), kept by gem5's VOP2 form.")
+    };
+    let mut out = vec![
+        int("v_subrev_nc_u32", 2, bin(Sub, s(1), s(0)), "vop2.cc, Inst_VOP2__V_SUBREV_U32", "src1 - src0, no carry"),
+        int("v_not_b32", 1, not(s(0)), "vop1.cc, Inst_VOP1__V_NOT_B32", "~src"),
+        int("v_xnor_b32", 2, not(bin(Xor, s(0), s(1))), "vop2.cc, Inst_VOP2__V_XNOR_B32", "~(src0 ^ src1) in the code (its comment describes a subtraction)"),
+        lane("v_mul_hi_u32", 2, bin(MulHiU, s(0), s(1))).cites(&[now("vop3.cc, Inst_VOP3__V_MUL_HI_U32", "the high word of the unsigned 64-bit product"), cite(LLVM, C, "VOP3Instructions.td", "selected from mulhu")]),
+        lane("v_mul_hi_i32", 2, bin(MulHiI, s(0), s(1))).cites(&[now("vop3.cc, Inst_VOP3__V_MUL_HI_I32", "the high word of the signed 64-bit product"), cite(LLVM, C, "VOP3Instructions.td", "selected from mulhs")]),
+        lane("v_mul_u32_u24", 2, bin(Mul, u24(s(0)), u24(s(1)))).cites(&[now("vop2.cc, Inst_VOP2__V_MUL_U32_U24", "the low 24 bits of each, unsigned; the low word of the product"), cite(LLVM, C, "VOP2Instructions.td", "selected from AMDGPUmul_u24")]),
+        lane("v_mul_i32_i24", 2, bin(Mul, i24(s(0)), i24(s(1)))).cites(&[now("vop2.cc, Inst_VOP2__V_MUL_I32_I24", "the low 24 bits of each, sign-extended; the low word of the product"), cite(LLVM, C, "VOP2Instructions.td", "selected from AMDGPUmul_i24")]),
+        lane("v_mul_hi_u32_u24", 2, bin(MulHiU, u24(s(0)), u24(s(1)))).cites(&[now("vop2.cc, Inst_VOP2__V_MUL_HI_U32_U24", "the 24-bit fields, unsigned; the high word of the 64-bit product"), cite(LLVM, C, "VOP2Instructions.td", "selected from AMDGPUmulhi_u24")]),
+        lane("v_mul_hi_i32_i24", 2, bin(MulHiI, i24(s(0)), i24(s(1)))).cites(&[now("vop2.cc, Inst_VOP2__V_MUL_HI_I32_I24", "the 24-bit fields, signed; the high word of the 64-bit product"), cite(LLVM, C, "VOP2Instructions.td", "selected from AMDGPUmulhi_i24")]),
+        int("v_mad_u32_u24", 3, bin(Add, bin(Mul, u24(s(0)), u24(s(1))), s(2)), "vop3.cc, Inst_VOP3__V_MAD_U32_U24", "the 24-bit fields multiplied, unsigned, plus S2, wrapping"),
+        int("v_mad_i32_i24", 3, bin(Add, bin(Mul, i24(s(0)), i24(s(1))), s(2)), "vop3.cc, Inst_VOP3__V_MAD_I32_I24", "the 24-bit fields multiplied, signed, plus S2, wrapping"),
+        int("v_bfi_b32", 3, either(both(s(0), s(1)), bin(AndNot, s(2), s(0))), "vop3.cc, Inst_VOP3__V_BFI_B32", "(S0 & S1) | (~S0 & S2)"),
+        int("v_bfm_b32", 2, bin(Shl, bin(Sub, bin(Shl, imm(1), s(0)), imm(1)), s(1)), "vop3.cc, Inst_VOP3__V_BFM_B32", "((1 << S0[4:0]) - 1) << S1[4:0]"),
+        lane("v_alignbit_b32", 3, either(bin(Shr, s(1), s(2)), bin(Shl, bin(Shl, s(0), imm(1)), bin(Xor, s(2), imm(31)))))
+            .cites(&[now("vop3.cc, Inst_VOP3__V_ALIGNBIT_B32", "{S0, S1} shifted right by S2[4:0], the low word"), cite(LLVM, C, "VOP3Instructions.td", "selected from fshr")]),
+        lane("v_perm_b32", 3, tri(Tri::Perm, s(0), s(1), s(2))).cites(&[now_c("vop3.cc, Inst_VOP3__V_PERM_B32, its comment (the ISA's pseudo-code; permute() not read)", "each byte by a selector byte of S2 over {S0, S1}, S1 low: 0-7 a byte, 8-11 the sign of byte 1, 3, 5 or 7, 12 zero, 13 and above 0xFF")]),
+        int("v_bcnt_u32_b32", 2, bin(Add, un(Un::Popcount, s(0)), s(1)), "vop3.cc, Inst_VOP3__V_BCNT_U32_B32", "popcount(S0) + S1"),
+        int("v_bfrev_b32", 1, un(Un::BitRev, s(0)), "vop1.cc, Inst_VOP1__V_BFREV_B32", "the bits reversed"),
+        lane("v_ffbh_u32", 1, un(Un::Ffbh, s(0))).cites(&[now_c("vop1.cc, Inst_VOP1__V_FFBH_U32", "findFirstOneMsb(src); its comment gives all ones for 0 (the helper not read)")]),
+        lane("v_ffbl_b32", 1, un(Un::Ffbl, s(0))).cites(&[now_c("vop1.cc, Inst_VOP1__V_FFBL_B32", "findFirstOne(src) from bit 0; its comment gives all ones for 0 (the helper not read)")]),
+        lane("v_ffbh_i32", 1, un(Un::FfbhI, s(0))).cites(&[now_c("vop1.cc, Inst_VOP1__V_FFBH_I32", "firstOppositeSignBit(src); its comment gives all ones for 0 and -1 (the helper not read)")]),
+        int("v_add3_u32", 3, bin(Add, bin(Add, s(0), s(1)), s(2)), "vop3.cc, Inst_VOP3__V_ADD3_U32", "S0 + S1 + S2, wrapping"),
+        int("v_lshl_add_u32", 3, bin(Add, bin(Shl, s(0), s(1)), s(2)), "vop3.cc, Inst_VOP3__V_LSHL_ADD_U32", "(S0 << S1[4:0]) + S2"),
+        int("v_add_lshl_u32", 3, bin(Shl, bin(Add, s(0), s(1)), s(2)), "vop3.cc, Inst_VOP3__V_ADD_LSHL_U32", "(S0 + S1) << S2[4:0]"),
+        int("v_lshl_or_b32", 3, either(bin(Shl, s(0), s(1)), s(2)), "vop3.cc, Inst_VOP3__V_LSHL_OR_B32", "(S0 << S1[4:0]) | S2"),
+        int("v_and_or_b32", 3, either(both(s(0), s(1)), s(2)), "vop3.cc, Inst_VOP3__V_AND_OR_B32", "(S0 & S1) | S2"),
+        int("v_or3_b32", 3, either(either(s(0), s(1)), s(2)), "vop3.cc, Inst_VOP3__V_OR3_B32", "S0 | S1 | S2"),
+        lane("v_xor3_b32", 3, bin(Xor, bin(Xor, s(0), s(1)), s(2)))
+            .cites(&[cite(GEM5_NOW, Status::Unverified, "vop3.cc", "absent from the Vega model; LLVM's pattern line for it was not read")])
+            .open("No source read states it: the entry is the name's reading, as v_or3_b32's."),
+        int("v_xad_u32", 3, bin(Add, bin(Xor, s(0), s(1)), s(2)), "vop3.cc, Inst_VOP3__V_XAD_U32", "(S0 ^ S1) + S2"),
+        min_max3("v_min3_i32", MinI),
+        min_max3("v_max3_i32", MaxI),
+        min_max3("v_min3_u32", MinU),
+        min_max3("v_max3_u32", MaxU),
+        med3("v_med3_i32", MinI, MaxI, "selected from AMDGPUsmed3"),
+        med3("v_med3_u32", MinU, MaxU, "selected from AMDGPUumed3"),
+        lane("v_subrev_f32", 2, bin(FSub, s(1), s(0))).mode().cites(&[now("vop2.cc, Inst_VOP2__V_SUBREV_F32", "src1 - src0, IEEE")]).open(OPEN_NAN),
+        f3("v_min3_f32", FMin, "fmin(fmin(S0, S1), S2), the C library's: a NaN gives the other operand"),
+        f3("v_max3_f32", FMax, "fmax(fmax(S0, S1), S2), the C library's: a NaN gives the other operand"),
+        lane("v_med3_f32", 3, tri(Tri::FMed3, s(0), s(1), s(2)))
+            .mode()
+            .cites(&[
+                cite(LLVM, V, "AMDGPUInstCombineIntrinsic.cpp, amdgcn_fmed3 and its comments", "with MODE's IEEE bit clear a NaN operand gives the minimum of the other two; else the median"),
+                now_c("vop3.cc, Inst_VOP3__V_MED3_F32", "median() of the three after the modifiers (the helper not read)"),
+            ])
+            .open("With the IEEE bit set a signalling NaN in S0 or S1 gives S2 and one in S2 gives it quieted (LLVM): the entry is the bit clear, which the console's MODE does not say. Zeros of both signs are ordered as v_min_f32 and v_max_f32 order them: no source read says."),
+        rounding("v_floor_f32", Un::Floor, "std::floor of the source"),
+        rounding("v_ceil_f32", Un::Ceil, "std::ceil of the source"),
+        rounding("v_trunc_f32", Un::Trunc, "std::trunc of the source"),
+        rounding("v_rndne_f32", Un::Rndne, "roundNearestEven of the source"),
+        lane("v_fract_f32", 1, un(Un::Fract, s(0)))
+            .mode()
+            .cites(&[
+                now("vop1.cc, Inst_VOP1__V_FRACT_F32, its comment (the ISA's text)", "S0 - floor(S0)"),
+                cite(GEM5_NOW, D, "vop1.cc, Inst_VOP1__V_FRACT_F32, its code", "std::modf: the fraction keeps the input's sign (-1.5 gives -0.5)"),
+                cite(LLVM, D, "IntrinsicsAMDGPU.td, int_amdgcn_fract's comment", "on SI and CI the instruction mishandles infinities and may return 1.0; from VI it is fit for OpenCL's fract, which stays below 1"),
+            ])
+            .open("The entry is the ISA's text: S0 - floor(S0) rounded, 1.0 for a tiny negative input, a NaN for an infinity. LLVM implies the RDNA 2 instruction stays below 1 and treats infinities otherwise: not settled."),
+        lane("v_rcp_f32", 1, un(Un::Rcp, s(0)))
+            .mode()
+            .cites(&[now_c("vop1.cc, Inst_VOP1__V_RCP_F32", "1.0 / src, a plain division"), cite(LLVM, C, "AMDGPUInstCombineIntrinsic.cpp, amdgcn_rcp", "a constant operand is folded to a value (evaluateRcp)")])
+            .open("The hardware's reciprocal is an approximation (one ULP, as AMD documents it; the guide was not re-read for this entry): the entry is the correctly rounded quotient."),
+        lane("v_cvt_flr_i32_f32", 1, un(Un::ToI32, un(Un::Floor, s(0))))
+            .mode()
+            .cites(&[now_c("vop1.cc, Inst_VOP1__V_CVT_FLR_I32_F32", "(int)floor(src), no guard")])
+            .open("Out of range and NaN as v_cvt_i32_f32 (saturating, 0 for a NaN): no source read says it for this opcode."),
+        lane("v_cvt_rpi_i32_f32", 1, un(Un::ToI32, un(Un::Floor, bin(FAdd, s(0), imm(0x3F00_0000)))))
+            .mode()
+            .cites(&[now_c("vop1.cc, Inst_VOP1__V_CVT_RPI_I32_F32", "(int)floor(src + 0.5), no guard")])
+            .open("The sum is rounded as a float addition (gem5's); whether the hardware adds exactly is not stated. Out of range as v_cvt_i32_f32."),
+        ubyte("v_cvt_f32_ubyte0", 0),
+        ubyte("v_cvt_f32_ubyte1", 1),
+        ubyte("v_cvt_f32_ubyte2", 2),
+        ubyte("v_cvt_f32_ubyte3", 3),
+        lane("v_cvt_pkrtz_f16_f32", 2, either(bin(Shl, un(Un::F32ToF16Rtz, s(1)), imm(16)), un(Un::F32ToF16Rtz, s(0))))
+            .cites(&[
+                cite(LLVM, V, "AMDGPUInstCombineIntrinsic.cpp, amdgcn_cvt_pkrtz", "each float to a half toward zero, the first operand in the low half"),
+                cite(GEM5_NOW, Status::Unverified, "vop3.cc, Inst_VOP3__V_CVT_PKRTZ_F16_F32", "not implemented (panics); its comment names rounding toward zero"),
+            ])
+            .open("MODE's f16 denormal and FP16_OVFL bits: the entry keeps half denormals and gives the largest half past it, as rounding toward zero does."),
+        lane("v_mad_legacy_f32", 3, bin(FAdd, bin(LegacyMul, s(0), s(1)), s(2)))
+            .mode()
+            .cites(&[
+                cite(GEM5_NOW, D, "vop3.cc, Inst_VOP3__V_MAD_LEGACY_F32", "std::fma of the three: the zero rule its comment names is not implemented"),
+                cite(LLVM, D, "VOP3Instructions.td, GFX10.3 opcode 0x140 (docs/viper/lab/preuves-smt.md, C4)", "on GFX10.3 the opcode is v_fma_legacy_f32, fused"),
+                cite(XML, D, "amdgpu_isa_rdna2.xml", "VOP3 320 (0x140) is V_FMA_LEGACY_F32 on RDNA 2; V_MAD_LEGACY_F32 exists on RDNA 1 only"),
+                cite(ROCJITSU, D, "tests/fp/separately_rounded_mad_test.cpp (declared RX 5700 XT capture)", "RDNA 1's V_MAD_LEGACY_F32 rounds twice, +0 for a zero factor, the test after the flush; the RDNA 2 slot is the fused form"),
+            ])
+            .open("The decoder's name is GFX10.1's, after ACO's one gfx10 column. AMD's guide and XML, LLVM and rocjitsu say GFX10.3's slot is the fused v_fma_legacy_f32: (a or b zero) ? +0 + c : fma(a, b, c), `smt_fp::fused_legacy`. The entry, the hand-written interpreter and the translation all round the product first: the top suspect translation (T3/C4), 22 823 static instructions of the title."),
+        lane("v_fma_mix_f32", 3, tri(Tri::Fma, s(0), s(1), s(2)))
+            .mode()
+            .cites(&[now_c(
+                "vop3p.cc, Inst_VOP3P__V_MAD_MIX_F32 (Vega's name of the opcode)",
+                "the fused product and sum; op_sel_hi makes a source a half, op_sel its high half, neg_hi an absolute value",
+            )])
+            .open("A source's half and modifiers are bound by `spec::bind_modified`, not by the entry. gem5 does not apply NEG; the binding negates, as the field's name says."),
+        carried("v_add_co_u32", vec![Role::Value; 2], bin(Add, s(0), s(1)), ucmp(Cond::Lt, bin(Add, s(0), s(1)), s(0)))
+            .cites(&[now("vop2.cc, Inst_VOP2__V_ADD_CO_U32", "the wrapping sum; the carry bit is set where the 64-bit sum reaches 2^32")]),
+        carried("v_sub_co_u32", vec![Role::Value; 2], bin(Sub, s(0), s(1)), ucmp(Cond::Gt, s(1), s(0))).cites(&[now("vop2.cc, Inst_VOP2__V_SUB_CO_U32", "src0 - src1; the borrow where src1 > src0")]),
+        carried("v_subrev_co_u32", vec![Role::Value; 2], bin(Sub, s(1), s(0)), ucmp(Cond::Gt, s(0), s(1))).cites(&[now("vop2.cc, Inst_VOP2__V_SUBREV_CO_U32", "src1 - src0; the borrow where src0 > src1")]),
+        sub_ci("v_sub_co_ci_u32", || s(0), || s(1), "src0 - src1 - VCC[lane]; the borrow where src1 + borrow in > src0"),
+        sub_ci("v_subrev_co_ci_u32", || s(1), || s(0), "src1 - src0 - VCC[lane]; the borrow where src0 + borrow in > src1"),
+    ];
+    out.extend(scalar_more());
+    for x in ["", "x"] {
+        let name: &'static str = Box::leak(format!("v_cmp{x}_class_f32").into_boxed_str());
+        let dst = if x.is_empty() { Dst::Operand(0) } else { Dst::Exec };
+        let value = Expr::Ballot(class(|| s(0), || s(1)));
+        let mut cites = vec![
+            now("vopc.cc, Inst_VOPC__V_CMP_CLASS_F32", "bit 0 signalling NaN, 1 quiet NaN, 2 -inf, 3 -normal, 4 -denormal, 5 -0, 6 +0, 7 +denormal, 8 +normal, 9 +inf"),
+            cite(GEM5_NOW, D, "vopc.cc, the same", "both NaN bits test isnan: signalling and quiet NaNs are not told apart"),
+            cite(LLVM, C, "AMDGPUInstCombineIntrinsic.cpp, amdgcn_class", "a constant mask becomes is.fpclass of the mask's ten low bits, whose bits mean the same classes"),
+        ];
+        cites.extend(compare_cites(x == "x").into_iter().filter(|c| c.source != LLVM));
+        out.push(make(name, Domain::Lane, vec![Role::Value; 2], vec![Write { dst, class: Class::Mask, value }]).cites(&cites).open("Whether MODE's denormal flush makes a denormal a zero for the class test: no source read says; the entry reads the bits as they are."));
+    }
+    out
+}
+
+fn scalar_more() -> Vec<Entry> {
+    use Bin::*;
+    let nz = |what: E| nonzero(what);
+    let g = |name, value: fn() -> E, scc: bool, place, says| wave(name, 2, value(), scc.then(|| nz(value()))).cites(&[now(place, says)]);
+    let g1 = |name, value: fn() -> E, scc: bool, place, says| wave(name, 1, value(), scc.then(|| nz(value()))).cites(&[now(place, says)]);
+    let chosen = |name, op, c, num, place, says| wave(name, 2, bin(op, s(0), s(1)), Some(cmp(c, num, s(0), s(1)))).cites(&[now(place, says)]);
+    let width = || bin(Bin::And, bin(Bin::Shr, s(1), imm(16)), imm(0x7F));
+    let field = || select(cmp(Cond::Ge, Num::U32, width(), imm(32)), bin(Bin::Sar, s(0), s(1)), tri(Tri::BfeI, s(0), s(1), width()));
+    let sum = || bin(Add, s(0), s(1));
+    let mut out = vec![
+        wave("s_sub_u32", 2, bin(Sub, s(0), s(1)), Some(ucmp(Cond::Gt, s(1), s(0)))).cites(&[now("sop2.cc, Inst_SOP2__S_SUB_U32", "S0 - S1; SCC = S1 > S0, a borrow")]),
+        wave("s_sub_i32", 2, bin(Sub, s(0), s(1)), Some(cmp(Cond::Lt, Num::I32, both(bin(Xor, s(0), s(1)), bin(Xor, s(0), bin(Sub, s(0), s(1)))), imm(0))))
+            .cites(&[now("sop2.cc, Inst_SOP2__S_SUB_I32", "S0 - S1; SCC = signed overflow: the operands' signs differ and the result's is not S0's")]),
+        wave("s_addc_u32", 2, bin(Add, sum(), one_if(Box::new(Expr::Scc))), Some(either(ucmp(Cond::Lt, sum(), s(0)), both(Box::new(Expr::Scc), ucmp(Cond::Eq, sum(), imm(u32::MAX))))))
+            .cites(&[now("sop2.cc, Inst_SOP2__S_ADDC_U32", "S0 + S1 + SCC; SCC = the carry out of the 64-bit sum")]),
+        wave("s_subb_u32", 2, bin(Sub, bin(Sub, s(0), s(1)), one_if(Box::new(Expr::Scc))), Some(either(ucmp(Cond::Lt, s(0), s(1)), both(Box::new(Expr::Scc), ucmp(Cond::Eq, s(0), s(1))))))
+            .cites(&[
+                now("sop2.cc, Inst_SOP2__S_SUBB_U32", "S0 - S1 - SCC; SCC = (S1 + SCC) > S0"),
+                cite(GEM5_NOW, D, "sop2.cc, the same", "the comparison is of 32-bit words: S1 = 0xFFFFFFFF with SCC set wraps to 0 and gives no borrow"),
+            ])
+            .open("The entry takes the borrow of the true difference (S1 + SCC as a 33-bit number), not gem5's wrapped sum."),
+        g("s_mul_i32", || bin(Mul, s(0), s(1)), false, "sop2.cc, Inst_SOP2__S_MUL_I32", "the low word of the product; SCC not written"),
+        g("s_mul_hi_u32", || bin(MulHiU, s(0), s(1)), false, "sop2.cc, Inst_SOP2__S_MUL_HI_U32", "the high word of the unsigned product; SCC not written"),
+        g("s_mul_hi_i32", || bin(MulHiI, s(0), s(1)), false, "sop2.cc, Inst_SOP2__S_MUL_HI_I32", "the high word of the signed product; SCC not written"),
+        chosen("s_min_i32", MinI, Cond::Lt, Num::I32, "sop2.cc, Inst_SOP2__S_MIN_I32", "the signed minimum; SCC = S0 < S1"),
+        chosen("s_min_u32", MinU, Cond::Lt, Num::U32, "sop2.cc, Inst_SOP2__S_MIN_U32", "the unsigned minimum; SCC = S0 < S1"),
+        chosen("s_max_i32", MaxI, Cond::Gt, Num::I32, "sop2.cc, Inst_SOP2__S_MAX_I32", "the signed maximum; SCC = S0 > S1"),
+        chosen("s_max_u32", MaxU, Cond::Gt, Num::U32, "sop2.cc, Inst_SOP2__S_MAX_U32", "the unsigned maximum; SCC = S0 > S1"),
+        g("s_orn2_b32", || either(s(0), not(s(1))), true, "sop2.cc, Inst_SOP2__S_ORN2_B32", "S0 | ~S1; SCC = result != 0"),
+        g("s_nand_b32", || not(both(s(0), s(1))), true, "sop2.cc, Inst_SOP2__S_NAND_B32", "~(S0 & S1); SCC = result != 0"),
+        g("s_nor_b32", || not(either(s(0), s(1))), true, "sop2.cc, Inst_SOP2__S_NOR_B32", "~(S0 | S1); SCC = result != 0"),
+        g("s_xnor_b32", || not(bin(Xor, s(0), s(1))), true, "sop2.cc, Inst_SOP2__S_XNOR_B32", "~(S0 ^ S1); SCC = result != 0"),
+        g("s_absdiff_i32", || {
+            let d = || bin(Sub, s(0), s(1));
+            select(cmp(Cond::Lt, Num::I32, d(), imm(0)), bin(Sub, imm(0), d()), d())
+        }, true, "sop2.cc, Inst_SOP2__S_ABSDIFF_I32", "abs(S0 - S1); SCC = result != 0"),
+        g("s_bfm_b32", || bin(Shl, bin(Sub, bin(Shl, imm(1), s(0)), imm(1)), s(1)), false, "sop2.cc, Inst_SOP2__S_BFM_B32", "((1 << S0[4:0]) - 1) << S1[4:0]; SCC not written"),
+        wave("s_bfe_i32", 2, field(), Some(nz(field())))
+            .cites(&[now_c("sop2.cc, Inst_SOP2__S_BFE_I32", "offset S1[4:0], width S1[22:16], the field sign-extended; SCC = result != 0; a width of 32 or more overflows its shift")])
+            .open("As s_bfe_u32: a width of 32 or more takes every bit from the offset up (sign included)."),
+        g1("s_not_b32", || not(s(0)), true, "sop1.cc, Inst_SOP1__S_NOT_B32", "~S0; SCC = result != 0"),
+        g1("s_abs_i32", || select(cmp(Cond::Lt, Num::I32, s(0), imm(0)), bin(Sub, imm(0), s(0)), s(0)), true, "sop1.cc, Inst_SOP1__S_ABS_I32", "abs(S0); SCC = result != 0"),
+        g1("s_brev_b32", || un(Un::BitRev, s(0)), false, "sop1.cc, Inst_SOP1__S_BREV_B32", "the bits reversed; SCC not written"),
+        g1("s_bcnt1_i32_b32", || un(Un::Popcount, s(0)), true, "sop1.cc, Inst_SOP1__S_BCNT1_I32_B32", "the count of ones; SCC = result != 0"),
+        g1("s_bcnt0_i32_b32", || un(Un::Popcount, not(s(0))), true, "sop1.cc, Inst_SOP1__S_BCNT0_I32_B32", "the count of zeros; SCC = result != 0"),
+        wave("s_ff1_i32_b32", 1, un(Un::Ffbl, s(0)), None).cites(&[now_c("sop1.cc, Inst_SOP1__S_FF1_I32_B32", "findFirstOne(S0) from bit 0, -1 for none per its comment; SCC not written")]),
+        wave("s_flbit_i32_b32", 1, un(Un::Ffbh, s(0)), None).cites(&[now_c("sop1.cc, Inst_SOP1__S_FLBIT_I32_B32", "countZeroBitsMsb(S0) (the helper not read); SCC not written")]),
+        wave("s_flbit_i32", 1, un(Un::FfbhI, s(0)), None).cites(&[now_c("sop1.cc, Inst_SOP1__S_FLBIT_I32", "firstOppositeSignBit(S0), -1 for 0 and -1 per its comment; SCC not written")]),
+        g1("s_sext_i32_i8", || bin(Sar, bin(Shl, s(0), imm(24)), imm(24)), false, "sop1.cc, Inst_SOP1__S_SEXT_I32_I8", "bits 7:0 sign-extended; SCC not written"),
+        wave("s_bitset0_b32", 1, bin(AndNot, old(), bin(Shl, imm(1), s(0))), None).cites(&[now("sop1.cc, Inst_SOP1__S_BITSET0_B32", "D[S0[4:0]] = 0; SCC not written")]),
+        wave("s_bitset1_b32", 1, either(old(), bin(Shl, imm(1), s(0))), None).cites(&[now("sop1.cc, Inst_SOP1__S_BITSET1_B32", "D[S0[4:0]] = 1; SCC not written")]),
+        flag("s_bitcmp0_b32", *ucmp(Cond::Eq, both(bin(Shr, s(0), s(1)), imm(1)), imm(0))).cites(&[now("sopc.cc, Inst_SOPC__S_BITCMP0_B32", "SCC = bit S1[4:0] of S0 is 0")]),
+        flag("s_bitcmp1_b32", *ucmp(Cond::Lg, both(bin(Shr, s(0), s(1)), imm(1)), imm(0))).cites(&[now("sopc.cc, Inst_SOPC__S_BITCMP1_B32", "SCC = bit S1[4:0] of S0 is 1")]),
+    ];
+    let conds = [("eq", Cond::Eq), ("lg", Cond::Lg), ("gt", Cond::Gt), ("ge", Cond::Ge), ("lt", Cond::Lt), ("le", Cond::Le)];
+    for (ty, num) in [("i32", Num::I32), ("u32", Num::U32)] {
+        for (c, cond) in conds {
+            let name: &'static str = Box::leak(format!("s_cmp_{c}_{ty}").into_boxed_str());
+            out.push(flag(name, *cmp(cond, num, s(0), s(1))).cites(&[now("sopc.cc, Inst_SOPC__S_CMP_EQ_I32 and neighbours", "SCC = the comparison, signed or unsigned; no destination")]));
+        }
+    }
+    out
+}
+
 /// Every entry.
 pub fn entries() -> &'static [Entry] {
     static TABLE: OnceLock<Vec<Entry>> = OnceLock::new();
-    TABLE.get_or_init(|| scalar().into_iter().chain(vector()).collect())
+    TABLE.get_or_init(|| scalar().into_iter().chain(vector()).chain(more()).collect())
 }
 
 /// The entry of the opcode the decoder names `name`.

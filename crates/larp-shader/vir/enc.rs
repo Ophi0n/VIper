@@ -28,7 +28,7 @@ pub fn opcode(name: &str) -> Option<(Encoding, u16)> {
     let names = NAMES.get_or_init(|| {
         use Encoding::*;
         let mut names = HashMap::new();
-        for encoding in [Sop2, Sop1, Sopp, Smem, Vop2, Vop1, Vopc, Vop3, Mubuf] {
+        for encoding in [Sop2, Sop1, Sopp, Smem, Vop2, Vop1, Vopc, Vop3, Mubuf, Sopc, Vop3p] {
             for opcode in 0..0x400 {
                 if let Some(name) = (Instruction { offset: 0, encoding, opcode, words: Vec::new() }).name() {
                     names.entry(name).or_insert((encoding, opcode));
@@ -57,10 +57,52 @@ pub fn words(name: &str, dst: u32, src: &[u32], literal: u32) -> Vec<u32> {
         Encoding::Vopc | Encoding::Vop3 => vop3(op),
         Encoding::Sop2 => vec![0x8000_0000 | op << 23 | dst << 16 | s(1) << 8 | s(0)],
         Encoding::Sop1 => vec![0xBE80_0000 | dst << 16 | op << 8 | s(0)],
+        Encoding::Sopc => vec![0xBF00_0000 | op << 16 | s(1) << 8 | s(0)],
+        Encoding::Vop3p => return self::vop3(name, dst, src, Mods::default()),
         _ => panic!("{name}: an encoding `words` does not write"),
     };
     if src.contains(&LIT) {
         w.push(literal);
+    }
+    w
+}
+
+/// The modifier fields of a VOP3 or VOP3P word pair, a bit a source where a field is one.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub struct Mods {
+    pub neg: u32,
+    pub abs: u32,
+    pub clamp: bool,
+    /// 1: times 2, 2: times 4, 3: halved.
+    pub omod: u32,
+    /// VOP3B: the scalar destination (the carry out).
+    pub sdst: Option<u32>,
+    pub opsel: u32,
+    pub opsel_hi: u32,
+    pub neg_hi: u32,
+}
+
+/// `name dst, src..` in its VOP3 form (VOP3P for a VOP3P opcode) with modifiers `m`.
+pub fn vop3(name: &str, dst: u32, src: &[u32], m: Mods) -> Vec<u32> {
+    let (encoding, op) = opcode(name).unwrap_or_else(|| panic!("the decoder knows no {name}"));
+    let op = u32::from(op);
+    let s = |i: usize| src.get(i).copied().unwrap_or(k(0));
+    let sources = s(0) | s(1) << 9 | s(2) << 18;
+    let clamp = u32::from(m.clamp) << 15;
+    let mut w = match encoding {
+        Encoding::Vop3p => vec![0x33 << 26 | op << 16 | clamp | (m.opsel_hi >> 2 & 1) << 14 | m.opsel << 11 | m.neg_hi << 8 | dst, sources | (m.opsel_hi & 3) << 27 | m.neg << 29],
+        _ => {
+            let op = match encoding {
+                Encoding::Vop2 => 0x100 + op,
+                Encoding::Vop1 => 0x180 + op,
+                _ => op,
+            };
+            let middle = m.sdst.unwrap_or(m.abs | m.opsel << 3);
+            vec![0x35 << 26 | op << 16 | clamp | middle << 8 | dst, sources | m.omod << 27 | m.neg << 29]
+        }
+    };
+    if src.contains(&LIT) {
+        w.push(0);
     }
     w
 }

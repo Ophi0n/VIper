@@ -1,0 +1,19 @@
+# allowed host freedom: FMad fused or not (the RX 6700 XT does not fuse: inexact there, known L1)
+form v_fmac_f32 v8, v1, v2
+opcode v_fmac_f32
+verdict host_freedom
+at kept
+column v8
+floats 1 0 0 0
+v1 0x80000001
+v2 0x007fffff
+v3 0x00000000
+s0 0x00000020
+s1 0x00000020
+s2 0x00000020
+s3 0x00000020
+console 0x80000000
+words 7e100303 56100501
+program
+v_mov_b32 v8, v3
+v_fmac_f32 v8, v1, v2
