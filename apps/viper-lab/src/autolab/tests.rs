@@ -9,10 +9,13 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU32, Ordering};
 
 use clap::Parser;
-use larp_shader::emit::{self, HostModel, Options, ROOT_CBV_SPACE};
+use larp_shader::emit::{self, HostModel, Options, ROOT_CBV_SPACE, USER_DATA_SPACE};
 use serde_json::Value;
 use viper_capture::synthetic::{self, Layout, Synthetic, Written};
-use viper_capture::{Package, REPLAY_SCHEMA, Replayed, Verdict, shader};
+use viper_capture::{
+    Argument, HeapView, Manifest, Output, Package, Parameter, REPLAY_SCHEMA, Replayed, Resource,
+    RootLayout, SCHEMA, SamplerHeap, Span, Translation, Verdict, View, ViewHeap, Writer, shader,
+};
 use viper_record::ratio::student_log_ratio;
 use viper_record::{BenchRef, Host, Provenance, Record, Run, Status, Summary, Variant};
 
@@ -666,14 +669,21 @@ fn frame_line(ms: f64, being_made: u32) -> String {
     )
 }
 
-fn card_line(program_ms: f64) -> String {
+fn card_line(program: &str, program_ms: f64) -> String {
     format!(
-        "2026-01-01T00:00:05Z  INFO larp_gpu::cardzones: the card's time by what ran (LARP_CARD_TIMES), per frame over 300 frames: graphics queue 20.00 ms in 412 kinds, compute queue 6.00 ms in 37 kinds, 0.0 marks not taken (list full); the heaviest as ms a frame (stretches a frame, the longest stretch in ms): compute 0123456789abcdef {program_ms:.3} (1.0, 5.000)"
+        "2026-01-01T00:00:05Z  INFO larp_gpu::cardzones: the card's time by what ran (LARP_CARD_TIMES), per frame over 300 frames: graphics queue 20.00 ms in 412 kinds, compute queue 6.00 ms in 37 kinds, 0.0 marks not taken (list full); the heaviest as ms a frame (stretches a frame, the longest stretch in ms): compute {program} {program_ms:.3} (1.0, 5.000)"
     )
 }
 
-/// A run folder of `Run-Bench.ps1`: three reports, the program at `program_ms`.
-fn launch(series: &Path, side: &str, round: u32, program_ms: f64, extra: &str, being_made: u32) {
+/// A run folder of `Run-Bench.ps1`: three reports, `program` at its milliseconds.
+fn launch(
+    series: &Path,
+    side: &str,
+    round: u32,
+    (program, program_ms): (&str, f64),
+    extra: &str,
+    being_made: u32,
+) {
     let dir = series.join(format!("{side}-{round}"));
     std::fs::create_dir_all(&dir).unwrap();
     let run = serde_json::json!({
@@ -686,7 +696,7 @@ fn launch(series: &Path, side: &str, round: u32, program_ms: f64, extra: &str, b
         let jitter = 0.002 * f64::from((round + k) % 3);
         log += &frame_line(33.3 + jitter, being_made);
         log.push('\n');
-        log += &card_line(program_ms + jitter);
+        log += &card_line(program, program_ms + jitter);
         log.push('\n');
     }
     std::fs::write(dir.join("play.log"), log).unwrap();
@@ -707,13 +717,13 @@ fn a_verification_pairs_rounds_and_refuses_what_it_cannot_trust() {
     let series = folder("series");
     for round in 1..=8 {
         let made = if round == 5 { 12 } else { 0 };
-        launch(&series, "A", round, 4.0, "", made);
+        launch(&series, "A", round, ("0123456789abcdef", 4.0), "", made);
         let taken = match round {
             3 => String::new(),
             7 => taken_line("0123456789abcdef", "0123"),
             _ => taken_line("0123456789abcdef", DIGEST),
         };
-        launch(&series, "B", round, 3.0, &taken, 0);
+        launch(&series, "B", round, ("0123456789abcdef", 3.0), &taken, 0);
     }
     let options = folder("verify-options");
     std::fs::create_dir_all(&options).unwrap();
@@ -787,57 +797,228 @@ fn a_program_options_line_is_found_by_its_hash_and_digest() {
     assert_eq!(refusal("A", &[], named, &[listed(None)]), None);
 }
 
-// End to end, with the real viper-probe.
+// A console program the replay runs as the layer binds it, and end to end with the
+// real viper-probe.
 
-/// Case 0 of the proof of concept's cases (`viper-probe`'s fixtures): constants, input,
-/// expected output.
-fn case_zero() -> (Vec<u32>, Vec<u8>, Vec<u8>) {
-    let text = include_str!("../../../viper-probe/fixtures/vir-eligible.cases.txt");
-    let words = |key: &str| -> Vec<u32> {
-        let line = text
-            .lines()
-            .find(|l| l.starts_with(&format!("{key} ")))
-            .unwrap();
-        let hex = line.split_whitespace().skip(1);
-        hex.map(|w| u32::from_str_radix(w, 16).unwrap()).collect()
+/// `masked` then `lane_loop` of the lab's synthetic programs in one, the first's scalar
+/// kept in s23 and added to the second's result: two levers act on it
+/// (`LARP_JOIN_EDGES`, `LARP_LOOP_EXIT`), three distinct DXIL besides the base's.
+fn two_levers() -> Vec<u32> {
+    const S_MOV_B32_S23_S22: u32 = 0xBE80_0300 | 23 << 16 | 22;
+    const V_ADD_NC_U32_V4_S23_V4: u32 = 0x25 << 25 | 4 << 17 | 4 << 9 | 23;
+    let body = |code: &[u32]| code[4..code.len() - 4].to_vec();
+    let (masked, lane_loop) = (program("masked"), program("lane_loop"));
+    let mut code = masked[..4].to_vec();
+    code.extend(body(&masked));
+    code.push(S_MOV_B32_S23_S22);
+    code.extend(body(&lane_loop));
+    code.push(V_ADD_NC_U32_V4_S23_V4);
+    code.extend(&lane_loop[lane_loop.len() - 4..]);
+    code
+}
+
+/// `ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT | CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED |
+/// SAMPLER_HEAP_DIRECTLY_INDEXED`, the flags of the layer's root signatures.
+const HOST_ROOT_FLAGS: u32 = 0x1 | 0x400 | 0x800;
+
+/// The console program `code` as a package bound as the layer binds it
+/// (`larp_shader::emit::host`, `root_signature_for`; larp-shader's `buffer_tests` run
+/// it so on WARP): its user data in root constants, all zeros (the table's list at byte
+/// 0 of `t252`, so its descriptor is the view at heap slot 0; the first group 0), its
+/// root views over zeros, its output a raw view of 64 dwords at each of sixteen heap
+/// slots, `expected` the hash of what it writes there.
+fn bound_package(dir: &Path, code: &[u32], expected: &str) -> Package {
+    let console = crate::tests::container(code);
+    let options = Options::from_vars(|_| None, host());
+    let made = emit::with_options(&options, || emit::translate(&console)).expect("translated");
+    assert!(made.root_uavs.is_empty(), "no root UAV is bound here");
+    let mut views: Vec<(u8, u8)> = (made.root_cbvs.iter().map(|&r| (r, 0)))
+        .chain(made.root_srvs.iter().map(|&r| (r, 1)))
+        .collect();
+    views.sort_unstable();
+    views.dedup();
+    let dwords = made.user_data_dwords().max(1);
+    let mut parameters = vec![Parameter::Constants {
+        register: 0,
+        space: USER_DATA_SPACE,
+        count: dwords,
+    }];
+    let mut arguments = vec![Argument::Constants(vec![0; dwords as usize])];
+    for (register, kind) in views {
+        let (register, space, flags) = (u32::from(register), ROOT_CBV_SPACE, 0);
+        parameters.push(match kind {
+            0 => Parameter::Cbv {
+                register,
+                space,
+                flags,
+            },
+            _ => Parameter::Srv {
+                register,
+                space,
+                flags,
+            },
+        });
+        arguments.push(Argument::View {
+            resource: Some(0),
+            offset: 0,
+        });
+    }
+    let buffer = |bytes: u64, uav: bool| Resource::Buffer {
+        bytes,
+        uav,
+        ranges: vec![Span {
+            offset: 0,
+            bytes,
+            blob: None,
+        }],
     };
-    let bytes = |words: Vec<u32>| words.into_iter().flat_map(u32::to_le_bytes).collect();
-    (
-        words("constants"),
-        bytes(words("input")),
-        bytes(words("expect")),
-    )
+    let raw = View::UavBuffer {
+        resource: 1,
+        format: 0,
+        first: 0,
+        elements: 64,
+        stride: 0,
+        raw: true,
+    };
+    let mut w = Writer::create(dir).expect("a package");
+    let manifest = Manifest {
+        schema: SCHEMA.to_owned(),
+        program: viper_capture::Program {
+            hash: game_hash(code),
+            stage: "compute".to_owned(),
+        },
+        translation: Translation {
+            settings: shader::settings(&options),
+            settings_digest: options.digest(),
+            translator: larp_shader::SOURCES.to_owned(),
+            diagnostics: false,
+            interface: Some(shader::interface(&made)),
+            dxil: w.blob(&made.dxil).expect("a blob"),
+            console: Some(w.blob(&console).expect("a blob")),
+        },
+        root: RootLayout {
+            flags: HOST_ROOT_FLAGS,
+            parameters,
+            static_samplers: Vec::new(),
+        },
+        resources: vec![buffer(1 << 16, false), buffer(256, true)],
+        heap: ViewHeap {
+            size: 16,
+            views: (0..16)
+                .map(|slot| HeapView {
+                    slot,
+                    view: raw.clone(),
+                })
+                .collect(),
+        },
+        samplers: SamplerHeap {
+            size: 0,
+            samplers: Vec::new(),
+        },
+        arguments,
+        dispatch: [1, 1, 1],
+        outputs: vec![Output {
+            resource: 1,
+            hash: expected.to_owned(),
+        }],
+        capture: BTreeMap::from([("source".to_owned(), "synthetic".to_owned())]),
+    };
+    w.finish(&manifest).expect("finished");
+    Package::open(dir).expect("read")
+}
+
+/// The hash of 256 zero bytes: what the output held before the dispatch.
+fn untouched() -> String {
+    viper_capture::output_hash([&[0u8; 256][..]])
+}
+
+#[test]
+fn a_console_package_binds_as_the_layer_does_under_each_variant() {
+    let p = bound_package(&folder("bound"), &two_levers(), &untouched());
+    let base = p.blob(&p.manifest.translation.dxil).unwrap();
+    assert_eq!(
+        viper_capture::bindings::check(&base, &p.manifest.root),
+        Ok(())
+    );
+    let v = variants::of(&p, false).expect("variants");
+    assert!(v.found.len() >= 2, "{:?}", v.found);
+    let t = &p.manifest.translation;
+    let console = p.blob(t.console.as_deref().unwrap()).unwrap();
+    for f in &v.found {
+        let options = shader::options(&t.settings).changed(&f.settings).unwrap();
+        let made = emit::with_options(&options, || emit::translate(&console)).unwrap();
+        let bound = viper_capture::bindings::check(&made.dxil, &p.manifest.root);
+        assert_eq!(bound, Ok(()), "{}", f.settings);
+        assert_eq!(
+            Some(shader::interface(&made)),
+            t.interface,
+            "{}",
+            f.settings
+        );
+    }
+}
+
+fn runs_of(path: &Path) -> Vec<Run> {
+    let text = std::fs::read_to_string(path).unwrap();
+    let parse = |l: &str| match Record::parse(l) {
+        Ok(Record::Run(run)) => *run,
+        other => panic!("{other:?}: {l}"),
+    };
+    text.lines().map(parse).collect()
+}
+
+fn verdicts_of(path: &Path) -> Vec<Replayed> {
+    let text = std::fs::read_to_string(path).unwrap();
+    let parse = |l: &str| Replayed::parse(l).unwrap_or_else(|e| panic!("{e}: {l}"));
+    text.lines().map(parse).collect()
+}
+
+/// What the base translation writes on the adapter: a first replay of a package that
+/// expects the output untouched gives the hash of its two runs.
+fn written_by_the_base(probe: &Executable, code: &[u32]) -> String {
+    let first = bound_package(&folder("warp-learn"), code, &untouched());
+    let out = folder("warp-learned");
+    std::fs::create_dir_all(&out).unwrap();
+    let records = out.join("verdicts.jsonl");
+    let words = [
+        "replay".to_owned(),
+        first.dir.display().to_string(),
+        "--adapter".to_owned(),
+        "warp".to_owned(),
+        "--out".to_owned(),
+        records.display().to_string(),
+    ];
+    probe
+        .run(&words, &out.join("replay.log"))
+        .expect("the first replay");
+    let base = verdicts_of(&records).remove(0);
+    let runs = &base.outputs[0].runs;
+    assert_eq!(runs.len(), 2, "{base:?}");
+    assert_eq!(runs[0], runs[1], "the base writes alike twice: {base:?}");
+    runs[0].clone()
 }
 
 /// `autolab run` with the viper-probe `VIPER_PROBE` names, on WARP in smoke mode, over a
-/// synthetic package of the proof of concept's program: what it writes is checked, no
-/// time it measures (WARP's mean nothing).
+/// package of a console program with three variants; then `autolab verify` over run
+/// folders made up for its options. The package expects what its own translation wrote
+/// in a first replay (no console interpreter here): the test follows the variants
+/// through the real probe, never a time (WARP's mean nothing).
 #[test]
 fn a_run_on_warp_with_the_real_probe() {
     let Some(probe) = std::env::var_os("VIPER_PROBE") else {
         eprintln!("SKIPPED: VIPER_PROBE names no viper-probe executable");
         return;
     };
+    let probe_path = PathBuf::from(&probe);
+    let executable = Executable(probe_path.clone());
+    let code = two_levers();
+    let expected = written_by_the_base(&executable, &code);
     let captures = folder("warp-captures");
-    let (constants, input, expected) = case_zero();
-    let s = Synthetic {
-        program: "0123456789abcdef",
-        dxil: include_bytes!("../../../viper-probe/fixtures/vir-eligible-wave-any.compute.dxil"),
-        layout: Layout::RootViews {
-            space: ROOT_CBV_SPACE,
-        },
-        constants,
-        inputs: vec![input],
-        outputs: vec![Written {
-            initial: vec![0; expected.len()],
-            expected,
-        }],
-        dispatch: [1, 1, 1],
-    };
-    synthetic::write(&captures.join("0123456789abcdef-1"), &s).expect("the package");
+    let name = format!("{}-1", game_hash(&code));
+    let p = bound_package(&captures.join(&name), &code, &expected);
     let out = folder("warp-out");
     let (captures_text, out_text) = (captures.display().to_string(), out.display().to_string());
-    let probe_text = PathBuf::from(&probe).display().to_string();
+    let probe_text = probe_path.display().to_string();
     let args = run_args(&[
         &captures_text,
         "--probe",
@@ -850,55 +1031,135 @@ fn a_run_on_warp_with_the_real_probe() {
         "--seed",
         "7",
     ]);
-    let done = run::run(&args, &Executable(PathBuf::from(&probe))).expect("autolab run");
+    let done = run::run(&args, &executable).expect("autolab run");
     let judged = done[0]
         .outcome
         .as_ref()
         .unwrap_or_else(|why| panic!("{why}"));
-    assert!(
-        done[0]
-            .notes
-            .iter()
-            .any(|n| n.contains("no console program"))
-    );
+    assert!(done[0].variants >= 2, "{:?}", done[0].notes);
+    assert_eq!(done[0].program, p.manifest.program.hash);
     assert_eq!(judged.aa.len(), 2);
-    let work = out.join("packages/0123456789abcdef-1");
-    let text = std::fs::read_to_string(work.join("verdicts.jsonl")).unwrap();
-    let base = Replayed::parse(text.lines().next().unwrap()).unwrap();
-    assert_eq!((base.variant.as_str(), base.verdict), (BASE, Verdict::Ok));
-    assert_eq!(base.settings.as_deref(), Some("as-captured"));
+
+    let work = out.join("packages").join(&name);
+    let listed = std::fs::read_to_string(work.join("variants.txt")).unwrap();
+    let changes: Vec<&str> = listed.lines().filter(|l| !l.starts_with('#')).collect();
+    assert_eq!(changes.len(), done[0].variants);
+    let verdicts = verdicts_of(&work.join("verdicts.jsonl"));
+    let names: Vec<String> = verdicts.iter().map(|v| v.variant.clone()).collect();
+    let mut wanted = vec![BASE.to_owned()];
+    wanted.extend(changes.iter().map(|c| format!("translate:{c}")));
+    assert_eq!(names, wanted, "every variant gets a verdict");
+    assert_eq!(verdicts[0].verdict, Verdict::Ok);
+    let ok: Vec<&Replayed> = verdicts[1..]
+        .iter()
+        .filter(|v| v.verdict == Verdict::Ok)
+        .collect();
+    for v in &verdicts[1..] {
+        eprintln!("{}: {}", v.variant, v.verdict);
+    }
+    assert!(
+        !ok.is_empty(),
+        "no variant of an exact change is ok on WARP"
+    );
+
     let mut stored = 0;
     for process in ["p1", "p2"] {
-        let text = std::fs::read_to_string(work.join(process).join("records.jsonl")).unwrap();
-        let runs: Vec<Run> = (text.lines())
-            .map(|l| match Record::parse(l) {
-                Ok(Record::Run(run)) => *run,
-                other => panic!("{other:?}: {l}"),
-            })
-            .collect();
+        let runs = runs_of(&work.join(process).join("records.jsonl"));
         stored += runs.len();
-        for run in &runs {
-            assert_eq!(
-                run.clone().sealed().run_id,
-                run.run_id,
-                "{}",
-                run.variant.name
-            );
-        }
         let names: Vec<&str> = runs.iter().map(|r| r.variant.name.as_str()).collect();
-        assert_eq!(names, [BASE, TWIN, "reference"], "{process}");
-        for run in &runs[..2] {
+        let mut wanted = vec![BASE, TWIN];
+        wanted.extend(ok.iter().map(|v| v.variant.as_str()));
+        wanted.push("reference");
+        assert_eq!(names, wanted, "{process}");
+        for run in &runs {
+            let name = &run.variant.name;
+            assert_eq!(run.clone().sealed().run_id, run.run_id, "{name}");
+            assert!(
+                matches!(run.status, Status::Ok | Status::Timeout),
+                "{name}: {:?}",
+                run.reason
+            );
+            assert!(!run.samples.is_empty(), "{name}: no sample");
+        }
+        for (run, v) in runs[2..].iter().zip(&ok) {
             let settings = &run.variant.settings;
-            assert_eq!(settings.get("settings"), Some(&Value::from("as-captured")));
-            assert_eq!(settings.get("dxil"), Some(&Value::from(base.dxil.as_str())));
+            assert_eq!(
+                settings.get("settings"),
+                Some(&Value::from(v.settings.as_deref()))
+            );
+            assert_eq!(settings.get("dxil"), Some(&Value::from(v.dxil.as_str())));
+            let digest = v.settings_digest.as_deref();
+            assert_eq!(settings.get("settings_digest"), Some(&Value::from(digest)));
         }
     }
-    let all = std::fs::read_to_string(out.join("runs.jsonl")).unwrap();
-    assert_eq!(all.lines().count(), stored);
+    assert_eq!(
+        std::fs::read_to_string(out.join("runs.jsonl"))
+            .unwrap()
+            .lines()
+            .count(),
+        stored
+    );
+
     let doc: Value =
         serde_json::from_str(&std::fs::read_to_string(out.join("autolab.json")).unwrap()).unwrap();
     assert_eq!(doc["packages"][0]["status"], "judged");
     assert_eq!(doc["seeds"], serde_json::json!([7, 8]));
+    let replayed = doc["packages"][0]["replay"]["variants"].as_array().unwrap();
+    assert_eq!(replayed.len(), changes.len());
+    assert!(
+        replayed
+            .iter()
+            .all(|j| j["verdict"].is_string() && j["why"].is_string())
+    );
+    let page = std::fs::read_to_string(out.join("autolab.md")).unwrap();
+    assert!(page.contains(&format!("## {name}")) && page.contains("A/A"));
     let options = std::fs::read_to_string(out.join("program-options.txt")).unwrap();
-    assert_eq!(read_options(&options).unwrap(), []);
+    let mut chosen = read_options(&options).expect("program-options.txt reads");
+    assert!(chosen.iter().all(|l| l.program == p.manifest.program.hash));
+
+    if chosen.is_empty() {
+        let first = &replayed[0];
+        chosen.push(Listed {
+            program: p.manifest.program.hash.clone(),
+            changes: first["settings"].as_str().unwrap().to_owned(),
+            digest: first["settings_digest"].as_str().map(str::to_owned),
+        });
+    }
+    let l = &chosen[0];
+    let file = out.join("verify-options.txt");
+    let digest = l.digest.clone().expect("a digest");
+    std::fs::write(
+        &file,
+        format!("{} {}  # digest {digest}\n", l.program, l.changes),
+    )
+    .unwrap();
+    let series = folder("warp-series");
+    for round in 1..=8 {
+        launch(&series, "A", round, (&l.program, 4.0), "", 0);
+        let taken = taken_line(&l.program, &digest);
+        launch(&series, "B", round, (&l.program, 3.0), &taken, 0);
+    }
+    let verify_out = out.join("verify");
+    let (series_text, file_text, verify_text) = (
+        series.display().to_string(),
+        file.display().to_string(),
+        verify_out.display().to_string(),
+    );
+    let Command::Verify(verify_args) = command(&[
+        "verify",
+        &series_text,
+        "--program-options",
+        &file_text,
+        "--out",
+        &verify_text,
+    ]) else {
+        panic!("not verify")
+    };
+    let v = verify::run(&verify_args).expect("verify");
+    assert!(v.launches.iter().all(|l| l.refused.is_none()));
+    assert_eq!(
+        verify::verdict(&v.programs[0].1),
+        "improved",
+        "fabricated runs"
+    );
 }
