@@ -114,6 +114,10 @@ pub struct Replayed {
     pub dxil: String,
     /// `Options::digest` of a retranslation's settings.
     pub settings_digest: Option<String>,
+    /// The `--translate` changes it was translated under, `as-captured` for the package's
+    /// own DXIL; none for another DXIL file.
+    #[serde(default)]
+    pub settings: Option<String>,
     pub adapter: String,
     pub verdict: Verdict,
     pub reason: Option<String>,
@@ -194,6 +198,27 @@ mod tests {
             assert_eq!(serde_json::to_string(&v).unwrap(), format!("\"{text}\""));
             assert_eq!(v.to_string(), text);
         }
+    }
+
+    #[test]
+    fn a_record_keeps_its_settings_and_one_without_them_is_still_read() {
+        let r = Replayed {
+            schema: REPLAY_SCHEMA.to_owned(),
+            package: "p".to_owned(),
+            program: "0123456789abcdef".to_owned(),
+            variant: "translate:LARP_JOIN_EDGES=0".to_owned(),
+            dxil: "d".to_owned(),
+            settings_digest: Some("s".to_owned()),
+            settings: Some("LARP_JOIN_EDGES=0".to_owned()),
+            adapter: "WARP".to_owned(),
+            verdict: Verdict::Ok,
+            reason: None,
+            outputs: Vec::new(),
+        };
+        assert_eq!(Replayed::parse(&r.json()), Ok(r.clone()));
+        let older = r.json().replace(",\"settings\":\"LARP_JOIN_EDGES=0\"", "");
+        assert!(!older.contains("\"settings\""));
+        assert_eq!(Replayed::parse(&older).map(|r| r.settings), Ok(None));
     }
 
     #[test]

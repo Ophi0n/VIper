@@ -78,20 +78,47 @@ fn a_replay_is_read_from_the_command_line() {
     assert_eq!(r.dxil, [PathBuf::from("a.dxil"), PathBuf::from("b.dxil")]);
     assert_eq!(r.translate, ["LARP_SHADER_OPT=0", "as-captured"]);
     assert_eq!(r.out, Some("r.jsonl".into()));
+    assert!(!r.aa && r.variants_file.is_none());
+    let r = args("viper-probe replay pkg --aa --variants-file variants.txt");
+    assert!(r.aa);
+    assert_eq!(r.variants_file, Some("variants.txt".into()));
+}
+
+#[test]
+fn a_variants_file_is_a_change_a_line() {
+    let text = "# viper-lab autolab variants\n\nLARP_JOIN_EDGES=0\n  LARP_LOOP_EXIT=0,LARP_WAVE_FLOW=proven  \n# LARP_FMA_FORM=fast\n";
+    assert_eq!(
+        variants_file(text),
+        [
+            "LARP_JOIN_EDGES=0",
+            "LARP_LOOP_EXIT=0,LARP_WAVE_FLOW=proven"
+        ]
+    );
+    assert!(variants_file("# nothing\n\n").is_empty());
 }
 
 #[test]
 fn translation_changes_are_read() {
-    assert_eq!(changes("as-captured"), Ok(Vec::new()));
-    assert_eq!(
-        changes("LARP_SHADER_OPT=0, LARP_FMA_FORM=fast"),
-        Ok(vec![
-            ("LARP_SHADER_OPT".into(), "0".into()),
-            ("LARP_FMA_FORM".into(), "fast".into())
-        ])
+    let cases = text::cases(fixtures::CASES).expect("the cases");
+    let p = fixture_package("changes", &cases[0], fixtures::WAVE_FAITHFUL);
+    let captured = shader::options(&p.manifest.translation.settings);
+    let same = options_with(&p, "as-captured").map(|o| o.digest());
+    assert_eq!(same, Ok(captured.digest()));
+    let both = options_with(&p, "LARP_SHADER_OPT=0, LARP_FMA_FORM=fast").unwrap();
+    let canonical = both.canonical();
+    assert!(
+        canonical.contains("LARP_SHADER_OPT=0\n") && canonical.contains("LARP_FMA_FORM=fast\n")
     );
-    assert!(changes("LARP_SHADER_OPT").is_err_and(|e| e.contains("NAME=VALUE")));
-    assert!(changes("=1").is_err_and(|e| e.contains("names no setting")));
+    let refused = |text: &str, why: &str| {
+        let found = options_with(&p, text);
+        assert!(
+            found.as_ref().is_err_and(|e| e.contains(why)),
+            "{text}: {found:?}"
+        );
+    };
+    refused("LARP_SHADER_OPT", "NAME=VALUE");
+    refused("=1", "names no setting");
+    refused("LARP_NO_SUCH_SWITCH=1", "no setting of the translator");
 }
 
 #[test]
@@ -145,8 +172,32 @@ fn variants_are_the_base_then_each_one_asked_for() {
         [true, true]
     );
     assert!(all[1].name.ends_with("per-lane.dxil"));
+    assert_eq!(
+        (all[0].settings.as_deref(), all[1].settings.as_deref()),
+        (Some("as-captured"), None)
+    );
     let translate = parsed(&["viper-probe", "replay", &dir, "--translate", "as-captured"]);
     assert!(variants(&p, &translate).is_err_and(|e| e.contains("no console program")));
+    let twin = variants(&p, &parsed(&["viper-probe", "replay", &dir, "--aa"])).unwrap();
+    assert_eq!(
+        twin.iter().map(|v| v.name.as_str()).collect::<Vec<_>>(),
+        ["base", "aa:base"]
+    );
+    assert_eq!(twin[1].dxil, twin[0].dxil);
+    assert_eq!(twin[1].settings_digest, twin[0].settings_digest);
+    let listed = p.dir.join("variants.txt");
+    std::fs::write(&listed, "# a comment\nLARP_JOIN_EDGES=0\n").unwrap();
+    let listed = listed.display().to_string();
+    let from_file = parsed(&["viper-probe", "replay", &dir, "--variants-file", &listed]);
+    assert!(variants(&p, &from_file).is_err_and(|e| e.contains("no console program")));
+    let missing = parsed(&[
+        "viper-probe",
+        "replay",
+        &dir,
+        "--variants-file",
+        "/no/such/file",
+    ]);
+    assert!(variants(&p, &missing).is_err_and(|e| e.contains("/no/such/file")));
 }
 
 #[test]
@@ -169,11 +220,15 @@ fn a_packages_settings_translate_under_the_same_options() {
     let cases = text::cases(fixtures::CASES).expect("the cases");
     let mut p = fixture_package("settings", &cases[2], fixtures::WAVE_FAITHFUL);
     p.manifest.translation.settings = settings;
-    let changed = settings_with(&p, &changes("LARP_SHADER_OPT=0").unwrap());
-    assert_eq!(changed["LARP_SHADER_OPT"], "0");
-    assert_ne!(shader::options(&changed).digest(), captured.digest());
-    let unset = settings_with(&p, &changes("LARP_FMA_FORM=").unwrap());
-    assert!(!unset.contains_key("LARP_FMA_FORM"));
+    assert_eq!(
+        options_with(&p, "as-captured").unwrap().digest(),
+        captured.digest()
+    );
+    let changed = options_with(&p, "LARP_SHADER_OPT=0").unwrap();
+    assert!(changed.canonical().contains("LARP_SHADER_OPT=0\n"));
+    assert_ne!(changed.digest(), captured.digest());
+    let unset = options_with(&p, "LARP_FMA_FORM=").unwrap();
+    assert!(unset.canonical().contains("LARP_FMA_FORM=fmad\n"));
 }
 
 #[test]
@@ -214,6 +269,8 @@ fn runs_are_judged_and_recorded() {
     assert!(!r.json().contains('\n'));
     assert_eq!(viper_capture::Replayed::parse(&r.json()), Ok(r.clone()));
     assert_eq!(line(&r), "base: ok");
+    assert_eq!(r.settings.as_deref(), Some("as-captured"));
+    assert_eq!(r.dxil, viper_capture::hash(&v.dxil));
 }
 
 #[test]
@@ -279,6 +336,10 @@ fn only_an_ok_verdict_is_timed() {
         Some(&Json::Str("vir-eligible".into()))
     );
     assert!(ok.settings.contains_key("dxil"));
+    assert_eq!(
+        ok.settings.get("settings"),
+        Some(&Json::Str("as-captured".into()))
+    );
     let mismatch = judged(Verdict::OutputMismatch, Some("resources [1]"));
     let wrong = outcome(&p, &v, &mismatch, Mode::Isolated);
     assert_eq!(wrong.status, Status::Refused);

@@ -16,6 +16,7 @@ use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
 use clap::Args;
+use larp_shader::emit::Options;
 use viper_capture::{
     Output, OutputRuns, Package, REPLAY_SCHEMA, Replayed, Verdict, bindings, shader,
 };
@@ -46,6 +47,13 @@ pub struct Replay {
     /// changed (`NAME=VALUE,...`; `as-captured` for none); again for another.
     #[arg(long = "translate", value_name = "CHANGES")]
     pub translate: Vec<String>,
+    /// A file of `--translate` changes, one a line; blank lines and `#` comments skipped.
+    #[arg(long, value_name = "FILE")]
+    pub variants_file: Option<PathBuf>,
+    /// A second copy of the base, `aa:base`, judged and timed in the same rounds: the
+    /// replay's own noise floor.
+    #[arg(long)]
+    pub aa: bool,
     /// A `viper.replay/1` record per variant, a JSON line each.
     #[arg(long)]
     pub out: Option<PathBuf>,
@@ -113,6 +121,9 @@ pub fn outcome(p: &Package, v: &Variant, r: &Replayed, mode: Mode) -> Outcome {
         o.settings
             .insert("settings_digest".to_owned(), text(digest));
     }
+    if let Some(changes) = &v.settings {
+        o.settings.insert("settings".to_owned(), text(changes));
+    }
     o.conditions.insert("mode".to_owned(), text(&mode.name()));
     o.conditions
         .insert("dispatches_per_sample".to_owned(), num(mode.dispatches()));
@@ -161,32 +172,15 @@ pub fn dispatches_in_frame(p: &Package) -> Option<f64> {
 }
 
 /// What is run in place of the package's own DXIL, or that DXIL itself (`base`).
+#[derive(Clone)]
 pub struct Variant {
     pub name: String,
     pub dxil: Vec<u8>,
     pub settings_digest: Option<String>,
+    /// The `--translate` changes it was made under (`as-captured` for the base).
+    pub settings: Option<String>,
     /// Why it cannot run under the package's root signature: `incompatible-binding`.
     pub refused: Option<String>,
-}
-
-/// The settings `--translate`'s text changes: `NAME=VALUE` pairs by commas, `NAME=` to
-/// unset one, `as-captured` for none.
-pub fn changes(text: &str) -> Result<Vec<(String, String)>, String> {
-    if text.trim() == "as-captured" {
-        return Ok(Vec::new());
-    }
-    text.split(',')
-        .map(|pair| {
-            let (name, value) = pair
-                .trim()
-                .split_once('=')
-                .ok_or(format!("`{pair}` is no NAME=VALUE"))?;
-            if name.is_empty() {
-                return Err(format!("`{pair}` names no setting"));
-            }
-            Ok((name.to_owned(), value.to_owned()))
-        })
-        .collect()
 }
 
 /// Why `dxil` cannot run under `p`'s root signature, if it cannot.
@@ -202,7 +196,16 @@ fn base(p: &Package) -> Result<Variant, String> {
         refused: refusal(p, &dxil),
         dxil,
         settings_digest: (!digest.is_empty()).then(|| digest.clone()),
+        settings: Some("as-captured".to_owned()),
     })
+}
+
+/// The base again under another name: its A/A twin.
+fn twin(base: &Variant) -> Variant {
+    Variant {
+        name: "aa:base".to_owned(),
+        ..base.clone()
+    }
 }
 
 fn file(p: &Package, path: &Path) -> Result<Variant, String> {
@@ -212,20 +215,16 @@ fn file(p: &Package, path: &Path) -> Result<Variant, String> {
         refused: refusal(p, &dxil),
         dxil,
         settings_digest: None,
+        settings: None,
     })
 }
 
-/// The package's settings with `changed` applied.
-pub fn settings_with(p: &Package, changed: &[(String, String)]) -> BTreeMap<String, String> {
-    let mut settings = p.manifest.translation.settings.clone();
-    for (name, value) in changed {
-        if value.is_empty() {
-            settings.remove(name);
-        } else {
-            settings.insert(name.clone(), value.clone());
-        }
-    }
-    settings
+/// The options of the package's settings changed by `text` (`Options::changed`: `NAME=VALUE`
+/// pairs by commas, `NAME=` to unset one, `as-captured` for none).
+pub fn options_with(p: &Package, text: &str) -> Result<Options, String> {
+    shader::options(&p.manifest.translation.settings)
+        .changed(text)
+        .map_err(|e| format!("--translate {text}: {e}"))
 }
 
 fn retranslated(p: &Package, text: &str) -> Result<Variant, String> {
@@ -236,7 +235,7 @@ fn retranslated(p: &Package, text: &str) -> Result<Variant, String> {
         .as_deref()
         .ok_or("the package holds no console program to translate")?;
     let console = p.blob(console)?;
-    let options = shader::options(&settings_with(p, &changes(text)?));
+    let options = options_with(p, text)?;
     let translated =
         larp_shader::emit::with_options(&options, || larp_shader::emit::translate(&console))
             .map_err(|e| format!("--translate {text}: {e}"))?;
@@ -252,18 +251,42 @@ fn retranslated(p: &Package, text: &str) -> Result<Variant, String> {
         name: format!("translate:{text}"),
         dxil: translated.dxil,
         settings_digest: Some(options.digest()),
+        settings: Some(text.to_owned()),
         refused,
     })
 }
 
-/// The package's own DXIL, then each variant `args` asks for.
+/// The changes of a variants file: a line each, blank lines and `#` comments skipped.
+pub fn variants_file(text: &str) -> Vec<String> {
+    text.lines()
+        .map(str::trim)
+        .filter(|line| !line.is_empty() && !line.starts_with('#'))
+        .map(str::to_owned)
+        .collect()
+}
+
+/// The `--translate` changes asked for, then those of `--variants-file`.
+fn translations(args: &Replay) -> Result<Vec<String>, String> {
+    let mut all = args.translate.clone();
+    if let Some(path) = &args.variants_file {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))?;
+        all.extend(variants_file(&text));
+    }
+    Ok(all)
+}
+
+/// The package's own DXIL (and its twin with `--aa`), then each variant `args` asks for.
 pub fn variants(p: &Package, args: &Replay) -> Result<Vec<Variant>, String> {
-    let mut all = vec![base(p)?];
+    let base = base(p)?;
+    let mut all = vec![base.clone()];
+    if args.aa {
+        all.push(twin(&base));
+    }
     for path in &args.dxil {
         all.push(file(p, path)?);
     }
-    for text in &args.translate {
-        all.push(retranslated(p, text)?);
+    for text in translations(args)? {
+        all.push(retranslated(p, &text)?);
     }
     Ok(all)
 }
@@ -299,6 +322,7 @@ pub fn record(
         variant: v.name.clone(),
         dxil: viper_capture::hash(&v.dxil),
         settings_digest: v.settings_digest.clone(),
+        settings: v.settings.clone(),
         adapter: adapter.to_owned(),
         verdict,
         reason,

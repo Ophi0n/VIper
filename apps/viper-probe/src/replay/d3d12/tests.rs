@@ -59,6 +59,7 @@ fn variant(p: &Package, name: &str, dxil: Vec<u8>) -> Variant {
         refused: bindings::check(&dxil, &p.manifest.root).err(),
         dxil,
         settings_digest: None,
+        settings: None,
     }
 }
 
@@ -340,6 +341,7 @@ fn timed_smoke(dxc: &Dxc, dir: &std::path::Path, case: &text::Case) {
         per_lane.display().to_string(),
         "--dxil".to_owned(),
         writes.display().to_string(),
+        "--aa".to_owned(),
         "--time".to_owned(),
         "--smoke".to_owned(),
         "--records".to_owned(),
@@ -361,7 +363,7 @@ fn timed_smoke(dxc: &Dxc, dir: &std::path::Path, case: &text::Case) {
             .find(|r| r.variant.name.ends_with(name))
             .unwrap_or_else(|| panic!("no record of {name}"))
     };
-    for timed in ["base", "per-lane.dxil", "reference"] {
+    for timed in ["base", "aa:base", "per-lane.dxil", "reference"] {
         let r = named(timed);
         assert!(
             matches!(r.status, Status::Ok | Status::Timeout),
@@ -371,6 +373,12 @@ fn timed_smoke(dxc: &Dxc, dir: &std::path::Path, case: &text::Case) {
         );
         assert!(!r.samples.is_empty(), "{timed}: no sample");
     }
+    let setting = |name: &str, key: &str| named(name).variant.settings.get(key).cloned();
+    for twin in ["base", "aa:base"] {
+        assert_eq!(setting(twin, "settings"), Some("as-captured".into()));
+        assert_eq!(setting(twin, "dxil"), setting("base", "dxil"));
+    }
+    assert!(setting("per-lane.dxil", "dxil").is_some());
     let refused = named("other-writes.dxil");
     assert_eq!(refused.status, Status::Refused);
     assert!(refused.samples.is_empty());
