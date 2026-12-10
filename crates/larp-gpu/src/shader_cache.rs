@@ -24,7 +24,7 @@ use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
-use larp_pipeline::{Cache, Converter};
+use larp_pipeline::{Cache, CacheKey, Converter};
 use larp_shader::emit::key::{self, Digest, HostRecord, Manifest, Own};
 use larp_shader::emit::{HostModel, HostShader, Options, StaticSampler, UserData};
 use larp_shader::resource::RootIndexedView;
@@ -198,22 +198,26 @@ fn keys() -> &'static Keys {
             *hash.finalize().as_bytes()
         };
         record_host(&signature);
-        let manifest = verified_manifest(&signature);
+        let stale = stale_mark(&signature);
+        let manifest = verified_manifest(&signature, stale.as_deref());
+        if let Some(mark) = stale {
+            let _ = STALE.set(mark);
+        }
         Keys { by_sources, signature, manifest }
     })
 }
 
 /// The cache folder's manifest (`larp_shader::emit::key::FILE`), if it
 /// stands for this build and the settings `signature` and no entry keyed on
-/// it was found to be other than it says ([`stale_mark`]). Anywhere else
+/// it was found to be other than it says (the mark `stale`). Anywhere else
 /// every program keys on the sources, as without a manifest: a change the
 /// tool did not see translates everything again, never serves an old
 /// translation.
-fn verified_manifest(signature: &str) -> Option<Manifest> {
+fn verified_manifest(signature: &str, stale: Option<&Path>) -> Option<Manifest> {
     let dir = DIR.get()?;
     let text = std::fs::read_to_string(dir.join(key::FILE)).ok();
     let manifest = Manifest::parse(text.as_deref().unwrap_or_default());
-    let stale = stale_mark(signature).is_some_and(|p| p.exists());
+    let stale = stale.is_some_and(Path::exists);
     let checked = match text {
         None => Err("the cache folder has no translation manifest (larp shader-manifest writes it)"),
         Some(_) if stale => Err("an entry was found to differ from what the manifest says (the stale mark in the cache)"),
@@ -272,10 +276,13 @@ fn stale_mark(signature: &str) -> Option<PathBuf> {
     Some(DIR.get()?.join(format!("stale-translations-{}.txt", &hash.finalize().to_hex()[..16])))
 }
 
-/// Leaves the stale mark ([`stale_mark`]), naming the entry that differed.
+/// This process's stale mark ([`stale_mark`]), once [`keys`] are made.
+static STALE: OnceLock<PathBuf> = OnceLock::new();
+
+/// Leaves the stale mark, naming the entry that differed.
 fn mark_stale(program: &str, id: &str) {
-    if let Some(mark) = stale_mark(&keys().signature) {
-        let _ = std::fs::write(&mark, format!("program {program} entry {id}\n"));
+    if let Some(mark) = STALE.get() {
+        let _ = std::fs::write(mark, format!("program {program} entry {id}\n"));
     }
 }
 
@@ -427,17 +434,24 @@ fn translation(
         let rules = larp_shader::emit::rules_for(container);
         let own = Own::new(per_program(container), &rules);
         let program = larp_shader::emit::program_hash(container);
-        let expected = expected(keys.manifest.as_ref(), program, own, entry, options);
-        let head = [
-            &translator_of(keys, expected.as_ref(), options)[..],
-            &[u8::from(larp_shader::emit::host_uses_wave32())],
-            &[u8::from(larp_shader::emit::differs_by_diagnostics(container))],
-            &rules[..],
-            &[own.per_program],
-        ]
-        .concat();
-        cached(cache, ENTRIES[entry], &head, expected, container, translate)
+        let output = expected(keys.manifest.as_ref(), program, own, entry, options);
+        let marks = [
+            u8::from(larp_shader::emit::host_uses_wave32()),
+            u8::from(larp_shader::emit::differs_by_diagnostics(container)),
+        ];
+        let tail = [&marks[..], &rules[..], &[own.per_program]].concat();
+        let head = [&translator_of(keys, output.as_ref(), options)[..], &tail].concat();
+        let expected = output.map(|output| Expected { output, by_sources: [&keys.by_sources[..], &tail].concat() });
+        cached(cache, ENTRIES[entry], &head, expected.as_ref(), container, translate)
     })
+}
+
+/// The output the manifest names for an entry, and the head of the entry's
+/// key by the sources ([`KEYED`] bytes), under which this build may have kept
+/// it already: a start of this build before its manifest was written.
+struct Expected {
+    output: Digest,
+    by_sources: Vec<u8>,
 }
 
 /// The settings of its own a program's entries are keyed on, in one byte:
@@ -495,6 +509,16 @@ struct Translate<F> {
     id: &'static str,
     translate: F,
     ran: AtomicBool,
+    /// Another entry, and the output the manifest names: where that entry is
+    /// that output, it is kept under this key too, not translated again.
+    reuse: Option<(PathBuf, Digest)>,
+}
+
+impl<F> Translate<F> {
+    fn reused(&self) -> Option<Vec<u8>> {
+        let (path, output) = self.reuse.as_ref()?;
+        std::fs::read(path).ok().filter(|bytes| key::output_digest(bytes) == *output)
+    }
 }
 
 impl<F: Fn(&[u8]) -> Result<HostShader, String> + Send + Sync> Converter for Translate<F> {
@@ -506,6 +530,9 @@ impl<F: Fn(&[u8]) -> Result<HostShader, String> + Send + Sync> Converter for Tra
         2
     }
     fn convert(&self, input: &[u8]) -> anyhow::Result<Vec<u8>> {
+        if let Some(bytes) = self.reused() {
+            return Ok(bytes);
+        }
         self.ran.store(true, Ordering::Relaxed);
         let shader = (self.translate)(&input[KEYED..]).map_err(anyhow::Error::msg)?;
         let _zone = larp_tracy::zone!("shader cache: encode");
@@ -525,22 +552,29 @@ const KEYED: usize = 32 + 1 + 1 + 32 + 1;
 /// those entries are kept apart, every other translation is the same in both
 /// builds, which share them. With `expected`, the output the manifest names
 /// for the entry, an entry that is not that output is never served
-/// ([`unexpected`]).
+/// ([`unexpected`]), and one this build kept by the sources that is that
+/// output is not translated again ([`Translate::reuse`]).
 fn cached(
     cache: &Cache,
     id: &'static str,
     head: &[u8],
-    expected: Option<Digest>,
+    expected: Option<&Expected>,
     container: &[u8],
     translate: impl Fn(&[u8]) -> Result<HostShader, String> + Send + Sync,
 ) -> Result<HostShader, String> {
     debug_assert_eq!(head.len(), KEYED);
     let input = [head, container].concat();
-    let converter = Translate {
+    let mut converter = Translate {
         id,
         translate,
         ran: AtomicBool::new(false),
+        reuse: None,
     };
+    converter.reuse = expected.map(|e| {
+        let by_sources = CacheKey::new(&converter, &[&e.by_sources[..], container].concat());
+        (cache.path_for(&by_sources), e.output)
+    });
+    let expected = expected.map(|e| e.output);
     for _ in 0..2 {
         let path = cache
             .get_or_convert(&converter, &input)
@@ -585,8 +619,8 @@ fn unexpected(id: &'static str, container: &[u8], path: &Path, ran: bool) {
         program = &program[..16],
         entry = id,
         translated_now = ran,
-        "shader cache: an entry is not the output the translation manifest names; the next starts key on the sources \
-         and translate every shader again"
+        "shader cache: an entry is not the output the translation manifest names; the next starts of this build key \
+         on the translator's sources"
     );
     let _ = std::fs::remove_file(path);
     mark_stale(&program[..16], id);
@@ -899,6 +933,66 @@ mod tests {
         assert_ne!(translator_of(&keys, Some(&[8; 16]), None), by_output, "a change to the output does not");
         assert_eq!(expected(None, Some(UNLISTED), PLAIN, 0, None), None, "no manifest");
         assert_eq!(expected(keys.manifest.as_ref(), None, PLAIN, 0, None), None, "no container");
+    }
+
+    fn shader(dxil: &[u8]) -> HostShader {
+        HostShader {
+            stage: HwStage::Cs,
+            dxil: dxil.to_vec(),
+            user_data: Vec::new(),
+            samplers: Vec::new(),
+            static_samplers: Vec::new(),
+            root_cbvs: Vec::new(),
+            root_srvs: Vec::new(),
+            root_uavs: Vec::new(),
+            root_indexed_views: Vec::new(),
+            half_views: Vec::new(),
+            half_accesses: 0,
+            lds_meetings: [0; 2],
+            constant_reads: Vec::new(),
+            slot_views: Vec::new(),
+        }
+    }
+
+    /// An entry keyed on the output the manifest names is served only as that
+    /// output: one this build kept by the sources is taken when it is that
+    /// output, one that is not is never served.
+    #[test]
+    fn an_entry_keyed_on_its_output_is_served_only_as_that_output() {
+        let dir = std::env::temp_dir().join(format!("larp-shader-cache-test-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        let cache = Cache::open(&dir).unwrap();
+        let container = b"container";
+        let made = AtomicU64::new(0);
+        let serve = |head: &[u8], expected: Option<&Expected>, dxil: &'static [u8]| {
+            let translate = |_: &[u8]| {
+                made.fetch_add(1, Ordering::Relaxed);
+                Ok(shader(dxil))
+            };
+            cached(&cache, ENTRIES[0], head, expected, container, translate).unwrap().dxil
+        };
+        let head = |translator: u8| [&[translator; 32][..], &[0; KEYED - 32]].concat();
+        let output = |dxil: &[u8]| key::output_digest(&encode(&shader(dxil)));
+        let expected = |dxil: &[u8], by_sources: u8| Expected { output: output(dxil), by_sources: head(by_sources) };
+
+        assert_eq!(serve(&head(2), None, b"good"), b"good");
+        assert_eq!(made.load(Ordering::Relaxed), 1);
+        let good = expected(b"good", 2);
+        assert_eq!(serve(&head(9), Some(&good), b"never"), b"good", "kept by the sources, that output");
+        assert_eq!(serve(&head(9), Some(&good), b"never"), b"good");
+        assert_eq!(made.load(Ordering::Relaxed), 1, "neither translated again");
+
+        let third = expected(b"third", 2);
+        assert_eq!(serve(&head(7), Some(&third), b"third"), b"third", "kept by the sources, another output");
+        assert_eq!(made.load(Ordering::Relaxed), 2);
+
+        let wrong = expected(b"other", 3);
+        assert_eq!(serve(&head(8), Some(&wrong), b"good"), b"good", "this run's own translation");
+        assert_eq!(made.load(Ordering::Relaxed), 3);
+        let probe = Translate { id: ENTRIES[0], translate: |_: &[u8]| Ok(shader(b"")), ran: AtomicBool::new(false), reuse: None };
+        let kept = cache.path_for(&CacheKey::new(&probe, &[&head(8)[..], container].concat()));
+        assert!(!kept.exists(), "not kept under a key that names another output");
+        let _ = std::fs::remove_dir_all(&dir);
     }
 
     #[test]
