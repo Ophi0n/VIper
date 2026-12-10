@@ -39,9 +39,10 @@ pub const FLOATS: [u32; 20] = [
     0x0000_0020,
 ];
 
-/// [`FLOATS`] in the order seeds take them: zeros, ones, infinities and a NaN first.
+/// [`FLOATS`] in the order seeds take them: zeros, ones, an infinity and a NaN first, so
+/// that the smallest grid of pairs already holds a zero against a NaN.
 const SEED_ORDER: [usize; 20] = [
-    0, 1, 2, 3, 12, 13, 14, 6, 7, 10, 9, 5, 4, 8, 11, 15, 16, 17, 18, 19,
+    0, 1, 2, 3, 12, 14, 13, 6, 7, 10, 9, 5, 4, 8, 11, 15, 16, 17, 18, 19,
 ];
 
 /// Edge values of a type, plainest first: for integers zero, one, the extremes, the masks
