@@ -217,6 +217,7 @@ Repris du tableau de statut de chaque document. CI : le job `portable` (Ubuntu) 
 | Autolab : règle de sélection (`select.rs`) | oui | oui (enregistrements fabriqués) | oui | pas encore lancée | oui : le premier A/A réel |
 | Autolab : `program-options.txt` pour `LARP_PROGRAM_OPTIONS` | oui | oui | oui | pas encore lancé | oui : une partie qui le lit |
 | Autolab : `autolab verify` | oui | oui (dossiers de passes fabriqués) | oui | pas encore lancé | oui : une série `Run-Bench.ps1` |
+| Autolab : garde de `LARP_AMD_WIDEN=all` (`autolab variants`, `autolab run`, `viper-probe replay`, verdict `refused`) | oui | oui (tests portables) | oui | pas encore lancée | oui : aucun rejeu ne doit créer ce pipeline |
 | `cargo tfast`, job `diag` parallèle | oui | oui (mesuré sur le Mac) | sans objet | job `diag` : oui : `a1be5eb`, vert | sans objet |
 
 ## Limitations restantes

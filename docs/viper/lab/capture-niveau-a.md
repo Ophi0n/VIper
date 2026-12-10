@@ -83,6 +83,7 @@ viper-probe replay <dossier du paquet> [--adapter hardware|warp|<n>]
     [--translate <NOM=VALEUR,...|as-captured>]...   programme console retraduit
     [--variants-file <fichier>]            un texte de --translate par ligne
     [--aa]                                 jumeau A/A de la base, aa:base
+    [--allow-widen-all]                    lance aussi LARP_AMD_WIDEN=all, étude délibérée seulement
     [--out <fichier.jsonl>]                verdicts, viper.replay/1
     [--time [--mode isolated|chained:N|chained-barrier:N] [--seed N] [--smoke]
             [--clock normal|dev-stable] [--records <dossier>] [--card-times <cardtimes.json>]]
@@ -114,6 +115,7 @@ Une variante dont le `PSV0` lie un registre absent de la signature racine du paq
 | `incompatible-binding` | la variante lie autre chose que la signature racine du paquet, ou déclare une autre interface hôte. Elle n'est pas lancée et ne reçoit aucun temps |
 | `nondeterministic` | deux exécutions de la même traduction diffèrent (atomiques, courses). Ne comparer qu'avec tolérance |
 | `failed` | pipeline refusé, périphérique retiré, paquet abîmé |
+| `refused` | une règle interdit de créer son pipeline sur une carte : ses réglages élargissent tout programme (`LARP_AMD_WIDEN=all`). Elle n'est pas lancée et ne reçoit aucun temps. `--allow-widen-all` lève la règle, pour une étude délibérée seulement ([autolab.md](autolab.md)) |
 
 Chaque variante donne une ligne à l'écran et, avec `--out`, un enregistrement JSON `viper.replay/1` : paquet, programme, variante, empreinte du DXIL, empreinte des réglages, texte des réglages (`settings`), adaptateur, verdict, raison, et pour chaque sortie l'empreinte attendue et celles des deux exécutions.
 
@@ -121,7 +123,7 @@ Chaque variante donne une ligne à l'écran et, avec `--out`, un enregistrement 
 
 Le verdict sert de porte. Une variante qui n'est pas `ok` n'est jamais chronométrée ; son enregistrement `viper.run/1` dit pourquoi :
 
-- `refused` avec le verdict (`output-mismatch`, `nondeterministic`, `incompatible-binding`) ;
+- `refused` avec le verdict (`output-mismatch`, `nondeterministic`, `incompatible-binding`, `refused`) ;
 - `failed` pour un échec.
 
 Les variantes `ok` passent sur la session de mesure comme les expériences du laboratoire ([laboratoire-gpu.md](laboratoire-gpu.md)), dans `apps/viper-probe/src/replay/timed.rs`.

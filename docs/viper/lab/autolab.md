@@ -1,6 +1,6 @@
 # La chaîne autolab : de la capture au verdict en jeu
 
-Branche `viper/autolab-chain`, sur `viper/autolab` à `3284823`, le commit qui a fusionné les options par programme du jeu (`LARP_PROGRAM_OPTIONS`, branche `viper/autolab-program-options`). Quatre commits :
+Branche `viper/autolab-chain`, sur `viper/autolab` à `3284823`, le commit qui a fusionné les options par programme du jeu (`LARP_PROGRAM_OPTIONS`, branche `viper/autolab-program-options`). Sept commits de code :
 
 | Commit | Contenu |
 |---|---|
@@ -8,6 +8,9 @@ Branche `viper/autolab-chain`, sur `viper/autolab` à `3284823`, le commit qui a
 | `3a497c1` | `viper-probe replay` : jumeau A/A, fichier de variantes, texte des réglages dans les enregistrements, changements lus par `Options::changed` |
 | `4f3d122` | `viper-lab autolab variants`, `run` et `verify` |
 | `5f3a7f9` | CI : `autolab run` de bout en bout sur WARP |
+| `4424e0f` | `viper-probe replay` : les variantes sous `LARP_AMD_WIDEN=all` refusées sauf `--allow-widen-all` |
+| `20660e1` | `viper-lab autolab` : `LARP_AMD_WIDEN=all` laissé de côté sauf demande |
+| `0042c7c` | test : de bout en bout sur WARP, sur un programme console à trois variantes |
 
 Le code est dans `apps/viper-lab/src/autolab.rs` et `apps/viper-lab/src/autolab/` (`variants.rs`, `run.rs`, `probe.rs`, `select.rs`, `page.rs`, `verify.rs`, `tests.rs`), dans `apps/viper-probe/src/replay.rs`, et dans `crates/viper-capture/src/synthetic.rs` et `verdict.rs`. La chaîne relie des outils déjà décrits : la capture et le rejeu de niveau A ([capture-niveau-a.md](capture-niveau-a.md)), l'espace exact de l'autoréglage ([autotuning.md](autotuning.md)), les options par programme ([options.md](options.md), « Options par programme dans le jeu ») et les comparaisons de `viper-record` ([resultats.md](resultats.md)).
 
@@ -18,6 +21,8 @@ Tout a été écrit et testé sur le Mac du développement. Rien n'a tourné sou
 Un programme de calcul chaud est capturé en jeu. La chaîne traduit son programme console sous chaque point exact de l'espace de l'autoréglage et garde une variante par DXIL distinct. Elle juge chaque variante bit à bit contre la capture, chronomètre les variantes justes contre la traduction capturée dans plusieurs processus, et retient la plus rapide si elle bat la base au-delà d'un seuil δ dans chacun. Elle écrit le gagnant dans le fichier que lit `LARP_PROGRAM_OPTIONS`. Elle prépare enfin une série A/B en jeu qui dit si le gain du rejeu se retrouve dans la partie.
 
 **La règle.** Le gagnant n'est choisi que sur des temps mesurés sur la carte par le rejeu. Une taille de DXIL, un compte d'instructions ou une sortie de RGA peut figurer à côté ; aucun ne sert à choisir. `select.rs` ne lit que les verdicts du rejeu et les échantillons et compteurs des enregistrements `viper.run/1`. `dxil_bytes`, le seul compte statique que la chaîne écrit, est listé dans `variants.json` et rien ne le lit.
+
+**La garde de `LARP_AMD_WIDEN=all`.** Cette valeur élargit chaque programme de calcul console wave64. Elle ne sert que hors ligne, sous RGA, jamais là où un pipeline est créé sur une carte : un shader élargi a fait planter le compilateur du pilote d'une RX 9070 XT ([13-flot-par-wave.md](../13-flot-par-wave.md)). Deux gardes la tiennent, toutes deux par `viper_capture::shader::widens_all`, qui rend vrai quand le réglage `LARP_AMD_WIDEN` des options, une fois lu, vaut `all` (écrit `all`, `on`, `1`, `true` ou `yes`). `autolab variants` laisse ces points de côté (section 2). `viper-probe replay` ne lance pas une variante dont les options élargissent tout programme : verdict `refused`, aucun pipeline créé, rien de chronométré, avec la raison « LARP_AMD_WIDEN=all widens every program: studied offline under RGA only, never made a pipeline of on a card (--allow-widen-all for a deliberate study) ». Cela vaut pour la base, quand les réglages capturés élargissent tout programme, et pour chaque variante `--translate` ou `--variants-file`. Un `--dxil` ne porte pas de réglages et n'est pas contrôlé. `--allow-widen-all`, d'`autolab variants`, d'`autolab run` ou de `viper-probe replay`, lève la garde, pour une étude délibérée seulement.
 
 Un gain du rejeu reste une prédiction pour le jeu. Seul `autolab verify` le mesure en jeu.
 
@@ -32,14 +37,14 @@ La capture, `viper-probe`, `viper-lab` et le paquet release de la vérification 
 ### 2. Les variantes : `viper-lab autolab variants`
 
 ```
-viper-lab autolab variants <dossier du paquet> --out DIR
+viper-lab autolab variants <dossier du paquet> --out DIR [--allow-widen-all]
 ```
 
 La commande lit le programme console du paquet, ses réglages capturés et son DXIL.
 
 **La garde.** Les réglages capturés, traduits par ce build, doivent redonner le DXIL du paquet (même BLAKE3). Sinon la base ne serait pas ce que ce build fait tourner en jeu, et aucune comparaison avec elle ne prédirait rien. L'erreur dit « this build translates the captured settings into another DXIL than the package's: capture with this build, or build the lab at the capture's commit ». Un paquet sans programme console donne « the package holds no console program to translate ».
 
-**L'espace.** C'est exactement celui de `tune` (`Space::new(false, amd)`), `amd` lu dans le réglage capturé `host.amd` : sur un hôte AMD, 6 commutateurs cherchés et 144 points, l'étude exacte d'[autotuning.md](autotuning.md). Les valeurs inexactes n'entrent jamais.
+**L'espace.** C'est exactement celui de `tune` (`Space::new(false, amd)`), `amd` lu dans le réglage capturé `host.amd` : sur un hôte AMD, 6 commutateurs cherchés et 144 points, l'étude exacte d'[autotuning.md](autotuning.md). Les valeurs inexactes n'entrent jamais. Par défaut, les points dont les options élargissent tout programme (`LARP_AMD_WIDEN=all`) sont laissés de côté, puisque la règle interdit d'en créer un pipeline sur une carte (« La garde de `LARP_AMD_WIDEN=all` », plus haut) : sur un hôte AMD, 48 des 144 points. Les autres valeurs de `LARP_AMD_WIDEN` que l'espace permet, `default` et `off`, restent. `--allow-widen-all` garde ces 48 points, pour une étude délibérée seulement.
 
 **Le texte d'un point.** Chaque point devient un texte de changements à partir des réglages capturés. Un levier à son défaut est retiré (`NOM=`), tout autre posé à sa valeur. Une paire n'est écrite que si le traducteur la lit autrement que la capture : `Options::changed` de cette paire seule doit rendre un `Options::changes_from(capturé)` non vide. Un texte vide s'écrit `as-captured`. Les trois réglages que le jeu garde pour tout le processus et refuse par programme (`host.view_heap_limit`, `host.view_title_limit`, `LARP_LOOP_REPORT`) ne sont jamais changés.
 
@@ -49,7 +54,7 @@ La commande lit le programme console du paquet, ses réglages capturés et son D
 
 La commande écrit `variants.txt` et `variants.json` (section « Formats »).
 
-**Observé sur le Mac**, sur les programmes console synthétiques du laboratoire (`apps/viper-lab/src/tests.rs`). Ces comptes ne disent rien des vrais shaders. Pour chaque programme, les 144 points ont été traduits, soit 144 options distinctes.
+**Observé sur le Mac**, sur les programmes console synthétiques du laboratoire (`apps/viper-lab/src/tests.rs`). Ces comptes ne disent rien des vrais shaders. La table a été relevée avant la garde de `LARP_AMD_WIDEN=all`, ce que donne aujourd'hui `--allow-widen-all` : pour chaque programme, les 144 points ont été traduits, soit 144 options distinctes. Par défaut, 48 points sont laissés de côté et 96 traduits ; `words(8)`, `masked`, `uniform` et `lane_loop` gardent la même variante.
 
 | Programme | Variantes | Détail |
 |---|---|---|
@@ -65,10 +70,10 @@ Capturé avec `LARP_JOIN_EDGES=0`, `masked` donne la variante `LARP_JOIN_EDGES=`
 ```
 viper-lab autolab run <captures> --probe <viper-probe.exe> --out DIR
     [--card-times cardtimes.json] [--processes 2] [--seed 1] [--threshold-pct 2]
-    [--adapter hardware] [--smoke] [--package C:\larp-dev]
+    [--adapter hardware] [--smoke] [--allow-widen-all] [--package C:\larp-dev]
 ```
 
-Une valeur écrite est le défaut. `--processes` vaut au moins 2 ; le processus k, compté à partir de 1, prend la graine `--seed + k − 1`. `--smoke` ne sert qu'à éprouver la plomberie, sur WARP : aucun temps n'y veut rien dire. `--package` est le paquet release que les commandes de vérification lancent.
+Une valeur écrite est le défaut. `--processes` vaut au moins 2 ; le processus k, compté à partir de 1, prend la graine `--seed + k − 1`. `--smoke` ne sert qu'à éprouver la plomberie, sur WARP : aucun temps n'y veut rien dire. `--allow-widen-all` passe à `autolab variants` et à chaque appel de la sonde (`viper-probe replay ... --allow-widen-all`), pour une étude délibérée seulement ; sans lui, la sonde ne reçoit jamais ce drapeau. `--package` est le paquet release que les commandes de vérification lancent.
 
 **Les paquets.** Le dossier `<captures>` lui-même s'il contient `manifest.json`, sinon chaque dossier en dessous qui en contient un, récursivement, dans l'ordre des chemins.
 
@@ -76,7 +81,7 @@ Une valeur écrite est le défaut. `--processes` vaut au moins 2 ; le processus 
 
 1. Les variantes, comme `autolab variants` : `variants.txt` et `variants.json`. Si elles échouent (garde, pas de programme console), `variants.txt` ne contient que la ligne `# no variants: <raison>` et le rapport le note. La base et son jumeau sont tout de même chronométrés : le plancher de bruit A/A est mesuré quand même.
 2. La passe de verdicts, non chronométrée : `viper-probe replay <paquet> --adapter A --variants-file variants.txt --out verdicts.jsonl`, sa sortie dans `verdicts.log`.
-3. La porte de la base. Si `base` n'est pas `ok`, le paquet est « not judged » (« the capture is not faithful for this program ») et rien n'est chronométré.
+3. La porte de la base. Si `base` n'est pas `ok`, le paquet est « not judged » (« the capture is not faithful for this program ») et rien n'est chronométré. Une base `refused`, parce que les réglages capturés élargissent tout programme, donne à la place « the base is refused: <raison> ».
 4. `timed.txt` : les textes de changements que la passe de verdicts a jugés `ok`.
 5. Les processus chronométrés, l'un après l'autre : `viper-probe replay <paquet> --adapter A --variants-file timed.txt --out p<k>/verdicts.jsonl --aa --time --seed <s> --records p<k> [--smoke] [--card-times F]`. Sortie dans `p<k>.log`, enregistrements dans `p<k>/records.jsonl` et `p<k>/rounds.txt`. Chaque processus juge de nouveau ses variantes, puis chronomètre les `ok` avec la base, son jumeau `aa:base` et le noyau de référence, en manches mélangées par sa graine.
 6. Les enregistrements de chaque processus vont à la fin de `<out>\runs.jsonl`, un magasin `viper-record` sans doublon de `run_id`.
@@ -243,11 +248,12 @@ Dans PowerShell, depuis la racine du dépôt. `$W` est un dossier de campagne ho
 
 ### `variants.txt`
 
-Des lignes de commentaire (`#`) : le programme, le paquet, les sources du traducteur, le nombre de points, de traductions et de DXIL autres que celui de la base. Puis un texte de changements par ligne, celui que lit `viper-probe replay --variants-file`. Pour `masked` des tests :
+Des lignes de commentaire (`#`) : le programme, le paquet, les sources du traducteur, le nombre de points, de traductions et de DXIL autres que celui de la base, le nombre de points laissés de côté pour `LARP_AMD_WIDEN=all` (0 avec `--allow-widen-all`). Puis un texte de changements par ligne, celui que lit `viper-probe replay --variants-file`. Pour `masked` des tests, par défaut :
 
 ```text
 # viper-lab autolab variants of program <hash> (<dossier du paquet>)
-# translator <SOURCES>; 144 points of the exact space, 144 translations, 1 DXIL besides the base's
+# translator <SOURCES>; 144 points of the exact space, 96 translations, 1 DXIL besides the base's
+# 48 points left out: LARP_AMD_WIDEN=all is never made a pipeline of on a card
 # each line: the smallest change from the captured settings that gives one DXIL
 LARP_JOIN_EDGES=0
 ```
@@ -265,6 +271,7 @@ LARP_JOIN_EDGES=0
 | `points` | points de l'espace |
 | `translations` | options distinctes traduites |
 | `same_as_base` | points qui redonnent le DXIL de la base |
+| `withheld_widen_all` | points laissés de côté parce que leurs options élargissent tout programme (`LARP_AMD_WIDEN=all`) ; 0 avec `--allow-widen-all` |
 | `variants` | un par DXIL distinct : `settings` (le texte), `changed` (commutateurs changés), `dxil`, `dxil_bytes`, `settings_digest` (`Options::digest`), `points` (points qui le donnent) |
 | `infeasible` | un par point infaisable : `settings`, `reason` |
 
@@ -318,38 +325,51 @@ La règle et la nature de chaque nombre (mesuré, **Estimated**), puis par paque
 |---|---|---|
 | `viper.replay/1` | `settings`, facultatif | le texte de changements de la variante : `as-captured` pour `base` et `aa:base`, absent pour un `--dxil`. Un enregistrement plus ancien, sans ce champ, se lit toujours |
 | `viper.run/1` | `variant.settings` | `dxil` (empreinte), `settings_digest`, et maintenant `settings`, le même texte |
+| `viper.replay/1` | `verdict` | une nouvelle valeur, `refused`, après `ok`, `output-mismatch`, `incompatible-binding`, `nondeterministic` et `failed` : une règle interdit de créer son pipeline sur une carte (`LARP_AMD_WIDEN=all`), la variante n'est pas lancée. Son enregistrement `viper.run/1` a le statut `refused` et la raison « refused: ... » |
 
 Les variantes du rejeu se nomment `base`, `aa:base`, `dxil:<fichier>` et `translate:<texte>`. Les lignes de `--variants-file` sont des variantes `translate:`.
 
 ## Tests
 
-`cargo test -p viper-lab -p viper-probe -p viper-capture`, sur le Mac : `viper-capture` 16 réussis, `viper-probe` 100 réussis, `viper-lab` 98 réussis et 2 ignorés (tous deux antérieurs à cette branche).
+`cargo test -p viper-lab -p viper-probe -p viper-capture`, sur le Mac : `viper-capture` 16 réussis, `viper-probe` 101 réussis, `viper-lab` 100 réussis et 2 ignorés (tous deux antérieurs à cette branche).
 
-- `viper-capture`, deux nouveaux : un paquet synthétique qui porte un programme console et ses réglages ; un enregistrement de rejeu garde ses réglages, et un enregistrement sans eux se lit toujours.
-- `viper-probe`, un nouveau : un fichier de variantes donne un changement par ligne. Étendus : la ligne de commande (`--aa`, `--variants-file`), les variantes avec le jumeau et depuis un fichier, le texte des réglages dans les enregistrements et les issues, les changements lus par `Options::changed`, un nom inconnu refusé.
-- `viper-lab`, onze nouveaux dans `autolab/tests.rs` :
+- `viper-capture`, deux nouveaux : un paquet synthétique qui porte un programme console et ses réglages ; un enregistrement de rejeu garde ses réglages, et un enregistrement sans eux se lit toujours. Étendu : le verdict `refused` s'écrit et se relit.
+- `viper-probe`, deux nouveaux : un fichier de variantes donne un changement par ligne ; `a_translation_that_widens_every_program_is_refused_unless_asked_for` : `LARP_AMD_WIDEN=all` et `LARP_AMD_WIDEN=1` refusés, `LARP_AMD_WIDEN=off`, `LARP_AMD_WIDEN=` et `as-captured` non ; permis avec le drapeau ; une base dont les réglages disent `all` refusée, son enregistrement et son issue chronométrée `refused`. Étendus : la ligne de commande (`--aa`, `--variants-file`), les variantes avec le jumeau et depuis un fichier, le texte des réglages dans les enregistrements et les issues, les changements lus par `Options::changed`, un nom inconnu refusé.
+- `viper-lab`, treize nouveaux dans `autolab/tests.rs` :
   - `a_winner_beats_the_base_in_every_process_beyond_delta` : enregistrements fabriqués, deux processus ; un gagnant net à 0,90, une variante bruitée autour de 0,95, une variante améliorée dans le processus 1 seulement, une variante qui n'est pas `ok` et n'est jamais chronométrée ;
   - `an_aa_twin_outside_delta_judges_nothing` : le jumeau à 1,08 dans le processus 2 ;
   - `blocks_pair_by_round` ;
-  - `a_variant_is_the_smallest_change_for_each_distinct_dxil` ;
+  - `a_variant_is_the_smallest_change_for_each_distinct_dxil` : 48 points laissés de côté, aucun texte de variante avec `LARP_AMD_WIDEN=all`, les 144 comptés avec le drapeau ;
+  - `widening_every_program_is_asked_for_by_name_alone` : `--allow-widen-all` n'arrive dans les arguments de la sonde que s'il est demandé ; les lignes de commande ;
   - `changes_are_written_from_the_captured_settings` ;
   - `a_package_the_lab_cannot_translate_alike_gives_no_variants` ;
-  - `a_run_times_the_ok_variants_in_two_processes_and_writes_the_winners` : quatre paquets synthétiques (une variante gagnante, une variante à la sortie fausse, une base infidèle, une variante aussi rapide que la base) et une sonde substituée ; il vérifie les arguments de la sonde, `timed.txt`, `program-options.txt`, `autolab.json`, `autolab.md`, `runs.jsonl` et le gain estimé, 2 ms × (1 − 0,9) ;
+  - `a_run_times_the_ok_variants_in_two_processes_and_writes_the_winners` : quatre paquets synthétiques (une variante gagnante, une variante à la sortie fausse, une base infidèle, une variante aussi rapide que la base) et une sonde substituée ; il vérifie les arguments de la sonde, dont aucun ne porte `--allow-widen-all`, `timed.txt`, `program-options.txt`, `autolab.json`, `autolab.md`, `runs.jsonl` et le gain estimé, 2 ms × (1 − 0,9) ;
   - `program_options_are_read_back_as_they_are_written` ;
   - `a_verification_pairs_rounds_and_refuses_what_it_cannot_trust` : 16 dossiers de passes fabriqués ; A-5 avec des pipelines en cours de création, B-3 sans la ligne du programme, B-7 avec un autre digest, tous trois refusés ; le programme `improved`, sur 5 paires ;
   - `a_program_options_line_is_found_by_its_hash_and_digest` ;
+  - `a_console_package_binds_as_the_layer_does_under_each_variant` : le paquet du test WARP s'ouvre, le DXIL de la base et la retraduction de chaque variante passent le contrôle des liaisons contre sa signature racine et gardent l'interface hôte capturée ;
   - `a_run_on_warp_with_the_real_probe` : sauté sur le Mac (`VIPER_PROBE` non posée).
 
 Les enregistrements et les dossiers de passes fabriqués ne sont pas des mesures.
 
 Clippy ne signale rien dans les trois crates ; ses avertissements restants sont dans `larp-shader`, que cette branche ne touche pas. Le contrôle de types Windows (`cargo check -p viper-lab -p viper-probe -p viper-capture --tests --target x86_64-pc-windows-msvc`, avec les compilateurs factices) passe sans avertissement.
 
-**CI.** Une nouvelle étape « Autolab on WARP » du job `windows` construit `viper-probe` (debug) et lance `a_run_on_warp_with_the_real_probe` avec `VIPER_PROBE` posée : `autolab run` avec le vrai `viper-probe`, sur WARP en mode `--smoke`, sur un paquet synthétique (le DXIL `vir-eligible` de la preuve de concept, sans programme console), en deux processus de graines 7 et 8. Le test vérifie les verdicts ; que les enregistrements de chaque processus sont des `viper.run/1` scellés bien formés, nommés `base`, `aa:base` et `reference`, avec le texte des réglages et l'empreinte du DXIL ; puis `runs.jsonl`, `autolab.json` et un `program-options.txt` vide. Il ne lit jamais un temps. Le test WARP existant du rejeu chronométré passe maintenant `--aa` et vérifie que le jumeau est chronométré et porte le même DXIL et le même texte de réglages. Aucun des deux n'a tourné : rien n'a été poussé.
+**CI.** Une nouvelle étape « Autolab on WARP » du job `windows` construit `viper-probe` (debug) et lance `a_run_on_warp_with_the_real_probe` avec `VIPER_PROBE` posée : `autolab run` avec le vrai `viper-probe`, sur WARP en mode `--smoke`, en deux processus de graines 7 et 8. Depuis `0042c7c`, l'étape est inchangée mais le test passe par le chemin des variantes.
+
+Son paquet porte un programme console, `two_levers()` (`apps/viper-lab/src/autolab/tests.rs`) : les programmes synthétiques `masked` puis `lane_loop` du laboratoire en un seul, le scalaire du premier gardé dans s23 et ajouté au résultat du second. `autolab variants` en tire trois DXIL distincts en plus de celui de la base : `LARP_JOIN_EDGES=0`, `LARP_LOOP_EXIT=0` et les deux ensemble (observé sur le Mac).
+
+Le paquet est lié comme la couche lie un programme traduit (`root_signature_for` de `larp_shader::emit::host` ; les `buffer_tests` de `larp-shader` font tourner ainsi des programmes console traduits sur WARP) : les données utilisateur en constantes racine (registre 0, `USER_DATA_SPACE`), toutes nulles (la liste de la table à l'octet 0 de `t252`, donc son descripteur est la vue de l'emplacement 0 du tas ; le premier groupe 0) ; les vues racine (`t252`, `t253` dans `ROOT_CBV_SPACE`) sur un tampon de zéros ; la sortie, une vue brute de 64 mots à chacun des seize emplacements du tas ; les drapeaux de signature racine `ALLOW_INPUT_ASSEMBLER_INPUT_LAYOUT | CBV_SRV_UAV_HEAP_DIRECTLY_INDEXED | SAMPLER_HEAP_DIRECTLY_INDEXED`.
+
+Sa sortie attendue est ce que la traduction de base écrit sur WARP, apprise par un premier rejeu du même paquet qui attend la sortie intacte : aucun interprète console n'existe hors des tests de `larp-shader`. Le paquet est donc fidèle à sa propre traduction par construction. Le test suit les variantes à travers la vraie sonde ; il ne vérifie pas la justesse du traducteur.
+
+Le test vérifie que chaque variante de `variants.txt` reçoit un verdict (la base, puis un enregistrement `translate:` par variante) ; que la base est `ok` ; qu'au moins une variante est `ok`, puisque ce sont des changements exacts ; que, dans les deux processus, les enregistrements sont `base`, `aa:base`, chaque variante `ok` puis `reference`, scellés, `ok` ou `timeout` avec des échantillons, celui de chaque variante avec son texte de réglages, l'empreinte de son DXIL et celle de ses réglages ; que `runs.jsonl` les contient tous ; qu'`autolab.json` juge le paquet avec un verdict et une raison par variante ; qu'`autolab.md` a la section du paquet ; que `program-options.txt` se relit (un gagnant ou aucun : les temps de WARP ne veulent rien dire). Puis `autolab verify` accepte huit manches de dossiers de passes A/B fabriqués pour le programme de `program-options.txt` (sans gagnant, pour la première variante avec son digest) : aucune passe refusée, le programme fabriqué `improved`. Il ne lit jamais un temps.
+
+Le test WARP existant du rejeu chronométré passe maintenant `--aa` et vérifie que le jumeau est chronométré et porte le même DXIL et le même texte de réglages. Aucun des deux tests WARP n'a encore tourné : rien de cette passe n'a été poussé.
 
 ## Ce qui n'est pas vérifié
 
 - Rien de ceci n'a tourné sous Windows, sur WARP ni sur la RX 6700 XT. Les deux tests WARP n'ont pas encore tourné en CI.
-- Aucun vrai paquet n'est passé par la chaîne. Aucun paquet avec un programme console n'a été rejoué par la vraie sonde : le paquet du test WARP n'en a pas, donc les variantes et la retraduction ne sont jamais passées par la vraie sonde, et le test de `autolab run` sur le Mac emploie un substitut.
+- Aucun vrai paquet n'est passé par la chaîne. Le test de bout en bout de la CI fait maintenant passer un paquet à programme console, ses variantes et leur retraduction par la vraie sonde, mais il n'a pas encore tourné. Son paquet attend la sortie de sa propre base, faute d'interprète console : il vérifie la chaîne, pas le traducteur. Le test de `autolab run` sur le Mac emploie un substitut.
 - L'appariement des blocs par manche repose sur la façon dont `timed.rs` construit ses manches : un bloc par manche dès la première, des manches écartées pour tous les enregistrements à la fois. Un changement de ce côté le casserait sans bruit.
 - δ = 2 % est une hypothèse tant que des rejeux A/A sur la carte n'ont pas montré le plancher de bruit. Que le gain du rejeu se retrouve en jeu est une hypothèse, celle que teste `autolab verify`.
 - Le contrôle du digest suppose que les options du jeu égalent les réglages capturés changés par le texte ([options.md](options.md)). Un défaut qui dépend de l'hôte, retiré par un texte, les ferait différer ; autolab n'en retire jamais.
@@ -362,7 +382,8 @@ Clippy ne signale rien dans les trois crates ; ses avertissements restants sont 
 |---|---|---|---|---|---|
 | `viper-probe replay --aa`, `--variants-file`, texte des réglages dans les enregistrements | oui | oui (tests portables) | oui | test WARP du rejeu chronométré étendu à `--aa`, pas encore lancé | oui : un rejeu avec jumeau sur la carte |
 | `autolab variants` | oui | oui (programmes console synthétiques) | oui | dans les tests de `viper-lab` des jobs `portable` et `windows`, pas encore lancés | oui : les paquets du propriétaire |
-| `autolab run` (orchestration, trait `Probe`) | oui | oui, avec une sonde substituée | oui | étape « Autolab on WARP » écrite, pas encore lancée | oui : une première chaîne sur des paquets réels |
+| `autolab run` (orchestration, trait `Probe`) | oui | oui, avec une sonde substituée | oui | étape « Autolab on WARP » : un programme console à trois variantes par la vraie sonde, pas encore lancée | oui : une première chaîne sur des paquets réels |
+| Garde de `LARP_AMD_WIDEN=all` (`autolab variants`, `autolab run`, `viper-probe replay`, verdict `refused`) | oui | oui (tests portables) | oui | pas encore lancée | oui : aucun rejeu ne doit créer ce pipeline |
 | Règle de sélection (`select.rs`) | oui | oui (enregistrements fabriqués) | oui | pas encore lancée | oui : le premier A/A réel |
 | `program-options.txt` écrit pour `LARP_PROGRAM_OPTIONS` | oui | oui | oui | pas encore lancé | oui : une partie qui le lit |
 | `autolab verify` | oui | oui (dossiers de passes fabriqués) | oui | pas encore lancé | oui : une série `Run-Bench.ps1` |
