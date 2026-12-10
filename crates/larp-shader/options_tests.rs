@@ -698,3 +698,148 @@ fn settings_name_what_is_translated() {
         assert_eq!(again.canonical(), options.canonical(), "{}", case.name);
     }
 }
+
+/// A package's settings, as `viper_capture::shader::settings` keeps them.
+fn kept(options: &Options) -> BTreeMap<String, String> {
+    options.settings().into_iter().map(|(name, value)| (name.to_owned(), value)).collect()
+}
+
+/// The options `text` gives a package with `settings`, as `viper-probe replay --translate`
+/// makes them today (`replay::changes`, `settings_with`, `viper_capture::shader::options`).
+fn replayed(settings: &BTreeMap<String, String>, text: &str) -> Options {
+    let mut settings = settings.clone();
+    if text.trim() != "as-captured" {
+        for pair in text.split(',') {
+            let (name, value) = pair.trim().split_once('=').expect("NAME=VALUE");
+            if value.is_empty() {
+                settings.remove(name);
+            } else {
+                settings.insert(name.to_owned(), value.to_owned());
+            }
+        }
+    }
+    let flag = |name: &str| settings.get(name).is_some_and(|v| v == "1");
+    let number = |name: &str| settings.get(name).and_then(|v| v.parse().ok()).unwrap_or(0);
+    let host = HostModel {
+        amd: flag("host.amd"),
+        rdna4: flag("host.rdna4"),
+        max_wave: number("host.max_wave"),
+        view_heap_limit: number("host.view_heap_limit"),
+        view_title_limit: number("host.view_title_limit"),
+        native_half: flag("host.native_half"),
+        native_min_max: flag("host.native_min_max"),
+        ..plain()
+    };
+    Options::from_vars(|name| settings.get(name).cloned(), host)
+}
+
+/// The translation of a package `viper-probe`'s tests make, as its settings name it.
+fn package() -> (Options, Options) {
+    let host = HostModel {
+        amd: true,
+        rdna2: true,
+        max_wave: 64,
+        view_heap_limit: 1 << 20,
+        view_title_limit: 900_000,
+        native_half: true,
+        ..plain()
+    };
+    let captured = options(&[("LARP_FMA_FORM", "fast")], host);
+    let package = replayed(&kept(&captured), "as-captured");
+    (captured, package)
+}
+
+/// `Options::changed` reads the text as `viper-probe replay --translate` does, on the examples
+/// of its tests, and refuses a name that is no setting.
+#[test]
+fn changes_are_read_as_the_replay_reads_them() {
+    let base = options(&[], rdna2());
+    let canonical = |text| base.changed(text).map(|o| o.canonical());
+    assert_eq!(canonical("as-captured"), Ok(base.canonical()));
+    assert_eq!(canonical(" as-captured "), Ok(base.canonical()));
+    let both = options(&[("LARP_SHADER_OPT", "0"), ("LARP_FMA_FORM", "fast")], rdna2());
+    assert_eq!(canonical("LARP_SHADER_OPT=0, LARP_FMA_FORM=fast"), Ok(both.canonical()));
+    assert!(canonical("LARP_SHADER_OPT").is_err_and(|e| e.contains("NAME=VALUE")));
+    assert!(canonical("=1").is_err_and(|e| e.contains("names no setting")));
+    assert!(canonical("").is_err_and(|e| e.contains("NAME=VALUE")));
+    assert!(canonical("LARP_SHADER_OPT=0, LARP_HOST_WAVE=32").is_err_and(|e| e.contains("`LARP_HOST_WAVE` is no setting")));
+    assert!(canonical("host.rdna2=1").is_err_and(|e| e.contains("no setting")));
+    assert!(canonical("LARP_SHADER_OPT =0").is_err_and(|e| e.contains("no setting")));
+}
+
+/// On a package's settings, `Options::changed` gives what the replay translates under today,
+/// switch and host field alike, set and unset.
+#[test]
+fn changes_apply_to_a_packages_settings_as_the_replay_applies_them() {
+    let (captured, package) = package();
+    assert_eq!(package.digest(), captured.digest());
+    for text in [
+        "as-captured",
+        "LARP_SHADER_OPT=0",
+        "LARP_FMA_FORM=",
+        "LARP_SHADER_OPT=0, LARP_FMA_FORM=split",
+        "LARP_HEAP_NONUNIFORM=",
+        "LARP_NO_LIVE_QUADS=all",
+        "LARP_AMD_WIDEN=off",
+        "host.max_wave=32",
+        "host.amd=, LARP_BVH_FENCES=",
+        "LARP_SHADER_OPT=1,LARP_SHADER_OPT=",
+    ] {
+        let changed = package.changed(text).expect("known settings");
+        assert_eq!(changed.canonical(), replayed(&kept(&captured), text).canonical(), "{text}");
+    }
+    let changed = |text| package.changed(text).expect("known settings");
+    assert_eq!(kept(&changed("LARP_SHADER_OPT=0"))["LARP_SHADER_OPT"], "0");
+    assert_ne!(changed("LARP_SHADER_OPT=0").digest(), captured.digest());
+    assert_eq!(kept(&changed("LARP_FMA_FORM="))["LARP_FMA_FORM"], "fmad");
+    assert_eq!(kept(&changed("host.max_wave=32"))["host.max_wave"], "32");
+}
+
+/// The host fields the settings do not name stay the options' own: unset, a switch the host
+/// decides takes this host's default.
+#[test]
+fn changes_keep_the_host_the_settings_do_not_name() {
+    let game = options(&[("LARP_HEAP_NONUNIFORM", "off")], rdna2());
+    let unset = game.changed("LARP_HEAP_NONUNIFORM=").expect("a setting");
+    assert_eq!(kept(&unset)["LARP_HEAP_NONUNIFORM"], "3e28ebd6128bd351");
+    assert_eq!(unset.canonical(), options(&[], rdna2()).canonical());
+    let learned = options(&[], HostModel { learned_no_live_quads: vec![7], ..rdna2() });
+    let changed = learned.changed("LARP_SHADER_OPT=0").expect("a setting");
+    assert!(with_options(&changed, || super::learned(7)));
+}
+
+/// `Options::changes_from` names the settings that differ, as the canonical text writes them;
+/// nothing for another spelling of the same settings.
+#[test]
+fn changes_from_names_the_settings_that_differ() {
+    let base = options(&[], rdna2());
+    let changed = |text| base.changed(text).expect("known settings");
+    assert_eq!(changed("LARP_SHADER_OPT=0, LARP_FMA_FORM=fast").changes_from(&base), "LARP_FMA_FORM=fast LARP_SHADER_OPT=0");
+    assert_eq!(changed("as-captured").changes_from(&base), "");
+    assert_eq!(changed("LARP_SHADER_OPT=0x7f").changes_from(&base), "");
+    assert_eq!(changed("LARP_AMD_WIDEN=all").changes_from(&base), "LARP_AMD_WIDEN=all");
+}
+
+/// Changed options translate the corpus as a process with the switch set does.
+#[test]
+fn changed_options_translate_as_their_switches() {
+    let programs = containers();
+    let base = options(&[], rdna2());
+    let changed = base.changed("LARP_SHADER_OPT=0").expect("a setting");
+    let set = options(&[("LARP_SHADER_OPT", "0")], rdna2());
+    let under = |o: &Options| with_options(o, || translations(&programs));
+    assert_eq!(under(&changed), under(&set));
+    assert!(!differing(&under(&changed), &under(&base)).is_empty());
+}
+
+/// `program_hash` is the hash the lists of programs and the logs name a program by (the first
+/// 16 hex digits of its container's BLAKE3); nothing for bytes that are no container.
+#[test]
+fn a_program_is_known_by_its_hash() {
+    for (name, bytes) in containers() {
+        let hash = super::program_hash(&bytes).map(|h| format!("{h:016x}"));
+        assert_eq!(hash.as_deref(), Some(hash_of(name).as_str()));
+        assert_eq!(hash.as_deref(), Some(&blake3::hash(&bytes).to_hex()[..16]));
+    }
+    assert_eq!(super::program_hash(b"no container"), None);
+}
