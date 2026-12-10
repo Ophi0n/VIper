@@ -9,6 +9,7 @@ mod calibrate;
 mod cardtimes;
 mod classify;
 mod console;
+mod container;
 mod dump;
 mod isa;
 mod json;
@@ -20,6 +21,7 @@ mod strategy;
 mod tests;
 mod translate;
 mod tune;
+mod verify;
 
 use std::path::PathBuf;
 use std::sync::Mutex;
@@ -64,6 +66,10 @@ enum Command {
             requires = "opcodes"
         )]
         mnemonics: Vec<String>,
+        /// With `--opcodes`: each program's counts too, in `opcodes.json`
+        /// (for `viper-lab verify catalog --cost`).
+        #[arg(long, requires = "opcodes")]
+        per_program: bool,
     },
     /// Translate every console program under each strategy and record
     /// statistics of the DXIL: `<out>/<strategy>/dxil.json`.
@@ -184,6 +190,12 @@ enum Command {
         #[command(subcommand)]
         command: autolab::Command,
     },
+    /// The console ISA's instructions from AMD's machine-readable specification, each
+    /// held against every layer of VIper: catalogue, coverage, gaps.
+    Verify {
+        #[command(subcommand)]
+        command: verify::Command,
+    },
     /// One strategy of `translate`, in this process's environment.
     #[command(hide = true)]
     Worker {
@@ -263,8 +275,9 @@ fn main() -> Result<()> {
             out,
             opcodes: true,
             mnemonics,
+            per_program,
             ..
-        } => console::opcodes(&paths, &mnemonics, out.as_deref()),
+        } => console::opcodes(&paths, &mnemonics, out.as_deref(), per_program),
         Command::Console {
             paths,
             out,
@@ -366,6 +379,7 @@ fn main() -> Result<()> {
         Command::Results { command } => results::run(command),
         Command::Tune { command } => tune::run_command(command),
         Command::Autolab { command } => autolab::run_command(command),
+        Command::Verify { command } => verify::run(command),
         Command::Worker {
             paths,
             out,
