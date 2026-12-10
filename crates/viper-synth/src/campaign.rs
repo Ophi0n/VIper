@@ -42,11 +42,14 @@ pub struct Entry {
     pub outcome: Outcome,
 }
 
-fn key(s: &Settings, tag: &str) -> String {
+/// What a journal entry was run under: the settings, the tag, the semantics, and the
+/// problem as it was written (a problem changed is a problem to run again).
+fn key(p: &Problem, s: &Settings, tag: &str) -> String {
     let text = format!(
-        "{}|{tag}|{}",
+        "{}|{tag}|{}|{}",
         serde_json::to_string(s).unwrap_or_default(),
-        semantics()
+        semantics(),
+        serde_json::to_string(p).unwrap_or_default()
     );
     blake3::hash(text.as_bytes()).to_hex()[..16].to_string()
 }
@@ -102,7 +105,7 @@ impl Runner<'_> {
     }
 
     fn one(&mut self, p: &Problem, s: &Settings, tag: &str, record: bool) -> Result<()> {
-        let k = key(s, tag);
+        let k = key(p, s, tag);
         if self.done.contains(&(p.id.clone(), k.clone())) {
             self.ran.resumed += 1;
             return Ok(());
