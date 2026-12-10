@@ -448,8 +448,8 @@ fn bench_run(
     };
     base.plan = Some(PlanRef {
         id: meta["label"].as_str().unwrap_or("bench").to_owned(),
-        seed: None,
-        position: None,
+        seed: meta["seed"].as_u64(),
+        position: meta["position"].as_u64().map(|n| n as usize),
         round: meta["run"].as_u64().map(|n| n as usize),
     });
     base.provenance.binary = meta["larpSha256"].as_str().map(str::to_owned);
