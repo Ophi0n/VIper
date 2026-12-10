@@ -299,11 +299,20 @@ fn the_derived_interpreter_and_the_hand_written_one_agree() {
 /// 0x7f800001), `difftest/console.rs` gives a quiet NaN of its own (0x7fc00000, and
 /// 0xffffffff where EXEC is the source). Which the console gives depends on the IEEE bit
 /// of MODE, which neither interpreter models: a probe on the card settles it.
+///
+/// And N3, a convention: the NaN of a fused product whose product is invalid (`0 × inf`) and
+/// whose addend is a NaN. The table gives the first NaN operand, the addend, quieted;
+/// `difftest/console.rs` the NaN the product then the sum give (0x7fc00000), as the host's
+/// FMad and its exact form do. No source fixes a NaN's payload.
 const INTERPRETER_FINDINGS: &[&str] = &[
     "s_load_dword (unaligned): the result",
     "s_load_dwordx2 (unaligned): the result",
     "s_load_dwordx4 (unaligned): the result",
     "s_load_dwordx8 (unaligned): the result",
+    "v_fma_f32 (registers): the result",
+    "v_fma_f32 (scalar source): the result",
+    "v_fmac_f32 (registers): the result",
+    "v_fmac_f32 (scalar source): the result",
     "v_max3_f32 (exec source): the result",
     "v_max3_f32 (registers): the result",
     "v_max_f32 (exec source): the result",
