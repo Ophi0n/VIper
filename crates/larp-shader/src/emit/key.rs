@@ -8,11 +8,13 @@
 //! last ran with ([`HostRecord`], [`HOST_FILE`]) and writes the digest of
 //! each entry the cache keeps ([`output_digest`]). Where the manifest stands
 //! for the build and the host's settings ([`Manifest::check`]), the cache
-//! keys a listed program's entry on that digest ([`by_output`]) and checks
-//! what it reads against it; every other program keys on the sources as
-//! before. A change to the translator that leaves a program's output as it
-//! was keeps its entry; one that changes it changes its key: the next start
-//! translates again only the programs whose output changed.
+//! keys a listed program's entry on that digest ([`by_output`]), as long as
+//! the program's settings and rules of its own are those the tool had
+//! ([`Own`]), and checks what it reads against it; every other program keys
+//! on the sources as before. A change to the translator that leaves a
+//! program's output as it was keeps its entry; one that changes it changes
+//! its key: the next start translates again only the programs whose output
+//! changed.
 
 use std::collections::BTreeMap;
 
@@ -56,11 +58,28 @@ pub struct Manifest {
 /// A program's outputs as the tool made them.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Verified {
-    /// The settings of the program's own the tool translated it with
-    /// (larp-gpu `shader_cache::per_program`).
-    pub per_program: u8,
+    pub own: Own,
     /// Each entry's output; none where it did not translate.
     pub outputs: [Option<Digest>; ENTRIES],
+}
+
+/// What a program's entries are keyed on of its own beside the translator,
+/// which its outputs in a manifest hold for alone.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Own {
+    /// Its settings of its own (larp-gpu `shader_cache::per_program`).
+    pub per_program: u8,
+    /// Its rules by hash ([`super::rules_for`]), which are not among the
+    /// sources a manifest is made for: the first 16 bytes.
+    pub rules: Digest,
+}
+
+impl Own {
+    pub fn new(per_program: u8, rules: &[u8; 32]) -> Own {
+        let mut first = [0; 16];
+        first.copy_from_slice(&rules[..16]);
+        Own { per_program, rules: first }
+    }
 }
 
 impl Manifest {
@@ -75,10 +94,10 @@ impl Manifest {
                 ["diagnostics", "0"] => m.diagnostics = Some(false),
                 ["diagnostics", "1"] => m.diagnostics = Some(true),
                 ["signature", v] => m.signature = (*v).to_owned(),
-                ["p", program, per_program, outputs @ ..] if outputs.len() == ENTRIES => {
+                ["p", program, per_program, rules, outputs @ ..] if outputs.len() == ENTRIES => {
                     let (Some(program), Ok(per_program)) = (program_of(program), per_program.parse()) else { continue };
-                    let Some(outputs) = outputs_of(outputs) else { continue };
-                    m.programs.insert(program, Verified { per_program, outputs });
+                    let (Some(rules), Some(outputs)) = (digest_of(rules), outputs_of(outputs)) else { continue };
+                    m.programs.insert(program, Verified { own: Own { per_program, rules }, outputs });
                 }
                 _ => {}
             }
@@ -99,7 +118,8 @@ impl Manifest {
         out.push_str(&format!("signature {}\n", self.signature));
         for (program, v) in &self.programs {
             let outputs: Vec<String> = v.outputs.iter().map(|o| o.map_or("-".to_owned(), |d| hex(&d))).collect();
-            out.push_str(&format!("p {program:016x} {} {}\n", v.per_program, outputs.join(" ")));
+            let Own { per_program, rules } = v.own;
+            out.push_str(&format!("p {program:016x} {per_program} {} {}\n", hex(&rules), outputs.join(" ")));
         }
         out
     }
@@ -125,11 +145,11 @@ impl Manifest {
         Ok(())
     }
 
-    /// The output the manifest names for `entry` of `program`, translated
-    /// with the settings of its own `per_program`.
-    pub fn expected(&self, program: u64, per_program: u8, entry: usize) -> Option<Digest> {
+    /// The output the manifest names for `entry` of `program`, where the
+    /// tool translated it with what it is keyed on of its own now (`own`).
+    pub fn expected(&self, program: u64, own: Own, entry: usize) -> Option<Digest> {
         let verified = self.programs.get(&program)?;
-        if verified.per_program != per_program {
+        if verified.own != own {
             return None;
         }
         *verified.outputs.get(entry)?
@@ -300,11 +320,13 @@ mod tests {
 
     const D1: Digest = [1; 16];
     const D2: Digest = [2; 16];
+    const PLAIN: Own = Own { per_program: 0, rules: [0; 16] };
 
     fn manifest() -> Manifest {
         let mut programs = BTreeMap::new();
-        programs.insert(0x39f0_e9ae_b156_a61c, Verified { per_program: 0, outputs: [Some(D1), Some(D2)] });
-        programs.insert(0x0000_0000_0000_00ff, Verified { per_program: 2, outputs: [Some(D2), None] });
+        programs.insert(0x39f0_e9ae_b156_a61c, Verified { own: PLAIN, outputs: [Some(D1), Some(D2)] });
+        let own = Own { per_program: 2, rules: [3; 16] };
+        programs.insert(0x0000_0000_0000_00ff, Verified { own, outputs: [Some(D2), None] });
         Manifest {
             sources: "src".into(),
             cache_source: "cache".into(),
@@ -320,22 +342,25 @@ mod tests {
         assert_eq!(Manifest::parse(&m.render()), m);
         let with = Manifest { diagnostics: Some(true), ..manifest() };
         assert_eq!(Manifest::parse(&with.render()), with);
-        assert!(m.render().contains(&format!("p 00000000000000ff 2 {} -\n", "02".repeat(16))));
+        let line = format!("p 00000000000000ff 2 {} {} -\n", "03".repeat(16), "02".repeat(16));
+        assert!(m.render().contains(&line), "{}", m.render());
     }
 
     #[test]
     fn a_line_that_does_not_read_verifies_nothing() {
-        let good = format!("p 39f0e9aeb156a61c 0 {} -", "01".repeat(16));
-        assert_eq!(Manifest::parse(&good).programs.len(), 1);
+        let (rules, out) = ("00".repeat(16), "01".repeat(16));
+        assert_eq!(Manifest::parse(&format!("p 39f0e9aeb156a61c 0 {rules} {out} -")).programs.len(), 1);
         for bad in [
-            format!("p 39f0e9aeb156a61 0 {} -", "01".repeat(16)),
-            format!("p +9f0e9aeb156a61c 0 {} -", "01".repeat(16)),
-            format!("p 39f0e9aeb156a61c x {} -", "01".repeat(16)),
-            format!("p 39f0e9aeb156a61c 0 {}", "01".repeat(16)),
-            format!("p 39f0e9aeb156a61c 0 {} - -", "01".repeat(16)),
-            format!("p 39f0e9aeb156a61c 0 {} -", "01".repeat(15)),
-            format!("p 39f0e9aeb156a61c 0 +{} -", "1".repeat(31)),
-            format!("p 39f0e9aeb156a61c 256 {} -", "01".repeat(16)),
+            format!("p 39f0e9aeb156a61 0 {rules} {out} -"),
+            format!("p +9f0e9aeb156a61c 0 {rules} {out} -"),
+            format!("p 39f0e9aeb156a61c x {rules} {out} -"),
+            format!("p 39f0e9aeb156a61c 256 {rules} {out} -"),
+            format!("p 39f0e9aeb156a61c 0 {rules} {out}"),
+            format!("p 39f0e9aeb156a61c 0 {rules} {out} - -"),
+            format!("p 39f0e9aeb156a61c 0 {out} -"),
+            format!("p 39f0e9aeb156a61c 0 - {out} -"),
+            format!("p 39f0e9aeb156a61c 0 {rules} {} -", "01".repeat(15)),
+            format!("p 39f0e9aeb156a61c 0 {rules} +{} -", "1".repeat(31)),
         ] {
             assert!(Manifest::parse(&bad).programs.is_empty(), "{bad}");
         }
@@ -360,16 +385,19 @@ mod tests {
     }
 
     #[test]
-    fn an_entry_is_named_only_for_the_settings_of_its_own_it_was_made_with() {
+    fn an_entry_is_named_only_for_what_its_program_had_of_its_own() {
         let m = manifest();
-        assert_eq!(m.expected(0x39f0_e9ae_b156_a61c, 0, 0), Some(D1));
-        assert_eq!(m.expected(0x39f0_e9ae_b156_a61c, 0, 1), Some(D2));
-        assert_eq!(m.expected(0x39f0_e9ae_b156_a61c, 1, 0), None, "learned since");
-        assert_eq!(m.expected(0x39f0_e9ae_b156_a61c, 2, 0), None, "widened since");
-        assert_eq!(m.expected(0x39f0_e9ae_b156_a61c, 0, ENTRIES), None);
-        assert_eq!(m.expected(0xff, 2, 0), Some(D2));
-        assert_eq!(m.expected(0xff, 2, 1), None, "did not translate");
-        assert_eq!(m.expected(0x3e28_ebd6_128b_d351, 0, 0), None, "not in the corpus");
+        let program = 0x39f0_e9ae_b156_a61c;
+        assert_eq!(m.expected(program, PLAIN, 0), Some(D1));
+        assert_eq!(m.expected(program, PLAIN, 1), Some(D2));
+        assert_eq!(m.expected(program, Own { per_program: 1, ..PLAIN }, 0), None, "learned since");
+        assert_eq!(m.expected(program, Own { per_program: 2, ..PLAIN }, 0), None, "widened since");
+        assert_eq!(m.expected(program, Own::new(0, &[9; 32]), 0), None, "a rule by hash since");
+        assert_eq!(m.expected(program, PLAIN, ENTRIES), None);
+        let own = Own::new(2, &[[3; 16], [4; 16]].concat().try_into().unwrap());
+        assert_eq!(m.expected(0xff, own, 0), Some(D2), "the rules' first 16 bytes");
+        assert_eq!(m.expected(0xff, own, 1), None, "did not translate");
+        assert_eq!(m.expected(0x3e28_ebd6_128b_d351, PLAIN, 0), None, "not in the corpus");
     }
 
     #[test]

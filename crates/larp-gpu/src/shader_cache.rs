@@ -25,7 +25,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Mutex, OnceLock};
 
 use larp_pipeline::{Cache, Converter};
-use larp_shader::emit::key::{self, Digest, HostRecord, Manifest};
+use larp_shader::emit::key::{self, Digest, HostRecord, Manifest, Own};
 use larp_shader::emit::{HostModel, HostShader, Options, StaticSampler, UserData};
 use larp_shader::resource::RootIndexedView;
 use larp_shader::{HwStage, RootType};
@@ -424,15 +424,16 @@ fn translation(
     };
     let keys = keys();
     crate::program_options::under(options, || {
-        let per_program = per_program(container);
+        let rules = larp_shader::emit::rules_for(container);
+        let own = Own::new(per_program(container), &rules);
         let program = larp_shader::emit::program_hash(container);
-        let expected = expected(keys.manifest.as_ref(), program, per_program, entry, options);
+        let expected = expected(keys.manifest.as_ref(), program, own, entry, options);
         let head = [
             &translator_of(keys, expected.as_ref(), options)[..],
             &[u8::from(larp_shader::emit::host_uses_wave32())],
             &[u8::from(larp_shader::emit::differs_by_diagnostics(container))],
-            &larp_shader::emit::rules_for(container)[..],
-            &[per_program],
+            &rules[..],
+            &[own.per_program],
         ]
         .concat();
         cached(cache, ENTRIES[entry], &head, expected, container, translate)
@@ -448,20 +449,20 @@ pub(crate) fn per_program(container: &[u8]) -> u8 {
     u8::from(larp_shader::emit::learned_takes(container)) | (u8::from(larp_shader::emit::amd_widen_takes(container)) << 1)
 }
 
-/// The output `manifest` names for `entry` of `program`, translated with the
-/// settings of its own `per_program`: none for a program translated under
-/// `options` of its own, which no manifest was made with.
+/// The output `manifest` names for `entry` of `program`, made with what it
+/// has of its own now (`own`): none for a program translated under `options`
+/// of its own, which no manifest was made with.
 fn expected(
     manifest: Option<&Manifest>,
     program: Option<u64>,
-    per_program: u8,
+    own: Own,
     entry: usize,
     options: Option<&Options>,
 ) -> Option<Digest> {
     if options.is_some() {
         return None;
     }
-    manifest?.expected(program?, per_program, entry)
+    manifest?.expected(program?, own, entry)
 }
 
 /// The translator part of a program's key: the output the manifest names
@@ -861,10 +862,12 @@ mod tests {
         Keys { by_sources, signature: "sig".into(), manifest }
     }
 
+    const PLAIN: Own = Own { per_program: 0, rules: [0; 16] };
+
     /// Names `OPT` and `UNLISTED`, each with its translation's output and no
     /// quad mask variant's.
     fn manifest() -> Manifest {
-        let verified = Verified { per_program: 0, outputs: [Some([7; 16]), None] };
+        let verified = Verified { own: PLAIN, outputs: [Some([7; 16]), None] };
         Manifest {
             sources: larp_shader::SOURCES.into(),
             cache_source: CACHE_SOURCE.into(),
@@ -878,23 +881,24 @@ mod tests {
     fn a_program_keys_on_the_output_the_manifest_names_else_on_the_sources() {
         let keys = keys_with([2; 32], Some(manifest()));
         let listed = listed();
-        let translator = |program: u64, per_program: u8, entry: usize| {
+        let translator = |program: u64, own: Own, entry: usize| {
             let options = listed.get(&program);
-            let expected = expected(keys.manifest.as_ref(), Some(program), per_program, entry, options);
+            let expected = expected(keys.manifest.as_ref(), Some(program), own, entry, options);
             translator_of(&keys, expected.as_ref(), options)
         };
         let by_output = key::by_output("sig", &[7; 16]);
-        assert_eq!(translator(UNLISTED, 0, 0), by_output);
-        assert_eq!(translator(UNLISTED, 0, 1), keys.by_sources, "an entry that did not translate");
-        assert_eq!(translator(UNLISTED, 2, 0), keys.by_sources, "widened since the manifest");
-        assert_eq!(translator(0x1234, 0, 0), keys.by_sources, "not in the corpus");
-        assert_eq!(translator(FMA, 0, 0), translator_key(&keys.by_sources, listed.get(&FMA)), "LARP_PROGRAM_OPTIONS");
-        assert_eq!(translator(OPT, 0, 0), translator_key(&keys.by_sources, listed.get(&OPT)), "in the corpus and listed");
+        assert_eq!(translator(UNLISTED, PLAIN, 0), by_output);
+        assert_eq!(translator(UNLISTED, PLAIN, 1), keys.by_sources, "an entry that did not translate");
+        assert_eq!(translator(UNLISTED, Own { per_program: 2, ..PLAIN }, 0), keys.by_sources, "widened since");
+        assert_eq!(translator(UNLISTED, Own::new(0, &[1; 32]), 0), keys.by_sources, "a rule by hash since");
+        assert_eq!(translator(0x1234, PLAIN, 0), keys.by_sources, "not in the corpus");
+        assert_eq!(translator(FMA, PLAIN, 0), translator_key(&keys.by_sources, listed.get(&FMA)), "LARP_PROGRAM_OPTIONS");
+        assert_eq!(translator(OPT, PLAIN, 0), translator_key(&keys.by_sources, listed.get(&OPT)), "in the corpus, listed");
         let rebuilt = keys_with([5; 32], Some(manifest()));
         assert_eq!(translator_of(&rebuilt, Some(&[7; 16]), None), by_output, "a change to the sources keeps it");
         assert_ne!(translator_of(&keys, Some(&[8; 16]), None), by_output, "a change to the output does not");
-        assert_eq!(expected(None, Some(UNLISTED), 0, 0, None), None, "no manifest");
-        assert_eq!(expected(keys.manifest.as_ref(), None, 0, 0, None), None, "no container");
+        assert_eq!(expected(None, Some(UNLISTED), PLAIN, 0, None), None, "no manifest");
+        assert_eq!(expected(keys.manifest.as_ref(), None, PLAIN, 0, None), None, "no container");
     }
 
     #[test]

@@ -16,7 +16,7 @@
 use std::collections::BTreeMap;
 use std::path::Path;
 
-use larp_shader::emit::key::{self, HostRecord, Manifest, Verified};
+use larp_shader::emit::key::{self, HostRecord, Manifest, Own, Verified};
 
 /// What a run of the tool made, against the manifest it replaced.
 #[derive(Debug, Default)]
@@ -144,7 +144,7 @@ fn translate_all(corpus: &[Vec<u8>], jobs: Option<usize>) -> (BTreeMap<u64, Veri
     made.into_inner().unwrap_or_else(|e| e.into_inner())
 }
 
-/// The program's settings of its own and its entries' outputs, the quad mask
+/// What the program has of its own and its entries' outputs, the quad mask
 /// variant's only for a pixel program, the only one the game asks it of
 /// (`pipeline::Shader::quad_translated`); and how many did not translate.
 fn verified(container: &[u8]) -> (Verified, usize) {
@@ -158,7 +158,8 @@ fn verified(container: &[u8]) -> (Verified, usize) {
     };
     let shader = output(larp_shader::emit::translate(container));
     let quad = if is_pixel(container) { output(larp_shader::emit::translate_quad_masked(container)) } else { None };
-    (Verified { per_program: crate::shader_cache::per_program(container), outputs: [shader, quad] }, failed)
+    let own = Own::new(crate::shader_cache::per_program(container), &larp_shader::emit::rules_for(container));
+    (Verified { own, outputs: [shader, quad] }, failed)
 }
 
 /// Whether the program the translation takes of `container` is a pixel
@@ -173,13 +174,13 @@ fn is_pixel(container: &[u8]) -> bool {
 }
 
 /// How `new` differs from `previous`, entry by entry: an entry is the same
-/// only where both name it, for the same settings and the program's same
-/// settings of its own.
+/// only where both name it, for the same settings and what the program has
+/// of its own the same.
 fn compare(previous: &Manifest, new: &Manifest) -> Report {
     let mut report = Report { programs: new.programs.len(), ..Report::default() };
     let comparable = previous.signature == new.signature && previous.diagnostics == new.diagnostics;
     for (program, verified) in &new.programs {
-        let before = previous.programs.get(program).filter(|b| comparable && b.per_program == verified.per_program);
+        let before = previous.programs.get(program).filter(|b| comparable && b.own == verified.own);
         for (entry, output) in verified.outputs.iter().enumerate() {
             let Some(output) = output else { continue };
             match before.and_then(|b| b.outputs[entry]) {
@@ -206,10 +207,11 @@ mod tests {
     use super::*;
 
     fn manifest(signature: &str, programs: &[(u64, u8, [Option<key::Digest>; 2])]) -> Manifest {
+        let verified = |per_program, outputs| Verified { own: Own { per_program, rules: [0; 16] }, outputs };
         Manifest {
             signature: signature.into(),
             diagnostics: Some(false),
-            programs: programs.iter().map(|&(p, per_program, outputs)| (p, Verified { per_program, outputs })).collect(),
+            programs: programs.iter().map(|&(p, per_program, outputs)| (p, verified(per_program, outputs))).collect(),
             ..Manifest::default()
         }
     }
