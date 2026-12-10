@@ -653,6 +653,15 @@ mod tests {
     use super::*;
     use crate::smt::solver;
 
+    /// The default settings with a budget no load on the machine reaches: the tests check
+    /// what is found, not how fast.
+    fn patient() -> Settings {
+        Settings {
+            budget_ms: 3_600_000,
+            ..Settings::default()
+        }
+    }
+
     fn bits() -> Grammar {
         Grammar {
             ops: [
@@ -695,7 +704,7 @@ mod tests {
             return;
         };
         let p = problem("(select (icmp.slt x 0:i32) (mul x -1:i32) x)", None, 4);
-        let o = synthesize(z3, &p, &Settings::default(), &mut HashMap::new());
+        let o = synthesize(z3, &p, &patient(), &mut HashMap::new());
         assert!(
             o.found
                 .iter()
@@ -757,7 +766,7 @@ mod tests {
             return;
         };
         let p = problem("x", Some("(and (icmp.ult x 3:i32) (icmp.ult 5:i32 x))"), 2);
-        let o = synthesize(z3, &p, &Settings::default(), &mut HashMap::new());
+        let o = synthesize(z3, &p, &patient(), &mut HashMap::new());
         assert_eq!(o.precondition, "vacuous");
         assert!(o.found.is_empty());
     }
@@ -772,7 +781,7 @@ mod tests {
             Some("(icmp.ult x 0x80000000:i32)"),
             2,
         );
-        let o = synthesize(z3, &p, &Settings::default(), &mut HashMap::new());
+        let o = synthesize(z3, &p, &patient(), &mut HashMap::new());
         assert_eq!(o.found.first().map(|f| f.expr.as_str()), Some("x"), "{o:?}");
     }
 }

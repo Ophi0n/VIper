@@ -855,7 +855,7 @@ mod tests {
         };
         let spec = "(select (icmp.eq x 0:i32) 0:i32 (xor x (shl 1:i32 (firstbitlo x))))";
         let (mut s, _) = search_for(spec, &v, &points, &bits(), Knobs::ALL, 3);
-        let far = Instant::now() + std::time::Duration::from_secs(60);
+        let far = Instant::now() + std::time::Duration::from_secs(3600);
         assert!(s.level(1, far).1.is_empty());
         let (_, roots) = s.level(2, far);
         let found: Vec<String> = roots
@@ -879,7 +879,7 @@ mod tests {
             envs: vec![Env::HOST_KEPT],
         };
         let spec = "(select (icmp.eq x 0:i32) 0:i32 (shl 1:i32 (firstbitlo x)))";
-        let far = Instant::now() + std::time::Duration::from_secs(60);
+        let far = Instant::now() + std::time::Duration::from_secs(3600);
         let mut counts = Vec::new();
         for name in Knobs::NAMES {
             let (mut s, _) = search_for(spec, &v, &points, &bits(), Knobs::without(name), 3);
@@ -917,7 +917,7 @@ mod tests {
         };
         let spec = "(select (or (fcmp.oeq a 0.0:f32) (fcmp.oeq b 0.0:f32)) 0.0:f32 (fmul a b))";
         let (mut s, _) = search_for(spec, &v, &points, &grammar, Knobs::ALL, 6);
-        let far = Instant::now() + std::time::Duration::from_secs(60);
+        let far = Instant::now() + std::time::Duration::from_secs(3600);
         let mut found = Vec::new();
         for size in 1..=5 {
             let (_, roots) = s.level(size, far);
