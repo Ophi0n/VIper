@@ -1,0 +1,2321 @@
+{
+  "kind": "viper-night-rga-recovery",
+  "roots": {
+    "eligible_attempts": 94,
+    "eligible_roots_written": 94,
+    "eligible_missing": []
+  },
+  "coverage": {
+    "base": {
+      "input_stages": {
+        "pixel": 70,
+        "compute": 24,
+        "mesh": 8
+      },
+      "listed_stages": {
+        "pixel": 56,
+        "compute": 24
+      },
+      "normalized_stages": {
+        "pixel": 56,
+        "compute": 24
+      },
+      "wave_widths": {
+        "unknown": 80
+      },
+      "scratch_reported_stages": {
+        "compute": 24
+      },
+      "refused": {
+        "11f05e25425baf60.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "19acd330dacc8f32.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "2af15279e972b948.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "30332cf87c4e0eae.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "3b8e20bfbc47af72.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "4a45195a99ac14f7.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "4adfa13bea1c556a.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "4b3d2c8f7a15e7a1.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "573d1857e903fab5.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "5d54808fb5099d57.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "74d016634e50b80e.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "7933d968ca095766.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "8563c39d693b36d0.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "9b330a4c15bc3e97.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "a2a7199b20d1ae04.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "af0cbb33fc5c402f.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "b5640b1075483a54.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "db875f50a166bd91.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "e8acddeb40f14cdf.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "ea8689d4263d085e.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "eea21ef295437d8e.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "fb93cb23cbe58dc0.pixel": "échec de création du pipeline graphique, cause non précisée par RGA"
+      },
+      "normalization_issues": {},
+      "compiler_mode": "amdxc",
+      "compiler_hash": "d7662f9a9640edc2"
+    },
+    "synth-bfe": {
+      "input_stages": {
+        "pixel": 70,
+        "compute": 24,
+        "mesh": 8
+      },
+      "listed_stages": {
+        "pixel": 56,
+        "compute": 24
+      },
+      "normalized_stages": {
+        "pixel": 56,
+        "compute": 24
+      },
+      "wave_widths": {
+        "unknown": 80
+      },
+      "scratch_reported_stages": {
+        "compute": 24
+      },
+      "refused": {
+        "11f05e25425baf60.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "19acd330dacc8f32.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "2af15279e972b948.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "30332cf87c4e0eae.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "3b8e20bfbc47af72.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "4a45195a99ac14f7.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "4adfa13bea1c556a.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "4b3d2c8f7a15e7a1.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "573d1857e903fab5.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "5d54808fb5099d57.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "74d016634e50b80e.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "7933d968ca095766.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "8563c39d693b36d0.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "9b330a4c15bc3e97.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "a2a7199b20d1ae04.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "af0cbb33fc5c402f.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "b5640b1075483a54.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "db875f50a166bd91.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "e8acddeb40f14cdf.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "ea8689d4263d085e.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "eea21ef295437d8e.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "fb93cb23cbe58dc0.pixel": "échec de création du pipeline graphique, cause non précisée par RGA"
+      },
+      "normalization_issues": {},
+      "compiler_mode": "amdxc",
+      "compiler_hash": "d7662f9a9640edc2"
+    },
+    "synth-bfm": {
+      "input_stages": {
+        "pixel": 70,
+        "compute": 24,
+        "mesh": 8
+      },
+      "listed_stages": {
+        "pixel": 56,
+        "compute": 24
+      },
+      "normalized_stages": {
+        "pixel": 56,
+        "compute": 24
+      },
+      "wave_widths": {
+        "unknown": 80
+      },
+      "scratch_reported_stages": {
+        "compute": 24
+      },
+      "refused": {
+        "11f05e25425baf60.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "19acd330dacc8f32.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "2af15279e972b948.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "30332cf87c4e0eae.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "3b8e20bfbc47af72.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "4a45195a99ac14f7.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "4adfa13bea1c556a.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "4b3d2c8f7a15e7a1.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "573d1857e903fab5.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "5d54808fb5099d57.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "74d016634e50b80e.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "7933d968ca095766.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "8563c39d693b36d0.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "9b330a4c15bc3e97.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "a2a7199b20d1ae04.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "af0cbb33fc5c402f.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "b5640b1075483a54.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "db875f50a166bd91.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "e8acddeb40f14cdf.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "ea8689d4263d085e.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "eea21ef295437d8e.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "fb93cb23cbe58dc0.pixel": "échec de création du pipeline graphique, cause non précisée par RGA"
+      },
+      "normalization_issues": {},
+      "compiler_mode": "amdxc",
+      "compiler_hash": "d7662f9a9640edc2"
+    },
+    "synth-mad24": {
+      "input_stages": {
+        "pixel": 70,
+        "compute": 24,
+        "mesh": 8
+      },
+      "listed_stages": {
+        "pixel": 56,
+        "compute": 24
+      },
+      "normalized_stages": {
+        "pixel": 56,
+        "compute": 24
+      },
+      "wave_widths": {
+        "unknown": 80
+      },
+      "scratch_reported_stages": {
+        "compute": 24
+      },
+      "refused": {
+        "11f05e25425baf60.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "19acd330dacc8f32.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "2af15279e972b948.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "30332cf87c4e0eae.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "3b8e20bfbc47af72.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "4a45195a99ac14f7.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "4adfa13bea1c556a.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "4b3d2c8f7a15e7a1.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "573d1857e903fab5.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "5d54808fb5099d57.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "74d016634e50b80e.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "7933d968ca095766.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "8563c39d693b36d0.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "9b330a4c15bc3e97.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "a2a7199b20d1ae04.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "af0cbb33fc5c402f.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "b5640b1075483a54.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "db875f50a166bd91.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "e8acddeb40f14cdf.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "ea8689d4263d085e.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "eea21ef295437d8e.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "fb93cb23cbe58dc0.pixel": "échec de création du pipeline graphique, cause non précisée par RGA"
+      },
+      "normalization_issues": {},
+      "compiler_mode": "amdxc",
+      "compiler_hash": "d7662f9a9640edc2"
+    },
+    "synth-med3": {
+      "input_stages": {
+        "pixel": 70,
+        "compute": 24,
+        "mesh": 8
+      },
+      "listed_stages": {
+        "pixel": 56,
+        "compute": 24
+      },
+      "normalized_stages": {
+        "pixel": 56,
+        "compute": 24
+      },
+      "wave_widths": {
+        "unknown": 80
+      },
+      "scratch_reported_stages": {
+        "compute": 24
+      },
+      "refused": {
+        "11f05e25425baf60.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "19acd330dacc8f32.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "2af15279e972b948.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "30332cf87c4e0eae.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "3b8e20bfbc47af72.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "4a45195a99ac14f7.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "4adfa13bea1c556a.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "4b3d2c8f7a15e7a1.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "573d1857e903fab5.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "5d54808fb5099d57.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "74d016634e50b80e.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "7933d968ca095766.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "8563c39d693b36d0.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "9b330a4c15bc3e97.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "a2a7199b20d1ae04.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "af0cbb33fc5c402f.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "b5640b1075483a54.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "db875f50a166bd91.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "e8acddeb40f14cdf.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "ea8689d4263d085e.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "eea21ef295437d8e.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "fb93cb23cbe58dc0.pixel": "échec de création du pipeline graphique, cause non précisée par RGA"
+      },
+      "normalization_issues": {},
+      "compiler_mode": "amdxc",
+      "compiler_hash": "d7662f9a9640edc2"
+    },
+    "synth-mul24": {
+      "input_stages": {
+        "pixel": 70,
+        "compute": 24,
+        "mesh": 8
+      },
+      "listed_stages": {
+        "pixel": 56,
+        "compute": 24
+      },
+      "normalized_stages": {
+        "pixel": 56,
+        "compute": 24
+      },
+      "wave_widths": {
+        "unknown": 80
+      },
+      "scratch_reported_stages": {
+        "compute": 24
+      },
+      "refused": {
+        "11f05e25425baf60.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "19acd330dacc8f32.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "2af15279e972b948.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "30332cf87c4e0eae.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "3b8e20bfbc47af72.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "4a45195a99ac14f7.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "4adfa13bea1c556a.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "4b3d2c8f7a15e7a1.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "573d1857e903fab5.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "5d54808fb5099d57.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "74d016634e50b80e.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "7933d968ca095766.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "8563c39d693b36d0.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "9b330a4c15bc3e97.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "a2a7199b20d1ae04.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "af0cbb33fc5c402f.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "b5640b1075483a54.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "db875f50a166bd91.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "e8acddeb40f14cdf.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "ea8689d4263d085e.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "eea21ef295437d8e.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "fb93cb23cbe58dc0.pixel": "échec de création du pipeline graphique, cause non précisée par RGA"
+      },
+      "normalization_issues": {},
+      "compiler_mode": "amdxc",
+      "compiler_hash": "d7662f9a9640edc2"
+    },
+    "synth-all": {
+      "input_stages": {
+        "pixel": 70,
+        "compute": 24,
+        "mesh": 8
+      },
+      "listed_stages": {
+        "pixel": 56,
+        "compute": 24
+      },
+      "normalized_stages": {
+        "pixel": 56,
+        "compute": 24
+      },
+      "wave_widths": {
+        "unknown": 80
+      },
+      "scratch_reported_stages": {
+        "compute": 24
+      },
+      "refused": {
+        "11f05e25425baf60.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "19acd330dacc8f32.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "2af15279e972b948.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "30332cf87c4e0eae.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "3b8e20bfbc47af72.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "4a45195a99ac14f7.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "4adfa13bea1c556a.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "4b3d2c8f7a15e7a1.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "573d1857e903fab5.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "5d54808fb5099d57.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "74d016634e50b80e.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "7933d968ca095766.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "8563c39d693b36d0.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "9b330a4c15bc3e97.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "a2a7199b20d1ae04.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "af0cbb33fc5c402f.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "b5640b1075483a54.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "db875f50a166bd91.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "e8acddeb40f14cdf.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "ea8689d4263d085e.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "eea21ef295437d8e.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "fb93cb23cbe58dc0.pixel": "échec de création du pipeline graphique, cause non précisée par RGA"
+      },
+      "normalization_issues": {},
+      "compiler_mode": "amdxc",
+      "compiler_hash": "d7662f9a9640edc2"
+    },
+    "fma-exact": {
+      "input_stages": {
+        "pixel": 70,
+        "compute": 24,
+        "mesh": 8
+      },
+      "listed_stages": {
+        "pixel": 56,
+        "compute": 24
+      },
+      "normalized_stages": {
+        "pixel": 56,
+        "compute": 24
+      },
+      "wave_widths": {
+        "unknown": 80
+      },
+      "scratch_reported_stages": {
+        "compute": 24,
+        "pixel": 7
+      },
+      "refused": {
+        "11f05e25425baf60.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "19acd330dacc8f32.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "2af15279e972b948.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "30332cf87c4e0eae.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "3b8e20bfbc47af72.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "4a45195a99ac14f7.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "4adfa13bea1c556a.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "4b3d2c8f7a15e7a1.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "573d1857e903fab5.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "5d54808fb5099d57.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "74d016634e50b80e.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "7933d968ca095766.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "8563c39d693b36d0.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "9b330a4c15bc3e97.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "a2a7199b20d1ae04.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "af0cbb33fc5c402f.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "b5640b1075483a54.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "db875f50a166bd91.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "e8acddeb40f14cdf.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "ea8689d4263d085e.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "eea21ef295437d8e.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "fb93cb23cbe58dc0.pixel": "échec de création du pipeline graphique, cause non précisée par RGA"
+      },
+      "normalization_issues": {},
+      "compiler_mode": "amdxc",
+      "compiler_hash": "d7662f9a9640edc2"
+    },
+    "legacy-fma-fused": {
+      "input_stages": {
+        "pixel": 70,
+        "compute": 24,
+        "mesh": 8
+      },
+      "listed_stages": {
+        "pixel": 56,
+        "compute": 24
+      },
+      "normalized_stages": {
+        "pixel": 56,
+        "compute": 24
+      },
+      "wave_widths": {
+        "unknown": 80
+      },
+      "scratch_reported_stages": {
+        "compute": 24
+      },
+      "refused": {
+        "11f05e25425baf60.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "19acd330dacc8f32.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "2af15279e972b948.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "30332cf87c4e0eae.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "3b8e20bfbc47af72.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "4a45195a99ac14f7.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "4adfa13bea1c556a.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "4b3d2c8f7a15e7a1.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "573d1857e903fab5.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "5d54808fb5099d57.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "74d016634e50b80e.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "7933d968ca095766.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "8563c39d693b36d0.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "9b330a4c15bc3e97.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "a2a7199b20d1ae04.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "af0cbb33fc5c402f.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "b5640b1075483a54.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "db875f50a166bd91.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "e8acddeb40f14cdf.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "ea8689d4263d085e.pixel": "échec de création du pipeline graphique, cause non précisée par RGA",
+        "eea21ef295437d8e.mesh": "étage mesh sans option dans le lanceur RGA du laboratoire",
+        "fb93cb23cbe58dc0.pixel": "échec de création du pipeline graphique, cause non précisée par RGA"
+      },
+      "normalization_issues": {},
+      "compiler_mode": "amdxc",
+      "compiler_hash": "d7662f9a9640edc2"
+    }
+  },
+  "comparisons": {
+    "synth-bfe": {
+      "eligible": 94,
+      "compared": 80,
+      "uncompared": [
+        "11f05e25425baf60.pixel",
+        "19acd330dacc8f32.pixel",
+        "2af15279e972b948.pixel",
+        "3b8e20bfbc47af72.pixel",
+        "4a45195a99ac14f7.pixel",
+        "4b3d2c8f7a15e7a1.pixel",
+        "573d1857e903fab5.pixel",
+        "74d016634e50b80e.pixel",
+        "7933d968ca095766.pixel",
+        "a2a7199b20d1ae04.pixel",
+        "af0cbb33fc5c402f.pixel",
+        "b5640b1075483a54.pixel",
+        "ea8689d4263d085e.pixel",
+        "fb93cb23cbe58dc0.pixel"
+      ],
+      "isa_equal": [
+        "06295fb1d1aefb78.pixel",
+        "0f875cb82084eaae.pixel",
+        "1b76a3859a228436.pixel",
+        "1d4d2029c33ad76f.pixel",
+        "271a87c54ac648a5.pixel",
+        "29c858db8053e16c.pixel",
+        "2d0cace65bc05bb2.pixel",
+        "2dc364df5d3278b8.compute",
+        "3084ebdc38f9b9ec.pixel",
+        "34fb51b8a0312e82.compute",
+        "39f0e9aeb156a61c.compute",
+        "3b471c122be79b3e.compute",
+        "3f1c61d954b46f31.pixel",
+        "43fc2af1f70920f1.pixel",
+        "488b335d556ef168.pixel",
+        "48e74d16cbfa45e3.pixel",
+        "4cde906781d9b043.pixel",
+        "5630e9f88a7bf24d.pixel",
+        "60aa3af524b8e3d4.pixel",
+        "64d9a8c65c927eaf.pixel",
+        "64ea0f3428db6a24.pixel",
+        "6539386abadf88c7.pixel",
+        "6578e6455aa7bedc.pixel",
+        "71883e40620a567a.compute",
+        "764ca63daec9c616.compute",
+        "7684dd778f02c82f.pixel",
+        "7c649c422f6208e4.pixel",
+        "7d85c9cab3c80721.pixel",
+        "84fa3f0e36ec63f4.pixel",
+        "89069e131eabee03.pixel",
+        "8bbcbda6008eaa37.compute",
+        "8cb27ccf2d50c606.compute",
+        "90f66a7ce8cd6085.compute",
+        "915ed81ea580a276.compute",
+        "939cfeb940ab3530.pixel",
+        "98bd9f9ae5f9c7e3.pixel",
+        "9c09f73eb0e9d75a.pixel",
+        "9f14b72117e2abec.pixel",
+        "a09dcf112c9345a7.pixel",
+        "a0a6aca8ba3ec7b4.pixel",
+        "a9a0b814cd938ec0.pixel",
+        "aa0f728a4bcb972e.pixel",
+        "c5d4ff74b695d1f2.pixel",
+        "d2e683031b764939.pixel",
+        "d3bf7d8dc468a3d7.pixel",
+        "d4f7cbbbf181e452.pixel",
+        "d9fcb8a4425fc59b.pixel",
+        "df3aef23e6df0b24.compute",
+        "f8425d3c03df62a0.compute",
+        "fd46520032208bed.compute"
+      ],
+      "isa_changed": [
+        "191ecaed66eea3b1.compute",
+        "1cd9bc634417a981.pixel",
+        "26319e68357cef57.pixel",
+        "2fe078146e7045ff.compute",
+        "3592426e3e9142d8.compute",
+        "36f04a4ed0ad1d9b.compute",
+        "3711fdad456538a1.pixel",
+        "43e24028d4a1faef.pixel",
+        "47ec43235084505f.pixel",
+        "4a399c417a239bc8.pixel",
+        "59b1ba494f18c894.pixel",
+        "5a51983c7d66607b.compute",
+        "5ad3a82b1c3cc63a.pixel",
+        "5e69b507ec27b789.pixel",
+        "6590393ed93ff071.pixel",
+        "659fe9cae59dbd88.pixel",
+        "6d7fe7745ab9c6d8.compute",
+        "7115e46a79c78f98.pixel",
+        "899ef7a2932ae6c1.pixel",
+        "940c2635dc1312f4.compute",
+        "9a326171ff144fc9.pixel",
+        "a53a7977fe762268.compute",
+        "a5dcdb5ab74beaeb.compute",
+        "b0e293b1b8fa5a77.pixel",
+        "b37565055f2f7d3b.pixel",
+        "b58eb3ca6ee46427.compute",
+        "d45b2b89640bf050.pixel",
+        "e5e9af2bbd2c006a.pixel",
+        "f22a76fcb967ee59.compute",
+        "fef8be53b868d7db.pixel"
+      ],
+      "metrics_on_isa_changes": {
+        "valu": {
+          "changed_pairs": 30,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 282233,
+            "variant": 282174,
+            "delta": -59
+          },
+          "largest_deltas": [
+            {
+              "program": "6d7fe7745ab9c6d8.compute",
+              "base": 15604,
+              "variant": 15588,
+              "delta": -16
+            },
+            {
+              "program": "26319e68357cef57.pixel",
+              "base": 1828,
+              "variant": 1822,
+              "delta": -6
+            },
+            {
+              "program": "3711fdad456538a1.pixel",
+              "base": 1656,
+              "variant": 1650,
+              "delta": -6
+            }
+          ]
+        },
+        "salu": {
+          "changed_pairs": 30,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 112092,
+            "variant": 112094,
+            "delta": 2
+          },
+          "largest_deltas": [
+            {
+              "program": "6d7fe7745ab9c6d8.compute",
+              "base": 9770,
+              "variant": 9780,
+              "delta": 10
+            },
+            {
+              "program": "5e69b507ec27b789.pixel",
+              "base": 2227,
+              "variant": 2222,
+              "delta": -5
+            },
+            {
+              "program": "a53a7977fe762268.compute",
+              "base": 15914,
+              "variant": 15909,
+              "delta": -5
+            }
+          ]
+        },
+        "vgprs": {
+          "changed_pairs": 30,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 2936,
+            "variant": 2935,
+            "delta": -1
+          },
+          "largest_deltas": [
+            {
+              "program": "7115e46a79c78f98.pixel",
+              "base": 80,
+              "variant": 79,
+              "delta": -1
+            }
+          ]
+        },
+        "sgprs": {
+          "changed_pairs": 30,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 2621,
+            "variant": 2619,
+            "delta": -2
+          },
+          "largest_deltas": [
+            {
+              "program": "59b1ba494f18c894.pixel",
+              "base": 64,
+              "variant": 62,
+              "delta": -2
+            }
+          ]
+        },
+        "scratch_bytes": {
+          "changed_pairs": 11,
+          "compared_pairs": 24,
+          "changed_sums": {
+            "base": 0,
+            "variant": 0,
+            "delta": 0
+          },
+          "largest_deltas": []
+        }
+      },
+      "metric_changes_with_same_isa": {
+        "valu": [],
+        "salu": [],
+        "vgprs": [],
+        "sgprs": [],
+        "scratch_bytes": []
+      },
+      "extra": {
+        "scratch_bytes": {
+          "paired": 24,
+          "regressions": [],
+          "reported_only_by_variant": []
+        },
+        "waves_per_simd": {
+          "paired": 0,
+          "regressions": [],
+          "reported_only_by_variant": []
+        }
+      }
+    },
+    "synth-bfm": {
+      "eligible": 94,
+      "compared": 80,
+      "uncompared": [
+        "11f05e25425baf60.pixel",
+        "19acd330dacc8f32.pixel",
+        "2af15279e972b948.pixel",
+        "3b8e20bfbc47af72.pixel",
+        "4a45195a99ac14f7.pixel",
+        "4b3d2c8f7a15e7a1.pixel",
+        "573d1857e903fab5.pixel",
+        "74d016634e50b80e.pixel",
+        "7933d968ca095766.pixel",
+        "a2a7199b20d1ae04.pixel",
+        "af0cbb33fc5c402f.pixel",
+        "b5640b1075483a54.pixel",
+        "ea8689d4263d085e.pixel",
+        "fb93cb23cbe58dc0.pixel"
+      ],
+      "isa_equal": [
+        "06295fb1d1aefb78.pixel",
+        "0f875cb82084eaae.pixel",
+        "191ecaed66eea3b1.compute",
+        "1b76a3859a228436.pixel",
+        "1cd9bc634417a981.pixel",
+        "1d4d2029c33ad76f.pixel",
+        "26319e68357cef57.pixel",
+        "271a87c54ac648a5.pixel",
+        "29c858db8053e16c.pixel",
+        "2d0cace65bc05bb2.pixel",
+        "2dc364df5d3278b8.compute",
+        "2fe078146e7045ff.compute",
+        "3084ebdc38f9b9ec.pixel",
+        "34fb51b8a0312e82.compute",
+        "3592426e3e9142d8.compute",
+        "36f04a4ed0ad1d9b.compute",
+        "3711fdad456538a1.pixel",
+        "39f0e9aeb156a61c.compute",
+        "3b471c122be79b3e.compute",
+        "3f1c61d954b46f31.pixel",
+        "43e24028d4a1faef.pixel",
+        "43fc2af1f70920f1.pixel",
+        "47ec43235084505f.pixel",
+        "488b335d556ef168.pixel",
+        "48e74d16cbfa45e3.pixel",
+        "4a399c417a239bc8.pixel",
+        "59b1ba494f18c894.pixel",
+        "5a51983c7d66607b.compute",
+        "5ad3a82b1c3cc63a.pixel",
+        "5e69b507ec27b789.pixel",
+        "60aa3af524b8e3d4.pixel",
+        "64d9a8c65c927eaf.pixel",
+        "64ea0f3428db6a24.pixel",
+        "6539386abadf88c7.pixel",
+        "6578e6455aa7bedc.pixel",
+        "6590393ed93ff071.pixel",
+        "659fe9cae59dbd88.pixel",
+        "6d7fe7745ab9c6d8.compute",
+        "7115e46a79c78f98.pixel",
+        "71883e40620a567a.compute",
+        "764ca63daec9c616.compute",
+        "7684dd778f02c82f.pixel",
+        "7c649c422f6208e4.pixel",
+        "7d85c9cab3c80721.pixel",
+        "84fa3f0e36ec63f4.pixel",
+        "89069e131eabee03.pixel",
+        "899ef7a2932ae6c1.pixel",
+        "8bbcbda6008eaa37.compute",
+        "8cb27ccf2d50c606.compute",
+        "90f66a7ce8cd6085.compute",
+        "915ed81ea580a276.compute",
+        "939cfeb940ab3530.pixel",
+        "940c2635dc1312f4.compute",
+        "98bd9f9ae5f9c7e3.pixel",
+        "9a326171ff144fc9.pixel",
+        "9c09f73eb0e9d75a.pixel",
+        "9f14b72117e2abec.pixel",
+        "a09dcf112c9345a7.pixel",
+        "a0a6aca8ba3ec7b4.pixel",
+        "a53a7977fe762268.compute",
+        "a5dcdb5ab74beaeb.compute",
+        "a9a0b814cd938ec0.pixel",
+        "aa0f728a4bcb972e.pixel",
+        "b0e293b1b8fa5a77.pixel",
+        "b58eb3ca6ee46427.compute",
+        "d2e683031b764939.pixel",
+        "d3bf7d8dc468a3d7.pixel",
+        "d45b2b89640bf050.pixel",
+        "d4f7cbbbf181e452.pixel",
+        "d9fcb8a4425fc59b.pixel",
+        "df3aef23e6df0b24.compute",
+        "e5e9af2bbd2c006a.pixel",
+        "f22a76fcb967ee59.compute",
+        "f8425d3c03df62a0.compute",
+        "fd46520032208bed.compute",
+        "fef8be53b868d7db.pixel"
+      ],
+      "isa_changed": [
+        "4cde906781d9b043.pixel",
+        "5630e9f88a7bf24d.pixel",
+        "b37565055f2f7d3b.pixel",
+        "c5d4ff74b695d1f2.pixel"
+      ],
+      "metrics_on_isa_changes": {
+        "valu": {
+          "changed_pairs": 4,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 39068,
+            "variant": 39068,
+            "delta": 0
+          },
+          "largest_deltas": []
+        },
+        "salu": {
+          "changed_pairs": 4,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 13536,
+            "variant": 13532,
+            "delta": -4
+          },
+          "largest_deltas": [
+            {
+              "program": "4cde906781d9b043.pixel",
+              "base": 3669,
+              "variant": 3668,
+              "delta": -1
+            },
+            {
+              "program": "5630e9f88a7bf24d.pixel",
+              "base": 2593,
+              "variant": 2592,
+              "delta": -1
+            },
+            {
+              "program": "b37565055f2f7d3b.pixel",
+              "base": 3361,
+              "variant": 3360,
+              "delta": -1
+            }
+          ]
+        },
+        "vgprs": {
+          "changed_pairs": 4,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 885,
+            "variant": 885,
+            "delta": 0
+          },
+          "largest_deltas": []
+        },
+        "sgprs": {
+          "changed_pairs": 4,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 384,
+            "variant": 384,
+            "delta": 0
+          },
+          "largest_deltas": []
+        },
+        "scratch_bytes": {
+          "changed_pairs": 0,
+          "compared_pairs": 24,
+          "changed_sums": null,
+          "largest_deltas": []
+        }
+      },
+      "metric_changes_with_same_isa": {
+        "valu": [],
+        "salu": [],
+        "vgprs": [],
+        "sgprs": [],
+        "scratch_bytes": []
+      },
+      "extra": {
+        "scratch_bytes": {
+          "paired": 24,
+          "regressions": [],
+          "reported_only_by_variant": []
+        },
+        "waves_per_simd": {
+          "paired": 0,
+          "regressions": [],
+          "reported_only_by_variant": []
+        }
+      }
+    },
+    "synth-mad24": {
+      "eligible": 94,
+      "compared": 80,
+      "uncompared": [
+        "11f05e25425baf60.pixel",
+        "19acd330dacc8f32.pixel",
+        "2af15279e972b948.pixel",
+        "3b8e20bfbc47af72.pixel",
+        "4a45195a99ac14f7.pixel",
+        "4b3d2c8f7a15e7a1.pixel",
+        "573d1857e903fab5.pixel",
+        "74d016634e50b80e.pixel",
+        "7933d968ca095766.pixel",
+        "a2a7199b20d1ae04.pixel",
+        "af0cbb33fc5c402f.pixel",
+        "b5640b1075483a54.pixel",
+        "ea8689d4263d085e.pixel",
+        "fb93cb23cbe58dc0.pixel"
+      ],
+      "isa_equal": [
+        "06295fb1d1aefb78.pixel",
+        "191ecaed66eea3b1.compute",
+        "1b76a3859a228436.pixel",
+        "1cd9bc634417a981.pixel",
+        "1d4d2029c33ad76f.pixel",
+        "26319e68357cef57.pixel",
+        "271a87c54ac648a5.pixel",
+        "29c858db8053e16c.pixel",
+        "2d0cace65bc05bb2.pixel",
+        "3084ebdc38f9b9ec.pixel",
+        "34fb51b8a0312e82.compute",
+        "3711fdad456538a1.pixel",
+        "3b471c122be79b3e.compute",
+        "43e24028d4a1faef.pixel",
+        "43fc2af1f70920f1.pixel",
+        "47ec43235084505f.pixel",
+        "488b335d556ef168.pixel",
+        "48e74d16cbfa45e3.pixel",
+        "4a399c417a239bc8.pixel",
+        "4cde906781d9b043.pixel",
+        "59b1ba494f18c894.pixel",
+        "5ad3a82b1c3cc63a.pixel",
+        "64ea0f3428db6a24.pixel",
+        "6539386abadf88c7.pixel",
+        "6578e6455aa7bedc.pixel",
+        "6590393ed93ff071.pixel",
+        "659fe9cae59dbd88.pixel",
+        "7115e46a79c78f98.pixel",
+        "71883e40620a567a.compute",
+        "764ca63daec9c616.compute",
+        "7684dd778f02c82f.pixel",
+        "7c649c422f6208e4.pixel",
+        "7d85c9cab3c80721.pixel",
+        "84fa3f0e36ec63f4.pixel",
+        "89069e131eabee03.pixel",
+        "899ef7a2932ae6c1.pixel",
+        "8bbcbda6008eaa37.compute",
+        "8cb27ccf2d50c606.compute",
+        "90f66a7ce8cd6085.compute",
+        "915ed81ea580a276.compute",
+        "98bd9f9ae5f9c7e3.pixel",
+        "9c09f73eb0e9d75a.pixel",
+        "9f14b72117e2abec.pixel",
+        "a09dcf112c9345a7.pixel",
+        "a0a6aca8ba3ec7b4.pixel",
+        "a9a0b814cd938ec0.pixel",
+        "aa0f728a4bcb972e.pixel",
+        "b0e293b1b8fa5a77.pixel",
+        "c5d4ff74b695d1f2.pixel",
+        "d2e683031b764939.pixel",
+        "d3bf7d8dc468a3d7.pixel",
+        "d45b2b89640bf050.pixel",
+        "d9fcb8a4425fc59b.pixel",
+        "df3aef23e6df0b24.compute",
+        "e5e9af2bbd2c006a.pixel",
+        "f22a76fcb967ee59.compute",
+        "f8425d3c03df62a0.compute",
+        "fd46520032208bed.compute"
+      ],
+      "isa_changed": [
+        "0f875cb82084eaae.pixel",
+        "2dc364df5d3278b8.compute",
+        "2fe078146e7045ff.compute",
+        "3592426e3e9142d8.compute",
+        "36f04a4ed0ad1d9b.compute",
+        "39f0e9aeb156a61c.compute",
+        "3f1c61d954b46f31.pixel",
+        "5630e9f88a7bf24d.pixel",
+        "5a51983c7d66607b.compute",
+        "5e69b507ec27b789.pixel",
+        "60aa3af524b8e3d4.pixel",
+        "64d9a8c65c927eaf.pixel",
+        "6d7fe7745ab9c6d8.compute",
+        "939cfeb940ab3530.pixel",
+        "940c2635dc1312f4.compute",
+        "9a326171ff144fc9.pixel",
+        "a53a7977fe762268.compute",
+        "a5dcdb5ab74beaeb.compute",
+        "b37565055f2f7d3b.pixel",
+        "b58eb3ca6ee46427.compute",
+        "d4f7cbbbf181e452.pixel",
+        "fef8be53b868d7db.pixel"
+      ],
+      "metrics_on_isa_changes": {
+        "valu": {
+          "changed_pairs": 22,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 324785,
+            "variant": 323343,
+            "delta": -1442
+          },
+          "largest_deltas": [
+            {
+              "program": "5a51983c7d66607b.compute",
+              "base": 43373,
+              "variant": 42833,
+              "delta": -540
+            },
+            {
+              "program": "60aa3af524b8e3d4.pixel",
+              "base": 11915,
+              "variant": 11502,
+              "delta": -413
+            },
+            {
+              "program": "a5dcdb5ab74beaeb.compute",
+              "base": 39495,
+              "variant": 39398,
+              "delta": -97
+            }
+          ]
+        },
+        "salu": {
+          "changed_pairs": 22,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 162889,
+            "variant": 162842,
+            "delta": -47
+          },
+          "largest_deltas": [
+            {
+              "program": "2fe078146e7045ff.compute",
+              "base": 17142,
+              "variant": 17113,
+              "delta": -29
+            },
+            {
+              "program": "39f0e9aeb156a61c.compute",
+              "base": 51069,
+              "variant": 51081,
+              "delta": 12
+            },
+            {
+              "program": "6d7fe7745ab9c6d8.compute",
+              "base": 9770,
+              "variant": 9779,
+              "delta": 9
+            }
+          ]
+        },
+        "vgprs": {
+          "changed_pairs": 22,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 2844,
+            "variant": 2848,
+            "delta": 4
+          },
+          "largest_deltas": [
+            {
+              "program": "a53a7977fe762268.compute",
+              "base": 154,
+              "variant": 158,
+              "delta": 4
+            }
+          ]
+        },
+        "sgprs": {
+          "changed_pairs": 22,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 2037,
+            "variant": 2033,
+            "delta": -4
+          },
+          "largest_deltas": [
+            {
+              "program": "3592426e3e9142d8.compute",
+              "base": 82,
+              "variant": 78,
+              "delta": -4
+            }
+          ]
+        },
+        "scratch_bytes": {
+          "changed_pairs": 11,
+          "compared_pairs": 24,
+          "changed_sums": {
+            "base": 2480,
+            "variant": 2480,
+            "delta": 0
+          },
+          "largest_deltas": []
+        }
+      },
+      "metric_changes_with_same_isa": {
+        "valu": [],
+        "salu": [],
+        "vgprs": [],
+        "sgprs": [],
+        "scratch_bytes": []
+      },
+      "extra": {
+        "scratch_bytes": {
+          "paired": 24,
+          "regressions": [],
+          "reported_only_by_variant": []
+        },
+        "waves_per_simd": {
+          "paired": 0,
+          "regressions": [],
+          "reported_only_by_variant": []
+        }
+      }
+    },
+    "synth-med3": {
+      "eligible": 94,
+      "compared": 80,
+      "uncompared": [
+        "11f05e25425baf60.pixel",
+        "19acd330dacc8f32.pixel",
+        "2af15279e972b948.pixel",
+        "3b8e20bfbc47af72.pixel",
+        "4a45195a99ac14f7.pixel",
+        "4b3d2c8f7a15e7a1.pixel",
+        "573d1857e903fab5.pixel",
+        "74d016634e50b80e.pixel",
+        "7933d968ca095766.pixel",
+        "a2a7199b20d1ae04.pixel",
+        "af0cbb33fc5c402f.pixel",
+        "b5640b1075483a54.pixel",
+        "ea8689d4263d085e.pixel",
+        "fb93cb23cbe58dc0.pixel"
+      ],
+      "isa_equal": [
+        "06295fb1d1aefb78.pixel",
+        "0f875cb82084eaae.pixel",
+        "1b76a3859a228436.pixel",
+        "1cd9bc634417a981.pixel",
+        "1d4d2029c33ad76f.pixel",
+        "26319e68357cef57.pixel",
+        "271a87c54ac648a5.pixel",
+        "29c858db8053e16c.pixel",
+        "2d0cace65bc05bb2.pixel",
+        "3084ebdc38f9b9ec.pixel",
+        "34fb51b8a0312e82.compute",
+        "3592426e3e9142d8.compute",
+        "36f04a4ed0ad1d9b.compute",
+        "3711fdad456538a1.pixel",
+        "3b471c122be79b3e.compute",
+        "3f1c61d954b46f31.pixel",
+        "43e24028d4a1faef.pixel",
+        "43fc2af1f70920f1.pixel",
+        "47ec43235084505f.pixel",
+        "488b335d556ef168.pixel",
+        "48e74d16cbfa45e3.pixel",
+        "4a399c417a239bc8.pixel",
+        "59b1ba494f18c894.pixel",
+        "5ad3a82b1c3cc63a.pixel",
+        "5e69b507ec27b789.pixel",
+        "60aa3af524b8e3d4.pixel",
+        "64d9a8c65c927eaf.pixel",
+        "64ea0f3428db6a24.pixel",
+        "6539386abadf88c7.pixel",
+        "6578e6455aa7bedc.pixel",
+        "6590393ed93ff071.pixel",
+        "659fe9cae59dbd88.pixel",
+        "6d7fe7745ab9c6d8.compute",
+        "7115e46a79c78f98.pixel",
+        "71883e40620a567a.compute",
+        "764ca63daec9c616.compute",
+        "7684dd778f02c82f.pixel",
+        "7c649c422f6208e4.pixel",
+        "7d85c9cab3c80721.pixel",
+        "84fa3f0e36ec63f4.pixel",
+        "89069e131eabee03.pixel",
+        "899ef7a2932ae6c1.pixel",
+        "8bbcbda6008eaa37.compute",
+        "8cb27ccf2d50c606.compute",
+        "90f66a7ce8cd6085.compute",
+        "915ed81ea580a276.compute",
+        "939cfeb940ab3530.pixel",
+        "98bd9f9ae5f9c7e3.pixel",
+        "9a326171ff144fc9.pixel",
+        "9c09f73eb0e9d75a.pixel",
+        "9f14b72117e2abec.pixel",
+        "a09dcf112c9345a7.pixel",
+        "a0a6aca8ba3ec7b4.pixel",
+        "a9a0b814cd938ec0.pixel",
+        "aa0f728a4bcb972e.pixel",
+        "b0e293b1b8fa5a77.pixel",
+        "b58eb3ca6ee46427.compute",
+        "d2e683031b764939.pixel",
+        "d3bf7d8dc468a3d7.pixel",
+        "d45b2b89640bf050.pixel",
+        "d4f7cbbbf181e452.pixel",
+        "d9fcb8a4425fc59b.pixel",
+        "df3aef23e6df0b24.compute",
+        "e5e9af2bbd2c006a.pixel",
+        "f22a76fcb967ee59.compute",
+        "f8425d3c03df62a0.compute",
+        "fd46520032208bed.compute",
+        "fef8be53b868d7db.pixel"
+      ],
+      "isa_changed": [
+        "191ecaed66eea3b1.compute",
+        "2dc364df5d3278b8.compute",
+        "2fe078146e7045ff.compute",
+        "39f0e9aeb156a61c.compute",
+        "4cde906781d9b043.pixel",
+        "5630e9f88a7bf24d.pixel",
+        "5a51983c7d66607b.compute",
+        "940c2635dc1312f4.compute",
+        "a53a7977fe762268.compute",
+        "a5dcdb5ab74beaeb.compute",
+        "b37565055f2f7d3b.pixel",
+        "c5d4ff74b695d1f2.pixel"
+      ],
+      "metrics_on_isa_changes": {
+        "valu": {
+          "changed_pairs": 12,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 265624,
+            "variant": 265030,
+            "delta": -594
+          },
+          "largest_deltas": [
+            {
+              "program": "39f0e9aeb156a61c.compute",
+              "base": 44838,
+              "variant": 44251,
+              "delta": -587
+            },
+            {
+              "program": "a53a7977fe762268.compute",
+              "base": 37234,
+              "variant": 37237,
+              "delta": 3
+            },
+            {
+              "program": "2fe078146e7045ff.compute",
+              "base": 48203,
+              "variant": 48201,
+              "delta": -2
+            }
+          ]
+        },
+        "salu": {
+          "changed_pairs": 12,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 133531,
+            "variant": 135694,
+            "delta": 2163
+          },
+          "largest_deltas": [
+            {
+              "program": "39f0e9aeb156a61c.compute",
+              "base": 51069,
+              "variant": 53225,
+              "delta": 2156
+            },
+            {
+              "program": "5630e9f88a7bf24d.pixel",
+              "base": 2593,
+              "variant": 2587,
+              "delta": -6
+            },
+            {
+              "program": "a53a7977fe762268.compute",
+              "base": 15914,
+              "variant": 15919,
+              "delta": 5
+            }
+          ]
+        },
+        "vgprs": {
+          "changed_pairs": 12,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 1973,
+            "variant": 1973,
+            "delta": 0
+          },
+          "largest_deltas": []
+        },
+        "sgprs": {
+          "changed_pairs": 12,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 1187,
+            "variant": 1187,
+            "delta": 0
+          },
+          "largest_deltas": []
+        },
+        "scratch_bytes": {
+          "changed_pairs": 8,
+          "compared_pairs": 24,
+          "changed_sums": {
+            "base": 2480,
+            "variant": 2480,
+            "delta": 0
+          },
+          "largest_deltas": []
+        }
+      },
+      "metric_changes_with_same_isa": {
+        "valu": [],
+        "salu": [],
+        "vgprs": [],
+        "sgprs": [],
+        "scratch_bytes": []
+      },
+      "extra": {
+        "scratch_bytes": {
+          "paired": 24,
+          "regressions": [],
+          "reported_only_by_variant": []
+        },
+        "waves_per_simd": {
+          "paired": 0,
+          "regressions": [],
+          "reported_only_by_variant": []
+        }
+      }
+    },
+    "synth-mul24": {
+      "eligible": 94,
+      "compared": 80,
+      "uncompared": [
+        "11f05e25425baf60.pixel",
+        "19acd330dacc8f32.pixel",
+        "2af15279e972b948.pixel",
+        "3b8e20bfbc47af72.pixel",
+        "4a45195a99ac14f7.pixel",
+        "4b3d2c8f7a15e7a1.pixel",
+        "573d1857e903fab5.pixel",
+        "74d016634e50b80e.pixel",
+        "7933d968ca095766.pixel",
+        "a2a7199b20d1ae04.pixel",
+        "af0cbb33fc5c402f.pixel",
+        "b5640b1075483a54.pixel",
+        "ea8689d4263d085e.pixel",
+        "fb93cb23cbe58dc0.pixel"
+      ],
+      "isa_equal": [
+        "06295fb1d1aefb78.pixel",
+        "0f875cb82084eaae.pixel",
+        "191ecaed66eea3b1.compute",
+        "1b76a3859a228436.pixel",
+        "1cd9bc634417a981.pixel",
+        "1d4d2029c33ad76f.pixel",
+        "26319e68357cef57.pixel",
+        "271a87c54ac648a5.pixel",
+        "29c858db8053e16c.pixel",
+        "2d0cace65bc05bb2.pixel",
+        "2dc364df5d3278b8.compute",
+        "3084ebdc38f9b9ec.pixel",
+        "34fb51b8a0312e82.compute",
+        "3592426e3e9142d8.compute",
+        "36f04a4ed0ad1d9b.compute",
+        "3711fdad456538a1.pixel",
+        "39f0e9aeb156a61c.compute",
+        "3b471c122be79b3e.compute",
+        "3f1c61d954b46f31.pixel",
+        "43e24028d4a1faef.pixel",
+        "43fc2af1f70920f1.pixel",
+        "47ec43235084505f.pixel",
+        "488b335d556ef168.pixel",
+        "48e74d16cbfa45e3.pixel",
+        "4a399c417a239bc8.pixel",
+        "4cde906781d9b043.pixel",
+        "5630e9f88a7bf24d.pixel",
+        "59b1ba494f18c894.pixel",
+        "5e69b507ec27b789.pixel",
+        "60aa3af524b8e3d4.pixel",
+        "64d9a8c65c927eaf.pixel",
+        "64ea0f3428db6a24.pixel",
+        "6539386abadf88c7.pixel",
+        "6578e6455aa7bedc.pixel",
+        "6590393ed93ff071.pixel",
+        "659fe9cae59dbd88.pixel",
+        "7115e46a79c78f98.pixel",
+        "71883e40620a567a.compute",
+        "764ca63daec9c616.compute",
+        "7684dd778f02c82f.pixel",
+        "7c649c422f6208e4.pixel",
+        "7d85c9cab3c80721.pixel",
+        "84fa3f0e36ec63f4.pixel",
+        "89069e131eabee03.pixel",
+        "899ef7a2932ae6c1.pixel",
+        "8bbcbda6008eaa37.compute",
+        "8cb27ccf2d50c606.compute",
+        "90f66a7ce8cd6085.compute",
+        "915ed81ea580a276.compute",
+        "939cfeb940ab3530.pixel",
+        "940c2635dc1312f4.compute",
+        "98bd9f9ae5f9c7e3.pixel",
+        "9a326171ff144fc9.pixel",
+        "9c09f73eb0e9d75a.pixel",
+        "9f14b72117e2abec.pixel",
+        "a09dcf112c9345a7.pixel",
+        "a0a6aca8ba3ec7b4.pixel",
+        "a9a0b814cd938ec0.pixel",
+        "aa0f728a4bcb972e.pixel",
+        "b0e293b1b8fa5a77.pixel",
+        "b37565055f2f7d3b.pixel",
+        "c5d4ff74b695d1f2.pixel",
+        "d2e683031b764939.pixel",
+        "d3bf7d8dc468a3d7.pixel",
+        "d45b2b89640bf050.pixel",
+        "d4f7cbbbf181e452.pixel",
+        "d9fcb8a4425fc59b.pixel",
+        "df3aef23e6df0b24.compute",
+        "e5e9af2bbd2c006a.pixel",
+        "f22a76fcb967ee59.compute",
+        "f8425d3c03df62a0.compute",
+        "fd46520032208bed.compute",
+        "fef8be53b868d7db.pixel"
+      ],
+      "isa_changed": [
+        "2fe078146e7045ff.compute",
+        "5a51983c7d66607b.compute",
+        "5ad3a82b1c3cc63a.pixel",
+        "6d7fe7745ab9c6d8.compute",
+        "a53a7977fe762268.compute",
+        "a5dcdb5ab74beaeb.compute",
+        "b58eb3ca6ee46427.compute"
+      ],
+      "metrics_on_isa_changes": {
+        "valu": {
+          "changed_pairs": 7,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 200575,
+            "variant": 200588,
+            "delta": 13
+          },
+          "largest_deltas": [
+            {
+              "program": "6d7fe7745ab9c6d8.compute",
+              "base": 15604,
+              "variant": 15614,
+              "delta": 10
+            },
+            {
+              "program": "b58eb3ca6ee46427.compute",
+              "base": 5366,
+              "variant": 5369,
+              "delta": 3
+            },
+            {
+              "program": "2fe078146e7045ff.compute",
+              "base": 48203,
+              "variant": 48201,
+              "delta": -2
+            }
+          ]
+        },
+        "salu": {
+          "changed_pairs": 7,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 79857,
+            "variant": 79884,
+            "delta": 27
+          },
+          "largest_deltas": [
+            {
+              "program": "a53a7977fe762268.compute",
+              "base": 15914,
+              "variant": 15943,
+              "delta": 29
+            },
+            {
+              "program": "a5dcdb5ab74beaeb.compute",
+              "base": 14108,
+              "variant": 14098,
+              "delta": -10
+            },
+            {
+              "program": "b58eb3ca6ee46427.compute",
+              "base": 2898,
+              "variant": 2888,
+              "delta": -10
+            }
+          ]
+        },
+        "vgprs": {
+          "changed_pairs": 7,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 967,
+            "variant": 972,
+            "delta": 5
+          },
+          "largest_deltas": [
+            {
+              "program": "a53a7977fe762268.compute",
+              "base": 154,
+              "variant": 159,
+              "delta": 5
+            }
+          ]
+        },
+        "sgprs": {
+          "changed_pairs": 7,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 672,
+            "variant": 672,
+            "delta": 0
+          },
+          "largest_deltas": []
+        },
+        "scratch_bytes": {
+          "changed_pairs": 6,
+          "compared_pairs": 24,
+          "changed_sums": {
+            "base": 0,
+            "variant": 0,
+            "delta": 0
+          },
+          "largest_deltas": []
+        }
+      },
+      "metric_changes_with_same_isa": {
+        "valu": [],
+        "salu": [],
+        "vgprs": [],
+        "sgprs": [],
+        "scratch_bytes": []
+      },
+      "extra": {
+        "scratch_bytes": {
+          "paired": 24,
+          "regressions": [],
+          "reported_only_by_variant": []
+        },
+        "waves_per_simd": {
+          "paired": 0,
+          "regressions": [],
+          "reported_only_by_variant": []
+        }
+      }
+    },
+    "synth-all": {
+      "eligible": 94,
+      "compared": 80,
+      "uncompared": [
+        "11f05e25425baf60.pixel",
+        "19acd330dacc8f32.pixel",
+        "2af15279e972b948.pixel",
+        "3b8e20bfbc47af72.pixel",
+        "4a45195a99ac14f7.pixel",
+        "4b3d2c8f7a15e7a1.pixel",
+        "573d1857e903fab5.pixel",
+        "74d016634e50b80e.pixel",
+        "7933d968ca095766.pixel",
+        "a2a7199b20d1ae04.pixel",
+        "af0cbb33fc5c402f.pixel",
+        "b5640b1075483a54.pixel",
+        "ea8689d4263d085e.pixel",
+        "fb93cb23cbe58dc0.pixel"
+      ],
+      "isa_equal": [
+        "06295fb1d1aefb78.pixel",
+        "1b76a3859a228436.pixel",
+        "1d4d2029c33ad76f.pixel",
+        "271a87c54ac648a5.pixel",
+        "29c858db8053e16c.pixel",
+        "2d0cace65bc05bb2.pixel",
+        "3084ebdc38f9b9ec.pixel",
+        "34fb51b8a0312e82.compute",
+        "3b471c122be79b3e.compute",
+        "43fc2af1f70920f1.pixel",
+        "488b335d556ef168.pixel",
+        "48e74d16cbfa45e3.pixel",
+        "64ea0f3428db6a24.pixel",
+        "6539386abadf88c7.pixel",
+        "6578e6455aa7bedc.pixel",
+        "71883e40620a567a.compute",
+        "764ca63daec9c616.compute",
+        "7684dd778f02c82f.pixel",
+        "7c649c422f6208e4.pixel",
+        "7d85c9cab3c80721.pixel",
+        "84fa3f0e36ec63f4.pixel",
+        "89069e131eabee03.pixel",
+        "8bbcbda6008eaa37.compute",
+        "8cb27ccf2d50c606.compute",
+        "90f66a7ce8cd6085.compute",
+        "915ed81ea580a276.compute",
+        "98bd9f9ae5f9c7e3.pixel",
+        "9c09f73eb0e9d75a.pixel",
+        "9f14b72117e2abec.pixel",
+        "a09dcf112c9345a7.pixel",
+        "a0a6aca8ba3ec7b4.pixel",
+        "a9a0b814cd938ec0.pixel",
+        "aa0f728a4bcb972e.pixel",
+        "d2e683031b764939.pixel",
+        "d3bf7d8dc468a3d7.pixel",
+        "d9fcb8a4425fc59b.pixel",
+        "df3aef23e6df0b24.compute",
+        "f8425d3c03df62a0.compute",
+        "fd46520032208bed.compute"
+      ],
+      "isa_changed": [
+        "0f875cb82084eaae.pixel",
+        "191ecaed66eea3b1.compute",
+        "1cd9bc634417a981.pixel",
+        "26319e68357cef57.pixel",
+        "2dc364df5d3278b8.compute",
+        "2fe078146e7045ff.compute",
+        "3592426e3e9142d8.compute",
+        "36f04a4ed0ad1d9b.compute",
+        "3711fdad456538a1.pixel",
+        "39f0e9aeb156a61c.compute",
+        "3f1c61d954b46f31.pixel",
+        "43e24028d4a1faef.pixel",
+        "47ec43235084505f.pixel",
+        "4a399c417a239bc8.pixel",
+        "4cde906781d9b043.pixel",
+        "5630e9f88a7bf24d.pixel",
+        "59b1ba494f18c894.pixel",
+        "5a51983c7d66607b.compute",
+        "5ad3a82b1c3cc63a.pixel",
+        "5e69b507ec27b789.pixel",
+        "60aa3af524b8e3d4.pixel",
+        "64d9a8c65c927eaf.pixel",
+        "6590393ed93ff071.pixel",
+        "659fe9cae59dbd88.pixel",
+        "6d7fe7745ab9c6d8.compute",
+        "7115e46a79c78f98.pixel",
+        "899ef7a2932ae6c1.pixel",
+        "939cfeb940ab3530.pixel",
+        "940c2635dc1312f4.compute",
+        "9a326171ff144fc9.pixel",
+        "a53a7977fe762268.compute",
+        "a5dcdb5ab74beaeb.compute",
+        "b0e293b1b8fa5a77.pixel",
+        "b37565055f2f7d3b.pixel",
+        "b58eb3ca6ee46427.compute",
+        "c5d4ff74b695d1f2.pixel",
+        "d45b2b89640bf050.pixel",
+        "d4f7cbbbf181e452.pixel",
+        "e5e9af2bbd2c006a.pixel",
+        "f22a76fcb967ee59.compute",
+        "fef8be53b868d7db.pixel"
+      ],
+      "metrics_on_isa_changes": {
+        "valu": {
+          "changed_pairs": 41,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 408508,
+            "variant": 407058,
+            "delta": -1450
+          },
+          "largest_deltas": [
+            {
+              "program": "5a51983c7d66607b.compute",
+              "base": 43373,
+              "variant": 42831,
+              "delta": -542
+            },
+            {
+              "program": "60aa3af524b8e3d4.pixel",
+              "base": 11915,
+              "variant": 11502,
+              "delta": -413
+            },
+            {
+              "program": "a5dcdb5ab74beaeb.compute",
+              "base": 39495,
+              "variant": 39394,
+              "delta": -101
+            }
+          ]
+        },
+        "salu": {
+          "changed_pairs": 41,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 192317,
+            "variant": 192234,
+            "delta": -83
+          },
+          "largest_deltas": [
+            {
+              "program": "5a51983c7d66607b.compute",
+              "base": 15959,
+              "variant": 15935,
+              "delta": -24
+            },
+            {
+              "program": "b58eb3ca6ee46427.compute",
+              "base": 2898,
+              "variant": 2881,
+              "delta": -17
+            },
+            {
+              "program": "39f0e9aeb156a61c.compute",
+              "base": 51069,
+              "variant": 51055,
+              "delta": -14
+            }
+          ]
+        },
+        "vgprs": {
+          "changed_pairs": 41,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 4720,
+            "variant": 4724,
+            "delta": 4
+          },
+          "largest_deltas": [
+            {
+              "program": "a53a7977fe762268.compute",
+              "base": 154,
+              "variant": 159,
+              "delta": 5
+            },
+            {
+              "program": "7115e46a79c78f98.pixel",
+              "base": 80,
+              "variant": 79,
+              "delta": -1
+            }
+          ]
+        },
+        "sgprs": {
+          "changed_pairs": 41,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 3707,
+            "variant": 3703,
+            "delta": -4
+          },
+          "largest_deltas": [
+            {
+              "program": "3592426e3e9142d8.compute",
+              "base": 82,
+              "variant": 78,
+              "delta": -4
+            },
+            {
+              "program": "59b1ba494f18c894.pixel",
+              "base": 64,
+              "variant": 62,
+              "delta": -2
+            },
+            {
+              "program": "a53a7977fe762268.compute",
+              "base": 96,
+              "variant": 98,
+              "delta": 2
+            }
+          ]
+        },
+        "scratch_bytes": {
+          "changed_pairs": 13,
+          "compared_pairs": 24,
+          "changed_sums": {
+            "base": 2480,
+            "variant": 2480,
+            "delta": 0
+          },
+          "largest_deltas": []
+        }
+      },
+      "metric_changes_with_same_isa": {
+        "valu": [],
+        "salu": [],
+        "vgprs": [],
+        "sgprs": [],
+        "scratch_bytes": []
+      },
+      "extra": {
+        "scratch_bytes": {
+          "paired": 24,
+          "regressions": [],
+          "reported_only_by_variant": []
+        },
+        "waves_per_simd": {
+          "paired": 0,
+          "regressions": [],
+          "reported_only_by_variant": []
+        }
+      }
+    },
+    "fma-exact": {
+      "eligible": 94,
+      "compared": 80,
+      "uncompared": [
+        "11f05e25425baf60.pixel",
+        "19acd330dacc8f32.pixel",
+        "2af15279e972b948.pixel",
+        "3b8e20bfbc47af72.pixel",
+        "4a45195a99ac14f7.pixel",
+        "4b3d2c8f7a15e7a1.pixel",
+        "573d1857e903fab5.pixel",
+        "74d016634e50b80e.pixel",
+        "7933d968ca095766.pixel",
+        "a2a7199b20d1ae04.pixel",
+        "af0cbb33fc5c402f.pixel",
+        "b5640b1075483a54.pixel",
+        "ea8689d4263d085e.pixel",
+        "fb93cb23cbe58dc0.pixel"
+      ],
+      "isa_equal": [
+        "06295fb1d1aefb78.pixel",
+        "1d4d2029c33ad76f.pixel",
+        "29c858db8053e16c.pixel",
+        "3084ebdc38f9b9ec.pixel",
+        "a09dcf112c9345a7.pixel"
+      ],
+      "isa_changed": [
+        "0f875cb82084eaae.pixel",
+        "191ecaed66eea3b1.compute",
+        "1b76a3859a228436.pixel",
+        "1cd9bc634417a981.pixel",
+        "26319e68357cef57.pixel",
+        "271a87c54ac648a5.pixel",
+        "2d0cace65bc05bb2.pixel",
+        "2dc364df5d3278b8.compute",
+        "2fe078146e7045ff.compute",
+        "34fb51b8a0312e82.compute",
+        "3592426e3e9142d8.compute",
+        "36f04a4ed0ad1d9b.compute",
+        "3711fdad456538a1.pixel",
+        "39f0e9aeb156a61c.compute",
+        "3b471c122be79b3e.compute",
+        "3f1c61d954b46f31.pixel",
+        "43e24028d4a1faef.pixel",
+        "43fc2af1f70920f1.pixel",
+        "47ec43235084505f.pixel",
+        "488b335d556ef168.pixel",
+        "48e74d16cbfa45e3.pixel",
+        "4a399c417a239bc8.pixel",
+        "4cde906781d9b043.pixel",
+        "5630e9f88a7bf24d.pixel",
+        "59b1ba494f18c894.pixel",
+        "5a51983c7d66607b.compute",
+        "5ad3a82b1c3cc63a.pixel",
+        "5e69b507ec27b789.pixel",
+        "60aa3af524b8e3d4.pixel",
+        "64d9a8c65c927eaf.pixel",
+        "64ea0f3428db6a24.pixel",
+        "6539386abadf88c7.pixel",
+        "6578e6455aa7bedc.pixel",
+        "6590393ed93ff071.pixel",
+        "659fe9cae59dbd88.pixel",
+        "6d7fe7745ab9c6d8.compute",
+        "7115e46a79c78f98.pixel",
+        "71883e40620a567a.compute",
+        "764ca63daec9c616.compute",
+        "7684dd778f02c82f.pixel",
+        "7c649c422f6208e4.pixel",
+        "7d85c9cab3c80721.pixel",
+        "84fa3f0e36ec63f4.pixel",
+        "89069e131eabee03.pixel",
+        "899ef7a2932ae6c1.pixel",
+        "8bbcbda6008eaa37.compute",
+        "8cb27ccf2d50c606.compute",
+        "90f66a7ce8cd6085.compute",
+        "915ed81ea580a276.compute",
+        "939cfeb940ab3530.pixel",
+        "940c2635dc1312f4.compute",
+        "98bd9f9ae5f9c7e3.pixel",
+        "9a326171ff144fc9.pixel",
+        "9c09f73eb0e9d75a.pixel",
+        "9f14b72117e2abec.pixel",
+        "a0a6aca8ba3ec7b4.pixel",
+        "a53a7977fe762268.compute",
+        "a5dcdb5ab74beaeb.compute",
+        "a9a0b814cd938ec0.pixel",
+        "aa0f728a4bcb972e.pixel",
+        "b0e293b1b8fa5a77.pixel",
+        "b37565055f2f7d3b.pixel",
+        "b58eb3ca6ee46427.compute",
+        "c5d4ff74b695d1f2.pixel",
+        "d2e683031b764939.pixel",
+        "d3bf7d8dc468a3d7.pixel",
+        "d45b2b89640bf050.pixel",
+        "d4f7cbbbf181e452.pixel",
+        "d9fcb8a4425fc59b.pixel",
+        "df3aef23e6df0b24.compute",
+        "e5e9af2bbd2c006a.pixel",
+        "f22a76fcb967ee59.compute",
+        "f8425d3c03df62a0.compute",
+        "fd46520032208bed.compute",
+        "fef8be53b868d7db.pixel"
+      ],
+      "metrics_on_isa_changes": {
+        "valu": {
+          "changed_pairs": 75,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 533012,
+            "variant": 1177579,
+            "delta": 644567
+          },
+          "largest_deltas": [
+            {
+              "program": "a53a7977fe762268.compute",
+              "base": 37234,
+              "variant": 78151,
+              "delta": 40917
+            },
+            {
+              "program": "2fe078146e7045ff.compute",
+              "base": 48203,
+              "variant": 88798,
+              "delta": 40595
+            },
+            {
+              "program": "a5dcdb5ab74beaeb.compute",
+              "base": 39495,
+              "variant": 79141,
+              "delta": 39646
+            }
+          ]
+        },
+        "salu": {
+          "changed_pairs": 75,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 230838,
+            "variant": 201432,
+            "delta": -29406
+          },
+          "largest_deltas": [
+            {
+              "program": "39f0e9aeb156a61c.compute",
+              "base": 51069,
+              "variant": 44475,
+              "delta": -6594
+            },
+            {
+              "program": "2fe078146e7045ff.compute",
+              "base": 17142,
+              "variant": 10912,
+              "delta": -6230
+            },
+            {
+              "program": "5a51983c7d66607b.compute",
+              "base": 15959,
+              "variant": 9741,
+              "delta": -6218
+            }
+          ]
+        },
+        "vgprs": {
+          "changed_pairs": 75,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 7104,
+            "variant": 9977,
+            "delta": 2873
+          },
+          "largest_deltas": [
+            {
+              "program": "8bbcbda6008eaa37.compute",
+              "base": 160,
+              "variant": 256,
+              "delta": 96
+            },
+            {
+              "program": "48e74d16cbfa45e3.pixel",
+              "base": 170,
+              "variant": 255,
+              "delta": 85
+            },
+            {
+              "program": "a5dcdb5ab74beaeb.compute",
+              "base": 145,
+              "variant": 229,
+              "delta": 84
+            }
+          ]
+        },
+        "sgprs": {
+          "changed_pairs": 75,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 6251,
+            "variant": 6208,
+            "delta": -43
+          },
+          "largest_deltas": [
+            {
+              "program": "659fe9cae59dbd88.pixel",
+              "base": 71,
+              "variant": 53,
+              "delta": -18
+            },
+            {
+              "program": "7115e46a79c78f98.pixel",
+              "base": 67,
+              "variant": 53,
+              "delta": -14
+            },
+            {
+              "program": "271a87c54ac648a5.pixel",
+              "base": 98,
+              "variant": 86,
+              "delta": -12
+            }
+          ]
+        },
+        "scratch_bytes": {
+          "changed_pairs": 24,
+          "compared_pairs": 24,
+          "changed_sums": {
+            "base": 2480,
+            "variant": 4192,
+            "delta": 1712
+          },
+          "largest_deltas": [
+            {
+              "program": "39f0e9aeb156a61c.compute",
+              "base": 2480,
+              "variant": 2944,
+              "delta": 464
+            },
+            {
+              "program": "df3aef23e6df0b24.compute",
+              "base": 0,
+              "variant": 448,
+              "delta": 448
+            },
+            {
+              "program": "90f66a7ce8cd6085.compute",
+              "base": 0,
+              "variant": 416,
+              "delta": 416
+            }
+          ]
+        }
+      },
+      "metric_changes_with_same_isa": {
+        "valu": [],
+        "salu": [],
+        "vgprs": [],
+        "sgprs": [],
+        "scratch_bytes": []
+      },
+      "extra": {
+        "scratch_bytes": {
+          "paired": 24,
+          "regressions": [
+            {
+              "program": "39f0e9aeb156a61c.compute",
+              "base": 2480,
+              "variant": 2944,
+              "delta": 464
+            },
+            {
+              "program": "90f66a7ce8cd6085.compute",
+              "base": 0,
+              "variant": 416,
+              "delta": 416
+            },
+            {
+              "program": "915ed81ea580a276.compute",
+              "base": 0,
+              "variant": 384,
+              "delta": 384
+            },
+            {
+              "program": "df3aef23e6df0b24.compute",
+              "base": 0,
+              "variant": 448,
+              "delta": 448
+            }
+          ],
+          "reported_only_by_variant": [
+            "4cde906781d9b043.pixel",
+            "5630e9f88a7bf24d.pixel",
+            "60aa3af524b8e3d4.pixel",
+            "a9a0b814cd938ec0.pixel",
+            "b37565055f2f7d3b.pixel",
+            "c5d4ff74b695d1f2.pixel",
+            "d45b2b89640bf050.pixel"
+          ]
+        },
+        "waves_per_simd": {
+          "paired": 0,
+          "regressions": [],
+          "reported_only_by_variant": []
+        }
+      }
+    },
+    "legacy-fma-fused": {
+      "eligible": 94,
+      "compared": 80,
+      "uncompared": [
+        "11f05e25425baf60.pixel",
+        "19acd330dacc8f32.pixel",
+        "2af15279e972b948.pixel",
+        "3b8e20bfbc47af72.pixel",
+        "4a45195a99ac14f7.pixel",
+        "4b3d2c8f7a15e7a1.pixel",
+        "573d1857e903fab5.pixel",
+        "74d016634e50b80e.pixel",
+        "7933d968ca095766.pixel",
+        "a2a7199b20d1ae04.pixel",
+        "af0cbb33fc5c402f.pixel",
+        "b5640b1075483a54.pixel",
+        "ea8689d4263d085e.pixel",
+        "fb93cb23cbe58dc0.pixel"
+      ],
+      "isa_equal": [
+        "06295fb1d1aefb78.pixel",
+        "191ecaed66eea3b1.compute",
+        "1d4d2029c33ad76f.pixel",
+        "29c858db8053e16c.pixel",
+        "2d0cace65bc05bb2.pixel",
+        "3084ebdc38f9b9ec.pixel",
+        "34fb51b8a0312e82.compute",
+        "3592426e3e9142d8.compute",
+        "36f04a4ed0ad1d9b.compute",
+        "39f0e9aeb156a61c.compute",
+        "3b471c122be79b3e.compute",
+        "3f1c61d954b46f31.pixel",
+        "43fc2af1f70920f1.pixel",
+        "488b335d556ef168.pixel",
+        "4a399c417a239bc8.pixel",
+        "4cde906781d9b043.pixel",
+        "5630e9f88a7bf24d.pixel",
+        "59b1ba494f18c894.pixel",
+        "5ad3a82b1c3cc63a.pixel",
+        "64ea0f3428db6a24.pixel",
+        "6539386abadf88c7.pixel",
+        "659fe9cae59dbd88.pixel",
+        "6d7fe7745ab9c6d8.compute",
+        "7115e46a79c78f98.pixel",
+        "764ca63daec9c616.compute",
+        "7684dd778f02c82f.pixel",
+        "7d85c9cab3c80721.pixel",
+        "98bd9f9ae5f9c7e3.pixel",
+        "9c09f73eb0e9d75a.pixel",
+        "9f14b72117e2abec.pixel",
+        "a09dcf112c9345a7.pixel",
+        "a0a6aca8ba3ec7b4.pixel",
+        "aa0f728a4bcb972e.pixel",
+        "b37565055f2f7d3b.pixel",
+        "b58eb3ca6ee46427.compute",
+        "d3bf7d8dc468a3d7.pixel",
+        "d9fcb8a4425fc59b.pixel",
+        "f22a76fcb967ee59.compute",
+        "f8425d3c03df62a0.compute",
+        "fd46520032208bed.compute"
+      ],
+      "isa_changed": [
+        "0f875cb82084eaae.pixel",
+        "1b76a3859a228436.pixel",
+        "1cd9bc634417a981.pixel",
+        "26319e68357cef57.pixel",
+        "271a87c54ac648a5.pixel",
+        "2dc364df5d3278b8.compute",
+        "2fe078146e7045ff.compute",
+        "3711fdad456538a1.pixel",
+        "43e24028d4a1faef.pixel",
+        "47ec43235084505f.pixel",
+        "48e74d16cbfa45e3.pixel",
+        "5a51983c7d66607b.compute",
+        "5e69b507ec27b789.pixel",
+        "60aa3af524b8e3d4.pixel",
+        "64d9a8c65c927eaf.pixel",
+        "6578e6455aa7bedc.pixel",
+        "6590393ed93ff071.pixel",
+        "71883e40620a567a.compute",
+        "7c649c422f6208e4.pixel",
+        "84fa3f0e36ec63f4.pixel",
+        "89069e131eabee03.pixel",
+        "899ef7a2932ae6c1.pixel",
+        "8bbcbda6008eaa37.compute",
+        "8cb27ccf2d50c606.compute",
+        "90f66a7ce8cd6085.compute",
+        "915ed81ea580a276.compute",
+        "939cfeb940ab3530.pixel",
+        "940c2635dc1312f4.compute",
+        "9a326171ff144fc9.pixel",
+        "a53a7977fe762268.compute",
+        "a5dcdb5ab74beaeb.compute",
+        "a9a0b814cd938ec0.pixel",
+        "b0e293b1b8fa5a77.pixel",
+        "c5d4ff74b695d1f2.pixel",
+        "d2e683031b764939.pixel",
+        "d45b2b89640bf050.pixel",
+        "d4f7cbbbf181e452.pixel",
+        "df3aef23e6df0b24.compute",
+        "e5e9af2bbd2c006a.pixel",
+        "fef8be53b868d7db.pixel"
+      ],
+      "metrics_on_isa_changes": {
+        "valu": {
+          "changed_pairs": 40,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 315580,
+            "variant": 318512,
+            "delta": 2932
+          },
+          "largest_deltas": [
+            {
+              "program": "2fe078146e7045ff.compute",
+              "base": 48203,
+              "variant": 48667,
+              "delta": 464
+            },
+            {
+              "program": "a5dcdb5ab74beaeb.compute",
+              "base": 39495,
+              "variant": 39951,
+              "delta": 456
+            },
+            {
+              "program": "5a51983c7d66607b.compute",
+              "base": 43373,
+              "variant": 43773,
+              "delta": 400
+            }
+          ]
+        },
+        "salu": {
+          "changed_pairs": 40,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 121420,
+            "variant": 121545,
+            "delta": 125
+          },
+          "largest_deltas": [
+            {
+              "program": "a53a7977fe762268.compute",
+              "base": 15914,
+              "variant": 15975,
+              "delta": 61
+            },
+            {
+              "program": "5a51983c7d66607b.compute",
+              "base": 15959,
+              "variant": 15975,
+              "delta": 16
+            },
+            {
+              "program": "8cb27ccf2d50c606.compute",
+              "base": 1415,
+              "variant": 1428,
+              "delta": 13
+            }
+          ]
+        },
+        "vgprs": {
+          "changed_pairs": 40,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 4183,
+            "variant": 4227,
+            "delta": 44
+          },
+          "largest_deltas": [
+            {
+              "program": "9a326171ff144fc9.pixel",
+              "base": 64,
+              "variant": 72,
+              "delta": 8
+            },
+            {
+              "program": "90f66a7ce8cd6085.compute",
+              "base": 183,
+              "variant": 190,
+              "delta": 7
+            },
+            {
+              "program": "6590393ed93ff071.pixel",
+              "base": 45,
+              "variant": 51,
+              "delta": 6
+            }
+          ]
+        },
+        "sgprs": {
+          "changed_pairs": 40,
+          "compared_pairs": 80,
+          "changed_sums": {
+            "base": 3771,
+            "variant": 3788,
+            "delta": 17
+          },
+          "largest_deltas": [
+            {
+              "program": "6590393ed93ff071.pixel",
+              "base": 90,
+              "variant": 102,
+              "delta": 12
+            },
+            {
+              "program": "a53a7977fe762268.compute",
+              "base": 96,
+              "variant": 102,
+              "delta": 6
+            },
+            {
+              "program": "43e24028d4a1faef.pixel",
+              "base": 90,
+              "variant": 86,
+              "delta": -4
+            }
+          ]
+        },
+        "scratch_bytes": {
+          "changed_pairs": 12,
+          "compared_pairs": 24,
+          "changed_sums": {
+            "base": 0,
+            "variant": 0,
+            "delta": 0
+          },
+          "largest_deltas": []
+        }
+      },
+      "metric_changes_with_same_isa": {
+        "valu": [],
+        "salu": [],
+        "vgprs": [],
+        "sgprs": [],
+        "scratch_bytes": []
+      },
+      "extra": {
+        "scratch_bytes": {
+          "paired": 24,
+          "regressions": [],
+          "reported_only_by_variant": []
+        },
+        "waves_per_simd": {
+          "paired": 0,
+          "regressions": [],
+          "reported_only_by_variant": []
+        }
+      }
+    }
+  }
+}
