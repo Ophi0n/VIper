@@ -471,7 +471,7 @@ impl<'a> Search<'a> {
                             level.complete = false;
                             break 'all;
                         }
-                        self.evaluate(*op, *ret, &chosen, &mut out, &mut pois);
+                        self.evaluate(*op, *ret, chosen, &mut out, &mut pois);
                         let prod = || Prod::App(*op, *ret, chosen.to_vec());
                         if *ret == self.goal && self.matches(&out, &pois) {
                             level.roots += 1;
