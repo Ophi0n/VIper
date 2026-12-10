@@ -1493,7 +1493,7 @@ impl HostHeap {
     /// What a list's single slot shows is held by the list, and what
     /// another user kept in the slot went when the slot was given back
     /// ([`HostHeap::release`]).
-    fn held_by_lists(&self, index: u32) -> bool {
+    pub(crate) fn held_by_lists(&self, index: u32) -> bool {
         index >= self.count
     }
 
@@ -3577,7 +3577,7 @@ fn make_event_found(
     unsafe { host.device.CreateShaderResourceView(texture, Some(&desc), at) };
     crate::shows::wrote(at, Some(texture), "as a view of a placed texture");
     #[cfg(feature = "capture")]
-    crate::passrec::package::note_srv(at, Some(texture), Some(&desc), 0);
+    crate::passrec::package::note_event_srv(at, texture, &desc, &hosted);
     Some((Some(texture.clone()), hosted))
 }
 

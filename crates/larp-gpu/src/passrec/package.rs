@@ -20,7 +20,7 @@
 use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
-use std::sync::{Arc, Mutex, OnceLock};
+use std::sync::{Arc, Mutex, OnceLock, Weak};
 
 use viper_capture::capture::{Copied, Rows};
 use viper_capture::{
@@ -35,8 +35,11 @@ use crate::descriptor::host::HostHeap;
 use crate::host::HostList;
 use crate::pipeline::host::{HostPipeline, Stage};
 use crate::resource::HostTexture;
+use crate::texevents::Hosted;
 
 mod draws;
+#[cfg(test)]
+mod event_copy_tests;
 mod outcomes;
 
 pub(crate) use draws::{Attached, DrawBound};
@@ -47,9 +50,10 @@ pub(crate) use outcomes::Kind;
 
 /// A host descriptor as the layer wrote it: the resource by its pointer (0: none), the
 /// title resource it was made from (0: none), its description (none: the default view).
-#[derive(Clone, Copy)]
+#[derive(Clone)]
 pub(crate) enum Noted {
     Srv(usize, usize, Option<D3D12_SHADER_RESOURCE_VIEW_DESC>),
+    EventSrv(usize, Weak<Hosted>, D3D12_SHADER_RESOURCE_VIEW_DESC),
     Uav(usize, usize, Option<D3D12_UNORDERED_ACCESS_VIEW_DESC>),
     Cbv(usize, u64, u32),
     NullCbv,
@@ -58,12 +62,17 @@ pub(crate) enum Noted {
 
 static NOTES: Mutex<Option<HashMap<usize, Noted>>> = Mutex::new(None);
 
+pub(crate) fn watching() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| super::config().is_some_and(|c| c.watch.iter().any(|w| w.package)))
+}
+
 /// Whether a program is watched for packages, and host descriptors are noted. The writer
 /// thread starts with the watch: it says each program's outcomes even if it never runs.
 pub(crate) fn noting() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
     *ON.get_or_init(|| {
-        let on = super::config().is_some_and(|c| c.watch.iter().any(|w| w.package));
+        let on = watching();
         if on {
             let _ = super::writer();
         }
@@ -94,6 +103,17 @@ pub(crate) fn note_srv(
 ) {
     if noting() {
         note(at, Noted::Srv(raw(resource), title, desc.copied()));
+    }
+}
+
+pub(crate) fn note_event_srv(
+    at: D3D12_CPU_DESCRIPTOR_HANDLE,
+    resource: &ID3D12Resource,
+    desc: &D3D12_SHADER_RESOURCE_VIEW_DESC,
+    owner: &Arc<Hosted>,
+) {
+    if noting() {
+        note(at, Noted::EventSrv(raw(Some(resource)), Arc::downgrade(owner), *desc));
     }
 }
 
@@ -179,10 +199,15 @@ pub(crate) struct Bound<'a> {
 /// (`CONSTANTS_IN_HEAP`) is captured for: its end is not known here.
 const IN_PLACE: u64 = 64 << 10;
 
+enum TextureSource {
+    Title(Arc<HostTexture>),
+    Event(Arc<Hosted>),
+}
+
 /// A resource of the package being planned.
 struct Planned {
     resource: ID3D12Resource,
-    texture: Option<Arc<HostTexture>>,
+    texture: Option<TextureSource>,
     uav: bool,
     /// Written by the draw as a target: copied after it, as an unordered view is.
     written: bool,
@@ -235,13 +260,13 @@ fn buffer_width(resource: &ID3D12Resource) -> Option<u64> {
 /// The live resources slot `slot` of `heap` may show: what the heap keeps there, what a list
 /// holds there (its own slots, [`note_held`]), and the host copy of the title texture its
 /// note names.
-fn showable(heap: &HostHeap, slot: u32, noted: Noted) -> Vec<ID3D12Resource> {
+fn showable(heap: &HostHeap, slot: u32, noted: &Noted) -> Vec<ID3D12Resource> {
     let mut all: Vec<ID3D12Resource> = heap.kept_at(slot).into_iter().collect();
     all.extend(lock(&HELD).as_ref().and_then(|h| h.get(&heap.cpu(slot).ptr)).cloned());
     if let Noted::Srv(_, title, _) | Noted::Uav(_, title, _) = noted
-        && title != 0
+        && *title != 0
     {
-        all.extend(super::host_texture(title, matches!(noted, Noted::Uav(..))).map(|t| t.texture.clone()));
+        all.extend(super::host_texture(*title, matches!(noted, Noted::Uav(..))).map(|t| t.texture.clone()));
     }
     all
 }
@@ -250,8 +275,8 @@ fn showable(heap: &HostHeap, slot: u32, noted: Noted) -> Vec<ID3D12Resource> {
 /// names, found live among `showable` (else the descriptor was written by a path that notes
 /// nothing, or shows a resource let go since).
 fn view_of(plan: &mut Plan, slot: u32, noted: Noted, showable: Vec<ID3D12Resource>, heap_view: u32) -> Result<View, Refused> {
-    let resource = match noted {
-        Noted::Srv(r, ..) | Noted::Uav(r, ..) | Noted::Cbv(r, ..) => r,
+    let resource = match &noted {
+        Noted::Srv(r, ..) | Noted::EventSrv(r, ..) | Noted::Uav(r, ..) | Noted::Cbv(r, ..) => *r,
         Noted::NullCbv | Noted::Sampler(_) => 0,
     };
     let held = match resource {
@@ -273,10 +298,10 @@ fn view_of(plan: &mut Plan, slot: u32, noted: Noted, showable: Vec<ID3D12Resourc
         .ok_or_else(|| format!("slot {slot}: a null view of no description"));
     };
     let index = plan.index(&held);
-    let view = match noted {
-        Noted::Cbv(_, offset, bytes) => Some(View::Cbv { resource: index, offset, bytes }),
-        Noted::Srv(_, _, Some(d)) => viper_capture::d3d12::srv_view(Some(index), &d),
-        Noted::Uav(_, _, Some(d)) => viper_capture::d3d12::uav_view(Some(index), &d),
+    let view = match &noted {
+        Noted::Cbv(_, offset, bytes) => Some(View::Cbv { resource: index, offset: *offset, bytes: *bytes }),
+        Noted::Srv(_, _, Some(d)) | Noted::EventSrv(_, _, d) => viper_capture::d3d12::srv_view(Some(index), d),
+        Noted::Uav(_, _, Some(d)) => viper_capture::d3d12::uav_view(Some(index), d),
         Noted::Srv(..) | Noted::Uav(..) => whole_view(&held, index, matches!(noted, Noted::Uav(..))),
         _ => None,
     }
@@ -289,16 +314,42 @@ fn view_of(plan: &mut Plan, slot: u32, noted: Noted, showable: Vec<ID3D12Resourc
     } else if buffer_width(&held).is_some() {
         return Err(format!("slot {slot}: a buffer view of a format of no plain size"));
     }
-    plan.resources[index as usize].uav |= view.writes();
-    if let Noted::Srv(_, title, _) | Noted::Uav(_, title, _) = noted
-        && buffer_width(&held).is_none()
-    {
-        let texture = super::host_texture(title, view.writes())
-            .filter(|t| t.texture.as_raw() == held.as_raw())
-            .ok_or_else(|| format!("slot {slot}: a texture that is not its title resource's host copy"))?;
-        plan.resources[index as usize].texture = Some(texture);
+    let resource = &mut plan.resources[index as usize];
+    resource.uav |= view.writes();
+    if buffer_width(&held).is_none() {
+        let source = match noted {
+            Noted::EventSrv(_, owner, _) => TextureSource::Event(event_source(&held, &owner).map_err(|why| format!("slot {slot}: {why}"))?),
+            Noted::Srv(_, title, _) | Noted::Uav(_, title, _) => {
+                let texture = super::host_texture(title, view.writes())
+                    .filter(|t| t.texture.as_raw() == held.as_raw())
+                    .ok_or_else(|| format!("slot {slot}: a texture that is not its title resource's host copy"))?;
+                TextureSource::Title(texture)
+            }
+            _ => return Ok(view),
+        };
+        if resource.texture.as_ref().is_some_and(|prior| std::mem::discriminant(prior) != std::mem::discriminant(&source)) {
+            return Err(format!("slot {slot}: conflicting sources for the same texture"));
+        }
+        resource.texture = Some(source);
     }
     Ok(view)
+}
+
+fn event_source(resource: &ID3D12Resource, owner: &Weak<Hosted>) -> Result<Arc<Hosted>, Refused> {
+    let owner = owner.upgrade().ok_or("its registry texture was retired")?;
+    if !owner.made().is_some_and(|r| r.as_raw() == resource.as_raw()) {
+        return Err("its registry texture no longer matches the descriptor".into());
+    }
+    if !owner.capture_source() {
+        return Err("its registry texture has no supported capture copy state (mip handle)".into());
+    }
+    if !owner.capture_ready() {
+        return Err("its registry texture has no completed full upload".into());
+    }
+    if planes(owner.desc())? != 1 {
+        return Err("its registry texture has more than one plane".into());
+    }
+    Ok(owner)
 }
 
 /// The default view of a whole texture (a view written with no description).
@@ -458,11 +509,17 @@ fn plan(p: &HostPipeline, tested: &Stage, b: &Bound, dispatch: Option<[u32; 3]>)
     slots.dedup();
     let noted = |heap: &HostHeap, slots: &mut dyn Iterator<Item = u32>| -> Vec<(u32, Option<Noted>)> {
         let notes = lock(&NOTES);
-        slots.map(|slot| (slot, notes.as_ref().and_then(|n| n.get(&heap.cpu(slot).ptr).copied()))).collect()
+        slots.map(|slot| (slot, notes.as_ref().and_then(|n| n.get(&heap.cpu(slot).ptr).cloned()))).collect()
     };
     for (slot, note) in noted(views_heap, &mut slots.iter().copied()) {
         let view = match note {
-            Some(noted) => view_of(&mut plan, slot, noted, showable(views_heap, slot, noted), heap_view)?,
+            Some(Noted::EventSrv(..)) if !views_heap.held_by_lists(slot) => {
+                return Err(format!("slot {slot}: a registry texture in a mutable title slot"));
+            }
+            Some(noted) => {
+                let live = showable(views_heap, slot, &noted);
+                view_of(&mut plan, slot, noted, live, heap_view)?
+            }
             None if slot == views_heap.title_null() => View::NullSrv { dimension: ViewDimension::Buffer, format: 0, raw: true },
             None => return Err(format!("slot {slot}: made where the recorder notes nothing")),
         };
@@ -621,7 +678,7 @@ struct Pending {
     copied: Vec<Copied>,
     /// Per resource: whether it is copied after the dispatch, and where.
     after: Vec<Option<Copied>>,
-    planned: Vec<Planned>,
+    planned: Arc<Vec<Planned>>,
     dxil: Vec<u8>,
     console: Vec<u8>,
     /// A draw's other stage: its DXIL and console program.
@@ -684,8 +741,7 @@ fn layout(planned: &[Planned], m: &Manifest) -> Result<(Vec<Copied>, Vec<Option<
     Ok((before, after, at))
 }
 
-/// Records the copies of `planned` into `readback` at `copied`'s places; `Err` if a
-/// texture's state on the list is not known.
+/// Validates the texture copies before recording any commands into the list.
 fn record_copies(
     list: &HostList,
     planned: &[Planned],
@@ -693,9 +749,19 @@ fn record_copies(
     copied: &[Option<&Copied>],
     (readback, record): (&ID3D12Resource, Option<(&ID3D12Resource, u64, u64)>),
 ) -> Result<(), Refused> {
+    // SAFETY: the live read-back buffer allocated for this package.
+    let bytes = unsafe { readback.GetDesc() }.Width;
+    let textures = planned
+        .iter()
+        .zip(copied)
+        .map(|(p, c)| match c {
+            Some(Copied::Texture { before, .. }) => prepare_texture(list, p, before, bytes).map(Some),
+            _ => Ok(None),
+        })
+        .collect::<Result<Vec<_>, _>>()?;
     crate::barriers::wait(list, crate::barriers::Wait::Dump);
     let l = &list.list;
-    for ((p, r), c) in planned.iter().zip(&m.resources).zip(copied) {
+    for (((p, r), c), prepared) in planned.iter().zip(&m.resources).zip(copied).zip(textures) {
         match (r, c) {
             (Resource::Buffer { ranges, .. }, Some(Copied::Buffer { before, .. })) => {
                 for (s, &at) in ranges.iter().zip(before) {
@@ -703,9 +769,15 @@ fn record_copies(
                     unsafe { l.CopyBufferRegion(readback, at, &p.resource, p.base + s.offset, s.bytes) };
                 }
             }
-            (Resource::Texture { .. }, Some(Copied::Texture { before, .. })) => {
-                let texture = p.texture.as_ref().ok_or("a texture of no host copy")?;
-                copy_texture(list, texture, before, readback)?;
+            (Resource::Texture { .. }, Some(Copied::Texture { .. })) => {
+                let prepared = prepared.expect("a prepared texture copy");
+                if let Some([read, _]) = &prepared.barriers {
+                    crate::barriers::record_textures(l, std::slice::from_ref(read));
+                }
+                copy_texture_subresources(l, &p.resource, readback, &prepared.footprints);
+                if let Some([_, back]) = &prepared.barriers {
+                    crate::barriers::record_textures(l, std::slice::from_ref(back));
+                }
             }
             _ => {}
         }
@@ -719,22 +791,59 @@ fn record_copies(
     Ok(())
 }
 
-/// Every subresource of `texture` copied at `rows`, in the layout a copy reads it in and
-/// back (`crate::barriers::read_first`).
-fn copy_texture(list: &HostList, texture: &Arc<HostTexture>, rows: &[Rows], readback: &ID3D12Resource) -> Result<(), Refused> {
+struct TextureCopy {
+    barriers: Option<[crate::barriers::Texture; 2]>,
+    footprints: Vec<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>,
+}
+
+fn prepare_texture(list: &HostList, planned: &Planned, rows: &[Rows], bytes: u64) -> Result<TextureCopy, Refused> {
     const DEPTH_STENCIL: u32 = 0x2;
-    let state = list.last_use(texture).ok_or("a texture the list has no use of")?;
     // SAFETY: a live texture.
-    let d = unsafe { texture.texture.GetDesc() };
-    let moved = crate::barriers::read_first(&texture.texture, state, d.Flags.0 as u32 & DEPTH_STENCIL != 0);
+    let d = unsafe { planned.resource.GetDesc() };
+    let barriers = match planned.texture.as_ref().ok_or("a texture of no host copy")? {
+        TextureSource::Title(texture) => {
+            let state = list.last_use(texture).ok_or("a texture the list has no use of")?;
+            crate::barriers::read_first(&planned.resource, state, d.Flags.0 as u32 & DEPTH_STENCIL != 0)
+        }
+        TextureSource::Event(owner) => {
+            if planned.uav || planned.written || !owner.capture_source() {
+                return Err("a registry texture is not a read-only copy source".into());
+            }
+            None
+        }
+    };
     let (layouts, _) = footprints(&d, 0)?;
-    let l = &list.list;
-    if let Some([read, _]) = &moved {
-        crate::barriers::record_textures(l, std::slice::from_ref(read));
+    if layouts.len() != rows.len() || layouts.is_empty() {
+        return Err("a texture's read-back layout has the wrong subresource count".into());
     }
-    for (index, ((layout, ..), r)) in layouts.iter().zip(rows).enumerate() {
-        let mut placed = *layout;
-        placed.Offset = r.at;
+    let mut placed = Vec::with_capacity(rows.len());
+    for ((mut layout, height, row_bytes), r) in layouts.into_iter().zip(rows) {
+        let end = (u64::from(r.rows) * u64::from(r.slices))
+            .checked_sub(1)
+            .and_then(|last| last.checked_mul(r.pitch))
+            .and_then(|last| last.checked_add(row_bytes))
+            .and_then(|size| r.at.checked_add(size));
+        if height != r.rows
+            || layout.Footprint.Depth != r.slices
+            || u64::from(layout.Footprint.RowPitch) != r.pitch
+            || r.at % u64::from(D3D12_TEXTURE_DATA_PLACEMENT_ALIGNMENT) != 0
+            || end.is_none_or(|end| end > bytes)
+        {
+            return Err("a texture's read-back footprint does not match the live subresource".into());
+        }
+        layout.Offset = r.at;
+        placed.push(layout);
+    }
+    Ok(TextureCopy { barriers, footprints: placed })
+}
+
+fn copy_texture_subresources(
+    list: &ID3D12GraphicsCommandList,
+    source: &ID3D12Resource,
+    readback: &ID3D12Resource,
+    footprints: &[D3D12_PLACED_SUBRESOURCE_FOOTPRINT],
+) {
+    for (index, &placed) in footprints.iter().enumerate() {
         // SAFETY: an open list; live resources; the footprint is the subresource's own,
         // placed inside the read-back buffer.
         unsafe {
@@ -744,17 +853,13 @@ fn copy_texture(list: &HostList, texture: &Arc<HostTexture>, rows: &[Rows], read
                 Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: placed },
             };
             let from = D3D12_TEXTURE_COPY_LOCATION {
-                pResource: std::mem::transmute_copy(&texture.texture),
+                pResource: std::mem::transmute_copy(source),
                 Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
                 Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: index as u32 },
             };
-            l.CopyTextureRegion(&to, 0, 0, 0, &from, None);
+            list.CopyTextureRegion(&to, 0, 0, 0, &from, None);
         }
     }
-    if let Some([_, back]) = &moved {
-        crate::barriers::record_textures(l, std::slice::from_ref(back));
-    }
-    Ok(())
 }
 
 struct Config {
@@ -882,6 +987,9 @@ fn start(
         _ => None,
     };
     record_copies(list, &planned, &manifest, &copies, (&readback, record))?;
+    // The writer may give up before this list runs, or decline its outputs.
+    let planned = Arc::new(planned);
+    list.hold(Box::new((readback.clone(), Arc::clone(&planned))));
     let partner = (manifest.draw.as_ref())
         .and_then(|_| p.stages.iter().find(|s| !std::ptr::eq(*s, tested)))
         .map(|s| (s.translated().host.dxil.clone(), s.shader.container().to_vec()));
@@ -943,7 +1051,7 @@ pub(crate) fn write_ready() {
         let mut pending = lock(&PENDING);
         let (ready, kept) = std::mem::take(&mut *pending)
             .into_iter()
-            .partition(|p| p.ordinal.is_some_and(|o| o <= finished) || now > p.frame + GIVE_UP);
+            .partition(|p| p.ordinal.map_or(now > p.frame + GIVE_UP, |o| o <= finished));
         *pending = kept;
         ready
     };

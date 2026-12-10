@@ -441,6 +441,9 @@ pub(crate) struct Hosted {
     /// not drained yet): a list of a submission before it may run before
     /// the copy ([`hold`]).
     sent: AtomicU64,
+    /// The submission that first uploaded every subresource for capture.
+    #[cfg(feature = "capture")]
+    capture_uploaded: AtomicU64,
     /// Copies into it queued and not drained yet.
     queued: std::sync::atomic::AtomicU32,
     /// Its entry left the registry (released, or replaced by a later event
@@ -454,7 +457,7 @@ pub(crate) struct Hosted {
     entries: std::sync::atomic::AtomicU32,
     /// The state each drain leaves it in, where every slot showing it reads
     /// it: the shader-read state ([`SHADER_READ`]); with a copy source too
-    /// for a loaded handle's texture ([`Hosted::for_loaded`]).
+    /// for a loaded handle's texture or a registry texture watched for capture.
     rest: D3D12_RESOURCE_STATES,
     /// Diagnostics: the first title level from which every level's bytes
     /// were there at its last read that went into a copy
@@ -511,6 +514,13 @@ impl Hosted {
     fn make(shape: &Shape, kind: usize) -> Option<Hosted> {
         crate::host::host()?;
         let desc = crate::resource::placed_host_desc(&shape.desc)?;
+        let rest = SHADER_READ;
+        #[cfg(feature = "capture")]
+        let rest = if kind != MIP_HANDLE && crate::passrec::package::watching() {
+            D3D12_RESOURCE_STATES(rest.0 | D3D12_RESOURCE_STATE_COPY_SOURCE.0)
+        } else {
+            rest
+        };
         Some(Hosted {
             desc,
             title: shape.desc,
@@ -518,10 +528,12 @@ impl Hosted {
             kind,
             ready: AtomicBool::new(false),
             sent: AtomicU64::new(0),
+            #[cfg(feature = "capture")]
+            capture_uploaded: AtomicU64::new(0),
             queued: Default::default(),
             left: AtomicBool::new(false),
             entries: Default::default(),
-            rest: SHADER_READ,
+            rest,
             #[cfg(feature = "diagnostics")]
             present: std::sync::atomic::AtomicU32::new(crate::texlevels::NEVER_READ),
         })
@@ -546,6 +558,29 @@ impl Hosted {
     /// The state each drain leaves it in ([`Hosted::rest`]).
     pub(crate) fn rest(&self) -> D3D12_RESOURCE_STATES {
         self.rest
+    }
+
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_source(&self) -> bool {
+        self.kind != MIP_HANDLE && self.rest.contains(D3D12_RESOURCE_STATE_COPY_SOURCE)
+    }
+
+    #[cfg(feature = "capture")]
+    pub(crate) fn full_capture_upload(&self, subresources: &[(u32, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)]) -> bool {
+        self.capture_source()
+            && self.capture_uploaded.load(Relaxed) == 0
+            && full_capture_subresources(&self.desc, subresources)
+    }
+
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_sent(&self, number: u64) {
+        let _ = self.capture_uploaded.compare_exchange(0, number, Relaxed, Relaxed);
+    }
+
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_ready(&self) -> bool {
+        let number = self.capture_uploaded.load(Relaxed);
+        number != 0 && crate::host::finished() >= number
     }
 
     /// The host's description of it.
@@ -676,6 +711,44 @@ impl Drop for Hosted {
         RETIRED[self.kind].fetch_add(1, Relaxed);
         // A running submission may still read it.
         crate::host::retire(texture);
+    }
+}
+
+#[cfg(feature = "capture")]
+fn full_capture_subresources(
+    desc: &D3D12_RESOURCE_DESC,
+    subresources: &[(u32, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)],
+) -> bool {
+    let layers = if desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D {
+        1
+    } else {
+        usize::from(desc.DepthOrArraySize)
+    };
+    let count = usize::from(desc.MipLevels) * layers;
+    count != 0
+        && subresources.len() == count
+        && subresources.iter().zip(0..).all(|((subresource, _), i)| *subresource == i)
+}
+
+#[cfg(all(test, feature = "capture"))]
+mod capture_tests {
+    use super::*;
+
+    #[test]
+    fn full_upload_covers_each_mip_and_slice() {
+        let desc = D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+            MipLevels: 2,
+            DepthOrArraySize: 2,
+            ..Default::default()
+        };
+        let parts = [0, 1, 2, 3].map(|i| (i, D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default()));
+        assert!(full_capture_subresources(&desc, &parts));
+        assert!(!full_capture_subresources(&desc, &parts[1..]));
+        assert!(!full_capture_subresources(&desc, &[parts[0], parts[1], parts[1], parts[3]]));
+
+        let volume = D3D12_RESOURCE_DESC { Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE3D, ..desc };
+        assert!(full_capture_subresources(&volume, &parts[..2]));
     }
 }
 
@@ -3681,11 +3754,6 @@ pub(crate) fn take() -> Option<Drained> {
     #[cfg(feature = "diagnostics")]
     add(DRAIN_US, began.elapsed().as_micros() as u64);
     Some(Drained { unbind, uploads, mirrors })
-}
-
-/// The host state of the registry's textures after a drain.
-pub(crate) fn shader_read() -> D3D12_RESOURCE_STATES {
-    SHADER_READ
 }
 
 /// Diagnostics builds check: the bytes of every entry are hashed at its

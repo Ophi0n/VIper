@@ -9,7 +9,7 @@ use std::sync::Arc;
 use viper_capture::{Call, DepthTarget, Draw, GraphicsState, IndexBuffer, Partner, Target, VertexBuffer};
 use windows::Win32::Graphics::Direct3D12::*;
 
-use super::{Plan, Refused};
+use super::{Plan, Refused, TextureSource};
 use crate::pipeline::host::{HostPipeline, Stage};
 use crate::resource::HostTexture;
 
@@ -55,7 +55,7 @@ fn reads_factor(s: &GraphicsState) -> bool {
 fn entered(plan: &mut Plan, texture: &Arc<HostTexture>) -> u32 {
     let index = plan.index(&texture.texture);
     let r = &mut plan.resources[index as usize];
-    r.texture = Some(texture.clone());
+    r.texture = Some(TextureSource::Title(texture.clone()));
     r.written = true;
     index
 }
@@ -89,7 +89,7 @@ fn target(plan: &mut Plan, t: &Attached<D3D12_RENDER_TARGET_VIEW_DESC>) -> Resul
 fn depth(plan: &mut Plan, d: &Attached<D3D12_DEPTH_STENCIL_VIEW_DESC>) -> Result<DepthTarget, Refused> {
     let texture = d.texture.as_ref().ok_or("a depth target of no host copy")?;
     let index = plan.index(&texture.texture);
-    plan.resources[index as usize].texture = Some(texture.clone());
+    plan.resources[index as usize].texture = Some(TextureSource::Title(texture.clone()));
     let made = match &d.desc {
         Some(desc) => viper_capture::d3d12::depth_target(index, desc),
         None => viper_capture::d3d12::whole(&texture_desc(texture)).map(|(format, dimension, slices)| DepthTarget {

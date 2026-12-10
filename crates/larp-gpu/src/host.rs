@@ -7504,7 +7504,6 @@ impl Host {
             // (Its textures are the title's streamed ones, named by views
             // in heaps: not tracked per flight.)
             self.graphics_send(crate::queues::SEND_EVENT_TEXTURES, |_| false);
-            let read = crate::texevents::shader_read();
             let Some((lease, list)) = self.small_list() else {
                 fail(format_args!("no host list for the texture events' uploads"));
             };
@@ -7525,10 +7524,12 @@ impl Host {
             let to_copy: Vec<D3D12_RESOURCE_BARRIER> = textures
                 .iter()
                 .filter(|(h, _)| h.ready())
-                .map(|(_, texture)| transition(texture, read, D3D12_RESOURCE_STATE_COPY_DEST))
+                .map(|(h, texture)| transition(texture, h.rest(), D3D12_RESOURCE_STATE_COPY_DEST))
                 .collect();
             let to_read: Vec<D3D12_RESOURCE_BARRIER> =
-                textures.iter().map(|(_, texture)| transition(texture, D3D12_RESOURCE_STATE_COPY_DEST, read)).collect();
+                textures.iter().map(|(h, texture)| transition(texture, D3D12_RESOURCE_STATE_COPY_DEST, h.rest())).collect();
+            #[cfg(feature = "capture")]
+            let mut captured = Vec::new();
             // SAFETY: the list's last submission finished; live textures and
             // upload buffers (retired below, held by the drain until then),
             // footprints inside them.
@@ -7540,6 +7541,10 @@ impl Host {
                     for upload in &drained.uploads {
                         let Some((buffer, copies)) = upload.copies() else { continue };
                         let Some(texture) = upload.hosted.made() else { continue };
+                        #[cfg(feature = "capture")]
+                        if upload.hosted.full_capture_upload(&copies) {
+                            captured.push(&upload.hosted);
+                        }
                         for (subresource, footprint) in copies {
                             let to = D3D12_TEXTURE_COPY_LOCATION {
                                 pResource: std::mem::transmute_copy(texture),
@@ -7571,6 +7576,10 @@ impl Host {
             }
             for (h, _) in &textures {
                 h.set_sent(number);
+            }
+            #[cfg(feature = "capture")]
+            for h in captured {
+                h.capture_sent(number);
             }
             keep_small(number, (lease, list), Vec::new());
             self.card_sent(crate::queues::GRAPHICS);
