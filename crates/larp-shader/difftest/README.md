@@ -16,6 +16,9 @@ The files live outside `src` and are mounted by `#[cfg(test)]` `mod` lines, so t
 | `reduce.rs` | the least of a program that fails |
 | `corpus/` | programs kept, each with the verdict it must have |
 | `partition.rs` | the partition-invariance analysis (`src/emit/partition.rs`) against the console interpreter, and `LARP_WAVE_FLOW` |
+| `pool.rs` | the spec generator's instructions, derived from `vir/table.rs`: their forms, weights, special values and counterexamples |
+| `oracle.rs` | a second console that runs the table's entries (`vir/interp.rs`), with the host's choices it may take |
+| `properties.rs` | the campaigns' findings as properties for the solver (`vir/smt_forms.rs`) |
 
 ## Every test run
 
@@ -23,6 +26,8 @@ The files live outside `src` and are mounted by `#[cfg(test)]` `mod` lines, so t
 
 - `random_programs_match_the_console` and `plain_random_programs_match_the_console`: the programs of seeds 0 to 299, with every clean-up pass and with none;
 - `swarm_programs_match_the_console`: the swarm's seeds 0 to 299 (with fused products and source modifiers);
+- `spec_programs_match_the_table`: the spec generator's seeds 0 to 299, held to the table's console;
+- `the_two_consoles_store_the_same_of_generated_programs` (`oracle.rs`), `the_spec_generator_makes_the_pool_in_programs` (`pool.rs`), `the_generators_make_the_programs_they_made` (`gen.rs`: the classic, full and swarm programs are those of before, seed for seed), `the_quick_findings_are_decided` (`properties.rs`, with z3);
 - `the_corpus_keeps_its_verdicts`: every file of `corpus/` has the verdict it says, with the passes it says;
 - `metamorphic.rs`: every transformation leaves what the console stores as it was, and the variants of 60 programs agree with the console and with their programs' translations;
 - `partition.rs`: the analysis' rules on programs written by hand, the metamorphic test on seeds 0 to 499, and the wave-wide form of five programs against the console.
@@ -30,6 +35,10 @@ The files live outside `src` and are mounted by `#[cfg(test)]` `mod` lines, so t
 ## The generators
 
 A seed's bits from 32 name the generator (`gen.rs` `Features`): below 2^32 the classic one (the programs made before fused products and source modifiers, seed for seed: the corpus's `seed` lines stay true), from `0x1_0000_0000` every feature, from `0x2_0000_0000` the swarm, whose seeds each turn every feature on or off by a toss (instruction classes, the region shapes and loops, loads and the scratch column, modifiers, waves of 64, partial groups). The campaign takes `LARP_FUZZ_GEN=classic|full|swarm` (`full` by default) and counts `LARP_FUZZ_START` within it.
+
+From `0x3_0000_0000` the spec generator: every feature, its instructions drawn from `pool.rs`, which derives them from the vir table (`vir/table.rs`, 210 entries) in the encodings `vir/smt_forms.rs` validates (VOP1, VOP2, VOP3 and VOP3B, VOP3P, VOPC to VCC, to an SGPR mask or to EXEC, SOP1, SOP2, SOPC), those the translator takes, weighted by the title's census (`docs/viper/nuit/catalogue/usage-2026-12-09-rx6700xt.json`). Its constants and its dispatches lean to each instruction's special values (the edges of the table's primitives) and to the inputs of every SMT counterexample kept (`corpus/tv/`, `docs/viper/nuit/tv/verdicts.json`): a change to those files changes the spec programs of a seed. Beyond the others it makes compares to SGPR masks (`s20`, `s22`) read by `v_cndmask_b32`, carries and regions, carries in and out by VCC or a mask, regions a `v_cmpx` heads (`cmpx`), the clamp and the output modifier, the halves of `v_fma_mix_f32`, and conversions to integers behind a range guard. Its marks: `.clamp`, `.omodN`, `.hiN`/`.selN` (`op_sel_hi`/`op_sel`), `.sdstN` (a carry's SGPR), `.e64` (the VOP3 form of a VOP1, VOP2 or VOPC opcode), `.guard`. `LARP_FUZZ_GEN=spec`.
+
+A spec program is held to `oracle.rs`, a console that runs the table's entries (the branches, raw buffer accesses and the region's 64-bit mask operations are the runner's own); where `console.rs` runs it too, the two consoles are compared and a difference is the decision `the two consoles differ`. The table fixes answers the host is free in: the known areas below that are of the table's console are told by running it with the translation's choice (`oracle.rs` `Freedoms`). Metamorphic variants are not made of spec programs.
 
 The console interpreter has neither fused products nor source modifiers: it runs `gen.rs` `reference`, the same program with `v_fma_f32`/`v_fmac_f32` as `v_mad_f32`/`v_mac_f32` (a product rounded, then a sum: the host's FMad unfused, which `dxil.rs` runs) and a modified source moved to `v9` to `v11` and its sign bit cleared then flipped. An instruction with modifiers is named after them, a bit a source: `v_fma_f32.neg1.abs4` is `v_fma_f32 v, -s0, s1, |s2|`.
 
@@ -63,8 +72,11 @@ The known areas, and how each is handled:
 - **The loop limit.** The generator makes no loop that long. A program written by hand with one (`corpus/known-loop-limit.txt`) is `known`.
 - **Fused products.** Compared as an FMad that rounds twice (`gen.rs` `reference`), the host's freedom that `dxil.rs` takes: `known: fused products, compared as an FMad that rounds twice` where the stores agree. Whether the console's single rounding is kept is not tested here (`vir/rules.rs` has the counterexample).
 - **The sign of a NaN a modifier negates.** The translation writes `-x` as `-0 - x` (LLVM 3.7 has no `fneg`); the console flips the sign bit of a NaN too, `dxil.rs` keeps it. `known` where the stores are those of the console running `-x` as `-0 - x` (`reference(case, true)`): `corpus/known-negated-nan.txt`.
+- **Which zero FMin and FMax give.** DXIL leaves it to the host and `dxil.rs` makes it undefined (`v_med3_f32` is FMin and FMax). `known` where the module runs with them ordered as the console orders them (`dxil.rs` `ordered_zeros`), a host choice.
+- **The bits of a NaN result.** Where every dword that differs is a NaN on both sides: DXIL leaves sign, payload and quieting to the host.
+- Of the table's console only, each told by running it with the translation's choice: **the output modifier where output denormals are kept** (O1: the guide ignores it, the translation multiplies), **`v_fract_f32` kept below 1** (F3), **the minimum or maximum of two NaNs** (N2: the table takes the second as it is, the others the first quieted), **the high half of an inline constant read as a half** (H2: the translation reads 0), and several of them at once.
 
-Not generated at all, because the host may choose the result and `dxil.rs` then gives none: floats to integers, reciprocals and roots. Nor the clamp (`dxil.rs` has no `Saturate`) and the output modifier (the hardware ignores it where MODE keeps denormals, as the interpreters do, says LLVM's `SIFoldOperands`; the translator multiplies).
+The classic, full and swarm generators make no float-to-integer conversion, reciprocal or root, no clamp and no output modifier; the spec generator makes them, a conversion behind its range guard (`v_max_f32`, `v_min_f32`) since out of range the host chooses and `dxil.rs` gives none.
 
 ## The campaign
 
@@ -75,7 +87,7 @@ LARP_FUZZ_SEEDS=20000 cargo test -p larp-shader --release --lib fuzz::campaign -
 | Variable | Meaning | Default |
 | --- | --- | --- |
 | `LARP_FUZZ_SEEDS` | programs for each set of passes | 1000 |
-| `LARP_FUZZ_GEN` | the generator: `classic`, `full` or `swarm` | `full` |
+| `LARP_FUZZ_GEN` | the generator: `classic`, `full`, `swarm` or `spec` | `full` |
 | `LARP_FUZZ_START` | the first seed, within the generator's (a seed from 2^32 as it is) | 0 |
 | `LARP_FUZZ_SECONDS` | stop each process after this long | none |
 | `LARP_FUZZ_PASSES` | the sets of passes (`LARP_SHADER_OPT` values) | `default,0,1,2,4,8,16,32,64` |
@@ -133,4 +145,4 @@ Neither interpreter fuses a product nor gives fast-math flags their meaning (a N
 
 ## What is not covered
 
-Compute programs only, with raw buffers and root constants. No pixel, vertex or mesh stage, no image, sampler or LDS access (`dxil.rs` has no thread-group memory nor barrier, the console interpreter no `ds_*`, `image_*` or sampler instruction), no scalar load from title memory (so `LARP_SCALAR_MEMORY` is not exercised), no 16-bit or 64-bit arithmetic, no clamp or output modifier, SDWA or DPP, no lane move but `v_readfirstlane_b32`. A console wave of 64 run as two host waves of 32 (a host that says it has waves of 32) is not run: `dxil.rs` has no group barrier. The host is the interpreter: a driver's own compiler is not in the loop.
+Compute programs only, with raw buffers and root constants. No pixel, vertex or mesh stage, no image, sampler or LDS access (`dxil.rs` has no thread-group memory nor barrier, the console interpreter no `ds_*`, `image_*` or sampler instruction), no scalar load from title memory (so `LARP_SCALAR_MEMORY` is not exercised), no 16-bit (but the halves of `v_fma_mix_f32` and the f16 conversions) or 64-bit arithmetic, no SDWA or DPP, no lane move but `v_readfirstlane_b32` (`v_readlane_b32` and `v_writelane_b32` have no table entry), no scalar buffer load (`s_buffer_load_dword`, which `console.rs` lacks), no `v_div_fmas_f32` (finding F4 open), no conversion to an integer from an SGPR (its range guard is a vector one). A console wave of 64 run as two host waves of 32 (a host that says it has waves of 32) is not run: `dxil.rs` has no group barrier. The host is the interpreter: a driver's own compiler is not in the loop.
