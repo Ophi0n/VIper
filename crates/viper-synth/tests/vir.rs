@@ -294,6 +294,32 @@ fn console_primitives_are_vir_interpreter_s() {
     }
 }
 
+/// The semantics the export reads a rule's source as (`export::CONSOLE`) is the table's entry
+/// of each instruction it names, operand for operand.
+#[test]
+fn the_instructions_of_the_export_are_vir_table_s() {
+    let mut rng = Rng::new(0xE7);
+    for c in viper_synth::export::CONSOLE {
+        let v = viper_synth::expr::vars(c.vars);
+        let spec = viper_synth::expr::parse(c.spec, &v).expect("a semantics that reads");
+        let tys: Vec<Ty> = v.iter().map(|x| x.ty).collect();
+        for opcode in c.opcodes {
+            let entry = vir::table::entry(opcode).unwrap_or_else(|| panic!("no entry {opcode}"));
+            assert_eq!(entry.roles.len(), v.len(), "{opcode}");
+            let value = match &entry.writes[0].value {
+                V::Masked(lanes) => lanes.as_ref(),
+                other => other,
+            };
+            for row in seeds(&tys, 2000, &mut rng) {
+                let words: Vec<u32> = row.iter().map(|&x| x as u32).collect();
+                let want = u64::from(vir::interp::pure(value, &words));
+                let got = eval(&spec, &row, &Env::CONSOLE_KEPT, &tys);
+                assert!(!got.poison && got.bits == want, "{opcode} of {words:x?}: vir {want:#x}, the export {:#x}", got.bits);
+            }
+        }
+    }
+}
+
 #[test]
 fn console_primitives_are_vir_encoding_s_under_the_title_s_mode() {
     let Some(z3) =
