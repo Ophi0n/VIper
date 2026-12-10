@@ -251,8 +251,7 @@ mod src_hash_tests {
                 };
                 let target = &arg[..arg.find('"').unwrap()];
                 let allowed = (name == "src/emit/by_hash.rs" && target.starts_with("by_hash/"))
-                    || (name == "src/emit/sites.rs" && target == "sites/table.rs")
-                    || (name == "src/emit/key.rs" && target == "../../translation-manifest.txt");
+                    || (name == "src/emit/sites.rs" && target == "sites/table.rs");
                 assert!(allowed, "{name} includes {target}");
             }
         }

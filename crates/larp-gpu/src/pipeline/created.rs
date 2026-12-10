@@ -57,7 +57,7 @@ use super::host::GraphicsState;
 const FILE: &str = "created-pipelines.bin";
 const TAG: &[u8; 8] = b"VICPSOS1";
 /// The containers of the listed creations' shaders, each behind its length.
-const SHADERS_FILE: &str = "created-shaders.bin";
+pub(super) const SHADERS_FILE: &str = "created-shaders.bin";
 const SHADERS_TAG: &[u8; 8] = b"VICPSHD1";
 /// The keys of the pipelines a draw asked a quad mask variant of, a line each.
 const QUADS_FILE: &str = "quad-pipelines.txt";

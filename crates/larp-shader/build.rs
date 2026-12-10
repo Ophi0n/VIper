@@ -8,7 +8,8 @@
 //! workspace's manifests, what `Cargo.lock` holds of the packages the
 //! translator is built from and the compiler's version (Darner's
 //! `build.rs`, `locked`). It runs again when one of them changes, and not
-//! for the test-only files of the package (`difftest`, `vir`).
+//! for the test-only files of the package (`difftest`, `vir`). The cache
+//! folder's manifest (`emit::key`) stands for this digest alone.
 
 #[path = "src_hash.rs"]
 mod src_hash;
@@ -16,9 +17,7 @@ mod src_hash;
 use std::path::PathBuf;
 
 fn main() {
-    let watched =
-        ["build.rs", "src_hash.rs", "src", "Cargo.toml", "../../Cargo.toml", "../../Cargo.lock", "translation-manifest.txt"];
-    for watched in watched {
+    for watched in ["build.rs", "src_hash.rs", "src", "Cargo.toml", "../../Cargo.toml", "../../Cargo.lock"] {
         println!("cargo:rerun-if-changed={watched}");
     }
     let root = PathBuf::from(std::env::var("CARGO_MANIFEST_DIR").expect("CARGO_MANIFEST_DIR"));
@@ -36,17 +35,6 @@ fn main() {
     println!("cargo:rustc-env=LARP_SHADER_SOURCES={digest}");
     println!("cargo:rustc-env=LARP_SHADER_SOURCE_FILES={}", files.len());
     println!("cargo:rustc-env=LARP_SHADER_RUSTC={rustc}");
-    // The manifest verifies other sources (or none): the shader cache keys
-    // on the sources then (`emit::key`), and every change to the code
-    // translates every shader again until the check tool is run.
-    let manifest = std::fs::read_to_string(root.join("translation-manifest.txt")).unwrap_or_default();
-    let verified = manifest.lines().find_map(|l| l.strip_prefix("sources ")).map(str::trim);
-    if verified != Some(digest.as_str()) {
-        println!(
-            "cargo:warning=larp-shader: translation-manifest.txt is not for these sources; the shader cache keys on the \
-             sources (run the check tool, larp-gpu shader_manifest, before a release)"
-        );
-    }
 }
 
 /// `rustc -V` of the compiler cargo builds with: its release and commit.
