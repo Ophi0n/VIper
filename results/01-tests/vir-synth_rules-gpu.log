@@ -1,0 +1,62 @@
+ Downloading crates ...
+  Downloaded equivalent v1.0.3
+  Downloaded serde_spanned v1.1.3
+  Downloaded indexmap v2.14.2
+  Downloaded toml_parser v1.1.7+spec-1.1.0
+  Downloaded toml_datetime v1.1.3+spec-1.1.0
+  Downloaded toml_writer v1.2.0+spec-1.1.0
+  Downloaded toml v1.2.3+spec-1.1.0
+  Downloaded hashbrown v0.17.2
+  Downloaded winnow v1.0.5
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling quote v1.0.47
+   Compiling windows-link v0.2.1
+   Compiling shlex v2.0.1
+   Compiling find-msvc-tools v0.1.15
+   Compiling serde_core v1.0.230
+   Compiling cfg-if v1.0.5
+   Compiling cpufeatures v0.3.1
+   Compiling arrayvec v0.7.8
+   Compiling constant_time_eq v0.4.2
+   Compiling winnow v1.0.5
+   Compiling windows-result v0.4.1
+   Compiling windows-strings v0.5.1
+   Compiling windows-threading v0.2.1
+   Compiling thiserror v2.0.21
+   Compiling cc v1.11.3
+   Compiling toml_writer v1.2.0+spec-1.1.0
+   Compiling toml_parser v1.1.7+spec-1.1.0
+   Compiling windows-sys v0.61.2
+[ligne de compilation contenant un chemin local retirée]
+   Compiling zlib-rs v0.6.8
+   Compiling syn v2.0.119
+   Compiling syn v3.0.10
+   Compiling toml_datetime v1.1.3+spec-1.1.0
+   Compiling serde_spanned v1.1.3
+   Compiling toml v1.2.3+spec-1.1.0
+   Compiling blake3 v1.8.7
+   Compiling thiserror-impl v2.0.21
+   Compiling windows-interface v0.59.3
+   Compiling windows-implement v0.60.2
+[ligne de compilation contenant un chemin local retirée]
+   Compiling windows-core v0.62.2
+   Compiling windows-numerics v0.3.1
+   Compiling windows-future v0.3.2
+   Compiling windows-collections v0.3.2
+   Compiling windows v0.62.2
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 16s
+     Running unittests src\lib.rs (target\debug\deps\larp_shader-de438680f272e746.exe)
+
+running 1 test
+r-9f0854ba0c1fa8bf v_bfe_i32: 1728 cases, 0 wrong
+r-748a5004485e2094 v_bfe_u32: 1728 cases, 0 wrong
+r-ae1116dad96e3a7c v_bfm_b32: 144 cases, 0 wrong
+r-ae1116dad96e3a7c s_bfm_b32: 144 cases, 0 wrong
+r-4eabd9491b287e8c v_mad_u32_u24: 1728 cases, 0 wrong
+r-798b52f5ca6fd253 v_med3_i32: 1728 cases, 0 wrong
+r-73c114154e2f38d9 v_mul_i32_i24: 144 cases, 0 wrong
+r-47943f5a309021cb v_mul_u32_u24: 144 cases, 0 wrong
+test emit::vir::synth_rules::gpu::each_rule_runs_on_the_host_gpu_as_the_table_says ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 305 filtered out; finished in 1.35s

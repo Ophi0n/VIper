@@ -1,0 +1,7 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+     Running unittests src\lib.rs (target\debug\deps\larp_shader-de438680f272e746.exe)
+
+running 1 test
+test emit::buffer_tests::gpu::float_inline_constants_read_as_doubles_in_64_bit_operands ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 305 filtered out; finished in 4.32s

@@ -1,0 +1,78 @@
+ Downloading crates ...
+  Downloaded matchers v0.2.0
+  Downloaded lazy_static v1.5.1
+  Downloaded thread_local v1.1.10
+  Downloaded nu-ansi-term v0.50.3
+  Downloaded once_cell v1.21.4
+  Downloaded tracing-log v0.2.0
+  Downloaded pin-project-lite v0.2.18
+  Downloaded smallvec v1.16.6
+  Downloaded tracing-attributes v0.1.31
+  Downloaded sharded-slab v0.1.7
+  Downloaded log v0.4.35
+  Downloaded tracing-core v0.1.36
+  Downloaded aho-corasick v1.1.5
+  Downloaded tracing-subscriber v0.3.23
+  Downloaded regex-syntax v0.8.12
+  Downloaded tracing v0.1.44
+  Downloaded regex-automata v0.4.19
+   Compiling proc-macro2 v1.0.107
+   Compiling unicode-ident v1.0.27
+   Compiling once_cell v1.21.4
+   Compiling quote v1.0.47
+   Compiling windows-sys v0.61.2
+   Compiling regex-syntax v0.8.12
+   Compiling lazy_static v1.5.1
+   Compiling anyhow v1.0.104
+   Compiling log v0.4.35
+   Compiling pin-project-lite v0.2.18
+   Compiling thread_local v1.1.10
+   Compiling smallvec v1.16.6
+[ligne de compilation contenant un chemin local retirée]
+   Compiling tracing-core v0.1.36
+   Compiling sharded-slab v0.1.7
+[ligne de compilation contenant un chemin local retirée]
+   Compiling regex-automata v0.4.19
+   Compiling tracing-log v0.2.0
+   Compiling syn v2.0.119
+   Compiling syn v3.0.10
+   Compiling matchers v0.2.0
+   Compiling nu-ansi-term v0.50.3
+   Compiling thiserror-impl v2.0.21
+   Compiling windows-interface v0.59.3
+   Compiling windows-implement v0.60.2
+   Compiling tracing-attributes v0.1.31
+[ligne de compilation contenant un chemin local retirée]
+[ligne de compilation contenant un chemin local retirée]
+   Compiling thiserror v2.0.21
+   Compiling windows-core v0.62.2
+   Compiling windows-future v0.3.2
+   Compiling windows-collections v0.3.2
+   Compiling windows-numerics v0.3.1
+   Compiling windows v0.62.2
+   Compiling tracing v0.1.44
+   Compiling tracing-subscriber v0.3.23
+[ligne de compilation contenant un chemin local retirée]
+warning: value assigned to `version_desc` is never read
+   --> crates\larp-gpu\src\fsr.rs:255:13
+    |
+255 |             version_desc.header.next = &mut ov.header;
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: maybe it is overwritten before being read?
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: `larp-gpu` (lib test) generated 1 warning
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1m 38s
+     Running unittests src\lib.rs (target\debug\deps\larp_gpu-54a95cc67a9292b3.exe)
+
+running 7 tests
+test fence::test_fence::a_fence_ref_outlives_the_titles_release ... ok
+test host::late_signal_tests::a_late_signal_keeps_its_fence_until_made_or_dropped ... ok
+test pipeline::make::tests::without_the_spread_the_order_queued_stands ... ok
+test queue::tests::held_waits_and_signals_keep_their_fences ... ok
+test queue::tests::a_queue_released_holding_a_wait_gives_its_fence_back ... ok
+test pipeline::make::tests::the_spread_passes_over_a_shader_another_worker_makes_first ... ok
+test draw::tests::the_slots_met_are_those_a_scan_of_every_watch_finds ... ok
+
+test result: ok. 7 passed; 0 failed; 0 ignored; 0 measured; 119 filtered out; finished in 0.04s

@@ -1,0 +1,2 @@
+0: AMD Radeon RX 6700 XT (1002:73df), driver 32.0.21045.29003, 12243 MiB dedicated, hardware, shader model 6.8, waves of 32 to 64 lanes
+1: Microsoft Basic Render Driver (1414:008c), driver 10.0.26100.10248, 0 MiB dedicated, software, shader model 6.8, waves of 4 to 4 lanes

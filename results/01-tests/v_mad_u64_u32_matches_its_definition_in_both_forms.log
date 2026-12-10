@@ -1,0 +1,31 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 0.13s
+     Running unittests src\lib.rs (target\debug\deps\larp_shader-de438680f272e746.exe)
+
+running 1 test
+v_mad_u64_u32 i64 hardware v[2:3] carry: 124 of 324 wrong
+
+thread 'emit::buffer_tests::gpu::v_mad_u64_u32_matches_its_definition_in_both_forms' (16416) panicked at crates\larp-shader\src\emit\buffer_tests.rs:929:9:
+v_mad_u64_u32 mismatches: {"i64 hardware v[2:3] carry": 124}
+i64 hardware v[2:3] carry: (0x0, 0x1, 0x1) = 0x1, want 0x0
+i64 hardware v[2:3] carry: (0x0, 0x1, 0x1) = 0x1, want 0x0
+i64 hardware v[2:3] carry: (0x0, 0x1, 0x1) = 0x1, want 0x0
+i64 hardware v[2:3] carry: (0x0, 0x2, 0x2) = 0x1, want 0x0
+i64 hardware v[2:3] carry: (0x0, 0x2, 0x100000002) = 0x1, want 0x0
+i64 hardware v[2:3] carry: (0x0, 0x2, 0x2) = 0x1, want 0x0
+i64 hardware v[2:3] carry: (0x0, 0x2, 0x2) = 0x1, want 0x0
+i64 hardware v[2:3] carry: (0x0, 0xffff, 0xffff) = 0x1, want 0x0
+i64 hardware v[2:3] carry: (0x0, 0xffff, 0x10000ffff) = 0x1, want 0x0
+i64 hardware v[2:3] carry: (0x0, 0xffff, 0xffff) = 0x1, want 0x0
+i64 hardware v[2:3] carry: (0x0, 0xffff, 0x20000ffff) = 0x1, want 0x0
+i64 hardware v[2:3] carry: (0x0, 0xffff, 0xffff) = 0x1, want 0x0
+note: run with `RUST_BACKTRACE=1` environment variable to display a backtrace
+test emit::buffer_tests::gpu::v_mad_u64_u32_matches_its_definition_in_both_forms ... FAILED
+
+failures:
+
+failures:
+    emit::buffer_tests::gpu::v_mad_u64_u32_matches_its_definition_in_both_forms
+
+test result: FAILED. 0 passed; 1 failed; 0 ignored; 0 measured; 305 filtered out; finished in 1.50s
+
+error: test failed, to rerun pass `-p larp-shader --lib`

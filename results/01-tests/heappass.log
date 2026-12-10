@@ -1,0 +1,167 @@
+ Downloading crates ...
+  Downloaded alloca v0.4.0
+  Downloaded anes v0.1.6
+  Downloaded autocfg v1.5.1
+  Downloaded cast v0.3.0
+  Downloaded ciborium v0.2.2
+  Downloaded ciborium-io v0.2.2
+  Downloaded ciborium-ll v0.2.2
+  Downloaded criterion v0.8.2
+  Downloaded criterion-plot v0.8.2
+  Downloaded either v1.19.0
+  Downloaded itertools v0.13.0
+  Downloaded half v2.7.1
+  Downloaded num-traits v0.2.19
+  Downloaded page_size v0.6.0
+  Downloaded oorandom v11.1.5
+  Downloaded regex v1.13.2
+  Downloaded same-file v1.0.6
+  Downloaded tinytemplate v1.2.1
+  Downloaded walkdir v2.5.1
+  Downloaded winapi-util v0.1.11
+  Downloaded winapi v0.3.9
+  Downloaded zerocopy v0.8.66
+  Downloaded zerocopy-derive v0.8.66
+   Compiling regex-syntax v0.8.12
+   Compiling serde_core v1.0.230
+   Compiling zerocopy v0.8.66
+   Compiling windows-sys v0.61.2
+   Compiling serde v1.0.230
+   Compiling once_cell v1.21.4
+   Compiling syn v2.0.119
+   Compiling syn v3.0.10
+   Compiling autocfg v1.5.1
+   Compiling winapi v0.3.9
+   Compiling serde_json v1.0.157
+   Compiling alloca v0.4.0
+   Compiling tracing-core v0.1.36
+   Compiling num-traits v0.2.19
+   Compiling ciborium-io v0.2.2
+   Compiling lazy_static v1.5.1
+   Compiling either v1.19.0
+   Compiling log v0.4.35
+   Compiling memchr v2.8.3
+   Compiling pin-project-lite v0.2.18
+   Compiling itertools v0.13.0
+   Compiling sharded-slab v0.1.7
+   Compiling regex-automata v0.4.19
+   Compiling clap_builder v4.6.7
+   Compiling tracing-log v0.2.0
+   Compiling thread_local v1.1.10
+   Compiling smallvec v1.16.6
+   Compiling winapi-util v0.1.11
+   Compiling nu-ansi-term v0.50.3
+   Compiling cast v0.3.0
+   Compiling serde_derive v1.0.230
+   Compiling thiserror-impl v2.0.21
+   Compiling same-file v1.0.6
+[ligne de compilation contenant un chemin local retirée]
+   Compiling page_size v0.6.0
+   Compiling walkdir v2.5.1
+   Compiling criterion-plot v0.8.2
+   Compiling oorandom v11.1.5
+   Compiling anes v0.1.6
+[ligne de compilation contenant un chemin local retirée]
+   Compiling zerocopy-derive v0.8.66
+   Compiling windows-implement v0.60.2
+   Compiling windows-interface v0.59.3
+   Compiling tracing-attributes v0.1.31
+[ligne de compilation contenant un chemin local retirée]
+[ligne de compilation contenant un chemin local retirée]
+   Compiling thiserror v2.0.21
+   Compiling clap v4.6.9
+   Compiling matchers v0.2.0
+   Compiling regex v1.13.2
+   Compiling windows-core v0.62.2
+   Compiling tracing v0.1.44
+   Compiling tracing-subscriber v0.3.23
+   Compiling windows-future v0.3.2
+   Compiling windows-numerics v0.3.1
+   Compiling windows-collections v0.3.2
+   Compiling tinytemplate v1.2.1
+   Compiling windows v0.62.2
+[ligne de compilation contenant un chemin local retirée]
+   Compiling half v2.7.1
+   Compiling ciborium-ll v0.2.2
+   Compiling ciborium v0.2.2
+   Compiling criterion v0.8.2
+[ligne de compilation contenant un chemin local retirée]
+warning: value assigned to `version_desc` is never read
+   --> crates\larp-gpu\src\fsr.rs:255:13
+    |
+255 |             version_desc.header.next = &mut ov.header;
+    |             ^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^^
+    |
+    = help: maybe it is overwritten before being read?
+    = note: `#[warn(unused_assignments)]` (part of `#[warn(unused)]`) on by default
+
+warning: `larp-gpu` (lib) generated 1 warning
+    Finished `bench` profile [optimized + debuginfo] target(s) in 1m 29s
+     Running benches\heappass.rs (target\release\deps\heappass-e891b1348cbbe603.exe)
+Benchmarking heap_pass.watches/scanned/w90000/c1
+Benchmarking heap_pass.watches/scanned/w90000/c1: Warming up for 3.0000 s
+Benchmarking heap_pass.watches/scanned/w90000/c1: Collecting 100 samples in estimated 5.8834 s (20k iterations)
+Benchmarking heap_pass.watches/scanned/w90000/c1: Analyzing
+heap_pass.watches/scanned/w90000/c1
+                        time:   [293.93 µs 299.67 µs 306.81 µs]
+Found 10 outliers among 100 measurements (10.00%)
+  2 (2.00%) high mild
+  8 (8.00%) high severe
+Benchmarking heap_pass.watches/met/w90000/c1
+Benchmarking heap_pass.watches/met/w90000/c1: Warming up for 3.0000 s
+Benchmarking heap_pass.watches/met/w90000/c1: Collecting 100 samples in estimated 5.0095 s (2.5M iterations)
+Benchmarking heap_pass.watches/met/w90000/c1: Analyzing
+heap_pass.watches/met/w90000/c1
+                        time:   [1.9638 µs 2.0380 µs 2.1337 µs]
+Found 7 outliers among 100 measurements (7.00%)
+  2 (2.00%) high mild
+  5 (5.00%) high severe
+Benchmarking heap_pass.watches/scanned/w90000/c8
+Benchmarking heap_pass.watches/scanned/w90000/c8: Warming up for 3.0000 s
+Benchmarking heap_pass.watches/scanned/w90000/c8: Collecting 100 samples in estimated 5.0359 s (10k iterations)
+Benchmarking heap_pass.watches/scanned/w90000/c8: Analyzing
+heap_pass.watches/scanned/w90000/c8
+                        time:   [483.59 µs 499.79 µs 519.60 µs]
+Found 10 outliers among 100 measurements (10.00%)
+  2 (2.00%) high mild
+  8 (8.00%) high severe
+Benchmarking heap_pass.watches/met/w90000/c8
+Benchmarking heap_pass.watches/met/w90000/c8: Warming up for 3.0000 s
+Benchmarking heap_pass.watches/met/w90000/c8: Collecting 100 samples in estimated 5.0043 s (1.2M iterations)
+Benchmarking heap_pass.watches/met/w90000/c8: Analyzing
+heap_pass.watches/met/w90000/c8
+                        time:   [4.1067 µs 4.1706 µs 4.2490 µs]
+Found 15 outliers among 100 measurements (15.00%)
+  2 (2.00%) high mild
+  13 (13.00%) high severe
+Benchmarking heap_pass.watches/scanned/w90000/c64
+Benchmarking heap_pass.watches/scanned/w90000/c64: Warming up for 3.0000 s
+Benchmarking heap_pass.watches/scanned/w90000/c64: Collecting 100 samples in estimated 7.2839 s (10k iterations)
+Benchmarking heap_pass.watches/scanned/w90000/c64: Analyzing
+heap_pass.watches/scanned/w90000/c64
+                        time:   [734.85 µs 758.38 µs 784.71 µs]
+Found 12 outliers among 100 measurements (12.00%)
+  2 (2.00%) high mild
+  10 (10.00%) high severe
+Benchmarking heap_pass.watches/met/w90000/c64
+Benchmarking heap_pass.watches/met/w90000/c64: Warming up for 3.0000 s
+Benchmarking heap_pass.watches/met/w90000/c64: Collecting 100 samples in estimated 5.0392 s (364k iterations)
+Benchmarking heap_pass.watches/met/w90000/c64: Analyzing
+heap_pass.watches/met/w90000/c64
+                        time:   [13.190 µs 13.543 µs 13.881 µs]
+Found 2 outliers among 100 measurements (2.00%)
+  2 (2.00%) high mild
+Benchmarking heap_pass.watches/scanned/w20000/c8
+Benchmarking heap_pass.watches/scanned/w20000/c8: Warming up for 3.0000 s
+Benchmarking heap_pass.watches/scanned/w20000/c8: Collecting 100 samples in estimated 5.0736 s (45k iterations)
+Benchmarking heap_pass.watches/scanned/w20000/c8: Analyzing
+heap_pass.watches/scanned/w20000/c8
+                        time:   [108.67 µs 110.32 µs 112.09 µs]
+Benchmarking heap_pass.watches/met/w20000/c8
+Benchmarking heap_pass.watches/met/w20000/c8: Warming up for 3.0000 s
+Benchmarking heap_pass.watches/met/w20000/c8: Collecting 100 samples in estimated 5.0011 s (4.5M iterations)
+Benchmarking heap_pass.watches/met/w20000/c8: Analyzing
+heap_pass.watches/met/w20000/c8
+                        time:   [1.2280 µs 1.2582 µs 1.2903 µs]
+Found 3 outliers among 100 measurements (3.00%)
+  3 (3.00%) high mild

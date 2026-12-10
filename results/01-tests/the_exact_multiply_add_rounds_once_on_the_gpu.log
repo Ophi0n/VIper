@@ -1,0 +1,9 @@
+    Finished `test` profile [unoptimized + debuginfo] target(s) in 1.58s
+     Running unittests src\lib.rs (target\debug\deps\larp_shader-de438680f272e746.exe)
+
+running 1 test
+hardware: 6216 cases, 5232 as rounded once with denormals kept, 6216 flushed
+warp: 6216 cases, 6216 as rounded once with denormals kept, 5232 flushed
+test emit::buffer_tests::gpu::the_exact_multiply_add_rounds_once_on_the_gpu ... ok
+
+test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured; 305 filtered out; finished in 0.26s
