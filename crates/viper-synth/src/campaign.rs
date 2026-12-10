@@ -144,6 +144,11 @@ impl Runner<'_> {
     }
 }
 
+/// The benchmarks the ablation runs: those of a known size this small.
+const ABLATED: usize = 3;
+/// The budget of one ablated run, in milliseconds.
+const ABLATION_MS: u64 = 20_000;
+
 /// The problems a reach measurement runs, with a large size bound.
 const REACH: [&str; 3] = ["hd-p13", "hd-p14", "legacy-mul/kept"];
 
@@ -183,11 +188,12 @@ pub fn run(c: &Campaign) -> Result<Ran> {
     if c.ablation {
         let bench: Vec<Problem> = problems::bench()
             .into_iter()
-            .filter(|p| p.known.is_some_and(|k| k <= 4))
+            .filter(|p| p.known.is_some_and(|k| k <= ABLATED))
             .collect();
         for name in Knobs::NAMES {
             let s = Settings {
                 knobs: Knobs::without(name),
+                budget_ms: c.settings.budget_ms.min(ABLATION_MS),
                 ..c.settings
             };
             for p in &bench {
@@ -397,7 +403,7 @@ pub fn report(out: &Path) -> Result<()> {
     if !ablation.is_empty() {
         let _ = writeln!(
             md,
-            "\n## Ablation (benchmarks with known size <= 4)\n\n| Switched off | Problems | Found | Candidates | Time (ms) | Mean complete size |\n|---|---|---|---|---|---|"
+            "\n## Ablation (benchmarks with known size <= 3, 20 s each at most)\n\n| Switched off | Problems | Found | Candidates | Time (ms) | Mean complete size |\n|---|---|---|---|---|---|"
         );
         let mut rows: Vec<(String, Vec<&Entry>)> = vec![(
             "nothing".into(),
@@ -407,7 +413,7 @@ pub fn report(out: &Path) -> Result<()> {
                 .filter(|e| {
                     by_id
                         .get(e.problem.as_str())
-                        .is_some_and(|p| p.known.is_some_and(|k| k <= 4))
+                        .is_some_and(|p| p.known.is_some_and(|k| k <= ABLATED))
                 })
                 .collect(),
         )];
