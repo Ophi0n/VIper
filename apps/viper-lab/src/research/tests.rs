@@ -885,3 +885,12 @@ fn a_session_reuses_what_stands_and_runs_again_what_changed() {
         .count();
     assert_eq!(ends, 3);
 }
+
+#[test]
+fn a_campaign_summary_gives_its_seeds_by_kind_or_as_a_list() {
+    let seeds = super::execute::seeds_of;
+    let by_kind = serde_json::json!({"stores": ["0x300000004", "0x300000005"], "undefined": ["0x30000000a"]});
+    assert_eq!(seeds(&by_kind), ["0x300000004", "0x300000005", "0x30000000a"]);
+    assert_eq!(seeds(&serde_json::json!(["0x300000004"])), ["0x300000004"]);
+    assert!(seeds(&serde_json::json!({})).is_empty());
+}

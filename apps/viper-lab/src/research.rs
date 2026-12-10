@@ -83,29 +83,32 @@ pub struct RunArgs {
 }
 
 impl RunArgs {
-    fn settings(self, dry_run: bool) -> session::Settings {
-        session::Settings {
-            root: self.root,
-            state: self.state,
-            work: self.work,
+    /// The settings, every path absolute: the tools run in other folders (`cargo test` in
+    /// the package's).
+    fn settings(self, dry_run: bool) -> Result<session::Settings> {
+        let absolute = |p: PathBuf| std::path::absolute(p);
+        Ok(session::Settings {
+            root: absolute(self.root)?,
+            state: absolute(self.state)?,
+            work: absolute(self.work)?,
             minutes: self.minutes,
             solver_calls: self.solver_calls,
             z3: self.z3.clamp(1, 4),
             jobs: self.jobs,
             install: self.install,
-            usage: self.usage,
-            cost: self.cost,
-            autolab: self.autolab,
+            usage: self.usage.map(absolute).transpose()?,
+            cost: self.cost.map(absolute).transpose()?,
+            autolab: self.autolab.map(absolute).transpose()?,
             hardware: self.hardware,
             dry_run,
-        }
+        })
     }
 }
 
 pub fn run_command(command: Command) -> Result<()> {
     match command {
-        Command::Run(args) => announce(&session::session(&args.settings(false))?),
-        Command::Next(args) => announce(&session::session(&args.settings(true))?),
+        Command::Run(args) => announce(&session::session(&args.settings(false)?)?),
+        Command::Next(args) => announce(&session::session(&args.settings(true)?)?),
         Command::Status { state } => status(&state),
     }
 }

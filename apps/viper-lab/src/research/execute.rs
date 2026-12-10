@@ -239,10 +239,8 @@ fn job(ctx: &Ctx, action: &Action, timeout: Duration) -> Option<Job> {
                 ("LARP_FUZZ_SEEDS", seeds.to_string()),
                 ("LARP_FUZZ_PASSES", "default".to_owned()),
                 ("LARP_FUZZ_SUMMARY", path(&ctx.summary(action))),
+                ("LARP_FUZZ_REDUCE", "0".to_owned()),
             ]);
-            if !ctx.install {
-                vars.push(("LARP_FUZZ_REDUCE".to_owned(), "0".to_owned()));
-            }
             if let Some(g) = gate {
                 vars.push(("LARP_FUZZ_GATE".to_owned(), g.clone()));
             }
@@ -604,6 +602,31 @@ fn sweep(ctx: &Ctx, ran: &mut Ran) {
     }
 }
 
+/// Seeds as the campaign writes them: a list, or lists by kind of verdict.
+pub(super) fn seeds_of(v: &serde_json::Value) -> Vec<String> {
+    let lists: Vec<&serde_json::Value> = match v {
+        serde_json::Value::Object(by_kind) => by_kind.values().collect(),
+        other => vec![other],
+    };
+    lists
+        .into_iter()
+        .filter_map(serde_json::Value::as_array)
+        .flatten()
+        .filter_map(|s| s.as_str().map(str::to_owned))
+        .collect()
+}
+
+/// The command that judges one seed again, as the campaign did.
+fn reproduce(seed: &str, gate: Option<&str>) -> String {
+    let gate = gate.map_or(String::new(), |g| format!(" LARP_FUZZ_GATE={g}"));
+    format!(
+        "LARP_FUZZ_GEN=spec LARP_FUZZ_START={seed} LARP_FUZZ_SEEDS=1 LARP_FUZZ_PASSES=default{gate} cargo test -p larp-shader --release --lib fuzz::campaign -- --ignored --nocapture"
+    )
+}
+
+/// A campaign's summary. Its findings are reported with their seeds and the command that
+/// reproduces them; reducing and keeping them in the fuzzer's corpus is a person's step,
+/// once their cause is classified.
 fn fuzz(ctx: &Ctx, action: &Action, gate: Option<&str>, ran: &mut Ran) {
     let Ok(text) = std::fs::read_to_string(ctx.summary(action)) else {
         if !matches!(ran.status, Status::Timeout | Status::Crashed) {
@@ -615,54 +638,39 @@ fn fuzz(ctx: &Ctx, action: &Action, gate: Option<&str>, ran: &mut Ran) {
     let doc: serde_json::Value = serde_json::from_str(&text).unwrap_or_default();
     let set = &doc["sets"][0]["account"];
     let programs = set["programs"].as_u64().unwrap_or(0);
-    let disagreed: Vec<String> = set["compared"]["disagreed"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|s| s.to_string())
-        .collect();
-    if !disagreed.is_empty() {
+    let disagreed = seeds_of(&set["compared"]["disagreed"]);
+    if let Some(first) = disagreed.first() {
         ran.tokens.insert("finding".to_owned());
         ran.found.push(format!(
-            "{} programs disagree with the console: {}",
+            "{} programs disagree with the console under the default settings: {}; reproduce: {}",
             disagreed.len(),
-            disagreed.join(" ")
+            disagreed.join(" "),
+            reproduce(first, None)
         ));
     }
-    ran.artefacts.extend(
-        doc["kept"]
-            .as_array()
-            .into_iter()
-            .flatten()
-            .filter_map(|k| {
-                k.as_str()
-                    .map(|k| format!("crates/larp-shader/difftest/{k}"))
-            }),
-    );
     let Some(gate) = gate else {
         ran.note = format!("{programs} programs judged");
         return;
     };
     let changed = doc["gate"]["translations_changed"].as_u64().unwrap_or(0);
-    let added: Vec<String> = doc["gate"]["findings_added"]
-        .as_array()
-        .into_iter()
-        .flatten()
-        .map(|s| s.to_string())
-        .collect();
+    let added = seeds_of(&doc["gate"]["findings_added"]);
     ran.status = Status::Done;
-    if !added.is_empty() {
+    if let Some(first) = added.first() {
         ran.status = Status::Failed;
         ran.tokens.insert("finding".to_owned());
         ran.found.push(format!(
-            "gate {gate} rejected: {} programs disagree with it and not without",
-            added.len()
+            "gate {gate} rejected: {} of {programs} programs disagree with it and not without ({}); reproduce: {}",
+            added.len(),
+            added.join(" "),
+            reproduce(first, Some(gate))
         ));
     } else if changed == 0 {
         ran.note =
             format!("gate {gate}: no translation of {programs} programs changed, nothing tested");
     } else {
         ran.tokens.insert("gate".to_owned());
-        ran.found.push(format!("gate {gate} accepted: {programs} programs, {changed} translations changed, no finding added"));
+        ran.found.push(format!(
+            "gate {gate} accepted: {programs} programs, {changed} translations changed, no finding added"
+        ));
     }
 }
