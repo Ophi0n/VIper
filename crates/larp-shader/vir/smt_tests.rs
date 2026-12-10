@@ -520,7 +520,7 @@ fn both_forms_of_the_rounding_to_a_half_are_validated() {
         let options = Options::from_vars(|name| (name == "LARP_HALF_ROUND").then(|| form.to_owned()), HostModel::default());
         let body = enc::words("v_cvt_f16_f32", 8, &[v(1)], 0);
         let p = with_options(&options, || Program::new(&format!("v_cvt_f16_f32, LARP_HALF_ROUND={form}"), body));
-        let p = Program { floats: false, ..p };
+        let p = Program { floats: [false; 4], ..p };
         for at in [KEPT, FLUSHED, per_operation] {
             assert_eq!(validated(z3, &p, at), Verdict::Proved, "{form}");
         }
@@ -551,7 +551,7 @@ fn both_forms_of_the_mad64_carry_are_validated() {
         let inputs = ["v1", "v2", "v3"].map(String::from);
         inputs.iter().for_each(|x| q.declare(x, "(_ BitVec 32)"));
         let against = harness::host(&p.shader, &harness::worlds(0).swap_remove(0), 1);
-        let stored = smt_tv::host(&p.module, &against, &mut Host::new(&mut q, Profile::INTERPRETER), 0, &inputs).unwrap_or_else(|why| panic!("{name}: {why}"));
+        let stored = smt_tv::host(&p.module, &against, &mut Host::new(&mut q, Profile::INTERPRETER), 0, &inputs, &Default::default()).map(|(stored, _)| stored).unwrap_or_else(|why| panic!("{name}: {why}"));
         let claim = format!(
             "(and (= {} ((_ extract 31 0) {sum})) (= {} ((_ extract 63 32) {sum})) (= {} ((_ zero_extend 31) ((_ extract 64 64) {sum}))))",
             stored[0], stored[1], stored[2]
@@ -560,7 +560,7 @@ fn both_forms_of_the_mad64_carry_are_validated() {
         println!("{name} | {took:.0?} | {verdict}");
         assert_eq!(verdict, Verdict::Proved, "{name}");
         modules.push(p.shader.dxil.clone());
-        held_against_the_interpreters(z3, &Program { floats: false, ..p }, false);
+        held_against_the_interpreters(z3, &Program { floats: [false; 4], ..p }, false);
     }
     assert_ne!(modules[0], modules[1], "the two forms are one module");
 }
@@ -570,7 +570,7 @@ fn stored_terms(p: &Program, q: &mut super::smt::Query) -> [String; 4] {
     let inputs = ["v1", "v2", "v3"].map(String::from);
     inputs.iter().for_each(|x| q.declare(x, "(_ BitVec 32)"));
     let against = harness::host(&p.shader, &harness::worlds(0).swap_remove(0), 1);
-    smt_tv::host(&p.module, &against, &mut Host::new(q, Profile::INTERPRETER), 0, &inputs).unwrap_or_else(|why| panic!("{}: {why}", p.name))
+    smt_tv::host(&p.module, &against, &mut Host::new(q, Profile::INTERPRETER), 0, &inputs, &Default::default()).map(|(stored, _)| stored).unwrap_or_else(|why| panic!("{}: {why}", p.name))
 }
 
 /// A float inline constant (codes 240 to 248) in a 64-bit operand is the double, read from the
@@ -612,5 +612,5 @@ fn float_inline_constants_in_64_bit_operands_are_doubles() {
     let (verdict, took) = z3.prove(&p.name, q, &claim);
     println!("{} | {took:.0?} | {verdict}", p.name);
     assert_eq!(verdict, Verdict::Proved);
-    held_against_the_interpreters(z3, &Program { floats: false, ..p }, false);
+    held_against_the_interpreters(z3, &Program { floats: [false; 4], ..p }, false);
 }
