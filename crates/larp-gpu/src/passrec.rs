@@ -113,6 +113,11 @@ fn config() -> Option<&'static Config> {
     CONFIG.get_or_init(read_config).as_ref()
 }
 
+/// Whether `text` (a kind of the card's times) names a program `LARP_RECORD` watches.
+pub(crate) fn names_watched(text: &str) -> bool {
+    config().is_some_and(|c| c.watch.iter().any(|w| text.contains(w.prefix.as_str())))
+}
+
 fn read_config() -> Option<Config> {
     let list = std::env::var("LARP_RECORD").ok()?;
     let mut watch = Vec::new();

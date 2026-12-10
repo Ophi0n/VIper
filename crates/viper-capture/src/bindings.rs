@@ -1,8 +1,9 @@
 //! Whether a DXIL container binds only what a package's root signature declares: each
 //! resource its `PSV0` part lists by register must be a root parameter, a range of a
-//! table or a static sampler of the same class and space. A variant that binds anything
-//! else is `incompatible-binding`; views a shader takes from a directly indexed heap are
-//! not listed there and are not checked.
+//! table or a static sampler of the same class and space, visible to its stage. A variant
+//! that binds anything else is `incompatible-binding`, as is a draw's stage that declares
+//! other inputs or outputs than the captured one; views a shader takes from a directly
+//! indexed heap are not listed there and are not checked.
 
 use crate::manifest::{Parameter, RangeKind, RootLayout};
 
@@ -112,8 +113,10 @@ fn class_of(kind: RangeKind) -> char {
     }
 }
 
-/// Whether `root` declares register `register` of `b`'s class and space.
-fn declared(root: &RootLayout, b: &Binding, class: char, register: u32) -> bool {
+/// Whether `root` declares register `register` of `b`'s class and space to `stage` (a
+/// `D3D12_SHADER_VISIBILITY`; 0: to any).
+fn declared(root: &RootLayout, b: &Binding, class: char, register: u32, stage: u32) -> bool {
+    let seen = |i: usize| stage == 0 || [0, stage].contains(&root.visibility_of(i));
     let here = |r: u32, s: u32| r == register && s == b.space;
     let root_view = |p: &Parameter| match *p {
         Parameter::Constants {
@@ -143,12 +146,20 @@ fn declared(root: &RootLayout, b: &Binding, class: char, register: u32) -> bool 
                 && (g.count == u32::MAX || register - g.register < g.count)
         }),
     };
-    root.parameters.iter().any(root_view)
-        || (class == 's'
-            && root
-                .static_samplers
-                .iter()
-                .any(|s| here(s.register, s.space)))
+    let first = root.parameters.len();
+    let parameter = (root.parameters.iter().enumerate()).any(|(i, p)| seen(i) && root_view(p));
+    let sampler = (root.static_samplers.iter().enumerate())
+        .any(|(n, s)| seen(first + n) && here(s.register, s.space));
+    parameter || (class == 's' && sampler)
+}
+
+/// The `D3D12_SHADER_VISIBILITY` of a stage as a package names it; 0 (all) for compute.
+pub fn visibility(stage: &str) -> u32 {
+    match stage {
+        "vertex" => 1,
+        "pixel" => 5,
+        _ => 0,
+    }
 }
 
 /// The registers past which a binding's range is not walked one by one.
@@ -156,6 +167,12 @@ const MOST_REGISTERS: u32 = 1 << 16;
 
 /// The first binding of `container` that `root` does not declare, said.
 pub fn check(container: &[u8], root: &RootLayout) -> Result<(), String> {
+    check_for(container, root, 0)
+}
+
+/// The first binding of `container` that `root` does not declare to `stage` (a
+/// `D3D12_SHADER_VISIBILITY`: 1 the vertex stage, 5 the pixel stage), said.
+pub fn check_for(container: &[u8], root: &RootLayout, stage: u32) -> Result<(), String> {
     for b in read(container)? {
         let Some(class) = b.class() else {
             return Err(format!("{b}: a binding of no known class"));
@@ -165,10 +182,28 @@ pub fn check(container: &[u8], root: &RootLayout) -> Result<(), String> {
         } else {
             b.upper.min(b.lower.saturating_add(MOST_REGISTERS))
         };
-        if let Some(register) = (b.lower..=last).find(|&r| !declared(root, &b, class, r)) {
+        if let Some(register) = (b.lower..=last).find(|&r| !declared(root, &b, class, r, stage)) {
             return Err(format!(
                 "{b}: {class}{register} space{} is not in the package's root signature",
                 b.space
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// The signature parts a stage is linked to its neighbours by: its inputs, its outputs and
+/// its patch constants.
+const SIGNATURES: [&[u8; 4]; 3] = [b"ISG1", b"OSG1", b"PSG1"];
+
+/// Whether `variant` declares the inputs and outputs `captured` does, said if not: a stage
+/// of a draw that does not still links to its neighbour and writes its targets.
+pub fn same_signatures(captured: &[u8], variant: &[u8]) -> Result<(), String> {
+    for fourcc in SIGNATURES {
+        if part(captured, fourcc)? != part(variant, fourcc)? {
+            return Err(format!(
+                "its {} part differs from the captured stage's: other inputs or outputs",
+                String::from_utf8_lossy(fourcc)
             ));
         }
     }

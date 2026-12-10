@@ -1521,6 +1521,8 @@ impl HostHeap {
         if let Some(Some(resource)) = &kept {
             crate::host::shown_after_let_go(resource, index, "held by a list");
         }
+        #[cfg(feature = "diagnostics")]
+        crate::passrec::package::note_held(self.cpu(index), kept.as_ref().and_then(Option::as_ref));
         kept.flatten()
     }
 

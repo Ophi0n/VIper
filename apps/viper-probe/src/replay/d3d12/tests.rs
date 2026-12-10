@@ -1,9 +1,11 @@
 //! Replays of synthetic packages on the hardware adapter and WARP, those there are (a CI
 //! runner has WARP alone): the proof of concept's program in its two forms against what
 //! the console interpreter stores, HLSL variants that write otherwise or bind otherwise,
-//! a table of buffer views, and textures; then, on WARP, a timed replay in smoke mode
-//! whose records are checked. One test, its parts in turn: several GPU tests at once on
-//! WARP have hung `larp-shader`'s.
+//! a table of buffer views, textures, an indirect dispatch, and a draw ([`draws`]); then,
+//! on WARP, timed replays in smoke mode whose records are checked. One test, its parts in
+//! turn: several GPU tests at once on WARP have hung `larp-shader`'s.
+
+mod draws;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -40,14 +42,28 @@ fn devices() -> Vec<(Bench, String)> {
 }
 
 fn compile(dxc: &Dxc, dir: &Path, name: &str, hlsl: &str) -> Vec<u8> {
+    compile_as(dxc, dir, name, hlsl, "cs_6_6", &[])
+}
+
+/// `hlsl` compiled under `profile` with `args`, left in `dir` as `<name>.dxil`.
+fn compile_as(
+    dxc: &Dxc,
+    dir: &Path,
+    name: &str,
+    hlsl: &str,
+    profile: &str,
+    args: &[&str],
+) -> Vec<u8> {
     std::fs::create_dir_all(dir).expect("a folder");
     let source = dir.join(format!("{name}.hlsl"));
     std::fs::write(&source, hlsl).expect("the source");
-    dxc.compile(
+    let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+    dxc.compile_with(
         &source,
         "main",
-        "cs_6_6",
+        profile,
         &[],
+        &args,
         &dir.join(format!("{name}.dxil")),
     )
     .unwrap_or_else(|why| panic!("{name}: {why}"))
@@ -56,7 +72,7 @@ fn compile(dxc: &Dxc, dir: &Path, name: &str, hlsl: &str) -> Vec<u8> {
 fn variant(p: &Package, name: &str, dxil: Vec<u8>) -> Variant {
     Variant {
         name: name.to_owned(),
-        refused: bindings::check(&dxil, &p.manifest.root).err(),
+        refused: super::super::refusal(p, &dxil),
         dxil,
         settings_digest: None,
         settings: None,
@@ -105,8 +121,9 @@ fn dwords(values: impl IntoIterator<Item = u32>) -> Vec<u8> {
     values.into_iter().flat_map(u32::to_le_bytes).collect()
 }
 
-/// Two inputs summed into an output through a table of raw views.
-fn table_package(dxil: &[u8]) -> Package {
+/// Two inputs summed into an output through a table of raw views; `indirect`: dispatched
+/// indirectly in the capture, its groups read from its record.
+fn table_package(dxil: &[u8], indirect: bool) -> Package {
     let a: Vec<u32> = (0..256).map(|i| i * 7 + 1).collect();
     let b: Vec<u32> = (0..256).map(|i| i ^ 0xff).collect();
     let n = 200;
@@ -118,21 +135,24 @@ fn table_package(dxil: &[u8]) -> Package {
         }
     });
     let dir = folder("table-replay");
-    synthetic::write(
-        &dir,
-        &Synthetic {
-            program: "sum",
-            dxil,
-            layout: Layout::Table,
-            constants: vec![n as u32, 0, 0, 0],
-            inputs: vec![dwords(a.iter().copied()), dwords(b.iter().copied())],
-            outputs: vec![Written {
-                initial: vec![0; 1024],
-                expected: dwords(expected),
-            }],
-            dispatch: [4, 1, 1],
-        },
-    )
+    let s = Synthetic {
+        program: "sum",
+        dxil,
+        layout: Layout::Table,
+        constants: vec![n as u32, 0, 0, 0],
+        inputs: vec![dwords(a.iter().copied()), dwords(b.iter().copied())],
+        outputs: vec![Written {
+            initial: vec![0; 1024],
+            expected: dwords(expected),
+        }],
+        dispatch: [4, 1, 1],
+    };
+    synthetic::write_with(&dir, &s, |_, m| {
+        if indirect {
+            m.capture.insert("indirect".to_owned(), "true".to_owned());
+        }
+        Ok(())
+    })
     .expect("written");
     Package::open(&dir).expect("read")
 }
@@ -161,6 +181,7 @@ fn texture_package(dxil: &[u8]) -> Package {
         height: 8,
         layers: 1,
         mips: 2,
+        planes: 1,
         uav: false,
         subresources: vec![sub(&mut w, &mip0, 8), sub(&mut w, &mip1, 4)],
     };
@@ -171,6 +192,7 @@ fn texture_package(dxil: &[u8]) -> Package {
         height: 8,
         layers: 1,
         mips: 1,
+        planes: 1,
         uav: true,
         subresources: vec![Subresource {
             row_bytes: 32,
@@ -208,6 +230,7 @@ fn texture_package(dxil: &[u8]) -> Package {
                 ranges: vec![range(RangeKind::Srv, 0), range(RangeKind::Uav, 1)],
             }],
             static_samplers: Vec::new(),
+            visibility: Vec::new(),
         },
         resources: vec![input, output],
         heap: ViewHeap {
@@ -244,7 +267,8 @@ fn texture_package(dxil: &[u8]) -> Package {
             samplers: Vec::new(),
         },
         arguments: vec![Argument::Table(0)],
-        dispatch: [1, 1, 1],
+        dispatch: Some([1, 1, 1]),
+        draw: None,
         outputs: vec![Output {
             resource: 1,
             hash: output_hash([&dwords(expected)[..]]),
@@ -299,12 +323,15 @@ fn synthetic_packages_replay_to_their_verdicts() {
             Verdict::IncompatibleBinding,
             "{adapter}"
         );
-        let table = table_package(&compile(dxc, &dir, "sum", SUM));
-        assert_eq!(
-            verdict(&mut bench, &adapter, &table, &base(&table, false).unwrap()),
-            Verdict::Ok,
-            "{adapter}, table"
-        );
+        let sum = compile(dxc, &dir, "sum", SUM);
+        for indirect in [false, true] {
+            let table = table_package(&sum, indirect);
+            assert_eq!(
+                verdict(&mut bench, &adapter, &table, &base(&table, false).unwrap()),
+                Verdict::Ok,
+                "{adapter}, table, indirect {indirect}"
+            );
+        }
         let textures = texture_package(&compile(dxc, &dir, "texels", TEXELS));
         assert_eq!(
             verdict(
@@ -316,9 +343,35 @@ fn synthetic_packages_replay_to_their_verdicts() {
             Verdict::Ok,
             "{adapter}, textures"
         );
+        draws::to_their_verdicts(&mut bench, &adapter, dxc, &dir);
     }
     let Some(dxc) = &dxc else { return };
     timed_smoke(dxc, &dir, &cases[0]);
+    indirect_smoke(&table_package(&compile(dxc, &dir, "sum", SUM), true));
+    draws::timed(dxc, &dir);
+}
+
+/// `viper-probe replay --time --smoke` on WARP of a package captured from an indirect
+/// dispatch: the base and its twin timed through an indirect execution, marked so.
+fn indirect_smoke(p: &Package) {
+    if Bench::open(Choice::Warp).is_err() {
+        return;
+    }
+    let runs = timed_records(p, &[], &[]);
+    for name in ["base", "aa:base"] {
+        let r = (runs.iter())
+            .find(|r| r.variant.name == name)
+            .unwrap_or_else(|| panic!("no record of {name}"));
+        assert!(
+            matches!(r.status, Status::Ok | Status::Timeout),
+            "{name}: {:?} {:?}",
+            r.status,
+            r.reason
+        );
+        assert!(!r.samples.is_empty(), "{name}: no sample");
+        assert_eq!(r.conditions.get("call"), Some(&"indirect".into()), "{name}");
+    }
+    say(&format!("indirect replay on WARP: {} records", runs.len()));
 }
 
 /// `viper-probe replay --time --smoke` on WARP over `p` and `variants`, plus `extra`: the

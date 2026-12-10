@@ -84,18 +84,24 @@ impl Writer {
     }
 }
 
-/// Every blob `m` names.
-fn named(m: &Manifest) -> Vec<&str> {
+/// The blobs of `m`'s programs: its own DXIL and console program, and a draw's partner's.
+fn programs(m: &Manifest) -> Vec<&str> {
     let mut all: Vec<&str> = vec![&m.translation.dxil];
     all.extend(m.translation.console.as_deref());
+    all.extend(m.draw.iter().flat_map(|d| d.blobs()));
+    all
+}
+
+/// Every blob `m` names.
+fn named(m: &Manifest) -> Vec<&str> {
+    let mut all = programs(m);
     all.extend(m.resources.iter().flat_map(Resource::blobs));
     all
 }
 
 /// The blobs `m` names with the length each must have (none: any).
 fn lengths(m: &Manifest) -> Vec<(&str, Option<u64>)> {
-    let mut all: Vec<(&str, Option<u64>)> = vec![(&m.translation.dxil, None)];
-    all.extend(m.translation.console.as_deref().map(|c| (c, None)));
+    let mut all: Vec<(&str, Option<u64>)> = programs(m).into_iter().map(|b| (b, None)).collect();
     for r in &m.resources {
         match r {
             Resource::Buffer { ranges, .. } => {

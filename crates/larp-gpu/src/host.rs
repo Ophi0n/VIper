@@ -2981,10 +2981,15 @@ fn record_twin_copy(
 /// build notes every command for it ([`HostList::note_op`]); a build
 /// without, the program of each of the title's draws and dispatches
 /// ([`HostList::note_program`]), so the report of either names the programs
-/// the card stood in.
+/// the card stood in. Set to `0`, `off`, `false`, `no` or nothing, it is off:
+/// a capture session (`LARP_RECORD=<hash>:p`) runs so, the rich notes of a
+/// diagnostics build costing most of its frame.
 pub(crate) fn dred_on() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| std::env::var_os("LARP_D3D12_DRED").is_some())
+    *ON.get_or_init(|| {
+        std::env::var("LARP_D3D12_DRED")
+            .is_ok_and(|v| !matches!(v.trim().to_ascii_lowercase().as_str(), "" | "0" | "off" | "false" | "no"))
+    })
 }
 
 /// Whether a build without diagnostics notes the programs of the title's

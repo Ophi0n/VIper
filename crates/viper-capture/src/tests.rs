@@ -5,6 +5,8 @@ use std::sync::atomic::{AtomicU32, Ordering};
 use crate::synthetic::{Layout, Synthetic, Written};
 use crate::*;
 
+mod draws;
+
 /// A fresh folder outside any repository, for one test.
 fn folder(test: &str) -> PathBuf {
     static N: AtomicU32 = AtomicU32::new(0);
@@ -123,7 +125,7 @@ fn the_reader_refuses_what_it_does_not_know_or_cannot_replay() {
             Box::new(|j| j["schema"] = "viper.dispatch/2".into()),
         ),
         (
-            "only compute",
+            "compute dispatches",
             Box::new(|j| j["program"]["stage"] = "pixel".into()),
         ),
         (
@@ -351,6 +353,7 @@ fn planned() -> Manifest {
             height: 2,
             layers: 1,
             mips: 2,
+            planes: 1,
             uav: false,
             subresources: vec![sub(8, 2), sub(4, 1)],
         },
@@ -414,12 +417,16 @@ fn a_capture_becomes_a_package_from_its_read_back() {
         },
     ];
     let dir = folder("captured");
+    let programs = |console: Option<&'static [u8]>| capture::Programs {
+        dxil: b"dxil",
+        console,
+        partner: None,
+    };
     let m = capture::write(
         &dir,
         planned(),
         &copied,
-        b"dxil",
-        Some(b"console"),
+        programs(Some(b"console")),
         &readback,
     )
     .expect("written");
@@ -454,8 +461,7 @@ fn a_capture_becomes_a_package_from_its_read_back() {
         &folder("short"),
         planned(),
         &copied,
-        b"dxil",
-        None,
+        programs(None),
         &readback[..2060],
     );
     assert!(short.is_err_and(|e| e.contains("past the read-back")));

@@ -483,6 +483,30 @@ fn a_differing_output_is_timed_when_asked_for_and_marked() {
 }
 
 #[test]
+fn an_indirect_dispatchs_records_say_so() {
+    let cases = text::cases(fixtures::CASES).expect("the cases");
+    let mut p = fixture_package("indirect", &cases[4], fixtures::WAVE_FAITHFUL);
+    let v = base(&p, false).unwrap();
+    let r = record(&p, &v, "WARP", Verdict::Ok, None, &[]);
+    let direct = outcome(&p, &v, &r, Mode::Isolated, false);
+    assert!(!direct.conditions.contains_key("call"));
+    p.manifest
+        .capture
+        .insert("indirect".to_owned(), "true".to_owned());
+    assert!(p.manifest.indirect());
+    let indirect = outcome(&p, &v, &r, Mode::Isolated, false);
+    assert_eq!(
+        indirect.conditions.get("call"),
+        Some(&Json::Str("indirect".into()))
+    );
+    assert_eq!(
+        indirect.params.get("dispatch"),
+        direct.params.get("dispatch"),
+        "replayed with the groups its record held"
+    );
+}
+
+#[test]
 fn the_replay_is_set_beside_the_games_time() {
     let doc = serde_json::json!({ "all": { "programs": {
         "0123456789abcdef.compute": { "median": 0.25, "mean": 0.3 },
@@ -499,9 +523,9 @@ fn the_replay_is_set_beside_the_games_time() {
     assert_eq!(c[3], ("calibration.ratio".to_owned(), 2.0));
     let cases = text::cases(fixtures::CASES).expect("the cases");
     let mut p = fixture_package("calibration", &cases[5], fixtures::WAVE_FAITHFUL);
-    assert_eq!(dispatches_in_frame(&p), None);
+    assert_eq!(p.manifest.calls_in_frame(), None);
     p.manifest
         .capture
         .insert("dispatches_in_frame".to_owned(), "12".to_owned());
-    assert_eq!(dispatches_in_frame(&p), Some(12.0));
+    assert_eq!(p.manifest.calls_in_frame(), Some(12.0));
 }

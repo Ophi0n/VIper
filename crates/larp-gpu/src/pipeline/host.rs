@@ -547,6 +547,11 @@ pub(crate) struct HostPipeline {
     /// Its root signature as serialized (the pass recorder's dispatch packages).
     #[cfg(feature = "diagnostics")]
     pub(crate) root_blob: Vec<u8>,
+    /// A graphics pipeline's fixed-function state as the host was given it (the pass
+    /// recorder's draw packages); none for compute and mesh pipelines and for those made
+    /// with a geometry stage or a depth bounds test of the layer's.
+    #[cfg(feature = "diagnostics")]
+    pub(crate) graphics: Option<viper_capture::GraphicsState>,
 }
 
 /// Logs a pipeline that gets no host pipeline, once per reason.
@@ -814,6 +819,8 @@ impl HostPipeline {
                 card_name: std::sync::OnceLock::new(),
                 #[cfg(feature = "diagnostics")]
                 root_blob: root_blob.clone(),
+                #[cfg(feature = "diagnostics")]
+                graphics: None,
             });
         }
         let Some(g) = g else {
@@ -878,6 +885,8 @@ impl HostPipeline {
                 card_name: std::sync::OnceLock::new(),
                 #[cfg(feature = "diagnostics")]
                 root_blob: root_blob.clone(),
+                #[cfg(feature = "diagnostics")]
+                graphics: None,
             });
         }
 
@@ -1008,6 +1017,9 @@ impl HostPipeline {
             card_name: std::sync::OnceLock::new(),
             #[cfg(feature = "diagnostics")]
             root_blob: root_blob.clone(),
+            // SAFETY: the description's input layout points at `g`'s elements and names.
+            #[cfg(feature = "diagnostics")]
+            graphics: (!depth_bounds && rect_gs.is_none()).then(|| unsafe { viper_capture::d3d12::state(&desc) }),
             state: {
                 let (d, r, b) = (&g.depth, &g.rasterizer, &g.blend.RenderTarget[0]);
                 let face = |f: &D3D12_DEPTH_STENCILOP_DESC| {

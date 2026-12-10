@@ -1,7 +1,10 @@
 //! Packages made from synthetic programs, for tests: a DXIL container (an HLSL shader
 //! compiled by dxc, or a synthetic console program the translator translated), raw input
 //! and output buffers, root constants, and the outputs a reference (the console
-//! interpreter, or Rust) says the dispatch writes. Nothing of the title's.
+//! interpreter, or Rust) says the dispatch writes. Nothing of the title's. Draws are made
+//! by [`draw`].
+
+pub mod draw;
 
 use std::collections::BTreeMap;
 use std::path::Path;
@@ -36,6 +39,14 @@ pub struct Synthetic<'a> {
     pub dispatch: [u32; 3],
 }
 
+/// `bytes` as a blob, none where all are zeros.
+fn blob_of(w: &mut Writer, bytes: &[u8]) -> Result<Option<String>, String> {
+    if bytes.iter().all(|&b| b == 0) {
+        return Ok(None);
+    }
+    w.blob(bytes).map(Some)
+}
+
 fn buffer(w: &mut Writer, bytes: &[u8], uav: bool) -> Result<Resource, String> {
     if bytes.is_empty() || !bytes.len().is_multiple_of(4) {
         return Err(format!(
@@ -43,11 +54,7 @@ fn buffer(w: &mut Writer, bytes: &[u8], uav: bool) -> Result<Resource, String> {
             bytes.len()
         ));
     }
-    let blob = if bytes.iter().all(|&b| b == 0) {
-        None
-    } else {
-        Some(w.blob(bytes)?)
-    };
+    let blob = blob_of(w, bytes)?;
     let bytes = bytes.len() as u64;
     Ok(Resource::Buffer {
         bytes,
@@ -200,32 +207,47 @@ pub fn write_with(
             hash: s.program.to_owned(),
             stage: "compute".to_owned(),
         },
-        translation: Translation {
-            settings: BTreeMap::new(),
-            settings_digest: String::new(),
-            translator: "synthetic".to_owned(),
-            diagnostics: false,
-            interface: None,
-            dxil,
-            console: None,
-        },
+        translation: translation(dxil),
         root: RootLayout {
             flags: 0,
             parameters,
             static_samplers: Vec::new(),
+            visibility: Vec::new(),
         },
         resources,
         heap,
-        samplers: SamplerHeap {
-            size: 0,
-            samplers: Vec::new(),
-        },
+        samplers: no_samplers(),
         arguments,
-        dispatch: s.dispatch,
+        dispatch: Some(s.dispatch),
+        draw: None,
         outputs,
-        capture: BTreeMap::from([("source".to_owned(), "synthetic".to_owned())]),
+        capture: source(),
     };
     edit(&mut w, &mut manifest)?;
     w.finish(&manifest)?;
     Ok(manifest)
+}
+
+/// A synthetic translation of no settings: `dxil` and no console program.
+fn translation(dxil: String) -> Translation {
+    Translation {
+        settings: BTreeMap::new(),
+        settings_digest: String::new(),
+        translator: "synthetic".to_owned(),
+        diagnostics: false,
+        interface: None,
+        dxil,
+        console: None,
+    }
+}
+
+fn no_samplers() -> SamplerHeap {
+    SamplerHeap {
+        size: 0,
+        samplers: Vec::new(),
+    }
+}
+
+fn source() -> BTreeMap<String, String> {
+    BTreeMap::from([("source".to_owned(), "synthetic".to_owned())])
 }

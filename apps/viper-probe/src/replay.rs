@@ -1,10 +1,12 @@
-//! `viper-probe replay`: a dispatch package (`viper-capture`, `viper.dispatch/1`) run again
-//! on a D3D12 adapter under its own translation and under variants: another DXIL file, or
-//! its console program translated again under changed settings. Each variant is run twice
-//! from the captured contents (writable resources restored before each run), its outputs
-//! hashed and judged: `ok`, `output-mismatch`, `incompatible-binding`, `nondeterministic`
-//! or `failed`. With `--time`, the variants judged `ok` are then timed on the measurement
-//! session (`crate::bench`): the dispatch alone between the timestamps, the restore and the
+//! `viper-probe replay`: a dispatch or draw package (`viper-capture`, `viper.dispatch/1` or
+//! `viper.draw/1`) run again on a D3D12 adapter under its own translation and under
+//! variants: another DXIL file, or its console program translated again under changed
+//! settings. A draw's variants replace the stage under test, its other stage kept as
+//! captured. Each variant is run twice from the captured contents (writable resources and
+//! targets restored before each run), its outputs hashed and judged: `ok`,
+//! `output-mismatch`, `incompatible-binding`, `nondeterministic` or `failed`. With
+//! `--time`, the variants judged `ok` are then timed on the measurement session
+//! (`crate::bench`): the dispatch or draw alone between the timestamps, the restore and the
 //! read-back outside them, in shuffled rounds with the reference kernel, until the
 //! stopping rule says enough; `viper.run/1` records. `--time-differing` times those judged
 //! `output-mismatch` too, their records marked `output=differs`. `--card-times` sets the
@@ -119,13 +121,25 @@ pub fn timing(program: &str, mode: Mode, seed: u64, smoke: bool) -> Result<Spec,
 /// `output-mismatch` whose differing dwords were counted is timed, marked `output=differs`.
 pub fn outcome(p: &Package, v: &Variant, r: &Replayed, mode: Mode, differing: bool) -> Outcome {
     let m = &p.manifest;
-    let params = BTreeMap::from([
-        ("program".to_owned(), text(&m.program.hash)),
-        (
+    let mut params = BTreeMap::from([("program".to_owned(), text(&m.program.hash))]);
+    if let Some(groups) = m.dispatch {
+        params.insert(
             "dispatch".to_owned(),
-            Json::List(m.dispatch.iter().map(|&n| num(n)).collect()),
-        ),
-    ]);
+            Json::List(groups.iter().map(|&n| num(n)).collect()),
+        );
+    }
+    if let Some(d) = &m.draw {
+        params.insert("stage".to_owned(), text(&m.program.stage));
+        params.insert(
+            "draw".to_owned(),
+            Json::List(vec![num(d.call.count), num(d.call.instances)]),
+        );
+    }
+    let per_sample = if m.draw.is_some() {
+        "draws_per_sample"
+    } else {
+        "dispatches_per_sample"
+    };
     let mut o = Outcome::new(&v.name, &m.program.hash, &params, None);
     o.settings.insert("dxil".to_owned(), text(&r.dxil));
     if let Some(digest) = &v.settings_digest {
@@ -137,12 +151,15 @@ pub fn outcome(p: &Package, v: &Variant, r: &Replayed, mode: Mode, differing: bo
     }
     o.conditions.insert("mode".to_owned(), text(&mode.name()));
     o.conditions
-        .insert("dispatches_per_sample".to_owned(), num(mode.dispatches()));
+        .insert(per_sample.to_owned(), num(mode.dispatches()));
     o.conditions.insert(
         "restore".to_owned(),
         text("each sample, outside the timestamps"),
     );
     o.conditions.insert("cache".to_owned(), text("warm"));
+    if m.indirect() {
+        o.conditions.insert("call".to_owned(), text("indirect"));
+    }
     let why = || format!("{}: {}", r.verdict, r.reason.clone().unwrap_or_default());
     match (r.verdict, r.differing_dwords) {
         (Verdict::Ok, _) => {}
@@ -170,7 +187,8 @@ pub fn card_time(doc: &serde_json::Value, program: &str) -> Option<f64> {
 
 /// The calibration of a replay against the game (`recherche-capture-rejeu.md` 4.1): the
 /// game's milliseconds a frame for the program, the dispatches of it in the captured
-/// frame, what one took in the game on average, and the replay's median over that.
+/// frame, what one took in the game on average, and the replay's median over that. A
+/// draw's counters keep these names and count its draws.
 pub fn calibration(card_ms: f64, dispatches: f64, replay_ns: f64) -> Vec<(String, f64)> {
     let game_ns = card_ms * 1e6 / dispatches.max(1.0);
     vec![
@@ -179,12 +197,6 @@ pub fn calibration(card_ms: f64, dispatches: f64, replay_ns: f64) -> Vec<(String
         ("calibration.game_ns_per_dispatch".to_owned(), game_ns),
         ("calibration.ratio".to_owned(), replay_ns / game_ns),
     ]
-}
-
-/// The dispatches of the program in the frame its package was captured in, as the
-/// capture counted them.
-pub fn dispatches_in_frame(p: &Package) -> Option<f64> {
-    p.manifest.capture.get("dispatches_in_frame")?.parse().ok()
 }
 
 /// What is run in place of the package's own DXIL, or that DXIL itself (`base`).
@@ -210,9 +222,19 @@ fn forbidden(options: &Options, allow: bool) -> Option<String> {
     (shader::widens_all(options) && !allow).then(|| WIDEN_ALL.to_owned())
 }
 
-/// Why `dxil` cannot run under `p`'s root signature, if it cannot.
+/// Why `dxil` cannot run under `p`'s root signature, if it cannot. A draw's stage must
+/// also declare the captured stage's inputs and outputs.
 fn refusal(p: &Package, dxil: &[u8]) -> Option<String> {
-    bindings::check(dxil, &p.manifest.root).err()
+    let m = &p.manifest;
+    let stage = bindings::visibility(&m.program.stage);
+    if let Err(why) = bindings::check_for(dxil, &m.root, stage) {
+        return Some(why);
+    }
+    m.draw.as_ref()?;
+    match p.blob(&m.translation.dxil) {
+        Ok(captured) => bindings::same_signatures(&captured, dxil).err(),
+        Err(why) => Some(why),
+    }
 }
 
 fn base(p: &Package, allow: bool) -> Result<Variant, String> {

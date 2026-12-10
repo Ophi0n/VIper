@@ -1,11 +1,14 @@
-//! The manifest of a dispatch package (`viper.dispatch/1`): what the program is, how it
-//! was translated, the root signature and its arguments, the descriptor heaps, every
-//! resource with its first contents, the dispatch, and the outputs' expected hashes.
-//! Resources are named by their place in `resources`, blobs by their BLAKE3 in hex.
+//! The manifest of a package: what the program is, how it was translated, the root
+//! signature and its arguments, the descriptor heaps, every resource with its first
+//! contents, the dispatch (`viper.dispatch/1`) or the draw (`viper.draw/1`,
+//! [`crate::draw`]), and the outputs' expected hashes. Resources are named by their place
+//! in `resources`, blobs by their BLAKE3 in hex.
 
 use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
+
+use crate::draw::Draw;
 
 pub const SCHEMA: &str = "viper.dispatch/1";
 
@@ -21,11 +24,35 @@ pub struct Manifest {
     pub samplers: SamplerHeap,
     /// One per root parameter, in order.
     pub arguments: Vec<Argument>,
-    pub dispatch: [u32; 3],
+    /// The thread groups of a dispatch (`viper.dispatch/1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub dispatch: Option<[u32; 3]>,
+    /// The state and call of a draw (`viper.draw/1`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub draw: Option<Draw>,
     pub outputs: Vec<Output>,
     /// Where it was captured (frame, submission, adapter, driver, commit...): free text.
     #[serde(default)]
     pub capture: BTreeMap<String, String>,
+}
+
+impl Manifest {
+    /// The dispatches or draws of the program in the frame it was captured in, as the
+    /// capture counted them.
+    pub fn calls_in_frame(&self) -> Option<f64> {
+        let key = if self.draw.is_some() {
+            "draws_in_frame"
+        } else {
+            "dispatches_in_frame"
+        };
+        self.capture.get(key)?.parse().ok()
+    }
+
+    /// Whether the dispatch was an indirect one, its groups read from its record at the
+    /// dispatch: replayed through an indirect execution of a record of them.
+    pub fn indirect(&self) -> bool {
+        self.capture.get("indirect").is_some_and(|v| v == "true")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
@@ -33,7 +60,8 @@ pub struct Manifest {
 pub struct Program {
     /// The console program's hash, as the layer names it.
     pub hash: String,
-    /// `compute` only in this schema.
+    /// `compute` for a dispatch; `vertex` or `pixel` for a draw, the stage its variants
+    /// replace.
     pub stage: String,
 }
 
@@ -64,6 +92,17 @@ pub struct RootLayout {
     pub flags: u32,
     pub parameters: Vec<Parameter>,
     pub static_samplers: Vec<StaticSampler>,
+    /// The `D3D12_SHADER_VISIBILITY` of each parameter, then of each static sampler; empty
+    /// when all are visible to every stage (a dispatch's).
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub visibility: Vec<u32>,
+}
+
+impl RootLayout {
+    /// The visibility of parameter `i`, then of static sampler `i - parameters`.
+    pub fn visibility_of(&self, i: usize) -> u32 {
+        self.visibility.get(i).copied().unwrap_or(0)
+    }
 }
 
 /// A root parameter; `flags` are `D3D12_ROOT_DESCRIPTOR_FLAGS`.
@@ -158,7 +197,8 @@ pub enum Resource {
         ranges: Vec<Span>,
     },
     /// `format` a `DXGI_FORMAT`; `layers` the array size (the depth of a 3D texture);
-    /// one subresource per mip and layer in D3D12's order (mip first).
+    /// one subresource per mip, layer and plane in D3D12's order (mip first, plane last):
+    /// two planes for a depth format with stencil.
     Texture {
         dimension: TextureDimension,
         format: u32,
@@ -166,9 +206,19 @@ pub enum Resource {
         height: u32,
         layers: u32,
         mips: u32,
+        #[serde(default = "one", skip_serializing_if = "is_one")]
+        planes: u32,
         uav: bool,
         subresources: Vec<Subresource>,
     },
+}
+
+fn one() -> u32 {
+    1
+}
+
+fn is_one(n: &u32) -> bool {
+    *n == 1
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
@@ -413,8 +463,8 @@ pub enum Argument {
     Table(u32),
 }
 
-/// A resource the dispatch may write, and the BLAKE3 of its bytes after the capture's
-/// dispatch ([`crate::output_hash`]).
+/// A resource the dispatch or draw may write, and the BLAKE3 of its bytes after the
+/// capture's ([`crate::output_hash`]).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Output {

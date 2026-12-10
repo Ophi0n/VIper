@@ -441,6 +441,10 @@ pub(crate) struct State {
     /// ([`State::note_views`]).
     #[cfg(feature = "diagnostics")]
     views: Views,
+    /// Diagnostics, while a program is watched for packages: the words of every stage's
+    /// table lists at the last bind (`crate::passrec::package`).
+    #[cfg(feature = "diagnostics")]
+    package_words: Vec<u32>,
     /// What the host list has: pipeline, root signature, heaps.
     host_pipeline: usize,
     /// Graphics, compute.
@@ -2314,6 +2318,8 @@ impl State {
             quad_unused,
             #[cfg(feature = "diagnostics")]
             views,
+            #[cfg(feature = "diagnostics")]
+            package_words,
             host_pipeline,
             host_roots,
             sent: _,
@@ -2375,6 +2381,8 @@ impl State {
         }
         #[cfg(feature = "diagnostics")]
         views.reuse();
+        #[cfg(feature = "diagnostics")]
+        package_words.clear();
         *host_pipeline = 0;
         *host_roots = [0; 2];
         *host_heaps = [0; 2];
@@ -2462,14 +2470,10 @@ impl State {
     pub(crate) fn set_topology(&mut self, list: &HostList, topology: u32) {
         self.topology = topology;
         self.topology_set = true;
-        let host = match topology {
-            RECTANGLES => 4,
-            TRIANGLE_FAN | LINE_LOOP | QUADS | QUAD_STRIP => {
-                once!(topology, "topology: a console topology is drawn as a triangle list");
-                4
-            }
-            t => t,
-        };
+        if matches!(topology, TRIANGLE_FAN | LINE_LOOP | QUADS | QUAD_STRIP) {
+            once!(topology, "topology: a console topology is drawn as a triangle list");
+        }
+        let host = host_topology(topology);
         // SAFETY: an open list.
         unsafe {
             list.list
@@ -3238,6 +3242,8 @@ impl State {
         CAST_USE.with_borrow_mut(CastUse::clear);
         #[cfg(feature = "diagnostics")]
         self.watch_picks(p, compute);
+        #[cfg(feature = "diagnostics")]
+        self.package_words.clear();
         // Heaps first: a root signature with directly indexed heaps must be
         // set after them.
         if self.host_heaps != self.heaps {
@@ -3320,7 +3326,14 @@ impl State {
             made.clear();
             let list_view = if plan.lists {
                 match self.table_lists(list, t, plan, compute, &mut made) {
-                    Some(view) => Some(view),
+                    Some(view) => {
+                        #[cfg(feature = "diagnostics")]
+                        if crate::passrec::package::noting() {
+                            let words = self.listed_words(compute);
+                            self.package_words.extend(words);
+                        }
+                        Some(view)
+                    }
                     None => {
                         made.clear();
                         made.push((0, u32::MAX));
@@ -4184,6 +4197,10 @@ impl State {
         }
         if !self.bind(list, p, true) {
             DROPPED.fetch_add(1, Ordering::Relaxed);
+            #[cfg(feature = "diagnostics")]
+            if crate::passrec::package::noting() {
+                crate::passrec::package::dropped(p, false, "its bind failed");
+            }
             return;
         }
         let asked = [x, y, z];
@@ -4200,7 +4217,7 @@ impl State {
         #[cfg(feature = "diagnostics")]
         let recorded = self.record_before(list, true, || format!("dispatch {x}x{y}x{z}"));
         #[cfg(feature = "diagnostics")]
-        let packaged = self.package_before(list, p, [x, y, z]);
+        let packaged = self.package_before(list, p, crate::passrec::package::Call::Groups([x, y, z]));
         match group_base(p) {
             Some((param, dword)) if x > crate::indirect::PART => {
                 // More than the host runs in one dimension: in parts.
@@ -4245,21 +4262,27 @@ impl State {
     }
 
     /// With a program watched for dispatch packages (`crate::passrec::package`), before a
-    /// dispatch of `p` of `dispatch` groups: its package's plan and copies.
+    /// dispatch of `p` called as `call`: its package's plan and copies.
     #[cfg(feature = "diagnostics")]
-    fn package_before(&self, list: &HostList, p: &HostPipeline, dispatch: [u32; 3]) -> Option<crate::passrec::package::Token> {
+    fn package_before(
+        &self,
+        list: &HostList,
+        p: &HostPipeline,
+        call: crate::passrec::package::Call,
+    ) -> Option<crate::passrec::package::Token> {
         if !crate::passrec::package::noting() {
             return None;
         }
-        crate::passrec::package::before(list, p, dispatch, || self.package_bound(p))
+        crate::passrec::package::before(list, p, call, || self.package_bound(p, None))
     }
 
     /// What the compute bind just made of `p`: the root arguments the host list has, the
     /// words of the stage's table lists, the heaps, and the buffers its root views lie in.
     #[cfg(feature = "diagnostics")]
-    fn package_bound(&self, p: &HostPipeline) -> crate::passrec::package::Bound<'_> {
+    fn package_bound(&self, p: &HostPipeline, draw: Option<viper_capture::Call>) -> crate::passrec::package::Bound<'_> {
         use crate::passrec::package::{Bound, Root as Had};
-        let roots = self.sent.had[1]
+        let compute = draw.is_none();
+        let roots = self.sent.had[usize::from(compute)]
             .iter()
             .map(|h| match h.kind {
                 k if k == Arg::Constants as u8 => Had::Constants(h.words.clone()),
@@ -4270,17 +4293,6 @@ impl State {
                 _ => Had::Unknown,
             })
             .collect();
-        let lists = p.stages.iter().any(|s| s.plan.lists);
-        let words = self
-            .scratch
-            .starts
-            .iter()
-            .filter(|_| lists)
-            .flat_map(|placed| match placed.source {
-                Source::Table(at) => self.built_ref(true, at).words.iter().take(placed.len).copied().collect::<Vec<_>>(),
-                Source::Own(start) => self.scratch.words.get(start..start + placed.len).map(<[u32]>::to_vec).unwrap_or_default(),
-            })
-            .collect();
         let heaps: Vec<&crate::descriptor::Heap> =
             self.heaps.iter().filter(|&&h| h != 0).map(|&h| crate::descriptor::heap(h as This)).collect();
         let views = heaps.iter().find(|h| !h.samplers()).and_then(|h| h.host());
@@ -4288,7 +4300,7 @@ impl State {
         let mut buffers = Vec::new();
         for stage in &p.stages {
             for &(slot, _) in stage.root_srvs.iter().chain(&stage.root_cbvs) {
-                if let Some(&Root::View(address, size)) = self.roots_ref(true).get(usize::from(slot))
+                if let Some(&Root::View(address, size)) = self.roots_ref(compute).get(usize::from(slot))
                     && let Some(s) = crate::shadow::find(address, 1)
                 {
                     buffers.push((s.buffer.clone(), s.gpu(address), size));
@@ -4298,7 +4310,104 @@ impl State {
         if let Some(shifts) = views.and_then(|h| h.shifts_buffer()) {
             buffers.push((shifts.clone(), 0, 0));
         }
-        Bound { roots, words, views, samplers, buffers }
+        let draw = draw.map(|call| self.draw_bound(p, call));
+        Bound { roots, words: self.package_words.clone(), views, samplers, buffers, draw }
+    }
+
+    /// The words of the lists the stage whose bind made them reads its tables through, as
+    /// [`State::table_lists`] left them (`crate::passrec::package`).
+    #[cfg(feature = "diagnostics")]
+    fn listed_words(&self, compute: bool) -> Vec<u32> {
+        let words = |placed: &Placed| match placed.source {
+            Source::Table(at) => self.built_ref(compute, at).words.iter().take(placed.len).copied().collect::<Vec<_>>(),
+            Source::Own(start) => self.scratch.words.get(start..start + placed.len).map(<[u32]>::to_vec).unwrap_or_default(),
+        };
+        self.scratch.starts.iter().flat_map(words).collect()
+    }
+
+    /// What a draw packaged by `crate::passrec::package` has besides its bindings: its
+    /// call, the topology, the vertex and index buffers' host copies, the targets and the
+    /// depth target as the host list has them, the viewports, scissors, blend factor and
+    /// stencil reference.
+    #[cfg(feature = "diagnostics")]
+    fn draw_bound(&self, p: &HostPipeline, call: viper_capture::Call) -> crate::passrec::package::DrawBound {
+        use crate::passrec::package::{Attached, DrawBound};
+        let copy = |address: u64, size: u32| -> Option<(ID3D12Resource, u64)> {
+            let s = crate::shadow::find(address, u64::from(size))?;
+            // SAFETY: a live buffer.
+            let start = unsafe { s.buffer.GetGPUVirtualAddress() };
+            Some((s.buffer.clone(), s.gpu(address) - start))
+        };
+        let vertex = (0..32u32)
+            .filter(|slot| p.slots & 1 << slot != 0)
+            .filter_map(|slot| {
+                let v = self.vertex[slot as usize];
+                let (buffer, at) = copy(v.address, v.size).filter(|_| v.size != 0)?;
+                Some((slot, buffer, at, v.size, v.stride))
+            })
+            .collect();
+        let i = self.index;
+        let index = call.indexed.then(|| copy(i.address, i.size)).flatten().map(|(b, at)| (b, at, i.size, i.format));
+        let mut refused = None;
+        let mut targets = Vec::new();
+        for record in &self.target_views {
+            let desc = record.desc();
+            let Some(texture) = crate::resource::host_resource(record.resource) else {
+                // As `targets_viewed` has it: a typed null view, or no slot at all.
+                if desc.is_some_and(|d| d.Format.0 != 0 && d.ViewDimension.0 != 0) {
+                    targets.push(Attached { texture: None, desc });
+                }
+                continue;
+            };
+            let inside = desc.is_none_or(|d| {
+                crate::descriptor::host::in_texture(texture, &crate::descriptor::host::view_words(&d), 2, true)
+            });
+            let copy = crate::resource::host_copy_made(record.resource).filter(|c| c.texture.as_raw() == texture.as_raw());
+            if inside && copy.is_none() {
+                refused = Some("a render target that is not its title texture's host copy");
+            }
+            targets.push(Attached { texture: copy.filter(|_| inside), desc });
+        }
+        let depth = self.depth_view.and_then(|record| {
+            let texture = crate::resource::host_resource(record.resource)?;
+            let copy = crate::resource::host_copy_made(record.resource).filter(|c| c.texture.as_raw() == texture.as_raw());
+            if copy.is_none() {
+                refused = Some("a depth target that is not its title texture's host copy");
+            }
+            Some(Attached { texture: copy, desc: record.depth_desc() })
+        });
+        DrawBound {
+            call,
+            topology: host_topology(self.topology),
+            vertex,
+            index,
+            targets,
+            depth,
+            viewports: self.viewports.clone(),
+            scissors: self.scissors.iter().map(|r| [r.left, r.top, r.right, r.bottom]).collect(),
+            blend: self.blend,
+            stencil: self.stencil.unwrap_or(0),
+            refused,
+        }
+    }
+
+    /// With a program watched for packages (`crate::passrec::package`), before a draw of
+    /// the bound pipeline called as `call`: its package's plan and copies. Rectangles and
+    /// draws under a quad sample mask are refused: the layer draws them otherwise.
+    #[cfg(feature = "diagnostics")]
+    fn package_draw(&self, list: &HostList, call: viper_capture::Call) -> Option<crate::passrec::package::Token> {
+        use crate::passrec::package::{self, Call, Kind};
+        if !package::noting() {
+            return None;
+        }
+        let p = crate::pipeline::host_pipeline(self.pipeline as This)?;
+        let masked = self.quad_mask.is_some_and(|m| matches!(Self::quad_class_of(m, p), Quad::Pixels(..)));
+        let how = match (self.topology == RECTANGLES, masked) {
+            (true, _) => Call::Unpackaged(Kind::Draw, "rectangles, which the layer completes"),
+            (_, true) => Call::Unpackaged(Kind::Draw, "a quad sample mask (the program's quad variant draws it)"),
+            _ => Call::Draw,
+        };
+        package::before(list, p, how, || self.package_bound(p, Some(call)))
     }
 
     /// The views the tables of `p`'s stages name, as the title's records
@@ -6470,6 +6579,11 @@ impl State {
             #[cfg(feature = "diagnostics")]
             let recorded =
                 self.record_before(list, false, || format!("draw {count}x{instances} from {from} instance {first_instance}"));
+            #[cfg(feature = "diagnostics")]
+            let packaged = self.package_draw(
+                list,
+                viper_capture::Call { indexed: false, count, instances, first: from, base_vertex: 0, first_instance },
+            );
             // SAFETY: an open list with everything set.
             unsafe {
                 list.list
@@ -6477,6 +6591,8 @@ impl State {
             };
             #[cfg(feature = "diagnostics")]
             crate::passrec::after(list, recorded);
+            #[cfg(feature = "diagnostics")]
+            crate::passrec::package::after(list, packaged);
             #[cfg(feature = "diagnostics")]
             self.cells_after(list, cells);
             #[cfg(feature = "diagnostics")]
@@ -6644,6 +6760,11 @@ impl State {
             let recorded = self.record_before(list, false, || {
                 format!("indexed {indices}x{instances} from {first} base {base} instance {first_instance}")
             });
+            #[cfg(feature = "diagnostics")]
+            let packaged = self.package_draw(
+                list,
+                viper_capture::Call { indexed: true, count: indices, instances, first, base_vertex: base, first_instance },
+            );
             // SAFETY: an open list with everything set.
             unsafe {
                 list.list
@@ -6651,6 +6772,8 @@ impl State {
             };
             #[cfg(feature = "diagnostics")]
             crate::passrec::after(list, recorded);
+            #[cfg(feature = "diagnostics")]
+            crate::passrec::package::after(list, packaged);
             #[cfg(feature = "diagnostics")]
             self.cells_after(list, cells);
             #[cfg(feature = "diagnostics")]
@@ -6705,6 +6828,15 @@ impl State {
             #[cfg(feature = "diagnostics")]
             crate::pipeline::note_drop(self.pipeline as This);
             return false;
+        };
+        // An indirect dispatch of a program watched for packages that does not run is
+        // counted with why (`crate::passrec::package`).
+        #[cfg(feature = "diagnostics")]
+        let why = |what: &str| {
+            why(what);
+            if kind == DISPATCH && crate::passrec::package::noting() {
+                crate::passrec::package::dropped(p, true, what);
+            }
         };
         // Indirect rectangles (the title's tiled lighting, 256
         // indirect draws a frame, makes their corners from the vertex
@@ -6858,6 +6990,24 @@ impl State {
         let recorded = self.record_before(list, kind == DISPATCH, || {
             format!("indirect kind {kind} max {max} stride {stride} at {arguments:#x}{}", if parts.is_some() { " in parts" } else { "" })
         });
+        #[cfg(feature = "diagnostics")]
+        let packaged = {
+            use crate::passrec::package::{Call, Kind};
+            let call = match (kind, max, &counter, &parts) {
+                (DISPATCH, _, _, Some(_)) => Some(Call::Unpackaged(
+                    Kind::Indirect,
+                    "an indirect dispatch run in parts (more groups than the host runs at once)",
+                )),
+                (DISPATCH, 1, None, None) => Some(Call::Indirect(&bounded, at)),
+                (DISPATCH, ..) => Some(Call::Unpackaged(
+                    Kind::Indirect,
+                    "an indirect execution of several records, or of a count the card reads",
+                )),
+                (DRAW | INDEXED, ..) => Some(Call::Unpackaged(Kind::Draw, "an indirect draw (its counts in a record)")),
+                _ => None,
+            };
+            call.and_then(|call| self.package_before(list, p, call))
+        };
         // SAFETY: an open list with everything set; the scratch buffer and
         // host copies are kept alive by the list, and the signature is cached.
         unsafe {
@@ -6883,6 +7033,8 @@ impl State {
         #[cfg(feature = "diagnostics")]
         crate::passrec::after(list, recorded);
         #[cfg(feature = "diagnostics")]
+        crate::passrec::package::after(list, packaged);
+        #[cfg(feature = "diagnostics")]
         self.cells_after(list, cells);
         #[cfg(feature = "diagnostics")]
         self.note_views(list, kind == DISPATCH, Some(if parts.is_some() { None } else { Some((arguments, len)) }));
@@ -6892,6 +7044,15 @@ impl State {
             self.drew();
         }
         true
+    }
+}
+
+/// The host's topology for the title's: its rectangles and the console's own
+/// topologies drawn as a triangle list.
+fn host_topology(topology: u32) -> u32 {
+    match topology {
+        RECTANGLES | TRIANGLE_FAN | LINE_LOOP | QUADS | QUAD_STRIP => 4,
+        t => t,
     }
 }
 
