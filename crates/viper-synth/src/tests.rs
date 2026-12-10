@@ -93,3 +93,58 @@ fn a_poison_operand_spares_only_the_select_arm_not_taken() {
         Val::POISON
     );
 }
+
+/// D3D11's `ubfe`/`ibfe` as their reference pages write them (DXIL.rst copies the text):
+/// `shl`, `ushr` and `ishr` read the low five bits of their shift.
+fn bfe_text(src0: u32, src1: u32, src2: u32, signed: bool) -> u32 {
+    let shl = |x: u32, s: u32| x << (s & 31);
+    let shr = |x: u32, s: u32| {
+        if signed {
+            ((x as i32) >> (s & 31)) as u32
+        } else {
+            x >> (s & 31)
+        }
+    };
+    let (width, offset) = (src0 & 31, src1 & 31);
+    if width == 0 {
+        return 0;
+    }
+    if width + offset < 32 {
+        return shr(shl(src2, 32 - (width + offset)), 32 - width);
+    }
+    shr(src2, offset)
+}
+
+/// D3D11's `bfi`: `bitmask = (((1 << width)-1) << offset) & 0xffffffff`,
+/// `dest = ((src2 << offset) & bitmask) | (src3 & ~bitmask)`.
+fn bfi_text(src0: u32, src1: u32, src2: u32, src3: u32) -> u32 {
+    let (width, offset) = (u64::from(src0 & 31), u64::from(src1 & 31));
+    let bitmask = (((1u64 << width) - 1) << offset) & 0xFFFF_FFFF;
+    (((u64::from(src2) << offset) & bitmask) | (u64::from(src3) & !bitmask)) as u32
+}
+
+/// H1 in the engine: `ubfe`, `ibfe` and `bfi` evaluate as D3D11's text, operands in the
+/// engine's order (value, offset, width[, base]).
+#[test]
+fn the_bit_field_operations_are_d3d11_s() {
+    let vars = crate::expr::vars("x:i32 o:i32 w:i32 b:i32");
+    let tys = [Ty::I32; 4];
+    let ubfe = crate::expr::parse("(ubfe x o w)", &vars).unwrap();
+    let ibfe = crate::expr::parse("(ibfe x o w)", &vars).unwrap();
+    let bfi = crate::expr::parse("(bfi x o w b)", &vars).unwrap();
+    let fields: Vec<u32> = (0..=40).chain([63, 64, 0x7FFF_FFFF, u32::MAX]).collect();
+    let words = [0, 1, 0x8000_0000, u32::MAX, 0x1234_5678, 0x8765_4321];
+    let at = |e: &Expr, row: [u32; 4]| eval(e, &row.map(u64::from), &Env::HOST_KEPT, &tys).bits as u32;
+    for &w in &fields {
+        for &o in &fields {
+            for x in words {
+                for b in [0, u32::MAX] {
+                    let row = [x, o, w, b];
+                    assert_eq!(at(&ubfe, row), bfe_text(w, o, x, false), "ubfe {row:x?}");
+                    assert_eq!(at(&ibfe, row), bfe_text(w, o, x, true), "ibfe {row:x?}");
+                    assert_eq!(at(&bfi, row), bfi_text(w, o, x, b), "bfi {row:x?}");
+                }
+            }
+        }
+    }
+}
