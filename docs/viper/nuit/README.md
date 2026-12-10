@@ -76,6 +76,7 @@ Statuts employés, dans l'ordre où un élément les atteint : **Conçu**, **Imp
 | Portes du fuzzer `LARP_FUZZ_GATE=<réglage>` | chaque commutateur passe 20 000 programmes ; refusé si rien n'est testé | Implémenté ; Testé sur Mac |
 | Banc `cpu.heap_pass.watches` (`cargo bench -p larp-gpu --features lab --bench heappass`) et copie autonome `scripts/bench/heap_pass_met.rs` | recherche des emplacements de la passe du tas | Implémenté ; Testé sur Mac (copie autonome) ; En attente de validation matérielle (5600G) |
 | Script de présence de l'audit (`presence.sh`, bloc-notes, non versionné) | part des lignes d'un commit amont retrouvées chez VIper | Implémenté, hors dépôt |
+| `viper-lab research` ([boucle-recherche.md](boucle-recherche.md), journal `viper.research/1` dans [research/](research/)) | boucle de recherche autonome et déterministe : trouve le travail, le classe, lance les outils du labo dans un budget, garde ce qu'elle apprend, prépare le plan de Codex | Implémenté ; Testé sur Mac (première session réelle) |
 
 ## 4. Instructions et traductions vérifiées
 
