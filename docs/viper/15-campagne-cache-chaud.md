@@ -27,6 +27,8 @@ Ce document prépare la seconde campagne de mesure de VIper sur le PC du propri�
 
 À coller tel quel, après avoir remplacé les valeurs de la section « INPUTS » ; il est en anglais à dessein.
 
+Cette campagne tourne au commit `1c02f5a`, dont `Run-Bench.ps1` lance trois manches, A puis B. Le script actuel tire l'ordre de chaque manche au hasard et en lance six par défaut : pour reproduire exactement cette campagne avec lui, ajouter `-Runs 3 -Order fixed` à chaque commande.
+
 ````text
 You are running the second measurement campaign of VIper, a private research fork of the
 larp-amd compatibility layer, on the owner's Windows PC (AMD Radeon RX 6700 XT). You run

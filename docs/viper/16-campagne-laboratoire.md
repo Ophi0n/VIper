@@ -10,13 +10,13 @@ Ce document prépare la première exécution des outils du laboratoire ([lab/REA
 | 1. Laboratoire GPU | `viper-probe experiment` sur la carte : L0 à L5 et L8 en horloge normale, L1 en mode stable | aucune de ses mesures n'existe ; L4 dit si le pilote fusionne un produit-somme `fast` et ce que coûte la garde legacy |
 | 2. Microbenchmarks CPU | un étalonnage A/A sur le 5600G, les bancs du traducteur et des samplers, l'assembleur du correctif `9f7cd57` | aucun banc n'a d'étalonnage ; le correctif de lecture déchirée n'a jamais été vu sous Windows |
 | 3. Mesure à blanc du niveau C | le volume par image d'un enregistrement des appels du titre | décide si l'enregistreur (31 à 54 jours-agent, estimé) est praticable |
-| 4. Capture et rejeu de niveau A | qu'un dispatch chaud du titre se capture et se rejoue bit à bit | aucun paquet n'a été capturé ; la couverture des programmes chauds est inconnue |
+| 4. Capture et rejeu de niveau A | qu'un dispatch chaud du titre se capture, se rejoue bit à bit, se chronomètre et s'étalonne contre son temps en jeu | aucun paquet n'a été capturé ; la couverture des programmes chauds est inconnue ; le rejeu chronométré (`898d5c3`) n'a tourné nulle part |
 | 5. Hors ligne | le compte des constantes du produit legacy ; le modèle d'hôte ; l'autoréglage à L1 et L2 sur le dump | répond au constat SMT de la constante dénormale ; premier passage de `tune` sur de vrais shaders |
-| 6. A/B en jeu des samplers | `LARP_OPT_SAMPLER_STANDS=1` contre `0`, huit manches appariées par défaut | l'ancien chiffre du microbenchmark était mal lu ; seul le jeu tranche ([09](09-journal-des-pistes.md), 9.5) |
+| 6. A/B en jeu des samplers | `LARP_OPT_SAMPLER_STANDS=1` contre `0`, huit manches appariées par défaut, ordre des côtés tiré d'une graine dans chaque manche | l'ancien chiffre du microbenchmark était mal lu ; seul le jeu tranche ([09](09-journal-des-pistes.md), 9.5) |
 
-**Code mesuré : `viper/autolab` au commit `<PIN>`**, à remplacer par l'ingénierie avant de donner le texte. La CI ne se déclenche d'elle-même que sur `dev` ; pour `viper/autolab`, il faut un passage lancé à la main (`workflow_dispatch`) sur ce commit, qui produit les artefacts `larp-release` et `larp-diag` (gardés 14 jours). À la rédaction, le job `portable` (Linux, z3 exigé, preuves SMT comprises) a réussi sur la branche du laboratoire ; les jobs `windows` et `diag` sont en cours. **Si le passage de CI du commit choisi n'est pas vert, l'agent s'arrête et le signale.**
+**Code mesuré : `viper/autolab` au commit `<PIN>`**, à remplacer par l'ingénierie avant de donner le texte. La CI ne se déclenche d'elle-même que sur `dev` ; pour `viper/autolab`, il faut un passage lancé à la main (`workflow_dispatch`) sur ce commit, qui produit les artefacts `larp-release` et `larp-diag` (gardés 14 jours). À la rédaction, le premier passage de la branche du laboratoire (exécution archived, commit `a1be5eb`) a été vert en entier, et sur WARP le test du rejeu de niveau A y a jugé `ok` ses deux variantes ; un second passage, sur la branche entièrement fusionnée (laboratoire GPU, fuzzing, autoréglage, rejeu chronométré, nouveau `Run-Bench.ps1`), est en cours. **Si le passage de CI du commit choisi n'est pas vert, l'agent s'arrête et le signale.**
 
-**Ce qui n'a jamais tourné.** Sur une carte ou sous Windows hors CI : `viper-probe experiment` et `replay`, la capture `LARP_RECORD=<hash>:p`, `LARP_TRACE_DRYRUN`, les bancs Criterion, `viper-lab results`, `tune` et `console --legacy-constants` sur des données réelles, la lecture d'un enregistrement de descripteur en un `movdqa`. Les scripts de banc n'ont, à notre connaissance, jamais été exécutés. La première exécution de chaque outil est un test : une erreur d'outil est un résultat à consigner.
+**Ce qui n'a jamais tourné.** Sur une carte ou sous Windows hors CI : `viper-probe experiment` et `replay`, la capture `LARP_RECORD=<hash>:p`, `LARP_TRACE_DRYRUN`, les bancs Criterion, `viper-lab results`, `tune` et `console --legacy-constants` sur des données réelles, la lecture d'un enregistrement de descripteur en un `movdqa`. Les scripts de banc n'ont, à notre connaissance, jamais été exécutés sur un jeu ; la CI ne lance `Run-Bench.ps1` qu'à blanc (`-WhatIf`). La première exécution de chaque outil est un test : une erreur d'outil est un résultat à consigner.
 
 **Rapport avec la campagne 15.** La campagne 15 (A/B des commutateurs du traducteur sur `dev`, à `1c02f5a`) reste préparée et non faite ; celle-ci ne la remplace pas et mesure un autre build. Elle en reprend les conventions (cache chaud, trajet, réglages, règles de sûreté) et l'étape 4d pour les signatures racine. Elle a son propre dossier de travail : rien n'y dépend d'une campagne antérieure.
 
@@ -31,9 +31,9 @@ Ce document prépare la première exécution des outils du laboratoire ([lab/REA
 | L'état du GPU intégré du 5600G (actif ou coupé dans le BIOS). C'est sa décision : les notes du panneau signalent une erreur du passage en horloge « peak » sur une machine APU plus carte AMD, et AMD conseille de couper le GPU de l'APU ([lab/laboratoire-gpu.md](lab/laboratoire-gpu.md), « Horloges ») | lecture des adaptateurs, mode stable du panneau | `IGPU` |
 | L'état de Radeon Chill, lu dans Adrenalin ; le mode développeur de Windows et HAGS restent comme ils sont (l'agent les lit, ne les change pas) | conditions des mesures GPU ; `--clock dev-stable` seulement si le mode développeur est déjà actif | `CHILL` |
 | Le plan d'alimentation « haute performance » pendant l'étape 2, s'il l'accepte, réglé par lui | les microbenchmarks le demandent ([lab/microbenchmarks.md](lab/microbenchmarks.md)) | sa réponse |
-| Les réglages de la campagne 15 (profil Series S, 1920 × 1080, FSR Équilibré, plafond à 60, génération d'images coupée, `directional_shadow_quality` à `default`, « Record & Stream » coupé). **Pour l'étape 3 seulement**, upscaler et génération d'images coupés ([lab/capture-niveau-c.md](lab/capture-niveau-c.md), section 10), puis remis | comparables d'une passe à l'autre | confirmation ; il change lui-même les réglages |
+| Les réglages de la campagne 15 (profil Series S, 1920 × 1080, FSR Équilibré, plafond à 60, génération d'images coupée, `directional_shadow_quality` à `default`, « Record & Stream » coupé), **pour toutes les étapes**, mesure à blanc comprise : le volume d'une trace dépend du rendu ([lab/capture-niveau-c.md](lab/capture-niveau-c.md), section 10) | comparables d'une passe à l'autre et avec la référence de la campagne 15 | confirmation ; il change lui-même les réglages |
 | Le même trajet que les campagnes précédentes, joué par lui-même à chaque passe | une A/B ne vaut que sur le même trajet | `ROUTE` |
-| Le temps de jeu, **estimé** : un préchauffage complet du paquet release (tous les shaders retraduits, aussi long qu'un démarrage à froid) ; 2 passes de temps de carte ; 6 passes de mesure à blanc ; une session du paquet de diagnostic pour la capture (lui aussi retraduit tout) ; 2 passes par manche de l'A/B, 8 manches par défaut. Chaque passe : chargement plus 180 s dans le monde | le temps du propriétaire est le budget de la campagne | heures acceptées ; `ROUNDS` (6 au moins, 8 par défaut) |
+| Le temps de jeu, **estimé** : un préchauffage complet du paquet release (tous les shaders retraduits, aussi long qu'un démarrage à froid) ; 2 passes de temps de carte ; 5 passes de mesure à blanc ; un préchauffage du paquet de diagnostic (lui aussi retraduit tout), puis une session de capture ; 2 passes par manche de l'A/B, 8 manches par défaut. Chaque passe : chargement plus 180 s dans le monde | le temps du propriétaire est le budget de la campagne | heures acceptées ; `ROUNDS` (6 au moins, 8 par défaut) |
 
 **Rappel.** Le propriétaire joue ; l'agent ne fait que lancer, attendre et collecter. Il ne touche ni à la manette ni au clavier du jeu, ne charge aucune sauvegarde, et ne règle rien dans le jeu, le lanceur, Windows, le BIOS ou le logiciel Radeon, sauf le mode d'horloge du panneau à l'étape 1, remis à `normal` aussitôt.
 
@@ -85,9 +85,9 @@ REPOSITORY
 WHAT HAS NEVER RUN
   None of the laboratory has run on a card or under Windows outside GitHub Actions: viper-probe
   experiment and replay, the LARP_RECORD=<hash>:p capture, LARP_TRACE_DRYRUN, the CPU benches,
-  viper-lab results, tune and console --legacy-constants on real data, the one-load read of a
-  descriptor record (commit 9f7cd57). scripts\bench\*.ps1 have, as far as the project knows,
-  never been run. Each first run is a test of the tool: when a tool fails or misreads, report
+  viper-lab results, tune and console --legacy-constants on real data, the timed replay, the
+  one-load read of a descriptor record (commit 9f7cd57). scripts\bench\*.ps1 have, as far as
+  the project knows, never been run on a game (the CI only dry-runs Run-Bench.ps1 with -WhatIf). Each first run is a test of the tool: when a tool fails or misreads, report
   the command, the error and the SHAPE of the offending line (its structure, field by field,
   with digits, names and paths replaced by placeholders), never its content if it holds a path
   or a user name.
@@ -158,7 +158,7 @@ ORDER AND TIME BUDGETS
   do not, and need the game closed. When the owner is not available for a step, run the next
   step that does not need him, then come back. Budgets (estimates; the owner may change them):
   step 0: the warm-up's length, 1 h for the rest; step 1: 4 h; step 2: 3 h; step 3: 45 min;
-  step 4: 1 h 30; step 5: 4 h; step 6: 2 h 30. When a step's budget is spent, start no new
+  step 4: the diagnostics warm-up's length, 2 h for the rest; step 5: 4 h; step 6: 2 h 30. When a step's budget is spent, start no new
   sub-step of it and record what was not done. Never interrupt a running viper-probe experiment
   (its records are written at its end only).
 
@@ -227,13 +227,14 @@ STEP 0. Environment, builds, package, warm-up, reference card times (the owner p
       Record: the number of .cdxil and .dxil files in $W\dump, the warm-cache numbers, and the
       values (fields only, never a path) of these start lines:
         Select-String -Path "$W\logs\warmup.log" -Pattern 'host device: wave lanes|host shader probes|host submission paths|LARP_OPT_SAMPLER_STANDS'
-  0e. Reference card times: two runs on the warm package. From $REPO\scripts\bench:
+  0e. Reference card times: two runs of side A alone on the warm package (scripts/bench/README.md:
+      -Sides A runs one side only). From $REPO\scripts\bench:
         Set-ExecutionPolicy -Scope Process Bypass
         .\Summarize-Bench.ps1 -SelfTest
-        .\Run-Bench.ps1 -Package $W\pkg-lab -EnvA @{ LARP_CARD_TIMES = 1 } -EnvB @{ LARP_CARD_TIMES = 1 } -Runs 1 -Label card-times -OutDir $W\bench -WhatIf
+        .\Run-Bench.ps1 -Package $W\pkg-lab -EnvA @{ LARP_CARD_TIMES = 1 } -Sides A -Runs 2 -Label card-times -OutDir $W\bench -WhatIf
       If the self-test fails, record it exactly; steps 3 and 6 then cannot run. Otherwise:
-        .\Run-Bench.ps1 -Package $W\pkg-lab -EnvA @{ LARP_CARD_TIMES = 1 } -EnvB @{ LARP_CARD_TIMES = 1 } -Runs 1 -Label card-times -OutDir $W\bench
-        & $lab cardtimes $W\bench\card-times\A-1\play.log $W\bench\card-times\B-1\play.log --top 30 --out $W\cardtimes-ref
+        .\Run-Bench.ps1 -Package $W\pkg-lab -EnvA @{ LARP_CARD_TIMES = 1 } -Sides A -Runs 2 -Label card-times -OutDir $W\bench
+        & $lab cardtimes $W\bench\card-times\A-1\play.log $W\bench\card-times\A-2\play.log --top 30 --out $W\cardtimes-ref
         $CT = "$W\bench\card-times\A-1\play.log"
       At each start the owner loads the save and drives ROUTE; the script closes the game 180 s
       after the world is on screen. Device-removal and warm-cache checks on both logs.
@@ -337,12 +338,12 @@ STEP 2. CPU microbenchmarks on the 5600G (no game; microbenchmarks.md, "Sur le P
   runs.jsonl, aa.jsonl and memory.jsonl (after the rule-2 search), results/02-cpu/asm.md.
 
 STEP 3. The level-C dry run (the owner plays; capture-niveau-c.md, section 10)
-  Ask the owner to turn the upscaler and frame generation off for this step only, and the
-  upscaler back to the campaign's setting after it. Same save, ROUTE, warm package. Six runs of
-  180 s in the world: three with LARP_TRACE_DRYRUN=1, two without, one with =hash. From
-  $REPO\scripts\bench:
-    .\Run-Bench.ps1 -Package $W\pkg-lab -EnvA @{ LARP_TRACE_DRYRUN = 1 } -EnvB @{} -Runs 2 -Label dryrun -OutDir $W\bench
-    .\Run-Bench.ps1 -Package $W\pkg-lab -EnvA @{ LARP_TRACE_DRYRUN = 1 } -EnvB @{ LARP_TRACE_DRYRUN = 'hash' } -Runs 1 -Label dryrun-hash -OutDir $W\bench
+  The same settings as the campaign 15 reference, FSR as configured there: the trace volume
+  depends on rendering. Same save, ROUTE, warm package. Five runs of 180 s in the world, side A
+  alone: three with LARP_TRACE_DRYRUN=1, one with =hash, one without. From $REPO\scripts\bench:
+    .\Run-Bench.ps1 -Package $W\pkg-lab -EnvA @{ LARP_TRACE_DRYRUN = 1 } -Sides A -Runs 3 -Label dryrun -OutDir $W\bench
+    .\Run-Bench.ps1 -Package $W\pkg-lab -EnvA @{ LARP_TRACE_DRYRUN = 'hash' } -Sides A -Runs 1 -Label dryrun-hash -OutDir $W\bench
+    .\Run-Bench.ps1 -Package $W\pkg-lab -EnvA @{} -Sides A -Runs 1 -Label dryrun-off -OutDir $W\bench
   After each run: device-removal and warm-cache checks. Then:
     Select-String -Path $W\bench\dryrun\*\play.log, $W\bench\dryrun-hash\*\play.log -Pattern 'trace dry run \(LARP_TRACE_DRYRUN\)'
   Record per run: its variable; the number of "per frame over N frames" lines; the last such
@@ -350,38 +351,51 @@ STEP 3. The level-C dry run (the owner plays; capture-niveau-c.md, section 10)
   of event, the 64 KiB pages and 4 KiB chunks found written and their megabytes, with =hash the
   new bytes after deduplication, the bytes the layer wrote itself, the merged polls, the mean
   total and the largest frame, the running total); the pinned commit and run.json's larpSha256.
-  Then:
-    .\Summarize-Bench.ps1 -Path $W\bench\dryrun
-  and record fps and ms/frame per side: one series, not a verdict. The document's check of the
-  counter turned off against a build without it cannot be made here: say so.
+  Then the frame times, counter on and off:
+    & $lab cardtimes $W\bench\dryrun\A-1\play.log $W\bench\dryrun\A-2\play.log $W\bench\dryrun\A-3\play.log --out $W\cardtimes-dryrun-on
+    & $lab cardtimes $W\bench\dryrun-off\A-1\play.log --out $W\cardtimes-dryrun-off
+  and record fps and ms/frame (section "all logs") of each: one run off is not a verdict. The
+  document's check of the counter turned off against a build without it cannot be made here:
+  say so.
   Artefact: results/03-dry-run.md.
 
 STEP 4. Level-A capture and replay (the owner plays, then no game; capture-niveau-a.md)
   4a. The hot compute programs: in $W\cardtimes-ref\cardtimes.md (section "all logs", the card's
       ms a frame of the programs), the five heaviest programs whose key ends in ".compute".
       Record their keys and ms.
-  4b. The diagnostics package and the capture, in its first session. The diagnostics flag is
-      part of the shader cache key: this package translates and builds every pipeline again; a
-      capture does not depend on that, so it is taken in this first session.
+  4b. The diagnostics package, warm. The diagnostics flag is part of the shader cache key: this
+      package translates and builds every pipeline again. Warm it as in step 0d, without
+      LARP_SHADER_SAVE:
         Copy-Item -Recurse $PKG $W\pkg-diag
         (unzip or copy the larp-diag content over $W\pkg-diag\bin\)
+        Start-Process -FilePath "$W\pkg-diag\series-s.cmd" -WorkingDirectory "$W\pkg-diag"
+      (the owner plays ROUTE, waits for 0 being made, quits; wait until Get-Process larp finds
+      nothing for 30 s.)
+  4c. The capture session, with the card's times of the same session (capture-niveau-a.md: the
+      cardtimes.json of the calibration must come from the game where the package was taken):
         New-Item -ItemType Directory -Force $W\captures | Out-Null
         $env:LARP_RECORD = "<hash1>:p,<hash2>:p,<hash3>:p,<hash4>:p,<hash5>:p"
         $env:LARP_RECORD_PACKAGES_DIR = "$W\captures"
+        $env:LARP_CARD_TIMES = "1"
         Start-Process -FilePath "$W\pkg-diag\series-s.cmd" -WorkingDirectory "$W\pkg-diag"
       (each hash: the 16 hex digits of a key of 4a, without ".compute"). The owner loads the
-      save and drives ROUTE. Watch:
+      save and drives ROUTE for at least 3 minutes in the world. Watch:
         Select-String -Path "$W\pkg-diag\logs\play.log" -Pattern 'dispatch package'
-      When every hash has a "written" line or its "not written, <reason>" lines, tell the owner
-      to quit. Wait until Get-Process larp finds nothing for 30 s, then:
-        Remove-Item Env:LARP_RECORD, Env:LARP_RECORD_PACKAGES_DIR
-      Device-removal check. Record per hash: written or not, and each refusal reason (its words,
-      no path).
-  4c. Replay each package on the card, game closed. As captured first: a base that is not ok is
-      the first result to report (the capture is not faithful for that program).
+      When every hash has a "written" line or its "not written, <reason>" lines and 3 minutes
+      have passed, tell the owner to quit. Wait until Get-Process larp finds nothing for 30 s:
+        Remove-Item Env:LARP_RECORD, Env:LARP_RECORD_PACKAGES_DIR, Env:LARP_CARD_TIMES
+        Copy-Item "$W\pkg-diag\logs\play.log" "$W\logs\capture.log"
+        & $lab cardtimes $W\logs\capture.log --out $W\cardtimes-capture
+      Device-removal and warm-cache checks. Record per hash: written or not, and each refusal
+      reason (its words, no path).
+  4d. Replay each package on the card, game closed (only packages are in $W\captures; every
+      output goes to $W\replay):
+        New-Item -ItemType Directory -Force $W\replay | Out-Null
+      Verdicts first; a base that is not ok is the first result to report (the capture is not
+      faithful for that program):
         foreach ($pk in Get-ChildItem $W\captures -Directory) {
-          & $P replay $pk.FullName --adapter hardware --out $W\captures\replay.jsonl
-          & $P replay $pk.FullName --adapter hardware --translate as-captured --translate LARP_SHADER_OPT=0 --translate LARP_LEGACY_MUL_PROOFS=1 --translate LARP_AMD_WIDEN=off --out $W\captures\replay.jsonl
+          & $P replay $pk.FullName --adapter hardware --out $W\replay\replay.jsonl
+          & $P replay $pk.FullName --adapter hardware --translate as-captured --translate LARP_SHADER_OPT=0 --translate LARP_LEGACY_MUL_PROOFS=1 --translate LARP_AMD_WIDEN=off --out $W\replay\replay.jsonl
         }
       Then the containers viper-lab translate --emit writes, with the host model set
       (CONVENTIONS):
@@ -393,13 +407,27 @@ STEP 4. Level-A capture and replay (the owner plays, then no game; capture-nivea
         & $lab translate $W\cap-dump --out $W\cap-run --strategy base --strategy legacy-proofs --emit
         foreach ($pk in Get-ChildItem $W\captures -Directory) {
           $k = ($pk.Name -split '-')[0] + '.compute'
-          & $P replay $pk.FullName --adapter hardware --dxil "$W\cap-run\base\$k.dxil" --dxil "$W\cap-run\legacy-proofs\$k.dxil" --out $W\captures\replay.jsonl
+          & $P replay $pk.FullName --adapter hardware --dxil "$W\cap-run\base\$k.dxil" --dxil "$W\cap-run\legacy-proofs\$k.dxil" --out $W\replay\replay.jsonl
         }
-      The replay is not timed yet (capture-niveau-a.md, "Statut"): verdicts and hashes only.
-  Record (results/04-capture-a.md) one row per package and variant: program hash, package
+  4e. Time the ok variants and calibrate against the game (capture-niveau-a.md, "Le rejeu
+      chronométré" and step 5 of "Ce que le Codex du propriétaire lance sur le PC"). Only the
+      variants judged ok are timed; the others get a refused or failed record with the reason:
+        foreach ($pk in Get-ChildItem $W\captures -Directory) {
+          & $P replay $pk.FullName --adapter hardware --time --seed 7 `
+              --translate as-captured --translate LARP_SHADER_OPT=0 --translate LARP_LEGACY_MUL_PROOFS=1 --translate LARP_AMD_WIDEN=off `
+              --card-times $W\cardtimes-capture\cardtimes.json --records "$W\replay\$($pk.Name)"
+        }
+      Then once more with --clock dev-stable added and --records "$W\replay\$($pk.Name)-dev-stable",
+      only if $dev is true, and say whether the ranking of the variants is the same.
+  Record (results/04-capture-a.md): one row per package and variant: program hash, package
   number, variant, verdict (ok, output-mismatch, incompatible-binding, nondeterministic,
-  failed), reason, DXIL digest, settings digest. Never a package, a blob or a DXIL. Publish
-  $W\captures\replay.jsonl as results/04-replay.jsonl only if the rule-2 search finds nothing.
+  failed), reason, DXIL digest, settings digest; for the timed variants, the median ns per
+  dispatch, the noise and the number of samples, per clock mode; for base, the four
+  calibration counters (calibration.card_ms_per_frame, calibration.dispatches_in_frame,
+  calibration.game_ns_per_dispatch, calibration.ratio) and whether the capture's frame was
+  complete (frame_complete in the package's manifest.json, read on the machine). Never a package, a blob, a DXIL or the capture's play.log. Publish, after the
+  rule-2 search, $W\replay\replay.jsonl as results/04-replay.jsonl, and the records.jsonl and
+  rounds.txt of each folder of $W\replay (numbers and hashes only) under results/04-replay/.
 
 STEP 5. Offline, on the dump of step 0 (no game)
   5a. The constant factors of the legacy products: does the SMT finding on denormal constants
@@ -454,39 +482,30 @@ STEP 5. Offline, on the dump of step 0 (no game)
   tune.json, replay.md, plan.md, plan.json: no listing, no DXIL). Never commit anything of
   $W\dump, $W\run, $W\hot, $W\tune or $W\tune-full except these files.
 
-STEP 6. In-game A/B of the sampler fast path (the owner plays; resultats.md, "Plans
-        d'expérience")
+STEP 6. In-game A/B of the sampler fast path (the owner plays; scripts/bench/README.md;
+        resultats.md, "Plans d'expérience")
   LARP_OPT_SAMPLER_STANDS is not a translator switch: both sides run on the warm $W\pkg-lab
   without retranslation. No LARP_CARD_TIMES on either side (the change is CPU work, and the
-  instrumentation costs CPU). The upscaler is back to the campaign's setting.
-  6a. The plan. Write $W\ab\spec.json in the format of resultats.md:
-        {
-          "id": "sampler-stands-<yyyy-mm-dd>",
-          "kind": "game",
-          "rounds": <ROUNDS>,
-          "instances": [{"id": "game.frame_ms", "version": 1, "params": {"route": "owner"}}],
-          "variants": [
-            {"name": "A", "settings": {"package": "<WORK>\\pkg-lab", "env": {"LARP_OPT_SAMPLER_STANDS": "1"}}},
-            {"name": "B", "settings": {"package": "<WORK>\\pkg-lab", "env": {"LARP_OPT_SAMPLER_STANDS": "0"}}}
-          ]
-        }
-        & $lab results plan $W\ab\spec.json --out $W\ab\plan.json
-        & $lab results plan status $W\ab\plan.json
-      The plan draws the order of A and B in each round and records its seed.
-  6b. The rounds. Run-Bench.ps1 does not follow plans yet: it always runs A, then B
-      (resultats.md). So each round is one call, A then B, whatever order the plan drew. For k
-      from 1 to ROUNDS, from $REPO\scripts\bench:
-        .\Run-Bench.ps1 -Package $W\pkg-lab -EnvA @{ LARP_OPT_SAMPLER_STANDS = 1 } -EnvB @{ LARP_OPT_SAMPLER_STANDS = 0 } -Runs 1 -Label "sampler-stands-r$k" -OutDir $W\bench-ab
-      then the device-removal and warm-cache checks on both logs, and
-        Select-String -Path $W\bench-ab\sampler-stands-r$k\*\play.log -Pattern 'LARP_OPT_SAMPLER_STANDS'
-      which must show on=true in A-1 and on=false in B-1 (the switch logs itself once). Then
-      mark round k's two tasks of plan.json (their positions: results plan status):
-        & $lab results plan mark $W\ab\plan.json <position> --status ok
-      with failed or refused instead of ok for a run that failed a check; such a round is run
-      again at the end, under the next free label. Record, per round, the order the plan drew
-      and the order run (always A, B): the plan's random order is not followed, and
-      results/README.md says so.
+  instrumentation costs CPU). Same settings as everywhere else.
+  6a. One series of ROUNDS rounds; in each round the order of A and B is drawn from the seed.
+      Draw the seed once and record it:
+        $abSeed = Get-Random -Maximum ([int]::MaxValue)
+      From $REPO\scripts\bench:
+        .\Run-Bench.ps1 -Package $W\pkg-lab -EnvA @{ LARP_OPT_SAMPLER_STANDS = 1 } -EnvB @{ LARP_OPT_SAMPLER_STANDS = 0 } -Runs <ROUNDS> -Order random -Seed $abSeed -Label sampler-stands -OutDir $W\bench-ab -WhatIf
+        .\Run-Bench.ps1 -Package $W\pkg-lab -EnvA @{ LARP_OPT_SAMPLER_STANDS = 1 } -EnvB @{ LARP_OPT_SAMPLER_STANDS = 0 } -Runs <ROUNDS> -Order random -Seed $abSeed -Label sampler-stands -OutDir $W\bench-ab
+      The script prints "Order random, seed <seed>, <ROUNDS> rounds of AB", then each run;
+      run.json keeps the round (run), the position in the round, the order and the seed.
+  6b. After each run: the device-removal and warm-cache checks, and
+        Select-String -Path <the run's play.log> -Pattern 'LARP_OPT_SAMPLER_STANDS'
+      which must show on=true for side A and on=false for side B (the switch logs itself
+      once). If the series stops (rule 8, or the owner stops), it cannot resume under the same
+      label: run the missing rounds later with -Label sampler-stands-2, the same -Seed and
+      -Runs <the number missing>, and record it. A round whose run fails a check, or whose
+      play.log shows pipelines being made, loses its pair at the import: run one more round the
+      same way if fewer than ROUNDS pairs remain. Record per round the order drawn (from
+      run.json's position).
   6c. Import and compare:
+        New-Item -ItemType Directory -Force $W\ab | Out-Null
         & $lab results import bench $W\bench-ab --out $W\ab\game.jsonl --condition cache=warm @common
         & $lab results compare $W\ab\game.jsonl --reference A --candidate B --out $W\ab\comparisons.jsonl
       Record, for game.frame_ms, game.preparing_ms, game.fps, game.present_p95_ms and
@@ -495,8 +514,8 @@ STEP 6. In-game A/B of the sampler fast path (the owner plays; resultats.md, "Pl
       turned off: "regressed" on game.frame_ms or game.preparing_ms means that turning it off
       costs time, that is, the fast path saves time. "inconclusive" means "not measurable here",
       never "no difference". Under 6 paired rounds no verdict is possible.
-  Artefacts: results/06-sampler-ab.md; results/06-sampler-ab/ spec.json, plan.json,
-  plan.journal.jsonl, game.jsonl, comparisons.jsonl, after the rule-2 search.
+  Artefacts: results/06-sampler-ab.md (the seed, the order of each round, the table above);
+  results/06-sampler-ab/ game.jsonl and comparisons.jsonl, after the rule-2 search.
   Stop condition: rule 8; or the owner stops (record the rounds not run).
 
 FINAL REPORT
@@ -512,8 +531,8 @@ FINAL REPORT
     deduplication (step 3); written packages and replay verdicts per program (step 4); the
     legacy constant counts, the base match count, the tune counts (step 5); the A/B verdicts
     (step 6);
-  - deviations from the documents: the fixed A-then-B order of step 6, the two runs without
-    the variable in step 3, the capture taken in the diagnostics package's first session;
+  - deviations from the documents, if any (a command that had to change, a step done another
+    way), with the reason;
   - anomalies: anything that looked wrong, every tool error, every place where a repository
     file did not match what you saw (a command, a flag, a file name, a log line format);
   - the complete list of everything not run, and what was missing for it.
@@ -531,10 +550,10 @@ L'ingénierie lit la branche `results/<date>-rx6700xt-lab` (fichiers `results/`,
 | 1. Laboratoire GPU | l'outil marche sur la carte (aucun `failed`, l'analyseur lit une vraie sortie de RGA) ; L1 : H1a (l'étalon varie de plus de 3 % en horloge normale, de moins de 0,5 % en mode stable) et H1c (`SetStablePowerState` fixe-t-il l'horloge de cette carte ?) ; H1b demande la fréquence du cœur, que l'outil ne relève pas ; L4 : une forme `fast` donne `v_fmac_f32` dans la boucle, donc `LARP_FMA_FORM=fast` mérite une A/B en jeu, sinon la question reste close pour ce pilote ; coût de la garde legacy en instructions par pas, donc le poids des preuves ; L2, L3, L5, L8 : les débits, latences et paliers mémoire qui remplacent les chiffres d'autres cartes dans [02](02-modele-de-performance.md) | [lab/laboratoire-gpu.md](lab/laboratoire-gpu.md), hypothèses H0 à H8 |
 | 2. Microbenchmarks | le taux de faux positifs et le plus petit écart détectable de chaque banc ; son δ devient max(2 %, cet écart), et un banc dont l'A/A donne des verdicts `improved` ou `regressed` ne sert pas encore à décider ; modèle et vrais regards concordent ou non (sinon, extraire la logique, [lab/microbenchmarks.md](lab/microbenchmarks.md)) ; un seul chargement de 16 octets confirme `9f7cd57` dans le build de banc, deux chargements rouvrent le constat | [lab/recherche-mesure.md](lab/recherche-mesure.md), 8.4 |
 | 3. Mesure à blanc | sous 2 Mo par image d'événements et 20 Mo par image de mémoire après déduplication, l'enregistreur de niveau C est praticable (C1 à C3) ; au-dessus de 100 Mo par image, réduire d'abord la mémoire (plages consommées, compression, fenêtre plus courte) | [lab/capture-niveau-c.md](lab/capture-niveau-c.md), 10 et 12 |
-| 4. Capture A | taux de `ok` en tel quel : la capture est fidèle pour ces programmes et le rejeu chronométré vaut d'être branché ; les raisons de refus disent quoi étendre ; un `output-mismatch` sous une stratégie exacte (`LARP_LEGACY_MUL_PROOFS`, `LARP_AMD_WIDEN=off`) est un constat d'exactitude à traiter avant tout gain | [lab/capture-niveau-a.md](lab/capture-niveau-a.md) |
+| 4. Capture A | taux de `ok` en tel quel : la capture est fidèle pour ces programmes ; rapport d'étalonnage proche de 1 (en ordre de grandeur) : le rejeu chronométré peut classer des variantes hors du jeu, loin de 1 : la capture n'est pas représentative (caches, concurrence, horloge) ; même classement en `dev-stable` ou non ; les raisons de refus disent quoi étendre ; un `output-mismatch` sous une stratégie exacte (`LARP_LEGACY_MUL_PROOFS`, `LARP_AMD_WIDEN=off`) est un constat d'exactitude à traiter avant tout gain | [lab/capture-niveau-a.md](lab/capture-niveau-a.md) |
 | 5a. Constantes legacy | aucun programme avec un facteur constant dénormal : le constat SMT ne touche pas ce titre et reste documenté ; sinon, le correctif attend les sondes S3 et S4 (ordre du test de zéro sur la console) | [lab/preuves-smt.md](lab/preuves-smt.md), 6 et 12 |
-| 5b à 5d. Autoréglage | le nombre de DXIL distincts par programme et de candidats sur le front dit si l'espace vaut une campagne L3 ; `tune replay` dit s'il faut garder l'aléatoire ; `plan.md` donne les comparaisons d'une campagne suivante, jouées seulement quand `Run-Bench.ps1` suivra les plans | [lab/autotuning.md](lab/autotuning.md) |
-| 6. A/B des samplers | `regressed` (couper le chemin rapide coûte) : gain établi, garder le défaut et l'écrire avec sa mesure ; `equivalent` : le chemin reste (exact, sans coût), aucun gain revendiqué ; `improved` : le chemin rapide coûte, à examiner ; `inconclusive` : effet sous ce que le jeu mesure, attendu sous 3 à 5 %. Dans tous les cas, l'ordre fixe A puis B est une réserve écrite à côté du verdict | [09](09-journal-des-pistes.md), 9.5 ; [lab/recherche-mesure.md](lab/recherche-mesure.md), 5.5 |
+| 5b à 5d. Autoréglage | le nombre de DXIL distincts par programme et de candidats sur le front dit si l'espace vaut une campagne L3 ; `tune replay` dit s'il faut garder l'aléatoire ; `plan.md` donne les comparaisons d'une campagne suivante, par ses lignes `Run-Bench.ps1` | [lab/autotuning.md](lab/autotuning.md) |
+| 6. A/B des samplers | `regressed` (couper le chemin rapide coûte) : gain établi, garder le défaut et l'écrire avec sa mesure ; `equivalent` : le chemin reste (exact, sans coût), aucun gain revendiqué ; `improved` : le chemin rapide coûte, à examiner ; `inconclusive` : effet sous ce que le jeu mesure, attendu sous 3 à 5 % | [09](09-journal-des-pistes.md), 9.5 ; [lab/recherche-mesure.md](lab/recherche-mesure.md), 5.5 |
 
 Une fois lus, les résultats sont consignés dans [09-journal-des-pistes.md](09-journal-des-pistes.md) comme mesurés sur la carte du propriétaire, et les statuts de [lab/README.md](lab/README.md) mis à jour.
 
@@ -542,12 +561,12 @@ Une fois lus, les résultats sont consignés dans [09-journal-des-pistes.md](09-
 
 Ce que le texte ne peut pas faire avec les outils du dépôt, ou fait à la main :
 
-1. **`Run-Bench.ps1` ne suit pas les plans** : ni côté seul, ni ordre tiré au hasard dans la manche. L'étape 6 tire bien l'ordre par `viper-lab results plan`, mais joue toujours A puis B ; l'effet d'ordre reste confondu avec l'effet du commutateur. C'est le premier rang de la [feuille de route du laboratoire](lab/README.md).
-2. **Pas de mode « référence seule »** dans `Run-Bench.ps1` ([15](15-campagne-cache-chaud.md), 15.4, point 7) : les temps de carte de l'étape 0 sont deux passes A et B identiques, et la mesure à blanc de l'étape 3 fait deux passes sans la variable au lieu d'une.
+1. **`Run-Bench.ps1` ne lit pas les fichiers `viper.plan/1`** : il tire lui-même l'ordre des côtés de sa graine (`-Order random -Seed`), ce que l'étape 6 utilise ; `viper-lab results plan` ne sert donc pas ici. Il ne s'arrête pas non plus sur un retrait du périphérique : l'agent le cherche après chaque passe.
+2. **Une passe de référence seule** se fait par `-Sides A` (`19b11be`) : temps de carte de l'étape 0, mesure à blanc de l'étape 3.
 3. **L'étalonnage A/A des microbenchmarks** n'a pas de commande dans [lab/microbenchmarks.md](lab/microbenchmarks.md), qui le décrit en mots ; l'étape 2 le compose à partir des commandes de [lab/resultats.md](lab/resultats.md) (`results import criterion --variant`, `results compare`). L'importation par dossier de groupe, et non de tout `target\criterion`, évite de réimporter les derniers résultats d'un autre banc sous la mauvaise étiquette ; elle n'est écrite nulle part ailleurs. Aucune commande ne charge les définitions des catalogues (δ, sens, plancher) dans un magasin : les comparaisons prennent δ = 2 % et « plus bas est mieux ».
-4. **La mesure à blanc** n'a pas de ligne de commande dans [lab/capture-niveau-c.md](lab/capture-niveau-c.md) ; l'étape 3 la lance par `Run-Bench.ps1`. Le contrôle « compteur éteint contre la branche de base » n'est pas faisable sans dire quel build sert de base.
+4. **La mesure à blanc** n'a pas de ligne de commande dans [lab/capture-niveau-c.md](lab/capture-niveau-c.md) ; l'étape 3 la lance par `Run-Bench.ps1 -Sides A`, aux réglages de la référence de la campagne 15. Le contrôle « compteur éteint contre la branche de base » n'est pas faisable sans dire quel build sert de base.
 5. **Le choix des programmes de calcul chauds** se lit à la main dans `cardtimes.md`.
-6. **La capture dans la première session du paquet de diagnostic** n'est pas écrite dans [lab/capture-niveau-a.md](lab/capture-niveau-a.md), qui dit seulement « jouer jusqu'à la scène voulue avec la capture ».
+6. **Le préchauffage du paquet de diagnostic avant la capture** n'est pas écrit dans [lab/capture-niveau-a.md](lab/capture-niveau-a.md), qui dit seulement « jouer jusqu'à la scène voulue avec la capture » et demande que l'étalonnage lise le `cardtimes.json` de la partie même de la capture : l'étape 4 préchauffe d'abord, puis capture avec `LARP_CARD_TIMES=1`, pour un temps en jeu pris à cache chaud. Le seuil « au moins 3 minutes dans le monde » est choisi ici.
 7. **Les variantes de rejeu** (`LARP_LEGACY_MUL_PROOFS=1`, `LARP_AMD_WIDEN=off`, conteneurs `base` et `legacy-proofs`) suivent la syntaxe documentée mais sont choisies ici ; `LARP_WAVE_FLOW=proven` est laissé de côté parce que RGA n'a jamais compilé ces traductions ([15](15-campagne-cache-chaud.md), étape 3.5).
 8. **L2 de l'autoréglage sur tout le dump** avec `--rootsigs` : les signatures racine ne sont faites que pour l'ensemble chaud ; ce que fait `tune` d'un programme sans signature racine n'est pas documenté. Les valeurs de `--max-seconds` sont des budgets choisis ici.
 9. **`viper-lab console --legacy-constants`** n'est décrit que dans [lab/README.md](lab/README.md) et le code (`d8f01c4`), pas dans `apps/viper-lab/README.md`.

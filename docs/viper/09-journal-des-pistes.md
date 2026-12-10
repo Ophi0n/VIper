@@ -39,7 +39,7 @@ Les échecs et les erreurs de ce projet sont consignés avec le même soin que l
 | Soumission anticipée, cinq étapes | [14](14-soumission-anticipee.md) | conçue, **rien d'implémenté** : l'étape 1 n'est pas prouvable aujourd'hui, le suivi de ce qu'une liste lit excluant les lectures par vues prises dans un tas ; les autres changent quels octets sont lus ou quand le titre voit une valeur |
 | Première campagne de mesure | [11](11-campagne-de-mesure.md) | **faite** le 9 décembre 2026 (étapes 0 à 6 ; aucun résultat d'A/B en jeu) ; résultats sur `viper/results/2026-12-09-rx6700xt` |
 | Seconde campagne, à cache chaud | [15](15-campagne-cache-chaud.md) | préparée, pas encore exécutée |
-| Laboratoire autonome (`viper/autolab`) | [lab/README.md](lab/README.md) | écrit et testé sur le Mac ; job portable de la CI réussi, jobs Windows en cours ; rien n'a tourné sur la carte |
+| Laboratoire autonome (`viper/autolab`) | [lab/README.md](lab/README.md) | écrit et testé sur le Mac ; premier passage de CI vert (exécution archived, `a1be5eb`), second passage sur la branche entièrement fusionnée en cours ; rien n'a tourné sur la carte |
 | Première validation matérielle du laboratoire | [16](16-campagne-laboratoire.md) | préparée, pas encore exécutée |
 
 ## 9.3 Écartées, réfutées ou résultats négatifs

@@ -60,7 +60,7 @@ Bibliothèque portable des formats (`viper.bench/1`, `viper.run/1`, `viper.compa
 & $lab results plan status plan.json
 ```
 
-Détail : [resultats.md](resultats.md). `Run-Bench.ps1` ne lit pas encore les plans : il alterne toujours A puis B.
+Détail : [resultats.md](resultats.md). `Run-Bench.ps1` tire lui-même, d'une graine, l'ordre des côtés dans chaque manche (`-Order random -Seed <n>`, `-Runs 6` par défaut), lance un côté seul avec `-Sides A` ou `-Sides B`, et écrit `position`, `order` et `seed` dans `run.json`, que `results import bench` reporte ; il ne lit pas les fichiers `viper.plan/1`.
 
 ### Les options du traducteur comme valeur
 
@@ -130,12 +130,14 @@ Ajouté par `d8f01c4` ; aucun autre document ne le décrit encore (pas même `ap
 
 ### Capture et rejeu de niveau A
 
-Un build `diagnostics` capture, pour les programmes nommés par `LARP_RECORD=<hash>:p`, leur premier dispatch avec tout ce qu'il lit (DXIL hôte, signature racine sérialisée, arguments racine, vues, samplers, plages de tampons, sous-ressources), en paquet `viper.dispatch/1` (manifeste JSON et blobs nommés par BLAKE3), hors de tout dépôt git. `viper-probe replay` le rejoue deux fois par variante et rend `ok`, `output-mismatch`, `incompatible-binding`, `nondeterministic` ou `failed`. Le rejeu n'est pas chronométré.
+Un build `diagnostics` capture, pour les programmes nommés par `LARP_RECORD=<hash>:p`, leur premier dispatch avec tout ce qu'il lit (DXIL hôte, signature racine sérialisée, arguments racine, vues, samplers, plages de tampons, sous-ressources), en paquet `viper.dispatch/1` (manifeste JSON et blobs nommés par BLAKE3), hors de tout dépôt git. `viper-probe replay` le rejoue deux fois par variante et rend `ok`, `output-mismatch`, `incompatible-binding`, `nondeterministic` ou `failed`. Avec `--time`, les variantes `ok`, et elles seules, sont chronométrées sur la session de mesure du laboratoire GPU (restauration hors des horodatages, manches dans un ordre tiré d'une graine, règle d'arrêt de NVBench, enregistrements `viper.run/1`) ; `--card-times` compare le temps `base` au temps par dispatch du même programme en jeu (`898d5c3`, `0216191`).
 
 ```powershell
 $env:LARP_RECORD = "<hash1>:p,<hash2>:p"
 $env:LARP_RECORD_PACKAGES_DIR = "D:\viper-captures"
 & $P replay D:\viper-captures\<hash>-<n> --adapter hardware --translate as-captured --out replay.jsonl
+& $P replay D:\viper-captures\<hash>-<n> --adapter hardware --time --seed 7 --translate as-captured `
+    --card-times D:\viper-captures\cardtimes\cardtimes.json --records D:\viper-captures\replay-<hash>
 ```
 
 Détail : [capture-niveau-a.md](capture-niveau-a.md).
@@ -177,36 +179,38 @@ Les outils d'avant cette phase (`viper-lab translate`, `report`, `cardtimes`, `b
 
 ## Statut consolidé
 
-Repris du tableau de statut de chaque document, mis à jour pour la CI : le job `portable` (Linux, z3 exigé, preuves SMT comprises) a réussi sur la branche du laboratoire ; les jobs Windows (`windows`, `diag`) sont **en cours**. « Compilé pour Windows » veut dire contrôlé par `cargo check` pour `x86_64-pc-windows-msvc` avec des compilateurs C factices, sauf mention contraire.
+Repris du tableau de statut de chaque document. CI : le job `portable` (Ubuntu) teste aussi `viper-record`, `viper-trace`, `viper-bench` et `viper-capture` et installe z3 avec `LARP_SMT_REQUIRED=1` ; sous Windows, sans z3, les preuves SMT écrivent `SKIPPED` et passent. Le premier passage de la branche du laboratoire (exécution archived, commit `a1be5eb`) a été **vert en entier**, et sur WARP le test du rejeu de niveau A y a jugé `ok` ses deux variantes ; ce commit précédait la fusion du laboratoire GPU, du fuzzing, de l'autoréglage, de `--legacy-constants`, du rejeu chronométré et du nouveau `Run-Bench.ps1`, que lance pour la première fois un second passage, sur la branche entièrement fusionnée, **en cours** à la rédaction. Gungraun n'est toujours pas dans la CI. « Compilé pour Windows » veut dire contrôlé par `cargo check` pour `x86_64-pc-windows-msvc` avec des compilateurs C factices, sauf mention contraire.
 
 | Outil | Implémenté | Testé sur Mac | Compilé pour Windows | Testé en CI ou sur WARP | En attente de validation sur la RX 6700 XT |
 |---|---|---|---|---|---|
-| `viper-record` (formats, statistiques, plans) | oui | oui (53 tests) | oui | portable : réussi ; Windows : en cours | oui : premières vraies passes |
-| `viper-lab results` (import, compare, history, report, dashboard, plan) | oui | oui (données synthétiques) | oui | portable : réussi ; Windows : en cours | oui |
-| `Run-Bench.ps1` qui suit un plan | non | non | non | non | — |
-| Options du traducteur, `viper-lab translate` en processus | oui | oui (tests d'équivalence) | oui | portable : réussi ; Windows : en cours | oui : une partie qui retraduit une fois puis sert le cache |
-| Clé du cache de shaders (fournisseur d'hôte, `LARP_AMD_WIDEN` par programme) | oui | non (`larp-gpu`) | oui | Windows : en cours | oui |
+| `viper-record` (formats, statistiques, plans) | oui | oui (53 tests) | oui | oui : `a1be5eb`, vert (Linux et Windows) | oui : premières vraies passes |
+| `viper-lab results` (import, compare, history, report, dashboard, plan) | oui | oui (données synthétiques) | oui | oui : `a1be5eb`, vert ; `seed` et `position` des passes : en cours (second passage) | oui |
+| `Run-Bench.ps1` : ordre tiré d'une graine dans la manche, un côté seul (`19b11be`) | oui | non (pas de PowerShell) | sans objet | essai `-WhatIf` sur un faux paquet : en cours (second passage) | oui |
+| `Run-Bench.ps1` qui lit un `viper.plan/1`, arrêt sur retrait du périphérique, troisième côté | non | non | non | non | — |
+| Options du traducteur, `viper-lab translate` en processus | oui | oui (tests d'équivalence) | oui | oui : `a1be5eb`, vert (Linux et Windows) | oui : une partie qui retraduit une fois puis sert le cache |
+| Clé du cache de shaders (fournisseur d'hôte, `LARP_AMD_WIDEN` par programme) | oui | non (`larp-gpu`) | oui | oui : `a1be5eb`, vert (tests sans carte du job `windows`) | oui |
 | Bancs Criterion du traducteur (`translator`, `passes`, `memory`) | oui | oui, une exécution | oui | non (les bancs ne tournent pas en CI) | oui |
-| Modèle des samplers (`viper-bench`) et `sampler_stands.rs` | oui | oui | oui | catalogues : portable réussi ; bancs : non | oui |
+| Modèle des samplers (`viper-bench`) et `sampler_stands.rs` | oui | oui | oui | catalogues : oui : `a1be5eb`, vert ; bancs : non | oui |
 | Vrais regards de `larp-gpu` (`descriptor`) | oui | non (Windows) | oui | non | oui |
 | Instructions sous Gungraun | oui | compilé seulement | non construit (Linux) | non : job à ajouter | sans objet |
-| Lecture d'un enregistrement en un `movdqa` (`9f7cd57`) | oui | sans objet (x86-64) | oui : assembleur release vérifié, 13 sites | Windows : en cours | oui : jamais exécuté sous Windows |
-| Laboratoire GPU : session, modes, rondes, arrêt, enregistrements | oui | partie portable (89 tests) | oui | portable : réussi ; deux tests WARP : en cours | oui (L0 à L5, L8) |
+| Lecture d'un enregistrement en un `movdqa` (`9f7cd57`) | oui | sans objet (x86-64) | oui : assembleur release vérifié, 13 sites | oui : `a1be5eb`, vert (build et tests sans carte) | oui : jamais exécuté sous Windows |
+| Laboratoire GPU : session, modes, rondes, arrêt, enregistrements | oui | partie portable (89 tests) | oui | en cours (second passage), deux tests WARP compris | oui (L0 à L5, L8) |
 | Laboratoire GPU : RGA et règles d'ISA | oui | fixtures écrites à la main, substitut de RGA | oui | non (pas de RGA en CI) | oui : première vraie sortie de RGA |
 | AGS (`shader-clock`), ADLX, GPUPerfAPI, cache froid | non | non | non | non | — |
-| Preuves SMT | oui | oui (z3 5.5.0) | non vérifié ici ; job Windows en cours (sans z3 : `SKIPPED`) | portable : réussi, z3 exigé | oui : hypothèses C1 à C4, sondes S1 à S7 non écrites |
-| Fuzzing : compte, couverture, essaim, métamorphique | oui | oui (campagnes de 20 000 programmes) | non vérifié (`blake3` demande `ml64.exe`) ; job Windows en cours | tests rapides : portable réussi ; campagnes : non | sans objet, sauf fusion du FMad et signe d'un NaN nié par le pilote |
-| `viper-lab console --legacy-constants` | oui (`d8f01c4`) | oui (un test) | non dit | en cours | oui : sur le dump du propriétaire |
-| Capture A : format, écrivain, lecteur, verdicts (`viper-capture`) | oui | oui (14 tests) | oui | portable : réussi | sans objet |
-| Capture A : `viper-probe replay` non chronométré | oui | partie portable (6 tests) | oui | test WARP : en cours | oui |
-| Capture A : `LARP_RECORD=<hash>:p` dans `larp-gpu` | oui | non | oui | job `diag` : en cours | oui |
-| Rejeu A chronométré ; sommets et pixels (A2) | non | non | non | non | — |
-| Niveau C : `viper-trace` | oui | oui (34 tests) | oui | portable : réussi | sans objet |
-| `LARP_TRACE_DRYRUN`, `LARP_MARKERS` | oui | non | oui (release et `diagnostics`) | Windows : en cours (compilation seule) | oui : la mesure à blanc |
+| Preuves SMT | oui | oui (z3 5.5.0) | oui : job `windows`, tests sautés (`SKIPPED`, pas de z3) | oui : `a1be5eb`, vert, z3 exigé | oui : hypothèses C1 à C4, sondes S1 à S7 non écrites |
+| Fuzzing : compte, couverture, essaim, métamorphique | oui | oui (campagnes de 20 000 programmes) | non vérifié ici (`blake3` demande `ml64.exe`) ; job `windows` : en cours (second passage) | tests rapides : en cours (second passage) ; campagnes : non | sans objet, sauf fusion du FMad et signe d'un NaN nié par le pilote |
+| `viper-lab console --legacy-constants` | oui (`d8f01c4`) | oui (un test) | non dit | en cours (second passage) | oui : sur le dump du propriétaire |
+| Capture A : format, écrivain, lecteur, verdicts (`viper-capture`) | oui | oui (14 tests) | oui | oui : `a1be5eb`, vert | sans objet |
+| Capture A : `viper-probe replay`, verdicts | oui | partie portable (10 tests) | oui | oui : `a1be5eb`, vert : sur WARP, les deux variantes du test jugées `ok` | oui |
+| Capture A : `LARP_RECORD=<hash>:p` dans `larp-gpu` | oui | non | oui | compilée par le job `diag` (`a1be5eb`, vert), aucun test | oui |
+| Capture A : rejeu chronométré (`--time`), étalonnage contre `LARP_CARD_TIMES` | oui | plan, porte des verdicts, enregistrement, calcul de l'étalonnage (tests portables) | oui | essai `--time --smoke` sur WARP : en cours (second passage) | oui |
+| Capture A : sommets et pixels (A2) | non | non | non | non | — |
+| Niveau C : `viper-trace` | oui | oui (34 tests) | oui | oui : `a1be5eb`, vert | sans objet |
+| `LARP_TRACE_DRYRUN`, `LARP_MARKERS` | oui | non | oui (release et `diagnostics`) | compilé par les jobs `windows` et `diag` (`a1be5eb`, vert), jamais exécuté | oui : la mesure à blanc |
 | Scripts du niveau B (PIX, RenderDoc) | écrits | non | sans objet | non | oui |
 | Enregistreur et rejoueur réels du niveau C | non | non | non | non | — |
-| Autoréglage (`viper-lab tune`) | oui | oui (13 tests, substitut de RGA, six programmes synthétiques) | oui | portable : réussi ; Windows : en cours | oui : L1 et L2 sur le dump, L3 en jeu |
-| `cargo tfast`, job `diag` parallèle | oui | oui (mesuré sur le Mac) | sans objet | `diag` : en cours | sans objet |
+| Autoréglage (`viper-lab tune`) | oui | oui (13 tests, substitut de RGA, six programmes synthétiques) | oui | en cours (second passage) | oui : L1 et L2 sur le dump, L3 en jeu |
+| `cargo tfast`, job `diag` parallèle | oui | oui (mesuré sur le Mac) | sans objet | job `diag` : oui : `a1be5eb`, vert | sans objet |
 
 ## Limitations restantes
 
@@ -214,8 +218,8 @@ Ce qui suit est tiré des sections « non fait » et « non vérifié » de chaq
 
 **Générales**
 
-- Aucun outil du laboratoire n'a tourné sur la RX 6700 XT ni sous Windows en dehors de la CI en cours. La première exécution de chaque outil sur la carte est un test de l'outil.
-- `Run-Bench.ps1` ne suit pas les plans : ordre fixe A puis B, ni côté seul, ni troisième côté, ni arrêt sur retrait du périphérique, ni mode « référence seule » ; il n'a, à notre connaissance, jamais été exécuté. Tant qu'il ne suit pas les plans, aucune A/B en jeu n'a d'ordre aléatoire dans la manche.
+- Aucun outil du laboratoire n'a tourné sur la RX 6700 XT ni sous Windows en dehors de la CI (sans carte, sur WARP). La première exécution de chaque outil sur la carte est un test de l'outil.
+- `Run-Bench.ps1` tire maintenant l'ordre des côtés dans chaque manche et lance un côté seul, mais ne lit pas les fichiers `viper.plan/1` (les plans de `tune plan` se jouent par ses propres lignes de commande), n'a pas de troisième côté, ne s'arrête pas sur un retrait du périphérique et ne préchauffe rien ; il n'a, à notre connaissance, jamais été exécuté sur un jeu (la CI ne le lance qu'à blanc, `-WhatIf`).
 - Puissance : trois passes par côté ne concluent jamais ; six manches sont le minimum. Avec un coefficient de variation d'environ 5 % en jeu, un seuil δ de 3 % demanderait de l'ordre de 22 manches appariées (**estimé** par la formule de [recherche-mesure.md](recherche-mesure.md), 5.5, avec une corrélation de 0,5 entre les deux passes d'une manche) : avec huit à dix manches, la plupart des A/B rendront `inconclusive`, ce qui veut dire « pas mesurable ici », jamais « pas de différence ».
 - Les échantillons de cinq secondes d'une passe en jeu sont autocorrélés (`summary.lag1`) ; l'unité est la passe. La détection de ruptures (E-Divisive) ne sert qu'à partir d'une vingtaine de points par série.
 - Les seuils δ par benchmark et les plus petits écarts détectables ne sont connus d'aucun banc : aucun étalonnage A/A n'a été fait.
@@ -246,7 +250,7 @@ Ce qui suit est tiré des sections « non fait » et « non vérifié » de chaq
 
 **Capture, rejeu, autoréglage**
 
-- Niveau A : aucun paquet n'a été capturé en jeu ; la part des programmes chauds refusés (lecture de la mémoire du titre par adresse, lancer de rayons, index de tas calculé, vue racine dans un tampon inconnu) est inconnue ; approximations connues (64 Kio pour une vue de constantes du tas du titre, vue racine jusqu'à la fin de son tampon, tampon du tas jusqu'à 2 Gio) ; `--translate` n'a jamais traduit un vrai programme console ; pas de rejeu chronométré ni d'étalonnage contre `LARP_CARD_TIMES` ; A2 (sommets, pixels, mesh) non implémenté.
+- Niveau A : aucun paquet n'a été capturé en jeu ; la part des programmes chauds refusés (lecture de la mémoire du titre par adresse, lancer de rayons, index de tas calculé, vue racine dans un tampon inconnu) est inconnue ; approximations connues (64 Kio pour une vue de constantes du tas du titre, vue racine jusqu'à la fin de son tampon, tampon du tas jusqu'à 2 Gio) ; `--translate` n'a jamais traduit un vrai programme console ; le rejeu chronométré et son étalonnage contre `LARP_CARD_TIMES` n'ont tourné nulle part (que les barrières après la restauration vident les copies avant le premier horodatage n'est pas vérifié sur la carte, et l'étalonnage ne compare qu'un ordre de grandeur) ; A2 (sommets, pixels, mesh) non implémenté.
 - Niveau C : preuve de concept sur traces synthétiques ; ni enregistreur ni rejoueur contre la vraie couche ; la mesure à blanc n'a jamais tourné, et le journal write-watch n'en donne qu'une borne basse ; les lectures de fences en mémoire, le non-déterminisme de la couche, l'imposition d'adresses dans `G/resource.rs` restent à faire. Les scripts du niveau B n'ont jamais tourné ; la télémétrie et la licence de PIX ne sont pas vérifiées.
 - Autoréglage : les étages par programme (P) et par site (S) n'existent pas, donc un gagnant par programme autre que `LARP_AMD_WIDEN` ne se prend que globalement ; le validateur DXIL n'est pas un critère dur ; les poids de l'a priori de gain (¼, ½) et le cv de 0,05 sont à recalibrer ; l'ensemble réservé synthétique compte deux programmes ; le comportement de L2 pour un programme sans signature racine n'est pas documenté.
 - Les signatures racine sont faites une fois et réutilisées pour toutes les stratégies : qu'une stratégie ne change pas la signature racine d'un programme n'est pas vérifié.
@@ -262,20 +266,19 @@ Classement par valeur expérimentale, coût, dépendances, faisabilité sur le M
 
 | Rang | Travail | Valeur | Coût | Dépend de | Sur le Mac | Pourquoi ce rang |
 |---|---|---|---|---|---|---|
-| 1 | `Run-Bench.ps1` qui suit un plan : parcours des tâches, un côté à la fois, dossier `<variante>-<manche>`, `results plan mark` après chaque passe, arrêt sur retrait du périphérique | toute décision en jeu (samplers, L3 de l'autoréglage, campagnes suivantes) | non chiffré ; la marche à suivre est écrite ([resultats.md](resultats.md), « Plans d'expérience ») | rien | écrit oui, exécuté non (pas de PowerShell) | débloque l'ordre aléatoire, réduit le travail manuel, risque faible |
-| 2 | Exposer depuis `larp-shader` la signature racine sérialisée et le constructeur de programmes console, pour `viper-probe` | sondes S1 à S7 sur le DXIL du traducteur, `--translate` éprouvé sur WARP en CI, modules L4 | non chiffré | rien | oui | lève « aucun conteneur console dans le dépôt » ; change `SOURCES`, donc une retraduction au prochain lancement |
-| 3 | Sondes matérielles S1 à S7 ([preuves-smt.md](preuves-smt.md), 12), avec le pilote face à `fsub -0.0, x` et à `omod` | tranche le constat de la constante dénormale (avec le compte `--legacy-constants`), le signe d'un NaN nié, la promesse « mêmes bits » de `proofs.rs` | non chiffré | 2 ; une session sur la carte | génération oui, exécution non | décide trois constats ouverts |
-| 4 | Job CI Gungraun ([microbenchmarks.md](microbenchmarks.md), YAML prêt) | régressions de coût du traducteur à chaque PR, sans bruit de runner | faible | déterminisme à établir sur une vingtaine de passages | Linux seulement | seule mesure fiable en CI ; risque : comptes non déterministes |
-| 5 | Rejeu de niveau A chronométré et étalonné contre `LARP_CARD_TIMES` | temps d'un vrai programme du titre sous chaque variante, hors du jeu | non chiffré | taux de `ok` de la campagne 16 ; la session de `viper-probe experiment` existe | non | réutilise la session D3D12 et les paquets |
-| 6 | Mesure à blanc lue, puis enregistreur de niveau C (C1 reste, C2, C3) | rejeu de la couche entière sur plusieurs versions | 2 à 3, 12 à 20, 10 à 18 ([capture-niveau-c.md](capture-niveau-c.md), 12) | chiffres de la mesure à blanc | C1 oui | valeur la plus grande à terme, coût et risque les plus grands : décider sur les chiffres |
-| 7 | Compteurs GPUPerfAPI | vérification dynamique (`CSVALUInsts` contre le compte statique) et diagnostic du régime | 3 ([recherche-gpu.md](recherche-gpu.md), 7) | DLL fournies par le propriétaire | non | GPA change l'horloge par défaut : sessions séparées |
-| 8 | Horloges AGS dans le shader (`shader-clock`) | cycles à l'intérieur d'un noyau | 2 plus une session ([laboratoire-gpu.md](laboratoire-gpu.md), « AGS ») | `amd_ags_x64.dll` fournie par le propriétaire | non | risque de plantage si les structures sont fausses |
-| 9 | Capture des sommets et pixels (A2) | le programme le plus lourd mesuré est un pixel shader (`456f02b52910aabc`) | 6 à 10 ([recherche-capture-rejeu.md](recherche-capture-rejeu.md), 6) | 5 | format oui | plan écrit ([capture-niveau-a.md](capture-niveau-a.md)) |
-| 10 | Étage P de l'autoréglage (affectation par programme) | prendre un gagnant par programme | 3 à 5 ([recherche-autotuning.md](recherche-autotuning.md), 7) | résultats L2 et L3 | oui | sans lui, tout gagnant non-`LARP_AMD_WIDEN` est global |
-| 11 | Référence fusionnée dans le fuzzer | comparer `v_fma_f32` et `v_fmac_f32` à un arrondi unique | non chiffré | rien | oui | 14,5 % du titre aujourd'hui comparés sous hypothèse |
-| 12 | Règles d'uniformité pour les branchements (jointures, règles 6 à 8 de `scalar.rs`, en `QF_UFBV`) | étend la preuve d'uniformité au-delà de la ligne droite | 4 à 6 ([recherche-compilateurs.md](recherche-compilateurs.md), 11) | rien | oui | travail Mac pur |
-| 13 | `clamp`, `omod`, LDS et images dans le générateur | couverture des opérations encore exclues | non chiffré ; demande d'étendre `dxil.rs` (Saturate, LDS, barrières, images) | `omod` : la réponse de la carte (3) | oui | coût élevé pour l'interprète DXIL |
-| 14 | Correctif du signe d'un NaN nié (`xor` entier) | exactitude au bit sans hypothèse | faible | 3 | oui | change les octets de toutes les traductions concernées |
+| 1 | Exposer depuis `larp-shader` la signature racine sérialisée et le constructeur de programmes console, pour `viper-probe` | sondes S1 à S7 sur le DXIL du traducteur, `--translate` éprouvé sur WARP en CI, modules L4 | non chiffré | rien | oui | lève « aucun conteneur console dans le dépôt » ; change `SOURCES`, donc une retraduction au prochain lancement |
+| 2 | Sondes matérielles S1 à S7 ([preuves-smt.md](preuves-smt.md), 12), avec le pilote face à `fsub -0.0, x` et à `omod` | tranche le constat de la constante dénormale (avec le compte `--legacy-constants`), le signe d'un NaN nié, la promesse « mêmes bits » de `proofs.rs` | non chiffré | 1 ; une session sur la carte | génération oui, exécution non | décide trois constats ouverts |
+| 3 | Job CI Gungraun ([microbenchmarks.md](microbenchmarks.md), YAML prêt) | régressions de coût du traducteur à chaque PR, sans bruit de runner | faible | déterminisme à établir sur une vingtaine de passages | Linux seulement | seule mesure fiable en CI ; risque : comptes non déterministes |
+| 4 | `Run-Bench.ps1`, la suite : lire un `viper.plan/1` (les plans de `tune plan`), s'arrêter sur un retrait du périphérique, un troisième côté (plan A/B1/B2 de l'autoréglage) | moins de travail manuel pour les campagnes L3 de l'autoréglage ; l'ordre aléatoire et le côté seul existent déjà (`19b11be`) | non chiffré | rien | écrit oui, exécuté non (la CI ne le lance qu'à blanc) | les A/B en jeu sont déjà jouables dans un ordre tiré au hasard ; reste l'automatisation
+| 5 | Mesure à blanc lue, puis enregistreur de niveau C (C1 reste, C2, C3) | rejeu de la couche entière sur plusieurs versions | 2 à 3, 12 à 20, 10 à 18 ([capture-niveau-c.md](capture-niveau-c.md), 12) | chiffres de la mesure à blanc | C1 oui | valeur la plus grande à terme, coût et risque les plus grands : décider sur les chiffres |
+| 6 | Compteurs GPUPerfAPI | vérification dynamique (`CSVALUInsts` contre le compte statique) et diagnostic du régime | 3 ([recherche-gpu.md](recherche-gpu.md), 7) | DLL fournies par le propriétaire | non | GPA change l'horloge par défaut : sessions séparées |
+| 7 | Horloges AGS dans le shader (`shader-clock`) | cycles à l'intérieur d'un noyau | 2 plus une session ([laboratoire-gpu.md](laboratoire-gpu.md), « AGS ») | `amd_ags_x64.dll` fournie par le propriétaire | non | risque de plantage si les structures sont fausses |
+| 8 | Capture des sommets et pixels (A2) | le programme le plus lourd mesuré est un pixel shader (`456f02b52910aabc`) | 6 à 10 ([recherche-capture-rejeu.md](recherche-capture-rejeu.md), 6) | taux de `ok` du rejeu A à la campagne 16 | format oui | plan écrit ([capture-niveau-a.md](capture-niveau-a.md)) |
+| 9 | Étage P de l'autoréglage (affectation par programme) | prendre un gagnant par programme | 3 à 5 ([recherche-autotuning.md](recherche-autotuning.md), 7) | résultats L2 et L3 | oui | sans lui, tout gagnant non-`LARP_AMD_WIDEN` est global |
+| 10 | Référence fusionnée dans le fuzzer | comparer `v_fma_f32` et `v_fmac_f32` à un arrondi unique | non chiffré | rien | oui | 14,5 % du titre aujourd'hui comparés sous hypothèse |
+| 11 | Règles d'uniformité pour les branchements (jointures, règles 6 à 8 de `scalar.rs`, en `QF_UFBV`) | étend la preuve d'uniformité au-delà de la ligne droite | 4 à 6 ([recherche-compilateurs.md](recherche-compilateurs.md), 11) | rien | oui | travail Mac pur |
+| 12 | `clamp`, `omod`, LDS et images dans le générateur | couverture des opérations encore exclues | non chiffré ; demande d'étendre `dxil.rs` (Saturate, LDS, barrières, images) | `omod` : la réponse de la carte (2) | oui | coût élevé pour l'interprète DXIL |
+| 13 | Correctif du signe d'un NaN nié (`xor` entier) | exactitude au bit sans hypothèse | faible | 2 | oui | change les octets de toutes les traductions concernées |
 
 ## Synthèse des recherches
 
@@ -299,9 +302,6 @@ Classement par valeur expérimentale, coût, dépendances, faisabilité sur le M
 
 [recherche-capture-rejeu.md](recherche-capture-rejeu.md). Le niveau C ne s'achète pas : aucun outil ne voit les appels D3D12.X que VIper reçoit. Priorité au niveau A côté hôte (capture d'un dispatch, rejeu chronométré, format repris de `d3d12-replayer`, blobs par BLAKE3), validé bit à bit avec un contrôle A/A par capture. Le niveau B s'emprunte d'abord (PIX, RenderDoc, seul outil vérifié qui substitue du DXIL brut et chronomètre, GFXReconstruct sans remplacement de shaders en D3D12) ; son risque principal est la mémoire mappée persistante. Le niveau C enregistre ce que le titre fournit, jamais ce que la couche en déduit, et rejoue la mémoire du titre aux mêmes adresses ; 36 à 62 jours-agent (**estimé**). Les captures ne quittent jamais le PC. Sources : [d3d12-replayer](https://github.com/HansKristian-Work/d3d12-replayer), [capture d'un dispatch de vkd3d-proton](https://github.com/HansKristian-Work/vkd3d-proton/blob/master/docs/single_dispatch_capture.md), [GFXReconstruct, D3D12](https://github.com/LunarG/gfxreconstruct/blob/dev/USAGE_desktop_D3D12.md), [API Python de rejeu de RenderDoc](https://renderdoc.org/docs/python_api/renderdoc/replay.html), [pixtool](https://learn.microsoft.com/en-us/windows/pix/gpu-captures/pixtool), [CI de Mesa](https://docs.mesa3d.org/ci/index.html).
 
-### Écarts entre les recherches et le code
+### Décisions retenues face aux recherches
 
-- Règle de verdict : [recherche-gpu.md](recherche-gpu.md), 12.4, propose la règle de NVBench (`SAME` sous le plus grand des deux bruits) ; [recherche-mesure.md](recherche-mesure.md) le verdict à quatre états contre δ. Le code suit le second : `viper-probe experiment` n'écrit que des enregistrements, les comparaisons reviennent à `viper-lab results`.
-- Solveur : [recherche-compilateurs.md](recherche-compilateurs.md) recommande `easy-smt` en sous-processus, [recherche-autotuning.md](recherche-autotuning.md) prévoit le crate `z3` ; [preuves-smt.md](preuves-smt.md) a écrit son propre sous-processus z3, sans dépendance.
-- Espace de l'autoréglage : la recherche compte 19 commutateurs et 96 affectations par programme, nomme ses fidélités F0 à F5 ; le code en compte 20, 144 points dans l'étude exacte, et des fidélités L0 à L3.
-- Répétitions : [recherche-mesure.md](recherche-mesure.md), 4.9, cite « au moins 9 à 10 répétitions pour un test de rang » ; sa section 8.5 fixe le minimum à six manches appariées.
+Les documents de recherche restent tels qu'ils ont été écrits, comme trace de ce qui a été lu et proposé ; ce paragraphe dit ce que le laboratoire a retenu là où ils divergent entre eux ou avec le code. **Solveur** : z3 en sous-processus, sans `easy-smt` ([recherche-compilateurs.md](recherche-compilateurs.md)) ni crate `z3` ([recherche-autotuning.md](recherche-autotuning.md)), parce que la CI construit avec `--locked` et que les questions sont de petits scripts SMT-LIB en texte ([preuves-smt.md](preuves-smt.md), 1). **Verdicts** : quatre états, `improved`, `regressed`, `equivalent` ou `inconclusive`, jugés contre un seuil δ ([recherche-mesure.md](recherche-mesure.md)), et non la règle `SAME` de NVBench ([recherche-gpu.md](recherche-gpu.md), 12.4) ; `viper-probe` n'écrit que des enregistrements, les comparaisons reviennent à `viper-lab results`. **Espace de l'autoréglage** : 20 commutateurs (`larp_shader::SWITCHES`), 144 points dans l'étude exacte, 2 160 avec les valeurs inexactes ([autotuning.md](autotuning.md)), là où la recherche comptait 19 commutateurs et 96 affectations, avec des fidélités L0 à L3 au lieu de F0 à F5. **A/B en jeu** : six manches appariées au minimum, huit à dix recommandées, dans un ordre tiré au hasard dans chaque manche ([recherche-mesure.md](recherche-mesure.md), 8.5, malgré les « 9 à 10 répétitions » de sa section 4.9).

@@ -552,7 +552,7 @@ Le job `windows` lance déjà `cargo test --locked --workspace --no-fail-fast` (
 
 Ils ont besoin de dxc, que l'étape « Locate dxc.exe » nomme dans `DXC`, et d'un device WARP au modèle de shader 6.6 ; sans l'un ou l'autre, ils disent « skipped » et passent. Ce qu'ils trouvent va sur la sortie d'erreur en lignes `viper-probe: ...`, lisibles dans le journal sans `--nocapture`. Leur durée sur un runner n'est pas connue. Deux inconnues de WARP les concernent : `[WaveSize]` (les specs `--smoke` l'évitent) et les types 16 bits de L11 (un refus donne `refused`, accepté ; un résultat faux donnerait `failed` et ferait échouer le test).
 
-Le job `portable`, sur cette branche, teste déjà `viper-probe` : sa boucle ajoute `viper-lab`, `viper-probe` et `viper-census` quand leur `Cargo.toml` existe, soit les 89 tests portables de la crate. Sur `dev`, la liste ne contient encore que les crates `larp-*` ; le changement arrivera avec la fusion. `viper-record` n'est dans la liste d'aucune des deux : `-p viper-record` reste à ajouter, comme [resultats.md](resultats.md) le disait déjà. Aucun job n'a RGA.
+Le job `portable` teste `viper-probe` : sa boucle ajoute `viper-lab`, `viper-probe` et `viper-census` quand leur `Cargo.toml` existe, soit les 89 tests portables de la crate ; sa liste contient aussi `viper-record`, `viper-trace`, `viper-bench` et `viper-capture`, et il installe z3 avec `LARP_SMT_REQUIRED=1`. Le premier passage de la branche du laboratoire (exécution archived, commit `a1be5eb`) a été vert en entier, mais il précédait la fusion du laboratoire GPU : `viper-probe experiment` et ses deux tests WARP y tournent pour la première fois au second passage, sur la branche entièrement fusionnée, en cours à la rédaction. Aucun job n'a RGA.
 
 ## Ce qui n'est pas fait ou pas vérifié
 
@@ -583,22 +583,22 @@ Pas vérifié :
 
 | Élément | Implémenté | Testé sur Mac | Compilé pour Windows | Testé en CI ou sur WARP | En attente de validation sur la RX 6700 XT |
 |---|---|---|---|---|---|
-| Session de mesure (`bench.rs`) | oui | non (D3D12) | oui | non | oui |
-| Modes `isolated`, `chained`, `chained-barrier`, horodatages seuls | oui | non (D3D12) | oui | non | oui (L0, L10) |
-| Ajustement (pente, ordonnée) | oui | oui | oui | non | oui |
-| Blocs, chauffe, rondes, arrêt `stdrel` | oui | en partie : taille des blocs, ordre des rondes, règle d'arrêt ; la chauffe et l'enchaînement sont en D3D12 | oui | non | oui |
-| Criblage par le noyau étalon, dérive de calibration | oui | oui (séries synthétiques) | oui | non | oui (L1) |
-| Format de spec et plans (`--plan-only`) | oui | oui (14 specs, `--plan-only` exécuté) | oui | non | sans objet |
-| Enregistrements `viper.run/1` | oui | oui (forme, scellement, relecture) | oui | non | oui |
-| Générateurs L0 à L11 et références CPU | oui | oui (HLSL bien formé, références ; les tests ne compilent pas le HLSL) | oui | non | oui |
-| L4 par le traducteur : traduction | oui | oui (8 modules distincts, comptes) | oui | non | sans objet |
-| L4 par le traducteur : pipeline et RGA | oui | non | oui | non | oui |
-| Analyseur et règles ISA | oui | oui (fixtures écrites à la main) | oui | non | oui (première vraie sortie de RGA) |
+| Session de mesure (`bench.rs`) | oui | non (D3D12) | oui | en cours (second passage de la CI) | oui |
+| Modes `isolated`, `chained`, `chained-barrier`, horodatages seuls | oui | non (D3D12) | oui | en cours (second passage de la CI) | oui (L0, L10) |
+| Ajustement (pente, ordonnée) | oui | oui | oui | en cours (second passage de la CI) | oui |
+| Blocs, chauffe, rondes, arrêt `stdrel` | oui | en partie : taille des blocs, ordre des rondes, règle d'arrêt ; la chauffe et l'enchaînement sont en D3D12 | oui | en cours (second passage de la CI) | oui |
+| Criblage par le noyau étalon, dérive de calibration | oui | oui (séries synthétiques) | oui | en cours (second passage de la CI) | oui (L1) |
+| Format de spec et plans (`--plan-only`) | oui | oui (14 specs, `--plan-only` exécuté) | oui | en cours (second passage de la CI) | sans objet |
+| Enregistrements `viper.run/1` | oui | oui (forme, scellement, relecture) | oui | en cours (second passage de la CI) | oui |
+| Générateurs L0 à L11 et références CPU | oui | oui (HLSL bien formé, références ; les tests ne compilent pas le HLSL) | oui | en cours (second passage de la CI) | oui |
+| L4 par le traducteur : traduction | oui | oui (8 modules distincts, comptes) | oui | en cours (second passage de la CI) | sans objet |
+| L4 par le traducteur : pipeline et RGA | oui | non | oui | en cours (second passage de la CI) | oui |
+| Analyseur et règles ISA | oui | oui (fixtures écrites à la main) | oui | en cours (second passage de la CI) | oui (première vraie sortie de RGA) |
 | Exécution de RGA | oui | oui (substitut en shell) | oui | non (pas de RGA en CI) | oui |
-| Horloge `dev-stable` | oui | non | oui | non | oui, si le mode développeur est actif |
+| Horloge `dev-stable` | oui | non | oui | non (pas de mode développeur en CI) | oui, si le mode développeur est actif |
 | Passe de cache froid | non | non | non | non | — |
 | AGS | non | non | non | non | — |
 | ADLX, GPUPerfAPI | non | non | non | non | — |
-| Tests WARP (`gpu_tests.rs`) | oui | non (Windows) | oui | non (pas encore poussé) | ils tournent aussi par `cargo test` sur la machine du propriétaire |
+| Tests WARP (`gpu_tests.rs`) | oui | non (Windows) | oui | en cours (second passage de la CI) | ils tournent aussi par `cargo test` sur la machine du propriétaire |
 
 « Compilé pour Windows » veut dire contrôlé par `cargo check` pour `x86_64-pc-windows-msvc`, avec des compilateurs C factices pour les dépendances qui en demandent : aucun exécutable Windows n'a été produit ni lancé.

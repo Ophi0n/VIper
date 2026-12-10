@@ -170,7 +170,7 @@ La sortie applique une règle de formulation : chaque compte statique porte « s
 .\scripts\bench\Run-Bench.ps1 -Package $pkg -EnvA @{...} -EnvB @{...} -Runs <rounds> -Seconds <s> -Label <id> -OutDir $tune\bench
 ```
 
-puis les commandes d'importation. `Run-Bench.ps1` alterne A et B et ne suit pas l'ordre tiré par le plan : il ne lit pas encore les plans. Le libellé, égal à l'identifiant du plan, est ce qui apparie les passes à l'importation.
+puis les commandes d'importation. `Run-Bench.ps1` ne lit pas le fichier de plan : il tire lui-même, de sa graine, l'ordre de A et B dans chaque manche (`-Order random`, son défaut), et en garde la graine et la place dans `run.json` puis dans les enregistrements importés ; l'ordre qu'il joue n'est donc pas celui que `Spec::plan` a tiré. Le libellé, égal à l'identifiant du plan, est ce qui apparie les passes à l'importation.
 
 `tune import` lit les magasins écrits par `viper-lab results import bench` et garde les passes `game.card.program` dont l'identifiant de plan est celui d'un plan de l'autoréglage. Il les ajoute à `<out>/game.jsonl` (sans doublon, par `run_id`), calcule par programme une `viper.comparison/1` par `viper_record::compare` et l'ajoute à `<out>/comparisons.jsonl` (sans doublon, par `comparison_id` : une réimportation n'ajoute rien). L'appariement se fait par manche quand les deux côtés ont les manches du plan ; en dessous de 10 paires, l'intervalle est celui de Student sur les log-rapports, et le test celui de Wilcoxon signé. Le seuil δ est `--threshold-pct` (3 %). Pour chaque tâche faite, une ligne `viper.task/1` va dans `plans/<id>.journal.jsonl`, pour que `viper-lab results plan status` fonctionne. Le rapport montre ensuite les comparaisons dans la colonne « comparaison en jeu ».
 
@@ -180,7 +180,7 @@ Treize tests de l'autoréglage, dans `apps/viper-lab/src/tune/tests.rs`, tous su
 
 Le substitut de RGA est un script shell : aucune ISA de ces tests ne vient de RGA. Les passes de jeu du test d'importation sont fabriquées (B plus rapide de 10 %) et ne sont pas des mesures. Les programmes synthétiques sont les six programmes de calcul de `crate::tests` (`scale_8`, `scale_9`, `masked`, `uniform`, `lane_loop`, `first_lane`), écrits en dump par le test ignoré `tests::the_synthetic_programs_as_a_dump` avec `VIPER_LAB_DUMP=<dossier>`. Aucune donnée du jeu n'y entre, et les programmes de test de `larp-shader` ne sont pas accessibles hors de ses tests.
 
-`cargo test -p viper-lab` : 86 réussis, 2 ignorés (tous deux antérieurs à cette branche). Clippy ne signale rien dans `viper-lab`. Le contrôle de types Windows (`cargo check -p viper-lab --tests --target x86_64-pc-windows-msvc`, avec les bouchons MSVC) passe sans avertissement. La branche n'est pas poussée : aucun passage en CI.
+`cargo test -p viper-lab` : 86 réussis, 2 ignorés (tous deux antérieurs à cette branche). Clippy ne signale rien dans `viper-lab`. Le contrôle de types Windows (`cargo check -p viper-lab --tests --target x86_64-pc-windows-msvc`, avec les bouchons MSVC) passe sans avertissement. Les tests de `viper-lab` tournent dans les jobs `portable` (Linux) et `windows` ; le premier passage de la branche du laboratoire (exécution archived, commit `a1be5eb`, vert en entier) précédait la fusion de l'autoréglage, et le second, sur la branche entièrement fusionnée, est en cours à la rédaction : aucun passage n'a encore lancé ces tests.
 
 ## Observé sur le Mac, programmes synthétiques
 
@@ -254,7 +254,7 @@ Après `tune plan`, Codex lance les lignes `Run-Bench.ps1` de `$W\tune\plan.md`,
 
 ## Ce qui n'est pas fait ou pas vérifié
 
-Rien n'a tourné sous Windows, contre un vrai RGA, sur le dump du propriétaire ni dans le jeu. La branche n'est pas poussée : aucun passage en CI.
+Rien n'a tourné sous Windows, contre un vrai RGA, sur le dump du propriétaire ni dans le jeu. Les tests de `viper-lab` tournent dans les jobs `portable` (Linux) et `windows` ; le premier passage de la branche du laboratoire (exécution archived, commit `a1be5eb`, vert en entier) précédait la fusion de l'autoréglage, et le second, sur la branche entièrement fusionnée, est en cours à la rédaction : aucun passage n'a encore lancé ces tests.
 
 L'empreinte d'ISA et le traitement des étages reposent sur les fichiers que RGA laisse. La disposition réelle de ces fichiers sous l'autoréglage n'a jamais été vue ; le backend RGA du laboratoire lui-même est marqué non testé contre un vrai RGA. Que l'ISA de RGA hors ligne égale celle que le pilote produit en jeu est une hypothèse non vérifiée ; la recherche demande de la contrôler avec RGP sur quelques programmes.
 
@@ -264,7 +264,7 @@ Les décisions par site (l'étage S de la recherche) et un mécanisme d'affectat
 
 Les poids de l'a priori de gain (¼ pour les scalaires, ½ pour les vagues) et la dispersion par défaut de 0,05 sont des hypothèses à recalibrer sur les premières paires mesurées ; la dispersion d'une passe à l'autre des temps par programme n'est pas connue aujourd'hui.
 
-`Run-Bench.ps1` ne suit pas l'ordre tiré par le plan : il alterne A puis B. Les interactions entre programmes d'un même côté ne sont pas séparées : il n'y a pas de plan à trois côtés A/B1/B2, `Run-Bench.ps1` n'en a que deux. Un verdict apparié demande les 6 manches du plan ; moins de passes donnent `inconclusive` (règle de `viper-record`).
+`Run-Bench.ps1` ne lit pas les plans et tire son propre ordre des côtés dans la manche. Les interactions entre programmes d'un même côté ne sont pas séparées : il n'y a pas de plan à trois côtés A/B1/B2, `Run-Bench.ps1` n'en a que deux. Un verdict apparié demande les 6 manches du plan ; moins de passes donnent `inconclusive` (règle de `viper-record`).
 
 L'ensemble réservé des programmes synthétiques compte 2 programmes : aucune affirmation de généralisation n'en sort. Les temps de traduction ci-dessus sont ceux de programmes de 9 à 18 instructions et ne s'extrapolent pas au dump.
 
@@ -272,14 +272,14 @@ L'ensemble réservé des programmes synthétiques compte 2 programmes : aucune a
 
 | Élément | Implémenté | Testé sur Mac | Compilé pour Windows | Testé en CI ou sur WARP | Validé sur la RX 6700 XT |
 |---|---|---|---|---|---|
-| Espace de recherche, domaines, dépendances, empreintes | oui | oui | oui | non (pas poussé) | sans objet |
-| L0 et L1 dans le processus | oui | oui (programmes synthétiques) | oui | non | en attente (dump du propriétaire) |
-| L2 par RGA, jugé par les fichiers, empreinte d'ISA | oui | oui avec un substitut de RGA, pas RGA | oui | non | en attente |
-| Journal, reprise, invalidation par traducteur | oui | oui | oui | non | en attente |
-| Stratégies exhaustive, aléatoire, bandit | oui | oui | oui | non | sans objet |
-| Rejeu | oui | oui (L1) | oui | non | en attente (rejeu L2 sur les ISA du propriétaire) |
-| Promotion entre fidélités (halving, front et marge, η) | oui | oui (tables fabriquées) | oui | non | en attente |
-| Allocation des mesures GPU, groupes, plan viper.plan/1 | oui | oui (temps fabriqués) | oui | non | en attente |
-| Import des passes, comparaisons viper.comparison/1, journal viper.task/1 | oui | oui (passes fabriquées) | oui | non | en attente |
-| Réservés par hash, quasi-doublons, strates | oui | oui | oui | non | sans objet |
-| Rapport tune.md et tune.json | oui | oui | oui | non | en attente |
+| Espace de recherche, domaines, dépendances, empreintes | oui | oui | oui | en cours (second passage de la CI) | sans objet |
+| L0 et L1 dans le processus | oui | oui (programmes synthétiques) | oui | en cours (second passage de la CI) | en attente (dump du propriétaire) |
+| L2 par RGA, jugé par les fichiers, empreinte d'ISA | oui | oui avec un substitut de RGA, pas RGA | oui | en cours (second passage de la CI) | en attente |
+| Journal, reprise, invalidation par traducteur | oui | oui | oui | en cours (second passage de la CI) | en attente |
+| Stratégies exhaustive, aléatoire, bandit | oui | oui | oui | en cours (second passage de la CI) | sans objet |
+| Rejeu | oui | oui (L1) | oui | en cours (second passage de la CI) | en attente (rejeu L2 sur les ISA du propriétaire) |
+| Promotion entre fidélités (halving, front et marge, η) | oui | oui (tables fabriquées) | oui | en cours (second passage de la CI) | en attente |
+| Allocation des mesures GPU, groupes, plan viper.plan/1 | oui | oui (temps fabriqués) | oui | en cours (second passage de la CI) | en attente |
+| Import des passes, comparaisons viper.comparison/1, journal viper.task/1 | oui | oui (passes fabriquées) | oui | en cours (second passage de la CI) | en attente |
+| Réservés par hash, quasi-doublons, strates | oui | oui | oui | en cours (second passage de la CI) | sans objet |
+| Rapport tune.md et tune.json | oui | oui | oui | en cours (second passage de la CI) | en attente |

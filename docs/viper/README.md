@@ -85,7 +85,7 @@ Classes de preuve : **mesuré sur la carte du propriétaire** (première campagn
 | Architectures alternatives (Vulkan, RADV, CBV, passe-plat, super-optimisation) | évaluées, rien d'entrepris | estimé (coûts) ; hypothèse (gains) | [04](04-architectures-alternatives.md) |
 | Première campagne de mesure | **faite** (étapes 0 à 6) | mesuré sur la carte du propriétaire | [11](11-campagne-de-mesure.md) |
 | Seconde campagne, cache chaud | préparée, pas encore faite | — | [15](15-campagne-cache-chaud.md) |
-| Laboratoire autonome (`viper/autolab`) : résultats et statistiques, options en valeur, microbenchmarks, laboratoire GPU, preuves SMT, fuzzing, capture A et C, autoréglage | écrit ; testé sur le Mac ; job portable de la CI réussi, jobs Windows en cours ; rien sur la carte | vérifié ici | [lab/README.md](lab/README.md) |
+| Laboratoire autonome (`viper/autolab`) : résultats et statistiques, options en valeur, microbenchmarks, laboratoire GPU, preuves SMT, fuzzing, capture A et C, autoréglage | écrit ; testé sur le Mac ; premier passage de CI vert (exécution archived, `a1be5eb`), second passage sur la branche entièrement fusionnée en cours ; rien sur la carte | vérifié ici | [lab/README.md](lab/README.md) |
 | Lecture déchirée d'un enregistrement de descripteur (`read_words`) | **corrigée** (`9f7cd57`) ; jamais exécutée sous Windows | vérifié ici (assembleur release Windows) | [09](09-journal-des-pistes.md) 9.4 |
 | Première validation matérielle du laboratoire | préparée, pas encore faite | — | [16](16-campagne-laboratoire.md) |
 

@@ -109,10 +109,10 @@ Aucune option ne manque à la clé : chaque champ de `Options` y entre par sa va
 
 | Élément | Implémenté | Testé sur Mac | Compilé pour Windows | Testé en CI ou sur WARP | Validé sur la RX 6700 XT |
 |---|---|---|---|---|---|
-| `Options`, `HostModel`, `with_options`, gardes des accesseurs | oui | oui (tests d'équivalence) | oui (`cargo check` cible MSVC) | non (pas encore poussé) | en attente |
-| Sérialisation canonique et empreinte | oui | oui | oui | non | sans objet |
-| `SWITCHES` corrigé | oui | oui | oui | non | sans objet |
-| Clé du cache : fournisseur, `LARP_AMD_WIDEN` par programme | oui | non (larp-gpu ne compile que pour Windows) | oui | non | en attente : une partie pour vérifier qu'elle retraduit une fois puis sert le cache |
-| `viper-lab translate` en processus, `--isolate`, `settings` | oui | oui | oui | non | en attente : une campagne sur le dump du propriétaire |
+| `Options`, `HostModel`, `with_options`, gardes des accesseurs | oui | oui (tests d'équivalence) | oui (`cargo check` cible MSVC) | oui : jobs `portable` et `windows`, passage archived (`a1be5eb`) vert | en attente |
+| Sérialisation canonique et empreinte | oui | oui | oui | oui : jobs `portable` et `windows`, passage archived (`a1be5eb`) vert | sans objet |
+| `SWITCHES` corrigé | oui | oui | oui | oui : jobs `portable` et `windows`, passage archived (`a1be5eb`) vert | sans objet |
+| Clé du cache : fournisseur, `LARP_AMD_WIDEN` par programme | oui | non (larp-gpu ne compile que pour Windows) | oui | oui : job `windows` (`a1be5eb`), tests sans carte | en attente : une partie pour vérifier qu'elle retraduit une fois puis sert le cache |
+| `viper-lab translate` en processus, `--isolate`, `settings` | oui | oui | oui | oui : jobs `portable` et `windows`, passage archived (`a1be5eb`) vert | en attente : une campagne sur le dump du propriétaire |
 
 Ce qui n'est pas vérifié : aucun programme pixel, mesh ou BVH dans le corpus, donc pas de comparaison d'octets pour `LARP_HEAP_FIRST_LANE`, `LARP_DEFER_DISCARDS`, `LARP_NO_LIVE_QUADS`, `LARP_MESH_*`, `LARP_BVH_FENCES` (seulement la valeur de l'accesseur) ; aucun test en build `diagnostics` ; aucune exécution sous Wine ; le jeu n'a pas tourné avec ce changement.

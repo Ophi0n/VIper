@@ -223,7 +223,7 @@ z3 5.5.0 sur le Mac. Questions typiques : 10 à 500 ms ; les plus longues (preuv
 
 ## 14. CI
 
-Le job Linux doit installer z3 (`sudo apt-get install -y z3`) et poser `LARP_SMT_REQUIRED=1` pour que son absence fasse échouer les tests au lieu de les sauter. La version d'Ubuntu n'a pas été vérifiée ici (le paquet est plus ancien que 5.5.0) : les scripts n'utilisent que SMT-LIB 2 standard et l'option `-t:` de z3, mais le premier passage en CI doit le confirmer. Sous Windows, sans z3, les tests écrivent `SKIPPED` et passent ; installer z3 (archive des versions de z3) suffirait à les faire tourner. Le cache des verdicts par empreinte de script (VeriISLE) n'est pas fait : avec ces temps, il n'est pas utile.
+Le job `portable` (Ubuntu) installe z3 (`sudo apt-get install -y z3`) et pose `LARP_SMT_REQUIRED=1` : l'absence du solveur y fait échouer les tests au lieu de les sauter. Le premier passage de la branche du laboratoire (exécution archived, commit `a1be5eb`) a été vert en entier, preuves SMT comprises, avec le z3 du paquet Ubuntu, plus ancien que 5.5.0 : les scripts n'utilisent que SMT-LIB 2 standard et l'option `-t:` de z3. Un second passage, sur la branche entièrement fusionnée, est en cours à la rédaction. Sous Windows, sans z3, chaque test écrit sa ligne `SKIPPED` et passe ; installer z3 (archive des versions de z3) suffirait à les faire tourner. Le cache des verdicts par empreinte de script (VeriISLE) n'est pas fait : avec ces temps, il n'est pas utile.
 
 ## 15. Ce qui n'est pas fait
 
@@ -231,16 +231,16 @@ Le job Linux doit installer z3 (`sudo apt-get install -y z3`) et poser `LARP_SMT
 - Pas de jointure ni de boucle dans la validation de traduction ni dans l'uniformité ; pas de wave64 ; pas d'étage pixel.
 - Les transferts de faits de `proofs.rs` (`Fact::add`, `mul`, `max_min`...) ne sont pas prouvés symboliquement ; seuls `tests` et la réécriture le sont, pour tous les faits bien formés.
 - Pas de second solveur (cvc5, Bitwuzla) ; z3 seul est cru.
-- Pas de compilation pour Windows faite ici ; pas de passage en CI.
+- Les preuves ne tournent qu'en CI Linux : sous Windows, elles sont compilées par le job `windows` et sautées faute de z3.
 - Aucune sonde implémentée.
 
 ## 16. Statut
 
 | Outil | Implémenté | Testé sur Mac | Compilé pour Windows | Testé en CI ou sur WARP | En attente de validation sur la RX 6700 XT |
 |---|---|---|---|---|---|
-| Interface au solveur (`vir/smt.rs`) | oui | oui (z3 5.5.0) | non | non (z3 à installer en CI Linux) | sans objet |
-| Encodage des expressions de `vir`, règles à pleine largeur | oui | oui | non | non | sans objet |
-| Modèle flottant de l'hôte, gardes, `proofs.rs`, `fma` | oui | oui | non | non | oui : hypothèses C1 à C4 et sondes S1 à S6 |
-| Validation de traduction (`dxil_smt.rs`, `smt_tv.rs`) | oui | oui | non | non | oui : mêmes sondes |
-| Uniformité par auto-composition | oui | oui | non | non | sans objet (calcul seulement) |
-| Constat F1 (constante dénormale) | test de régression ignoré | oui | non | non | oui : S3 et S4 |
+| Interface au solveur (`vir/smt.rs`) | oui | oui (z3 5.5.0) | oui : job `windows`, tests sautés (`SKIPPED`, pas de z3) | oui : job `portable`, z3 exigé, passage archived (`a1be5eb`) vert | sans objet |
+| Encodage des expressions de `vir`, règles à pleine largeur | oui | oui | oui : job `windows`, tests sautés (`SKIPPED`, pas de z3) | oui : job `portable`, z3 exigé, passage archived (`a1be5eb`) vert | sans objet |
+| Modèle flottant de l'hôte, gardes, `proofs.rs`, `fma` | oui | oui | oui : job `windows`, tests sautés (`SKIPPED`, pas de z3) | oui : job `portable`, z3 exigé, passage archived (`a1be5eb`) vert | oui : hypothèses C1 à C4 et sondes S1 à S6 |
+| Validation de traduction (`dxil_smt.rs`, `smt_tv.rs`) | oui | oui | oui : job `windows`, tests sautés (`SKIPPED`, pas de z3) | oui : job `portable`, z3 exigé, passage archived (`a1be5eb`) vert | oui : mêmes sondes |
+| Uniformité par auto-composition | oui | oui | oui : job `windows`, tests sautés (`SKIPPED`, pas de z3) | oui : job `portable`, z3 exigé, passage archived (`a1be5eb`) vert | sans objet (calcul seulement) |
+| Constat F1 (constante dénormale) | test de régression ignoré | oui | oui : job `windows`, tests sautés (`SKIPPED`, pas de z3) | test ignoré ; le test qui fixe le comportement actuel passe : job `portable`, `a1be5eb` | oui : S3 et S4 |

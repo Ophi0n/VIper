@@ -264,7 +264,7 @@ Les projections dispersées comptent par suites de pages.
 **Protocole.**
 
 1. Construire la branche en release (`cargo build --release -p larp`) et empaqueter comme d'habitude.
-2. Cache de shaders chaud, réglages de la campagne 15, génération d'images et upscalers coupés.
+2. Cache de shaders chaud, et les réglages mêmes de la référence de la campagne 15, FSR compris tel qu'il y est réglé (génération d'images coupée) : le volume de la trace dépend du rendu, il se mesure donc dans les conditions de la référence.
 3. Trois manches avec `LARP_TRACE_DRYRUN=1` sur le trajet habituel, 3 minutes dans le monde chacune.
 4. Une manche avec `LARP_TRACE_DRYRUN=hash`.
 5. Une manche sans la variable, pour vérifier que le temps d'image ne bouge pas quand le compteur est éteint (A/A contre la branche de base).
@@ -323,7 +323,7 @@ Les étapes reprennent celles de la recherche (section 4.3), corrigées de ce qu
 | Étape | Contenu | Jours-agent (estimé) | Validation |
 |---|---|---|---|
 | C0 | Mesure à blanc : code fait ici ; reste la campagne sur le PC et sa lecture | 0,5 | PC |
-| C1, reste | Manifeste (`manifest.json` : commit, clé du traducteur, empreinte de l'exécutable, adaptateur, variables `LARP_*`, carte mémoire, fenêtre) ; compression par bloc si la mesure l'exige (`zstd`, nouvelle dépendance à décider) ; magasin de pages séparé, en ajout seul, tolérant une fin tronquée, partagé entre captures ; `viper-trace` dans le job portable de la CI | 2 à 3 | Mac, CI |
+| C1, reste | Manifeste (`manifest.json` : commit, clé du traducteur, empreinte de l'exécutable, adaptateur, variables `LARP_*`, carte mémoire, fenêtre) ; compression par bloc si la mesure l'exige (`zstd`, nouvelle dépendance à décider) ; magasin de pages séparé, en ajout seul, tolérant une fin tronquée, partagé entre captures ; `viper-trace` est déjà dans le job portable de la CI | 2 à 3 | Mac, CI |
 | C2 | Enregistreur : schéma d'arguments de chaque point d'entrée, tampons par thread, numéro pris du bon côté (9.4), abonnement au journal étendu à toutes les réservations visibles du GPU, blocs d'`allocate_upload`, lectures de fences en mémoire (9.3), détours, carte mémoire, journal de création toujours actif, instantané à l'ouverture | 12 à 20 | CI, PC |
 | C3 | Rejoueur série et relais contre `larp-gpu` : réservation aux mêmes adresses, adresses imposées des ressources, arène des arguments, fences, mode déterministe de la couche, test de bout en bout sur WARP en CI avec un titre de synthèse | 10 à 18 | CI WARP, PC |
 | C4 | Validation : empreintes d'images présentées, premier draw qui diverge (mécanique de `passrec`), rapports agrégés | 3 à 5 | Mac, PC |
@@ -336,12 +336,12 @@ La recherche estimait le niveau C entier à 36 à 62 jours-agent. La preuve en r
 
 | Élément | Implémenté | Testé sur Mac | Compilé pour Windows | Testé en CI ou sur WARP | En attente de validation sur la RX 6700 XT |
 |---|---|---|---|---|---|
-| `viper-trace` : modèle, format, lecteur strict | oui | oui (34 tests, 20 à 200 graines) | oui (`cargo check` sur la cible Windows) | non : pas encore dans `ci.yml` | sans objet |
-| `viper-trace` : dépendances, validation, découpage | oui | oui | oui | non | sans objet |
-| `viper-trace` : rejeu série, relais, parallèle, couche factice | oui | oui | oui | non | sans objet |
-| Titre synthétique | oui | oui | oui | non | sans objet |
-| `LARP_TRACE_DRYRUN` (`tracecount.rs`, points d'entrée) | oui | non (`larp-gpu` ne tourne pas sur Mac) | oui (vérification de types, release et `diagnostics`, compilateurs C factices) | non | oui : la mesure de la section 10 |
-| `LARP_MARKERS` | oui | non | oui | non | oui |
+| `viper-trace` : modèle, format, lecteur strict | oui | oui (34 tests, 20 à 200 graines) | oui (`cargo check` sur la cible Windows) | oui : job `portable`, passage archived (`a1be5eb`) vert | sans objet |
+| `viper-trace` : dépendances, validation, découpage | oui | oui | oui | oui : job `portable`, passage archived (`a1be5eb`) vert | sans objet |
+| `viper-trace` : rejeu série, relais, parallèle, couche factice | oui | oui | oui | oui : job `portable`, passage archived (`a1be5eb`) vert | sans objet |
+| Titre synthétique | oui | oui | oui | oui : job `portable`, passage archived (`a1be5eb`) vert | sans objet |
+| `LARP_TRACE_DRYRUN` (`tracecount.rs`, points d'entrée) | oui | non (`larp-gpu` ne tourne pas sur Mac) | oui (vérification de types, release et `diagnostics`, compilateurs C factices) | compilé par les jobs `windows` et `diag` (`a1be5eb`, vert) ; aucun test ne l'exécute | oui : la mesure de la section 10 |
+| `LARP_MARKERS` | oui | non | oui | compilé par les jobs `windows` et `diag` (`a1be5eb`, vert) ; aucun test ne l'exécute | oui |
 | Scripts du niveau B | écrits | non (`pix_events.py` sur un CSV inventé seulement) | sans objet | non | oui |
 | Enregistreur et rejoueur réels | non | non | non | non | non |
 

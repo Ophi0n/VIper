@@ -82,7 +82,7 @@ Un fichier `benches/catalogue.json` par crate, tableau JSON d'une définition pa
 
 Le plancher (`floor`) est un ordre de grandeur sous lequel un résultat est suspect, pris très en dessous des valeurs du Mac (au moins vingt fois) ; pour les regards de samplers, 0,2 ns par appel, moins d'un cycle à 5 GHz. `asm_hash` reste nul : l'empreinte de l'assembleur est à prendre sur la cible du PC (section suivante).
 
-`crates/viper-bench/tests/catalogue.rs` vérifie chaque catalogue de `crates/*/benches/` : définition bien formée (avec les champs qu'exige le lecteur strict de `viper-record` : `kind`, `metric`, `mode` absent ou `latency`/`throughput`, `protocol` complet), identifiant unique, axes d'un banc Criterion limités à `function` et `value` et donnés en chaînes, banc existant qui nomme l'identifiant, et réciproquement chaque fichier de banc a au moins une définition et ne nomme aucun identifiant que son catalogue ignore. Un identifiant est « nommé » quand il apparaît entre guillemets (l'argument de `viper_bench::group`) ou entre accents graves (la documentation d'une fonction Gungraun). Il vit dans une crate portable pour vérifier aussi le catalogue de `larp-gpu`, dont les bancs ne compilent que sous Windows. `viper-record` n'est pas encore dans cette branche (la fusion de `viper/autolab` n'a pas été faite, voir plus bas) : le test vérifie ces règles lui-même ; une fois la branche fusionnée, il lira chaque définition par `viper_record::schema::Record::parse` en plus.
+`crates/viper-bench/tests/catalogue.rs` vérifie chaque catalogue de `crates/*/benches/` : définition bien formée (avec les champs qu'exige le lecteur strict de `viper-record` : `kind`, `metric`, `mode` absent ou `latency`/`throughput`, `protocol` complet), identifiant unique, axes d'un banc Criterion limités à `function` et `value` et donnés en chaînes, banc existant qui nomme l'identifiant, et réciproquement chaque fichier de banc a au moins une définition et ne nomme aucun identifiant que son catalogue ignore. Un identifiant est « nommé » quand il apparaît entre guillemets (l'argument de `viper_bench::group`) ou entre accents graves (la documentation d'une fonction Gungraun). Il vit dans une crate portable pour vérifier aussi le catalogue de `larp-gpu`, dont les bancs ne compilent que sous Windows. Le test vérifie ces règles lui-même ; maintenant que `viper-record` est fusionné, il pourrait lire chaque définition par `viper_record::schema::Record::parse` en plus, ce qui n'est pas encore fait.
 
 ## Vérifications anti-élimination
 
@@ -101,7 +101,7 @@ Inspection de l'assembleur des boucles chronométrées, sur deux cibles : `aarch
 
 Ce qu'il en ressort : le compilateur n'a ni supprimé, ni hissé, ni replié le travail mesuré, sur l'une ou l'autre cible. Les `black_box` des entrées passent par la pile, ce qui ajoute un aller-retour mémoire par itération, compté dans le chemin `nothing`.
 
-**Une observation qui sort du sujet et reste à confirmer.** Dans le code x86-64 de `larp-gpu`, le chemin aligné de `read_record::<3>` lit l'enregistrement en **deux** chargements de 8 octets (`movq (%rsi), %rcx` puis `movq 8(%rsi), %rax`), alors que `read_words` (`descriptor.rs`) est écrit pour une seule lecture volatile de 16 octets (`__m128i`) et que le commentaire de `Stripe` en tire la garantie de ne jamais lire un mélange de deux écritures du titre. Vu à trois endroits : `HostHeap::sampler_stands` et `Records::read` dans le banc (profil `bench`, LTO mince), et le chemin rapide inliné dans `sampler_tables` de la bibliothèque seule en `release` sans LTO (`cargo rustc -p larp-gpu --lib --profile release --target x86_64-pc-windows-msvc -- --emit asm -C codegen-units=1`). Le même code isolé dans un fichier, compilé par la même chaîne (`rustc -C opt-level=3 --target x86_64-pc-windows-msvc`), donne bien un seul `movaps` sur une lecture `load volatile <2 x i64>` ; la cause de la différence n'est pas établie. Pour un regard de sampler, un mélange ne ferait au pire que comparer une clé qui ne correspond pas (chemin lent) ou celle d'avant l'écriture ; pour `staged_record` (huit mots, aussi lus en morceaux), ce n'est pas établi. À vérifier sur l'assembleur du `larp.exe` de la CI, puis sur l'IR LLVM de `read_words`, avant d'en conclure quoi que ce soit ; rien n'a été modifié.
+**Une observation qui sortait du sujet : un défaut réel, corrigé.** Dans le code x86-64 de `larp-gpu`, le chemin aligné de `read_record::<3>` lisait l'enregistrement en **deux** chargements de 8 octets (`movq (%rsi), %rcx` puis `movq 8(%rsi), %rax`), alors que `read_words` (`descriptor.rs`) est écrit pour une seule lecture de 16 octets et que le commentaire de `Stripe` en tire la garantie de ne jamais lire un mélange de deux écritures du titre. Vu à trois endroits : `HostHeap::sampler_stands` et `Records::read` dans le banc (profil `bench`, LTO mince), et le chemin rapide inliné dans `sampler_tables` de la bibliothèque seule en `release` sans LTO (`cargo rustc -p larp-gpu --lib --profile release --target x86_64-pc-windows-msvc -- --emit asm -C codegen-units=1`). Cause : rustc abaissait la lecture volatile d'un `__m128i` en `load volatile i128`, que x86-64 exécute en deux chargements de 8 octets ; une écriture de 32 octets du titre pouvait tomber entre les deux (enregistrement déchiré). Le même code isolé dans un fichier donnait un seul `movaps` sur une lecture `load volatile <2 x i64>`, d'où la confusion initiale. **Corrigé** par `9f7cd57` : la lecture est un `movdqa` en assembleur en ligne ; l'assembleur release Windows x86-64 de `larp-gpu` le montre à ses 13 sites inlinés. Jamais exécuté sous Windows ; l'étape 3 de la section suivante le relit dans le build de banc. Pour un regard de sampler, un mélange ne faisait au pire que comparer une clé qui ne correspond pas (chemin lent) ou celle d'avant l'écriture ; pour `staged_record` (huit mots, lus en morceaux), ce n'est pas établi.
 
 ## Observations sur le Mac
 
@@ -206,18 +206,18 @@ Toutes les commandes depuis la racine du dépôt, build release, rien d'autre de
    cargo bench -p larp-gpu --features lab --bench descriptor
    ```
 
-   Le groupe `cpu.descriptor.sampler_lookup` demande le périphérique D3D12 (la carte) ; sans lui il est sauté avec un message. Pour un sous-ensemble : `-- 'cpu.descriptor.sampler_lookup/stands'`.
+   Le groupe `cpu.descriptor.sampler_lookup` demande le périphérique D3D12 (la carte) ; sans lui il est sauté avec un message. Pour un sous-ensemble, le filtre porte sur l'identifiant de Criterion, que `viper_bench::group` forme sans le préfixe `cpu.` : `<groupe>/<fonction>/<valeur>`, par exemple `descriptor.sampler_lookup/stands/t4/uniform/work0/writer0`. Ainsi `cargo bench -p larp-gpu --features lab --bench descriptor -- 'descriptor.sampler_lookup/stands'` ne mesure que le chemin rapide du vrai regard, et `cargo bench -p viper-bench --features lab --bench sampler -- 'descriptor.sampler_lookup.model/stands'` celui du modèle. Les fonctions sont `nothing`, `locks` et `stands` pour les regards, `three` et `whole` pour `descriptor.read_record`, et la valeur de `descriptor.views` est `t<threads>`.
 
-3. Une seule fois, l'assembleur x86-64 des boucles, pour `asm_hash` et pour l'observation ci-dessus :
+3. Une seule fois, l'assembleur x86-64 des boucles, pour `asm_hash` et pour relire le correctif `9f7cd57` dans le build de banc (un seul `movdqa` attendu) :
 
    ```powershell
    cargo rustc -p larp-gpu --features lab --bench descriptor --profile bench -- --emit asm
    cargo rustc -p viper-bench --features lab --bench sampler --profile bench -- --emit asm
    ```
 
-   puis chercher `sampler_stands` et `Records4read` dans `target\release\deps\descriptor-*.s` et noter si l'enregistrement y est lu en un chargement de 16 octets (`movaps`, `movdqa`) ou en deux de 8.
+   puis chercher `sampler_stands` et `Records4read` dans `target\release\deps\descriptor-*.s` et noter si l'enregistrement y est lu en un chargement de 16 octets (`movdqa`, ce qu'impose `9f7cd57`) ou en deux de 8 (ce qui rouvrirait le défaut).
 
-4. Les échantillons en enregistrements `viper.run/1`, une fois `viper-record` fusionné : `viper-lab results import criterion target/criterion`, puis les définitions des catalogues pour δ, sens et plancher.
+4. Les échantillons en enregistrements `viper.run/1` (`viper-record` est fusionné) : `viper-lab results import criterion target/criterion`. Aucune commande ne charge encore les définitions des catalogues (δ, sens, plancher) dans un magasin : sans elles, la comparaison prend δ = 2 % et « plus bas est mieux ».
 
 5. Avant de se servir d'un banc pour décider : un étalonnage A/A (même binaire des deux côtés, plan complet) pour mesurer son taux de faux positifs et le plus petit écart détectable, à inscrire dans sa définition.
 
@@ -271,7 +271,7 @@ Points à régler à l'intégration :
 - La double exécution de la tête dit si les comptes sont reproductibles. Ils ne le seront probablement pas à l'instruction près : les tables de hachage du traducteur sont semées au hasard, et les allocations de `random/8` et `nested/16` varient déjà d'une traduction à l'autre (observations). La limite dure de 2 % n'est à activer qu'après avoir vu l'écart de ces deux exécutions sur une vingtaine de passages ; en dessous, `--callgrind-limits` sert d'avertissement.
 - Gungraun vide l'environnement des bancs : les commutateurs `LARP_*` y prennent leur valeur par défaut, sous Linux (hors Wine).
 - Une PR qui modifie `difftest/gen.rs`, `difftest/asm.rs` ou `lab/mod.rs` change les programmes mesurés : la comparaison base/tête n'a alors pas de sens.
-- Le job `portable` ne teste pas `viper-bench` : ajouter `-p viper-bench` à sa liste pour que la vérification des catalogues tourne aussi sous Linux (le job Windows la lance déjà par `--workspace`).
+- Le job `portable` teste maintenant `viper-bench` (avec `viper-record`, `viper-trace` et `viper-capture`) : la vérification des catalogues tourne sous Linux et, par `--workspace`, sous Windows. Le job Gungraun, lui, n'est toujours pas dans la CI.
 
 ## Logique portable hors de `larp-gpu` ?
 
@@ -283,17 +283,17 @@ Non, pour aucun de ces bancs. Le chemin rapide des samplers tient en dix lignes 
 - Les preuves de garde sont mesurées sur un module DXIL synthétique, pas sur les modules du traducteur : elles consomment leur liste de produits dans `Shader::finish`, avant toute capture possible sans toucher à `src/`.
 - Les passes sont mesurées sur le module fini sans elles, après `single_latches` et `skip_empty_edges` ; dans la traduction, elles tournent avant ces deux étapes.
 - Pas d'axe des échecs dans le vrai regard des samplers, pas de relecture d'une séquence réelle d'emplacements, pas d'épinglage des threads.
-- `asm_hash` est vide partout ; les bancs n'ont pas d'étalonnage A/A ; aucun n'a tourné sous Windows ni en CI.
-- La branche `viper/autolab` à jour (`viper-record`, options du traducteur en valeur) n'a pas été fusionnée dans `viper/autolab-bench` : la fusion a été refusée par les permissions de la session. À la fusion : le montage de `lab` dans `src/emit/mod.rs` touche les lignes où `viper/autolab` monte `options_tests` (conflit d'une ligne) ; le test des catalogues pourra lire chaque définition par le lecteur strict de `viper-record` ; et le banc des passes pourrait poser ses passes par la portée d'options (`with_options`) au lieu de la variable d'environnement.
+- `asm_hash` est vide partout ; les bancs n'ont pas d'étalonnage A/A ; aucun n'a tourné sous Windows ni en CI (la CI ne lance que la vérification des catalogues).
+- `viper/autolab-bench` est fusionné dans `viper/autolab` (`4b30826`). Restent deux suites de la fusion : le test des catalogues vérifie toujours les règles lui-même au lieu de lire chaque définition par le lecteur strict de `viper-record`, et le banc des passes pose toujours `LARP_SHADER_OPT=0` par la variable d'environnement au lieu de la portée d'options (`with_options`).
 
 ## Statut
 
 | Élément | Implémenté | Testé sur Mac | Compilé pour Windows | Testé en CI ou sur WARP | Validé sur la RX 6700 XT |
 |---|---|---|---|---|---|
-| Bancs Criterion du traducteur (`translator`, `passes`) | oui | oui, une exécution | oui | non | en attente |
+| Bancs Criterion du traducteur (`translator`, `passes`) | oui | oui, une exécution | oui | non (les bancs ne tournent pas en CI) | en attente |
 | Mémoire d'une traduction (`memory`) | oui | oui | oui | non | en attente |
 | Instructions sous Gungraun (`instructions`) | oui | compilé seulement | non construit (Linux) | non : job à ajouter | sans objet |
 | Modèle des samplers (`viper-bench`, `sampler`) | oui | oui, une exécution | oui | non | en attente |
 | Vrais regards de `larp-gpu` (`descriptor`) | oui | non (Windows) | oui | non | en attente |
-| Catalogues et leur vérification | oui | oui | oui | non (le job Windows la lancera par `--workspace`) | sans objet |
-| Vérification de l'assembleur | faite à la main | aarch64 | x86-64 par `--emit asm` | non | `asm_hash` à prendre sur le PC |
+| Catalogues et leur vérification | oui | oui | oui | oui : jobs `portable` et `windows`, passage archived (`a1be5eb`) vert ; second passage, branche entièrement fusionnée, en cours | sans objet |
+| Vérification de l'assembleur | faite à la main | aarch64 | x86-64 par `--emit asm` ; le défaut des deux chargements de 8 octets corrigé par `9f7cd57` (`movdqa`, 13 sites dans l'assembleur release) | non | `asm_hash` et le `movdqa` à relire sur le PC |

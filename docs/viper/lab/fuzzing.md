@@ -221,13 +221,13 @@ Lecture honnête : pour `LARP_LEGACY_MUL_PROOFS`, `LARP_WAVE_FLOW` et `LARP_FMA_
 
 | Élément | Implémenté | Testé sur Mac | Compilé pour Windows | Testé en CI ou sur WARP | En attente de validation sur la RX 6700 XT |
 |---|---|---|---|---|---|
-| Compte de campagne et résumé JSON (`census.rs`) | oui | oui (campagnes de la section 8) | non vérifié : `cargo check --target x86_64-pc-windows-msvc` s'arrête sur `blake3`, qui demande `ml64.exe` ; le code ajouté est du Rust portable sans `cfg` | les tests rapides tourneront dans le job `portable` une fois la branche poussée ; les campagnes, ignorées, non | sans objet (interprètes seulement) |
+| Compte de campagne et résumé JSON (`census.rs`) | oui | oui (campagnes de la section 8) | non vérifié ici : `cargo check --target x86_64-pc-windows-msvc` s'arrête sur `blake3`, qui demande `ml64.exe` ; le code ajouté est du Rust portable sans `cfg`, compilé par le job `windows` du second passage | tests rapides : en cours : le premier passage de la CI du laboratoire (`a1be5eb`) précédait la fusion de ce travail, le second, sur la branche entièrement fusionnée, le lance ; les campagnes, ignorées, non | sans objet (interprètes seulement) |
 | Couverture (instructions, paires, formes, décisions) | oui | oui | comme ci-dessus | non | sans objet |
-| Générateurs classique, complet, essaim | oui | oui | comme ci-dessus | `swarm_programs_match_the_console` à chaque `cargo test`, une fois poussé | sans objet |
+| Générateurs classique, complet, essaim | oui | oui | comme ci-dessus | `swarm_programs_match_the_console` à chaque `cargo test` : en cours : le premier passage de la CI du laboratoire (`a1be5eb`) précédait la fusion de ce travail, le second, sur la branche entièrement fusionnée, le lance | sans objet |
 | `v_fma_f32`, `v_fmac_f32` comparés non fusionnés | oui | oui | comme ci-dessus | non | oui : fusion ou non du FMad par le pilote (sondes 3 et 34) |
 | Modificateurs `neg`, `abs` | oui | oui | comme ci-dessus | non | oui : signe d'un NaN après `fsub -0.0, x` sur le pilote |
 | `clamp`, `omod` | non | non | non | non | `omod` sous MODE dénormaux gardés à trancher d'abord |
-| Tests métamorphiques | oui | oui | comme ci-dessus | tests rapides une fois poussé | sans objet |
+| Tests métamorphiques | oui | oui | comme ci-dessus | tests rapides : en cours : le premier passage de la CI du laboratoire (`a1be5eb`) précédait la fusion de ce travail, le second, sur la branche entièrement fusionnée, le lance | sans objet |
 | Réduction par caractéristiques | oui (outil) | oui (mesure de la section 7) | comme ci-dessus | non | sans objet |
 
 ## 11. Reproduire

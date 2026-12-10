@@ -83,20 +83,20 @@ Le `play.log` de ce run sert aussi à `viper-lab report --card-times` (étape 5)
 
 ## Étape 4 : comparaisons A/B avec les scripts de banc
 
-Depuis `scripts\bench`. Les passes alternent A-1, B-1, A-2, B-2… ; chacune lance le lanceur du paquet, on charge la même sauvegarde et on suit le même trajet, et le script ferme le jeu `-Seconds` secondes après la première ligne de 5 secondes avec au moins `-MinDraws` draws par image (le monde est à l'écran). Ne pas compter sur une progression non sauvegardée. Défauts : `-Runs 3 -Seconds 180 -Launcher series-s.cmd -MinDraws 2000 -OutDir bench`.
+Depuis `scripts\bench`. `-Runs` compte des manches : chaque manche lance A et B une fois, dans un ordre tiré d'une graine (`-Order random`, le défaut ; `-Seed <entier>`, sinon une graine tirée au hasard et affichée) ou A puis B (`-Order fixed`) ; `-Sides A` ou `-Sides B` ne lance qu'un côté (passe de référence, mesure à blanc). Chaque passe lance le lanceur du paquet, on charge la même sauvegarde et on suit le même trajet, et le script ferme le jeu `-Seconds` secondes après la première ligne de 5 secondes avec au moins `-MinDraws` draws par image (le monde est à l'écran). Ne pas compter sur une progression non sauvegardée. Chaque `run.json` garde la manche (`run`), la place dans la manche (`position`), `order` et `seed` ; `viper-lab results import bench` les reporte dans ses enregistrements. Défauts : `-Runs 6 -Order random -Sides AB -Seconds 180 -Launcher series-s.cmd -MinDraws 2000 -OutDir bench`. Six manches sont le minimum : avec trois passes par côté, aucun test de rang exact ne descend sous p = 0,10 ; huit à dix sont recommandées ([lab/recherche-mesure.md](lab/recherche-mesure.md), 5.5).
 
 Deux builds :
 
 ```powershell
 .\Run-Bench.ps1 -PackageA C:\larp-dev -PackageB C:\larp-branch -Label translator -WhatIf   # imprime les passes, ne lance rien
-.\Run-Bench.ps1 -PackageA C:\larp-dev -PackageB C:\larp-branch -Label translator
+.\Run-Bench.ps1 -PackageA C:\larp-dev -PackageB C:\larp-branch -Runs 8 -Seed 1234 -Label translator
 .\Summarize-Bench.ps1 -Path bench\translator
 ```
 
 Un build, deux jeux de variables (`LARP_CARD_TIMES=1` des deux côtés ajoute les temps par programme) :
 
 ```powershell
-.\Run-Bench.ps1 -Package C:\larp-dev -EnvA @{} -EnvB @{ LARP_LOOP_EXIT = 0; LARP_JOIN_EDGES = 0 } -Label loop-exit
+.\Run-Bench.ps1 -Package C:\larp-dev -EnvA @{} -EnvB @{ LARP_LOOP_EXIT = 0; LARP_JOIN_EDGES = 0 } -Runs 8 -Label loop-exit
 .\Summarize-Bench.ps1 -Path bench\loop-exit
 ```
 
@@ -109,7 +109,7 @@ Comparaisons utiles, chacune contre les défauts :
 | chemin CPU | `@{ LARP_OPT_INPUT_SAME = 0 }`, `@{ LARP_OPT_DRAW_TALLY = 0 }`, `@{ LARP_OPT_PIPELINE_KEEP = 0 }`, `@{ LARP_OPT_CARD_CLOCK = 0 }` | « ms preparing », dans une scène limitée par le CPU ; `draws/frame` doit être identique pour `LARP_OPT_DRAW_TALLY` |
 | idiome du produit legacy (après l'étape 6) | `@{ LARP_LEGACY_MUL_FORM = 'or' }` ou la forme retenue | temps des programmes de calcul lourds |
 
-**Lecture.** `summary.md` compare les médianes des deux côtés à la dispersion entre passes et écrit « not distinguishable from noise » quand l'écart est dans la dispersion ; `summary.csv` donne échantillons, médiane, moyenne, p5 et p95 par passe, côté et métrique. Le bruit mesuré par d'autres sur une machine comparable est d'environ 3 FPS : **lire les temps par programme plutôt que les FPS**. Un écart de FPS inférieur au bruit n'est pas un résultat.
+**Lecture.** Le verdict vient de `viper-lab results import bench` puis `viper-lab results compare` ([lab/resultats.md](lab/resultats.md)) : rapport B/A par manche appariée, son intervalle, et un verdict `improved`, `regressed`, `equivalent` ou `inconclusive` contre un seuil δ (3 % par défaut en jeu) ; `inconclusive` ne veut jamais dire « pas de différence ». `summary.md` compare les médianes des deux côtés à la dispersion entre passes et écrit « not distinguishable from noise » quand l'écart est dans la dispersion : une règle sans taux d'erreur connu, un premier regard seulement ; `summary.csv` donne échantillons, médiane, moyenne, p5 et p95 par passe, côté et métrique. Le bruit mesuré par d'autres sur une machine comparable est d'environ 3 FPS : **lire les temps par programme plutôt que les FPS**. Un écart de FPS inférieur au bruit n'est pas un résultat.
 
 Microbenchmarks CPU, hors jeu (indicatifs, primitives seulement) :
 
@@ -117,6 +117,8 @@ Microbenchmarks CPU, hors jeu (indicatifs, primitives seulement) :
 cargo test -p larp-gpu --release benchmark_sampler_stands -- --ignored --nocapture
 cargo test -p larp-gpu --release benchmark_shared_writes -- --ignored --nocapture
 ```
+
+Le premier rend un débit cumulé sur huit threads, pas un coût par lecture ([09-journal-des-pistes.md](09-journal-des-pistes.md), 9.5) ; les bancs par appel et par thread, et leur étalonnage A/A, sont dans [lab/microbenchmarks.md](lab/microbenchmarks.md).
 
 ## Étape 5 : comparaison hors ligne console contre hôte (ISA)
 

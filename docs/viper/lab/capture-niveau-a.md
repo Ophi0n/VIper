@@ -230,15 +230,15 @@ Rien de ceci n'est implémenté. Le format garde `program.stage` à `compute` ; 
 
 | Élément | Implémenté | Testé sur Mac | Compilé pour Windows | Testé en CI ou sur WARP | Validé sur la RX 6700 XT |
 |---|---|---|---|---|---|
-| Format `viper.dispatch/1`, écrivain, lecteur strict, validation, blobs | oui | oui (14 tests de `viper-capture`) | oui | job portable ajouté, branche pas encore poussée | sans objet |
-| Écriture d'un paquet depuis un plan et une relecture (`capture::write`) | oui | oui (données factices) | oui | idem | en attente |
-| Contrôle des liaisons par `PSV0`, verdicts, enregistrement `viper.replay/1` | oui | oui | oui | idem | en attente |
-| Générateur de paquets synthétiques (HLSL ou programme console traduit) | oui | oui (programme `vir-eligible` et cas de l'interprète console) | oui | idem | sans objet |
-| Conversions D3D12 partagées (`viper_capture::d3d12`) | oui | non (Windows seulement) | oui | 2 tests écrits, pas encore lancés | en attente |
-| `viper-probe replay`, verdicts | oui | partie portable (10 tests du rejeu) | oui | 1 test WARP écrit (les deux formes de `vir-eligible`, une variante qui écrit autrement, une qui lie autrement, une table de vues, des textures), pas encore lancé | en attente |
+| Format `viper.dispatch/1`, écrivain, lecteur strict, validation, blobs | oui | oui (14 tests de `viper-capture`) | oui | oui : job `portable`, passage archived (`a1be5eb`) vert | sans objet |
+| Écriture d'un paquet depuis un plan et une relecture (`capture::write`) | oui | oui (données factices) | oui | oui : job `portable`, passage archived (`a1be5eb`) vert | en attente |
+| Contrôle des liaisons par `PSV0`, verdicts, enregistrement `viper.replay/1` | oui | oui | oui | oui : job `portable`, passage archived (`a1be5eb`) vert | en attente |
+| Générateur de paquets synthétiques (HLSL ou programme console traduit) | oui | oui (programme `vir-eligible` et cas de l'interprète console) | oui | oui : job `portable`, passage archived (`a1be5eb`) vert | sans objet |
+| Conversions D3D12 partagées (`viper_capture::d3d12`) | oui | non (Windows seulement) | oui | oui : job `windows`, même passage | en attente |
+| `viper-probe replay`, verdicts | oui | partie portable (10 tests du rejeu) | oui | 1 test WARP écrit (les deux formes de `vir-eligible`, une variante qui écrit autrement, une qui lie autrement, une table de vues, des textures) : lancé sur WARP au passage archived (`a1be5eb`), les deux variantes jugées `ok` | en attente |
 | `--translate` (retraduction par `with_options`) | oui | réglages seulement : aucun conteneur console dans le dépôt | oui | non | en attente |
-| Capture dans `larp-gpu` (`LARP_RECORD=<hash>:p`) | oui | non (Windows seulement) | oui (`--features diagnostics` et sans) | compilée par le job `diag`, aucun test | en attente |
-| Rejeu chronométré sur la session de mesure, porte des verdicts, `viper.run/1` | oui | plan, porte et enregistrement (tests portables) | oui | essai `--time --smoke` sur WARP écrit (base et forme par lane chronométrées, variante fausse refusée, enregistrements vérifiés), pas encore lancé | en attente |
+| Capture dans `larp-gpu` (`LARP_RECORD=<hash>:p`) | oui | non (Windows seulement) | oui (`--features diagnostics` et sans) | compilée par le job `diag` (`a1be5eb`, vert), aucun test | en attente |
+| Rejeu chronométré sur la session de mesure, porte des verdicts, `viper.run/1` | oui | plan, porte et enregistrement (tests portables) | oui | essai `--time --smoke` sur WARP écrit (base et forme par lane chronométrées, variante fausse refusée, enregistrements vérifiés) : lancé pour la première fois au second passage de la CI, sur la branche entièrement fusionnée, en cours à la rédaction | en attente |
 | Étalonnage contre `LARP_CARD_TIMES` (`--card-times`, `dispatches_in_frame`) | oui | calcul et lecture de `cardtimes.json` (test portable) | oui | non | en attente : une capture et une partie réelles |
 | Sommets et pixels (A2) | non : plan ci-dessus | non | non | non | non |
 
@@ -246,7 +246,7 @@ Rien de ceci n'est implémenté. Le format garde `program.stage` à `compute` ; 
 
 - Aucun paquet n'a été capturé en jeu : la capture n'a jamais tourné.
 - La couverture réelle des programmes chauds est inconnue : combien seront refusés, et pour quelle raison.
-- Le rejeu D3D12, son chronométrage, ses tests WARP et les conversions D3D12 n'ont été que compilés.
+- Le rejeu D3D12 n'a tourné que sur WARP, en CI (verdicts `ok` pour les deux variantes du test) ; son chronométrage n'a été que compilé, son essai WARP attend le second passage de la CI ; rien n'a tourné sur la carte.
 - Que les barrières de transition après la restauration vident bien les copies avant le premier timestamp sur la RX 6700 XT. Un échantillon `isolated` en dépend.
 - `--translate` n'a jamais traduit un vrai programme console.
 - La copie d'une texture lit son état sur la liste (`HostList::last_use`) et suit `barriers::read_first`, comme l'enregistreur de passes. Elle n'a pas été vérifiée sur les textures en disposition de ressource de shader.
