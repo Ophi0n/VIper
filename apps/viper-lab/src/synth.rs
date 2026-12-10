@@ -5,7 +5,7 @@
 
 use std::path::PathBuf;
 
-use anyhow::Result;
+use anyhow::{Context, Result, anyhow};
 use clap::Subcommand;
 use viper_synth::campaign::{self, Campaign};
 use viper_synth::synth::Settings;
@@ -51,6 +51,15 @@ pub enum Command {
     Report {
         #[arg(long)]
         out: PathBuf,
+    },
+    /// The slices of straight-line programs (`in a:f32`, `t = (fadd a b)` lines), normal
+    /// and counted: specifications to synthesise, the most frequent first.
+    Harvest {
+        #[arg(required = true)]
+        files: Vec<PathBuf>,
+        /// Operations deep a slice goes at most.
+        #[arg(long, default_value_t = 2)]
+        depth: usize,
     },
 }
 
@@ -99,5 +108,30 @@ pub fn run_command(command: Command) -> Result<()> {
             Ok(())
         }
         Command::Report { out } => campaign::report(&out),
+        Command::Harvest { files, depth } => harvest(&files, depth),
     }
+}
+
+fn harvest(files: &[PathBuf], depth: usize) -> Result<()> {
+    let mut programs = Vec::new();
+    for f in files {
+        let text =
+            std::fs::read_to_string(f).with_context(|| format!("reading {}", f.display()))?;
+        programs.push(
+            viper_synth::harvest::program(&text)
+                .map_err(|why| anyhow!("{}: {why}", f.display()))?,
+        );
+    }
+    let slices = viper_synth::harvest::harvest(&programs, depth);
+    for s in &slices {
+        println!("{}\t{}\t{}", s.count, s.vars, s.spec);
+    }
+    let cover = |share| viper_synth::harvest::coverage(&slices, share);
+    println!(
+        "{} distinct slices; {} cover half of the occurrences, {} nine tenths",
+        slices.len(),
+        cover(0.5),
+        cover(0.9)
+    );
+    Ok(())
 }
