@@ -99,6 +99,27 @@ pub fn revisions_digest() -> String {
     digest_of(EPOCH, &active())
 }
 
+/// The switches of [`crate::SWITCHES`] that `var` gives a value, as the
+/// shader cache's key takes them (larp-gpu `shader_cache::host_values`):
+/// `NAME=VALUE` and a zero byte for each switch set, in the list's order,
+/// then a zero byte. A switch unset adds nothing, so one added to the list
+/// changes no key while it is unset; set to the empty value it is there.
+/// Not `LARP_AMD_WIDEN`: each program's key takes whether it widens.
+pub fn hash_switches(hash: &mut blake3::Hasher, var: impl Fn(&str) -> Option<std::ffi::OsString>) {
+    hash_set(hash, crate::SWITCHES, var);
+}
+
+fn hash_set(hash: &mut blake3::Hasher, names: &[&str], var: impl Fn(&str) -> Option<std::ffi::OsString>) {
+    for &name in names.iter().filter(|&&name| name != "LARP_AMD_WIDEN") {
+        let Some(value) = var(name) else { continue };
+        hash.update(name.as_bytes());
+        hash.update(b"=");
+        hash.update(value.as_encoded_bytes());
+        hash.update(&[0]);
+    }
+    hash.update(&[0]);
+}
+
 fn digest_of(epoch: u32, active: &[(&str, u32)]) -> String {
     let mut hash = blake3::Hasher::new();
     hash.update(b"larp-shader epoch and revisions\0");
@@ -222,6 +243,34 @@ mod tests {
         }
         let names: std::collections::HashSet<_> = REVISIONS.iter().map(|(n, _)| n).collect();
         assert_eq!(names.len(), REVISIONS.len(), "a revision named twice");
+    }
+
+    fn switches(names: &[&str], set: &[(&str, &str)]) -> blake3::Hash {
+        let mut hash = blake3::Hasher::new();
+        let var = |name: &str| set.iter().find(|(n, _)| *n == name).map(|(_, v)| (*v).into());
+        hash_set(&mut hash, names, var);
+        hash.finalize()
+    }
+
+    #[test]
+    fn a_switch_is_keyed_only_when_set() {
+        let none = switches(crate::SWITCHES, &[]);
+        let mut seen = vec![none];
+        for &name in crate::SWITCHES.iter().filter(|&&n| n != "LARP_AMD_WIDEN") {
+            for value in ["1", "0", ""] {
+                let one = switches(crate::SWITCHES, &[(name, value)]);
+                assert!(!seen.contains(&one), "{name}={value}");
+                seen.push(one);
+            }
+        }
+        assert_eq!(switches(crate::SWITCHES, &[("LARP_AMD_WIDEN", "all")]), none);
+        let added = [crate::SWITCHES, &["NEW_SWITCH"]].concat();
+        assert_eq!(switches(&added, &[]), none, "a switch added unset changes no key");
+        assert_eq!(switches(&added, &[("LARP_SHADER_OPT", "0")]), switches(crate::SWITCHES, &[("LARP_SHADER_OPT", "0")]));
+        assert_ne!(switches(&added, &[("NEW_SWITCH", "1")]), none);
+        let two = switches(crate::SWITCHES, &[("LARP_FMA_FORM", "fast"), ("LARP_SHADER_OPT", "0")]);
+        assert_ne!(two, switches(crate::SWITCHES, &[("LARP_FMA_FORM", "fast")]));
+        assert_ne!(two, switches(crate::SWITCHES, &[("LARP_FMA_FORM", "fastLARP_SHADER_OPT=0")]));
     }
 
     #[test]

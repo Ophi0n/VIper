@@ -71,14 +71,14 @@ pub(crate) fn counts() -> (u64, u64) {
 }
 
 /// The translation settings this host runs with, as both keys take them
-/// ([`build`]): the package version, the loop limit, the view heap's null
-/// slot and the end of the title's slots there (the caller probes them
-/// first), the wave forms, the BVH fences, the heap index forms, the host's
-/// vendor, the programs marked non-uniform, every `LARP_` switch a
-/// translation reads (`larp_shader::SWITCHES`) but `LARP_AMD_WIDEN`, which
-/// each program's key takes ([`cached`]), and the clean-up passes.
+/// ([`build`]): the loop limit, the view heap's null slot and the end of
+/// the title's slots there (the caller probes them first), the wave forms,
+/// the BVH fences, the heap index forms, the host's vendor, the programs
+/// marked non-uniform, the `LARP_` switches a translation reads that are
+/// set (`larp_shader::emit::key::hash_switches`), and the clean-up passes.
+/// Not the package's version, which no translation reads (Darner's
+/// `shader_cache::build`).
 fn host_values(hash: &mut blake3::Hasher) {
-    hash.update(env!("CARGO_PKG_VERSION").as_bytes());
     hash.update(&larp_shader::emit::loop_limit().to_le_bytes());
     // So are the view heap's null slot (it differs by host GPU) and the
     // null slot that ends the title's slots there (it follows from the
@@ -117,14 +117,7 @@ fn host_values(hash: &mut blake3::Hasher) {
     // So are the switches a translation reads: without them here a
     // run with a translator switch set is served the translations an
     // earlier run of the same executable cached with the switch unset.
-    for name in larp_shader::SWITCHES.iter().filter(|&&name| name != "LARP_AMD_WIDEN") {
-        hash.update(name.as_bytes());
-        hash.update(b"=");
-        if let Some(value) = std::env::var_os(name) {
-            hash.update(value.as_encoded_bytes());
-        }
-        hash.update(&[0]);
-    }
+    larp_shader::emit::key::hash_switches(hash, |name| std::env::var_os(name));
     // And which clean-up passes ran over the translated code.
     // And `LARP_NO_LIVE_QUADS` as it comes out on this host, an AMD card's default included
     // (the host device is made by now): nothing when it takes no program, so the keys of
