@@ -48,6 +48,13 @@ lieu = "emulation/rocjitsu/lib/python/amdisa/codegen/execute/rj_arith_float.py:2
 lecture = "Fused"
 
 [[source]]
+nom = "rj-arith exécuté contre l'interpréteur dérivé sur VOP2 6 : sur 4 288 cas par valeur d'IEEE, 1 041 diffèrent par la mise à zéro obligatoire des formes DX9 et 6 entre valeurs normales d'un ULP (un seul arrondi contre deux, par exemple 0x81b3ac98 × 0x703a0788 + 0x29a8e24d : 0xb2829085 fusionné, 0xb2829086 chez VIper)"
+racine = "R3"
+nature = "emulateur"
+lieu = "scripts/oracles/rj_arith (oracles.yml, run archived, artefact rj-arith-report)"
+lecture = "Fused"
+
+[[source]]
 nom = "Mesa ACO : une colonne gfx10 pour GFX10.1 et GFX10.3, collisions autorisées"
 racine = "R4"
 nature = "modele-de-compilateur"

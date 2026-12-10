@@ -153,10 +153,16 @@ fn float_source(name: &str) -> bool {
     matches!(name.rsplit('_').next(), Some("f16" | "f32" | "f64"))
 }
 
-/// Every type of the name is a float.
+/// Every type of the name (`f32`, `u8`...) is a float.
 fn all_float(name: &str) -> bool {
-    let types: Vec<&str> = name.split('_').filter(|t| t.len() == 3 && t[1..].parse::<u8>().is_ok()).collect();
+    let types: Vec<&str> = name.split('_').filter(|t| t.len() > 1 && t[1..].parse::<u8>().is_ok()).collect();
     !types.is_empty() && types.iter().all(|t| t.starts_with('f'))
+}
+
+/// The field takes a literal: a source of any kind, not a register class alone or an
+/// attribute (unknown fields are taken to).
+fn takes_literal(shape: &Shape, field: &str) -> bool {
+    kind(shape, field).is_none_or(|t| matches!(t, "OPR_SRC" | "OPR_SRC_NOLDS" | "OPR_SSRC" | "OPR_SSRC_NOLDS"))
 }
 
 /// The VALU source fields of a form, in order.
@@ -263,10 +269,21 @@ fn memory(encoding: Encoding, op: u16, shape: &Shape) -> Vec<u32> {
     match encoding {
         Encoding::Smem => vec![0x3D << 26 | op << 18 | field("SDATA", 16) << 6 | field("SBASE", 4 >> 1), field("SOFFSET", 125 << 25 | 0x10)],
         Encoding::Vintrp => vec![0x32 << 26 | 4 << 18 | op << 16 | 1 << 10 | 2 << 8 | (source(shape, "VSRC", SRC[0]) % 256)],
-        Encoding::Ds => vec![0x36 << 26 | op << 18 | 0x10, field("VDST", 4) << 24 | field("DATA1", SRC[2]) << 16 | field("DATA0", SRC[1]) << 8 | field("ADDR", SRC[0])],
-        Encoding::Mubuf => vec![0x38 << 26 | (op >> 7) << 25 | (op & 0x7F) << 18 | 1 << 12 | 0x10, 2 << 24 | (8 >> 2) << 16 | field("VDATA", 4) << 8 | SRC[0]],
+        Encoding::Ds => {
+            // `ds_nop` has no offset; GWS and ordered counts go to GDS (LLVM refuses them without).
+            let offset = if shape.name == "ds_nop" { 0 } else { 0x10 };
+            let gds = u32::from(shape.name.starts_with("ds_gws") || shape.name == "ds_ordered_count");
+            vec![0x36 << 26 | op << 18 | gds << 17 | offset, field("VDST", 4) << 24 | field("DATA1", SRC[2]) << 16 | field("DATA0", SRC[1]) << 8 | field("ADDR", SRC[0])]
+        }
+        Encoding::Mubuf => {
+            // `buffer_gl0_inv`, `buffer_gl1_inv`: no operand, every field zero.
+            let addressed = field("VADDR", 1 << 12 | 0x10);
+            vec![0x38 << 26 | (op >> 7) << 25 | (op & 0x7F) << 18 | addressed, field("SOFFSET", 2) << 24 | field("SRSRC", 8 >> 2) << 16 | field("VDATA", 4) << 8 | field("VADDR", SRC[0])]
+        }
         Encoding::Mtbuf => vec![0x3A << 26 | 22 << 19 | (op & 7) << 16 | 1 << 12 | 0x10, 2 << 24 | (op >> 3) << 21 | (8 >> 2) << 16 | 4 << 8 | SRC[0]],
-        Encoding::Mimg => vec![0x3C << 26 | (op & 0x7F) << 18 | 1 << 8 | 1 << 3 | op >> 7, (12 >> 2) << 21 | (8 >> 2) << 16 | 4 << 8 | SRC[0]],
+        // A ray: dmask 0xf, unorm, a 128-bit descriptor, no dimension (LLVM's gfx1030 tests).
+        Encoding::Mimg if shape.name.contains("_bvh") => vec![0x3C << 26 | (op & 0x7F) << 18 | 1 << 15 | 1 << 12 | 0xF << 8 | op >> 7, (8 >> 2) << 16 | 4 << 8 | SRC[0]],
+        Encoding::Mimg => vec![0x3C << 26 | (op & 0x7F) << 18 | 1 << 8 | 1 << 3 | op >> 7, field("SSAMP", 12 >> 2) << 21 | (8 >> 2) << 16 | 4 << 8 | SRC[0]],
         Encoding::Exp => vec![0x3E << 26 | 1 << 11 | 0xF, SRC[2] << 24 | SRC[1] << 16 | SRC[0] << 8 | 4],
         _ => {
             let segment = match encoding {
@@ -274,8 +291,8 @@ fn memory(encoding: Encoding, op: u16, shape: &Shape) -> Vec<u32> {
                 Encoding::Global => 2,
                 _ => 0,
             };
-            let saddr = if encoding == Encoding::Flat { 0 } else { 125 };
-            vec![0x37 << 26 | op << 18 | segment << 14 | 0x10, field("VDST", 4) << 24 | saddr << 16 | field("DATA", SRC[1]) << 8 | SRC[0]]
+            // `off`: FLAT takes no SGPR base either, and LLVM refuses another value there.
+            vec![0x37 << 26 | op << 18 | segment << 14 | 0x10, field("VDST", 4) << 24 | 125 << 16 | field("DATA", SRC[1]) << 8 | SRC[0]]
         }
     }
 }
@@ -294,8 +311,9 @@ fn words(encoding: Encoding, op: u16, shape: &Shape, variant: Variant) -> Vec<u3
 fn variants(encoding: Encoding, shape: &Shape) -> Vec<Variant> {
     let mut out = vec![Variant::Plain];
     let form = |f: &str| shape.forms.contains(f);
-    let salu = matches!(encoding, Encoding::Sop1 | Encoding::Sop2 | Encoding::Sopc) && has(shape, "SSRC0");
-    if salu || form("lit") && has(shape, "SRC0") && !mk(&shape.name) && !matches!(encoding, Encoding::Sopk) {
+    let salu = matches!(encoding, Encoding::Sop1 | Encoding::Sop2 | Encoding::Sopc) && has(shape, "SSRC0") && takes_literal(shape, "SSRC0");
+    let valu = form("lit") && has(shape, "SRC0") && takes_literal(shape, "SRC0") && !mk(&shape.name);
+    if salu || valu && !matches!(encoding, Encoding::Sopk) {
         out.push(Variant::Literal);
     }
     let attr = kind(shape, "SRC0") == Some("OPR_ATTR");
@@ -583,6 +601,10 @@ pub(super) fn canonical(line: &str) -> (String, Vec<String>) {
     }
     if name == "s_waitcnt" {
         ops = waitcnt(&ops);
+    }
+    // A ray's dmask, dimension, descriptor size and unorm are fixed: LLVM writes none of them.
+    if name.contains("_bvh") {
+        ops.retain(|t| !t.starts_with("dmask:") && !t.starts_with("dim:") && t != "r128" && t != "unorm");
     }
     let (mut modifiers, mut positional): (Vec<String>, Vec<String>) = ops.into_iter().partition(|t| modifier(t));
     modifiers.sort();
@@ -898,6 +920,27 @@ fn the_judge_reads_both_spellings() {
     assert_eq!(viper(&[0x7C24_1908]).as_deref(), Ok("v_cmpx_eq_f32 v8, v12"));
     assert_eq!(judge(Err("no name"), Ok("v_dot2_f32_f16 v4, v8, v12, v16")), Verdict::ViperCannot);
     assert_eq!(judge(Ok("v_mac_f32 v4, v8, v12"), Err("invalid")), Verdict::LlvmCannot);
+}
+
+/// Decoder bugs `llvm-mc` found, kept as found with the words and LLVM 18's reading
+/// (`difftest/mod.rs`'s rule): they pass once the decoder is fixed, and the entry of
+/// `llvm_known.toml` goes then.
+fn agrees_with_llvm(words: &[u32], llvm: &str) {
+    let ours = viper(words);
+    assert_eq!(judge(ours.as_deref().map_err(|e| *e), Ok(llvm)), Verdict::Agree, "decoder: {ours:?}, llvm-mc 18: {llvm}");
+}
+
+#[test]
+#[ignore = "known: the decoder counts the derivatives of image_sample_*_g16 as one dword each; _g16 packs them two by two (oracles.yml run archived, MIMG:0a2 and MIMG:0e8)"]
+fn image_sample_g16_derivatives_are_packed() {
+    agrees_with_llvm(&[0xF088_0109, 0x0062_0408], "image_sample_d_g16 v4, v[8:11], s[8:15], s[12:15] dmask:0x1 dim:SQ_RSRC_IMG_2D");
+    agrees_with_llvm(&[0xF1A0_0109, 0x0062_0408], "image_sample_cd_g16 v4, v[8:11], s[8:15], s[12:15] dmask:0x1 dim:SQ_RSRC_IMG_2D");
+}
+
+#[test]
+#[ignore = "known: the decoder takes a VOP3 interpolation's attribute field 0xFF (attr63.w) for a literal and reads a third dword (oracles.yml run archived, VOP3:200)"]
+fn a_vop3_interpolation_from_attr63_w_has_no_literal() {
+    agrees_with_llvm(&[0xD600_0004, 0x0002_18FF], "v_interp_p1_f32_e64 v4, v12, attr63.w");
 }
 
 #[test]

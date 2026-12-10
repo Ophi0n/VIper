@@ -29,6 +29,13 @@ lieu = "emulation/rocjitsu/lib/arith/tests/dot/dot2_test.cpp:402-405"
 lecture = "SignFlipped"
 
 [[source]]
+nom = "rj-arith sous le routage rdna2 : v_sub_f32 est a + (-b), un NaN en b ressort de signe retourné (76 cas avec IEEE = 0, 95 avec IEEE = 1, sur 832) ; l'interpréteur dérivé de VIper garde le signe"
+racine = "R3"
+nature = "emulateur"
+lieu = "scripts/oracles/rj_arith (oracles.yml, run archived, artefact rj-arith-report)"
+lecture = "SignFlipped"
+
+[[source]]
 nom = "Traduction de VIper sur l'interpréteur DXIL : 0xfff983cb (signe d'origine, rendu silencieux)"
 racine = "V"
 nature = "modele-de-compilateur"

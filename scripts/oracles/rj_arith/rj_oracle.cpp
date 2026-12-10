@@ -68,7 +68,11 @@ int main() {
     const uint64_t flags = RJ_CPU_BASELINE | RJ_ARITH_SEMANTICS_BIT_EXACT_BEST_EFFORT |
                            (ieee ? RJ_ARITH_FP_IEEE_MODE : 0);
     const int status = run(op, flags, l);
-    std::printf("%s %u %08x %08x %08x %08x %08x %d\n", op, ieee, a, b, c, viper, l.d[0], status);
+    // rocjitsu's rdna2 executor writes only the low half of v_cvt_f16_f32's destination
+    // (destination_bytes 0x3 in generated/rdna2/vop1_exec.cpp); the entry point returns the
+    // half zero-extended.
+    const uint32_t d = std::strcmp(op, "v_cvt_f16_f32") ? l.d[0] : (c & 0xffff0000u) | (l.d[0] & 0xffffu);
+    std::printf("%s %u %08x %08x %08x %08x %08x %d\n", op, ieee, a, b, c, viper, d, status);
   }
   return 0;
 }

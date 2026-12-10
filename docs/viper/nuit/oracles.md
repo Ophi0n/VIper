@@ -7,9 +7,9 @@ Aucun binaire n'a été téléchargé ni exécuté sur le Mac. Les sources et do
 ## 1. Résumé
 
 1. **Vecteurs matériels rocjitsu.** 326 vecteurs déclarés capturés sur RX 6800 XT (gfx1030, 92) et RX 5700 XT (gfx1010, 234), pour les opcodes que VIper traduit, sont dans `vir/oracle/rocjitsu.toml` avec leur source, leur MODE et leurs modificateurs. Sur les vecteurs que la traduction sait exécuter, elle s'accorde 99 fois et diffère 148 fois (état de `viper/night` après la fusion, 2.6). Sur gfx1030, **32 des 37 vecteurs exécutables diffèrent** : OMOD (porte et ordre), signe des zéros dans `v_med3`, clamp d'un NaN avec DX10_CLAMP clair, deux réglages de MODE hors modèle ; les 5 accords sont des clamps avec DX10_CLAMP posé et un FRACT dont OMOD s'applique. Chaque écart a une cause au registre ; celui d'OMOD sous le MODE du titre est gardé comme test connu.
-2. **Contre-décodage.** Le décodeur et le XML d'AMD ne se contredisent sur un nom qu'aux trois créneaux T3/C4 (VOP2 6, VOP3 0x106, 0x140). Sur les 31 843 vecteurs des tests du désassembleur LLVM pour GFX10, le décodeur s'accorde 31 637 fois après normalisation ; les 206 écarts restants sont expliqués et listés. Le corpus de 3 212 encodages pour `llvm-mc-18` est prêt, le job CI n'a pas encore tourné.
-3. **rj-arith.** L'analyse des sources dit que la bibliothèque se construit seule (rj_cpu, deux modules CMake, libm). Script, harnais C++ et échange par fichiers texte sont écrits ; la construction n'a pas pu être essayée (interdite sur le Mac), le premier passage CI tranchera.
-4. **Registre.** Quatorze questions ouvertes, un fichier TOML chacune sous `docs/viper/nuit/desaccords/`, plus `racines.toml`. Un test vérifie qu'elles se lisent et disent tout ce qu'elles doivent.
+2. **Contre-décodage.** Le décodeur et le XML d'AMD ne se contredisent sur un nom qu'aux trois créneaux T3/C4 (VOP2 6, VOP3 0x106, 0x140). Sur les 31 843 vecteurs des tests du désassembleur LLVM pour GFX10, le décodeur s'accorde 31 637 fois après normalisation ; les 206 écarts restants sont expliqués et listés. Le premier passage de `llvm-mc-18` en CI (run archived) a donné 2 909 accords sur 3 212 encodages et 150 écarts non listés, triés en 3.4 : 107 viennent du générateur du corpus (corrigé), 23 de limites de LLVM 18, 2 d'écritures différentes, 2 d'un champ fantôme sans effet, et 16 d'un vrai défaut du décodeur (`image_sample_*_g16`), plus un second défaut qu'ils ont fait voir (attribut `attr63.w` pris pour un littéral) ; les deux sont gardés comme tests connus.
+3. **rj-arith.** Construit seul et exécuté en CI au premier essai (run archived). Contre l'interpréteur dérivé, sur 39 072 cas : les conversions entières s'accordent toutes, l'arithmétique s'accorde hors NaN, et les écarts tombent tous dans des questions du registre (4.3), dont une nouvelle, `nan-priorite`.
+4. **Registre.** Quinze questions ouvertes, un fichier TOML chacune sous `docs/viper/nuit/desaccords/`, plus `racines.toml`. Un test vérifie qu'elles se lisent et disent tout ce qu'elles doivent.
 
 ## 2. Vecteurs matériels de rocjitsu
 
@@ -108,7 +108,19 @@ Les écarts d'opérandes réels : le décodeur lit la valeur GWS de `ds_gws_init
 
 Le corpus (`corpus()`, 3 212 encodages) couvre chaque opcode du décodeur et du XML : forme simple avec des opérandes représentatifs choisis d'après les types d'opérandes du XML (VGPR, SGPR, `exec` des `v_cmpx`, attribut, paramètre), plus littéral, `neg` sur une source flottante, `clamp` et `mul:2`, SDWA (sélections non triviales), DPP16 (`quad_perm:[1,0,3,2]`) et DPP8 selon les formes que le XML déclare. Le test ignoré `llvm_mc_agrees_with_the_decoder` passe chaque encodage à `llvm-mc-18 -triple=amdgcn -mcpu=gfx1030 -disassemble -show-encoding` (un processus par encodage, en parallèle), classe chaque réponse (accord, nom, opérandes, le décodeur ne sait pas, LLVM ne sait pas, aucun des deux), écrit le rapport dans `VIPER_ORACLE_REPORT` et **échoue sur toute différence que `llvm_known.toml` n'explique pas**. Le job `llvm-decoder` de `.github/workflows/oracles.yml` (déclenché à la main et par un push sur `viper/night` ou `viper/verify-*`, indépendant de `ci.yml`) installe `llvm-18` sur `ubuntu-latest` (depuis apt.llvm.org si l'image ne l'a plus), écrit le corpus, lance la comparaison et dépose le dossier en artefact `llvm-mc-report`. Le fichier YAML est validé par `actionlint`.
 
-État : **pas encore exécuté**. `llvm-mc` n'existe pas sur le Mac ; le juge a été calibré sur les tests de LLVM principal, la CI tourne LLVM 18. Le premier passage peut donc montrer des écarts nouveaux : formes que le générateur encode et que LLVM refuse (bits réservés), différences d'écriture entre LLVM 18 et LLVM principal. Le rapport donne pour chacun la clé, les mots et les deux textes : le trier, puis l'ajouter à `llvm_known.toml` avec son explication ou corriger le générateur.
+### 3.4 Premier passage en CI (run archived, commit 217f4431)
+
+3 212 encodages : 2 909 accords, 263 que LLVM refuse, 10 noms (T3/C4), 30 écarts d'opérandes ; 150 écarts absents de `llvm_known.toml`, triés ainsi (branche `viper/verify-oracles-3`) :
+
+| Classe | Écarts | Suite donnée |
+|---|---:|---|
+| Encodage impossible produit par le générateur | 107 | générateur corrigé : `saddr` à `off` pour FLAT (54), champ d'échantillonneur seulement pour les opcodes qui en ont un et champs fixes des rayons BVH (30), GDS pour GWS et `ds_ordered_count`, pas de décalage pour `ds_nop` (8), littéral seulement où le type d'opérande du XML l'admet, jamais sur un attribut (12), `buffer_gl0/gl1_inv` sans champ (2), pas d'OMOD sur `v_cvt_pk_u8_f32` (1) ; corpus ramené à 3 196 encodages |
+| Limite de LLVM 18 pour gfx1030 | 23 | `llvm_known.toml` : images `*_by2/_by4/_pck2/_pck4`, `image_gather4h_pck`, `image_gather8h_pck` (18), `buffer_*_format_d16_hi_x` (2), `v_pk_fmac_f16` en DPP (2 ; le XML et les errata de Mesa disent qu'il existe), `v_readfirstlane_b32` en VOP3 (1) |
+| Écriture différente du même champ | 2 | `llvm_known.toml` : motif de `ds_swizzle_b32`, compteurs de `s_waitcnt_depctr` |
+| Champ fantôme sans effet | 2 | `llvm_known.toml` : `s_memtime`/`s_memrealtime` reçoivent une base et un décalage que l'IR ne lit pas |
+| Défaut du décodeur | 16 | `image_sample_*d*_g16` et `*cd*_g16` : les dérivées 16 bits comptées une par dword au lieu de deux (2D : `v[8:13]` pour `v[8:11]`), donc deux ou trois VGPR d'adresse de trop ; test connu `llvm::image_sample_g16_derivatives_are_packed` |
+
+Les 6 littéraux sur un attribut ont fait voir un second défaut du décodeur : dans une interpolation VOP3, le champ d'attribut 0xFF (`attr63.w`) est pris pour un littéral et le décodeur lit un troisième mot ; test connu `llvm::a_vop3_interpolation_from_attr63_w_has_no_literal`. Les deux tests sont `#[ignore]` avec le contre-exemple et échouent aujourd'hui ; le décodeur est hors de ce chantier. Les entrées de `llvm_known.toml` rendues caduques par les corrections du décodeur (noms ajoutés, GWS lu dans ADDR) sont retirées. Sur les tests de LLVM principal, le décodeur de `viper/night` s'accorde maintenant 31 668 fois sur 31 843. Le prochain passage dira si les corrections du générateur suffisent : les encodages corrigés n'ont pas pu être soumis à `llvm-mc` sur le Mac.
 
 ## 4. rj-arith
 
@@ -118,12 +130,25 @@ Le corpus (`corpus()`, 3 212 encodages) couvre chaque opcode du décodeur et du 
 
 ### 4.2 Ce qui est écrit
 
-- `scripts/oracles/rj_arith/build.sh <dossier> [<cas> <résultats>]` : extraction partielle de `ROCm/rocm-systems@097bd950` (`emulation/rocjitsu/{cmake,lib/cpu,lib/arith}` et la licence), configuration et construction de `rj_oracle`, puis exécution sur les cas. Vérifié par `bash -n` et `shellcheck`, non exécuté.
+- `scripts/oracles/rj_arith/build.sh <dossier> [<cas> <résultats>]` : extraction partielle de `ROCm/rocm-systems@097bd950` (`emulation/rocjitsu/{cmake,lib/cpu,lib/arith}` et la licence), configuration et construction de `rj_oracle`, puis exécution sur les cas. Vérifié par `bash -n` et `shellcheck`, exécuté en CI (4.3).
 - `scripts/oracles/rj_arith/rj_oracle.cpp` : lit `<opcode> <ieee> <a> <b> <c> <viper>` et ajoute le résultat et le statut de rj-arith (Wave32, EXEC plein, arrondi au plus près, dénormaux gardés, sémantique `bit_exact_best_effort`). Les points d'entrée sont ceux qu'appelle l'exécuteur rdna2 généré de rocjitsu (`generated/rdna2/vop{1,2,3}_exec.cpp`) : `rj_arith_v_add/sub/mul/min/max_f32_w32`, `rj_arith_v_mul_legacy_f32_w32`, `rj_arith_v_fma_f32_w32`, `rj_arith_v_cvt_*_w32_gfx10`, et pour VOP2 6 (`v_mac_legacy_f32` chez VIper) `rj_arith_v_fma_dx9_zero_f32_w32`, comme rocjitsu route `V_FMAC_LEGACY_F32`.
 - `vir/oracle/arith.rs` : `write_the_rj_arith_cases` écrit, pour 15 opcodes communs, les valeurs spéciales du harnais et 256 tirages, avec le résultat de l'interpréteur dérivé (39 072 lignes, IEEE 0 et 1) ; `rj_arith_against_the_derived_interpreter` relit la sortie du harnais, compte par opcode et par IEEE les accords et les écarts (NaN contre NaN, demi-mot haut, valeur) et échoue seulement s'il manque un opcode ou si rj-arith refuse un cas. Pas d'appel FFI depuis Rust.
 - Job `rj-arith` de `oracles.yml`, qui enchaîne les trois et dépose `rj-arith-report`.
 
-État : **construction non essayée** (le Mac ne doit pas exécuter de code récupéré). Le premier passage CI dira si la bibliothèque se construit sans erreur ; si non, le journal `rj-arith-build.log` de l'artefact dira pourquoi, et on s'arrête là comme convenu. Attendu s'il se construit : des écarts NaN (signe, mise en silence) sur toutes les opérations, des écarts de valeur sur `v_mac_legacy_f32` (fusionné et vidé chez rocjitsu, séparé chez VIper : T3/C4 en chiffres, modèle contre modèle) et sur les conversions saturantes. Ce sont des comparaisons entre modèles, pas des mesures.
+### 4.3 Premier passage en CI (run archived)
+
+rj-arith s'est construit sans erreur avec le GCC d'`ubuntu-latest` et le job a réussi : aucun cas refusé. Sur les 39 072 cas (15 opcodes, IEEE 0 et 1), comparés à l'interpréteur dérivé :
+
+- **Accord complet** : `v_cvt_f32_i32`, `v_cvt_f32_u32`, `v_cvt_i32_f32`, `v_cvt_u32_f32` (saturation et NaN compris), `v_cvt_f32_f16` avec IEEE = 0.
+- **`v_cvt_f16_f32`** : le demi-mot bas s'accorde dans les 560 cas ; le demi-mot haut différait parce que le harnais appelait le point d'entrée sans le placement de l'exécuteur rdna2 de rocjitsu, qui n'écrit que les deux octets bas (`destination_bytes 0x3`). Harnais corrigé ; rocjitsu et VIper gardent tous deux la moitié haute.
+- **sNaN avec IEEE = 0** (`snan-ieee0`) : rj-arith le rend tel quel, VIper silencieux (`v_add` 45, `v_sub` 45, `v_mul` 45, `v_fma`/`v_fmac` 656, `v_mac_legacy` 624). Avec IEEE = 1, `v_cvt_f32_f16` de rj-arith rend un sNaN f16 silencieux et celui de VIper non (6) : l'interpréteur dérivé lit IEEE = 0 pour cette conversion et IEEE = 1 pour son arithmétique.
+- **NaN par défaut** (`nan-defaut`) : 0xFFC00000 chez rj-arith (`0 × inf`, `inf - inf` : 2 à 40 cas par opcode).
+- **Signe d'un NaN** (`neg-nan`) : `v_sub_f32` de rj-arith calcule a + (-b) et retourne le signe d'un NaN en b (76 et 95 cas).
+- **Priorité entre NaN** (nouvelle question `nan-priorite`) : `v_fma_f32(0, inf, sNaN)` rend le NaN par défaut chez rj-arith, comme la capture RX 6800 XT `interp1030-012`, le NaN de C chez VIper (8 cas) ; le produit legacy hérité rend le NaN de src1 (18 cas) ; `v_min/max_f32` rendent src0 de deux NaN (`minmax-deux-nan`, 10 à 14 cas).
+- **`v_min/max_f32` avec IEEE = 1** : rj-arith rend un sNaN silencieux, VIper l'autre source (40 cas) ; attendu, la table décrit IEEE clair.
+- **`v_mac_legacy_f32` (VOP2 6, routé en `V_FMAC_LEGACY_F32`)** : 1 041 cas par valeur d'IEEE diffèrent par la mise à zéro obligatoire des formes DX9, 6 entre valeurs normales d'un ULP (un arrondi contre deux) : T3/C4 et `denormaux-f32` en chiffres, modèle contre modèle.
+
+Aucun écart ne tient à un défaut propre de l'interpréteur dérivé hors des questions déjà ouvertes, sinon l'incohérence IEEE entre sa conversion et son arithmétique, inscrite à `snan-ieee0`.
 
 ## 5. Registre des désaccords
 
@@ -145,6 +170,7 @@ Le corpus (`corpus()`, 3 212 encodages) couvre chaque opcode du décodeur et du 
 | `neg-nan` NEG retourne le signe d'un NaN | convergente | HIP |
 | `denormaux-f32` mise à zéro f32 du titre | convergente | D3D12 |
 | `dx10-clamp` clamp d'un NaN, bit DX10_CLAMP du titre | ouverte | D3D12 pour la carte ; recensement de RSRC1 pour le titre |
+| `nan-priorite` quel NaN sort de plusieurs NaN ou d'un produit invalide | ouverte | HIP |
 
 Le test `every_question_of_the_register_says_what_it_must` vérifie chaque fichier (champs requis, racines connues, nature dans la liste, appareil présent si et seulement si capture, lecture nommée ou « muet », sonde sur la RX 6700 XT, voie parmi les quatre, vecteurs présents dans `rocjitsu.toml`) ; `every_finding_has_a_cause_the_register_knows` relie chaque écart des vecteurs à une question.
 
@@ -167,14 +193,14 @@ Pour l'agent qui tient `vir/table.rs` et `spec.rs` (aucune n'a été faite ici).
 | Vecteurs rocjitsu contre les trois lectures | oui | oui | oui (377 exécutions sur `viper/night`, écarts épinglés, défaut OMOD en test connu) | non | non (job Linux de `ci.yml`, branche non poussée) | non (interpréteur DXIL, pas WARP) | oui : sondes RX 6700 XT du registre |
 | Noms du décodeur contre le XML RDNA 2 | oui | oui | oui | sans objet | non (même job) | sans objet | non |
 | Décodeur contre les tests LLVM (calibration du juge) | oui | oui | oui (31 637 / 31 843) | sans objet | non (demande une copie des tests) | sans objet | non |
-| Décodeur contre `llvm-mc-18` | oui | oui | en partie (corpus et juge, pas `llvm-mc`) | sans objet | non (`oracles.yml`, pas encore lancé) | sans objet | non |
-| rj-arith contre l'interpréteur dérivé | oui | oui (script, harnais, échange) | en partie (fichiers d'échange seulement) | non | non (`oracles.yml`, construction non essayée) | sans objet | non |
-| Registre des désaccords et vérificateur | oui | oui (14 questions) | oui | sans objet | non (job Linux de `ci.yml`) | sans objet | oui, pour chaque question ouverte |
+| Décodeur contre `llvm-mc-18` | oui | oui | en partie (corpus et juge, pas `llvm-mc`) | sans objet | lancé une fois (run archived) : 150 écarts triés, corpus corrigé, nouveau passage à faire | sans objet | non |
+| rj-arith contre l'interpréteur dérivé | oui | oui (script, harnais, échange) | en partie (fichiers d'échange seulement) | non | oui (run archived : construit, exécuté, écarts classés) | sans objet | non |
+| Registre des désaccords et vérificateur | oui | oui (15 questions) | oui | sans objet | non (job Linux de `ci.yml`) | sans objet | oui, pour chaque question ouverte |
 
 ## 8. Ce qui n'est pas fait
 
-- Aucun des deux jobs de `oracles.yml` n'a tourné ; la liste des écarts connus avec `llvm-mc` repose sur le XML et sur les tests de LLVM principal, pas sur LLVM 18.
-- rj-arith n'a pas été construit ; s'il se construit, les écarts du rapport restent à classer au registre.
+- Le job `llvm-decoder` n'a pas retourné depuis la correction du générateur : les 107 encodages corrigés et les 23 limites de LLVM 18 inscrites restent à confirmer au prochain passage.
+- Les deux défauts du décodeur (`_g16`, `attr63.w`) sont des tests connus, non corrigés (le décodeur est hors de ce chantier).
 - Les vecteurs d'interpolation (116) ne sont exécutés par aucune lecture : il faudrait un harnais de pixel shader pour la traduction, et la table `vir` n'a pas l'interpolation.
 - La traduction applique OMOD aux résultats f16 sous le MODE du titre : défaut gardé comme test connu (2.6), non corrigé (le traducteur est hors de ce chantier).
 - Les écarts du décodeur trouvés par LLVM (GWS, `addtid`, `lds`, `image_atomic_cmpswap`, `lwe`, formes VOP3 de l'interpolation, `v_dot8_i32_i4`, images `_g16`) sont rangés, pas corrigés (le décodeur est dans `src`, hors de ce chantier).
