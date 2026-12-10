@@ -32,7 +32,7 @@ Statuts employés, dans l'ordre où un élément les atteint : **Conçu**, **Imp
 6. Le cache de shaders a une clé corrigée (quatre défauts) et un manifeste par sortie : un changement du traducteur ne retraduit plus que les programmes dont la sortie change.
 7. Fuzzing : aucun désaccord avec la console sur toutes les campagnes de la nuit (180 000 programmes pour le décodeur, huit portes acceptées de 20 000 programmes chacune) [Mac].
 8. CI : verte sur `ccf57cd2`, `7d21c4a6` et `36038d5e` ; l'exécution archived sur `d355a0b4` (tête de `viper/night`) est **en cours**. Les oracles sont verts sur `99d40274` et `d355a0b4` [CI].
-9. Ce qui attend le propriétaire : la campagne 18 (tests GPU sur la carte, RGA, manifeste, trois A/B en jeu, autolab) ; la décision d'installer HIP pour les sondes d'ISA brute ; la lecture du bit IEEE et de DX10_CLAMP dans les RSRC1 du titre.
+9. Ce qui attend le propriétaire : la campagne 18 (tests GPU sur la carte, RGA, manifeste, chemin critique, capture des programmes chauds et autolab, environ une heure de jeu ; les A/B du runtime sont reportées) ; la décision d'installer HIP pour les sondes d'ISA brute ; la lecture du bit IEEE et de DX10_CLAMP dans les RSRC1 du titre.
 
 ## 1. Recherche
 
