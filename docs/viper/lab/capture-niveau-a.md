@@ -2,6 +2,8 @@
 
 Branche `viper/autolab-capture-a`, sur `viper/autolab`. Mise en œuvre de la recommandation 1 de [recherche-capture-rejeu.md](recherche-capture-rejeu.md) (section 4.1, forme A1 côté hôte) : un dispatch de calcul capturé en jeu avec tout ce qu'il lit, puis rejoué hors du jeu sous d'autres traductions, ses sorties comparées bit à bit, puis chronométré sur la session de mesure du laboratoire GPU ([laboratoire-gpu.md](laboratoire-gpu.md)).
 
+La branche `viper/capture-gfx` étend la capture aux **draws** (forme A2, schéma `viper.draw/1`, section « Les draws ») et aux **dispatches indirects** d'un enregistrement, et corrige ce qui a empêché la campagne 17 d'écrire un paquet (section « Ce que la campagne 17 a appris »). Le compte rendu de cette branche est [../nuit/capture-graphique.md](../nuit/capture-graphique.md).
+
 **Règle des données.** Un paquet capturé contient le DXIL du titre, son programme console et le contenu de ses ressources. Il reste sur le PC du propriétaire. L'écrivain refuse tout dossier situé dans un arbre de travail git (il remonte les dossiers jusqu'à un `.git`). Seuls des verdicts, des empreintes et des nombres sortent du PC. Les tests du dépôt n'emploient que des paquets synthétiques.
 
 ## Le format `viper.dispatch/1`
@@ -15,17 +17,20 @@ Le modèle est celui de `d3d12-replayer` (vkd3d-proton) : du JSON et des fichier
 
 | Champ | Contenu |
 |---|---|
-| `schema` | `viper.dispatch/1` |
-| `program` | `hash` (le hachage du programme console tel que la couche le nomme), `stage` (`compute` seulement) |
+| `schema` | `viper.dispatch/1` (un dispatch) ou `viper.draw/1` (un draw) |
+| `program` | `hash` (le hachage du programme console tel que la couche le nomme), `stage` : `compute` pour un dispatch ; `vertex` ou `pixel` pour un draw, l'étage que les variantes remplacent |
 | `translation` | `settings` (les réglages de `larp_shader::emit::Options::settings`, défauts résolus, champs `host.*` compris), `settings_digest` (`Options::digest`), `translator` (`larp_shader::SOURCES`), `diagnostics`, `interface` (empreinte de l'interface hôte déclarée : données utilisateur, vues racine, samplers immédiats, entrées de tables lues), `dxil` (blob du DXIL hôte dispatché), `console` (blob du programme console, pour retraduire) |
-| `root` | la signature racine : `flags` (`D3D12_ROOT_SIGNATURE_FLAGS`), `parameters` (`constants`, `cbv`, `srv`, `uav` avec registre, espace et drapeaux ; `table` avec ses plages), `static_samplers` |
-| `resources` | chaque ressource, nommée ensuite par sa position. `buffer` : `bytes`, `uav`, `ranges` (décalage, longueur, blob ou rien pour des zéros). `texture` : dimension, format DXGI, largeur, hauteur, `layers`, `mips`, `uav`, `subresources` (une par mip et par tranche, dans l'ordre de D3D12 : `row_bytes`, `rows`, `slices`, blob) |
+| `root` | la signature racine : `flags` (`D3D12_ROOT_SIGNATURE_FLAGS`), `parameters` (`constants`, `cbv`, `srv`, `uav` avec registre, espace et drapeaux ; `table` avec ses plages), `static_samplers`, et `visibility` : la `D3D12_SHADER_VISIBILITY` de chaque paramètre puis de chaque sampler statique, absente quand tout est visible de tous les étages (un dispatch). Deux paramètres au même registre ne se gênent que s'ils sont visibles d'un même étage |
+| `resources` | chaque ressource, nommée ensuite par sa position. `buffer` : `bytes`, `uav`, `ranges` (décalage, longueur, blob ou rien pour des zéros). `texture` : dimension, format DXGI, largeur, hauteur, `layers`, `mips`, `planes` (absent : 1 ; 2 pour une profondeur avec stencil), `uav`, `subresources` (une par mip, tranche et plan, dans l'ordre de D3D12 : `row_bytes`, `rows`, `slices`, blob) |
 | `heap` | le tas de vues : `size` et les vues posées (`slot`, `view`) : `cbv`, `srv-buffer`, `uav-buffer`, `srv-texture`, `uav-texture`, `null-cbv`, `null-srv`, `null-uav` |
 | `samplers` | le tas de samplers : `size` et les samplers posés |
 | `arguments` | un par paramètre racine : `constants` (les mots), `view` (ressource et décalage, ou rien pour une adresse nulle), `table` (emplacement de la première vue) |
-| `dispatch` | les groupes en x, y, z (1 à 65 535) |
-| `outputs` | chaque ressource que le dispatch peut écrire et l'empreinte BLAKE3 de son contenu après le dispatch capturé |
-| `capture` | texte libre : soumission, image |
+| `dispatch` | `viper.dispatch/1` seulement : les groupes en x, y, z (1 à 65 535) |
+| `draw` | `viper.draw/1` seulement : l'état et l'appel du draw (section « Les draws ») |
+| `outputs` | chaque ressource que le dispatch ou le draw peut écrire (vues UAV, cibles, profondeur écrite) et l'empreinte BLAKE3 de son contenu après l'appel capturé |
+| `capture` | texte libre : soumission, image, `dispatches_in_frame` ou `draws_in_frame`, `frame_complete`, et `indirect` (`true` : les groupes viennent de l'enregistrement d'un `ExecuteIndirect`) |
+
+Le lecteur refuse un paquet dont le schéma, l'étage et l'appel ne s'accordent pas : un `viper.dispatch/1` porte `dispatch` et l'étage `compute`, un `viper.draw/1` porte `draw` et l'étage `vertex` ou `pixel`. Un paquet `viper.dispatch/1` écrit par cette branche est identique octet pour octet à celui d'avant : les champs nouveaux sont omis à leur défaut.
 
 **Plages et rebasage.** Un tampon n'est capturé que sur les plages que lisent ses vues et ses vues racine, fusionnées. Le tampon du paquet commence à la dernière frontière de 64 Kio qui garde chaque vue en éléments entiers (`capture_base`), et les décalages sont reculés d'autant. Hors des plages, le tampon rejoué vaut zéro.
 
@@ -55,6 +60,16 @@ LARP_RECORD_PACKAGE_MB=2048     octets copiés au plus par paquet
 - une seconde copie juste après le dispatch pour chaque ressource écrite. Elle donne les empreintes attendues.
 
 Quand la liste a tourné, le thread d'écriture de l'enregistreur relit les copies et écrit le paquet (`viper_capture::capture::write`).
+
+**Barrières des copies.** Les copies d'avant l'appel suivent une attente globale (`Wait::Dump` : tout ce qui précède, puis les copies) et sont suivies d'une seconde (`Wait::CopyAfter`) : l'appel ne peut écrire un octet avant que la copie l'ait lu. Les copies d'après l'appel ont les mêmes attentes. Avant cette branche, la seconde manquait.
+
+**Dispatches indirects.** Un `ExecuteIndirect` de dispatch d'**un seul enregistrement, sans tampon de compte et non découpé** est capturé : ses 12 octets (groupes x, y, z) sont copiés dans la relecture juste avant l'exécution, après l'attente des copies, donc après tout ce qui a écrit l'enregistrement plus tôt dans la liste ou dans une soumission que la liste attend. À l'écriture, ces groupes deviennent `dispatch` et `capture.indirect` vaut `true`. Le rejeu exécute alors le dispatch par un `ExecuteIndirect` d'un enregistrement des mêmes groupes, posé dans un tampon d'upload (condition `call=indirect` des enregistrements). Sont refusés, avec leur raison : plusieurs enregistrements ou un compte lu par la carte (« an indirect execution of several records, or of a count the card reads »), un dispatch découpé en parties (« an indirect dispatch run in parts »). `viper.dispatch/1` ne porte qu'un triplet.
+
+**Vues des tas : leur vrai propriétaire.** Le plan retrouve chaque descripteur dans les notes, puis une référence forte à la ressource notée parmi : ce que le tas garde à l'emplacement (`HostHeap::kept_at`) ; ce que tient un emplacement que le tas ne garde pas (les emplacements propres d'une liste, `HostHeap::make_held`, et les vues mises en scène, `stage::make_kept` et `FrameSet::add`), notée à la création de la vue (`note_held`) ; la copie hôte de la texture titre de la note. La garde d'identité reste : sans ressource vivante de même identité, le paquet est refusé. Les références tenues par `note_held` le sont jusqu'à la prochaine écriture de l'emplacement, et celles d'un paquet jusqu'à son écriture. C'était le refus de `f8425d3c03df62a0` à la campagne 17 (emplacement de la zone mise en scène).
+
+**Le journal des issues.** Pour chaque programme surveillé, chaque appel est compté par image (direct, indirect, draw) avec son issue. Le thread d'écriture dit, une fois par programme et chaque fois que l'issue d'une image diffère de celle de l'image d'avant, `dispatch package: from this frame, <issue>` : « neither dispatched nor drawn », « dispatched indirectly, a package started », « drawn, not packaged, <raison> », « dispatched directly, not packaged, dropped, its bind failed ». Toutes les 30 s, une ligne `dispatch packages over N frames presented` donne par programme : images où il est appelé, appels directs, indirects, draws, appels perdus avant l'accroche, plans entrés, paquets commencés, écrits, perdus et en attente, et chaque raison de refus avec son compte. Ces compteurs ne dépendent pas des temps de carte.
+
+**DRED.** `LARP_D3D12_DRED=0` (ou `off`, `false`, `no`, vide) éteint maintenant les données de retrait de périphérique ; avant, toute valeur l'allumait. Dans un build `diag`, DRED note chaque draw et dispatch en entier (`HostList::note_op`) : c'est le premier coût de la session de capture de la campagne 17 (4,7 images par seconde contre 25). Une session de capture tourne sans DRED (`gpu_debug` éteint dans `options.ini`, `LARP_D3D12_DRED` absent ou à `0`) ; l'enregistreur le rappelle au démarrage s'il le trouve allumé. L'accroche des paquets est distincte de `note_op`.
 
 **Coût hors usage.** Rien dans un build sans `diagnostics` : le module, les notes et l'accroche du dispatch sont sous `cfg`. Dans un build `diag` sans `:p`, chaque écriture de descripteur lit un booléen gardé dans un `OnceLock`.
 
@@ -173,17 +188,18 @@ Le résultat s'affiche et entre dans les compteurs de l'enregistrement `base` : 
    cargo build --profile diag -p larp --features diagnostics
    cargo build --release -p viper-probe
    ```
-2. Choisir les programmes de calcul chauds dans un `play.log` récent fait avec `LARP_CARD_TIMES=1` :
+2. Choisir les programmes chauds dans un `play.log` récent fait avec `LARP_CARD_TIMES=1` :
    ```
    viper-lab cardtimes play.log
    ```
-   Retenir les hachages des programmes de calcul en tête.
-3. Jouer jusqu'à la scène voulue avec la capture :
+   Retenir les hachages en tête du tableau « program over all reports » : le coût sur tous les relevés, un relevé qui ne liste pas le programme comptant zéro (borne haute : le moindre élément de sa liste), avec la couverture (`listed in N of M`). Le premier tableau, la médiane sur les seuls relevés qui listent le programme, favorise un programme rare. Les programmes de calcul donnent des paquets `viper.dispatch/1`, les programmes de pixels ou de sommets des paquets `viper.draw/1`.
+3. Jouer jusqu'à la scène voulue avec la capture, **DRED éteint** (`gpu_debug` éteint dans `options.ini`, `LARP_D3D12_DRED` absent ou à `0`) :
    ```
    $env:LARP_RECORD = "<hash1>:p,<hash2>:p"
    $env:LARP_RECORD_PACKAGES_DIR = "D:\viper-captures"
+   Remove-Item Env:LARP_D3D12_DRED -ErrorAction SilentlyContinue
    ```
-   Le dossier doit être hors du dépôt. Le journal dit `dispatch package: written` ou `not written, <raison>`.
+   Le dossier doit être hors du dépôt. Le journal dit `dispatch package: written` ou `not written, <raison>`, l'issue de chaque programme par image (`dispatch package: from this frame, ...`) et le bilan toutes les 30 s (`dispatch packages over N frames presented: ...`) ; rapporter ce bilan.
 4. Rejouer chaque paquet sur la carte, d'abord tel quel (contrôle A/A), puis sous des variantes :
    ```
    target\release\viper-probe replay D:\viper-captures\<hash>-<n> --adapter hardware --out D:\viper-captures\replay.jsonl
@@ -200,63 +216,94 @@ Le résultat s'affiche et entre dans les compteurs de l'enregistrement `base` : 
    Refaire une fois avec `--clock dev-stable` (mode développeur de Windows) et vérifier que le classement des variantes est le même.
 6. Ne rapporter que les lignes de verdict, `records.jsonl`, `rounds.txt`, les empreintes et les raisons de refus. Jamais un paquet, un blob ou un DXIL. Un `base` qui ne donne pas `ok` est le résultat à rapporter d'abord : la capture n'est pas fidèle pour ce programme.
 
-## Sommets et pixels (A2) : difficultés et plan
+## Les draws (`viper.draw/1`)
 
-Rien de ceci n'est implémenté. Le format garde `program.stage` à `compute` ; A2 viendra sous un schéma `viper.dispatch/2` (ou `viper.draw/1`), que le lecteur actuel refusera au lieu de le deviner.
+Un draw d'un programme de sommets ou de pixels surveillé en `:p` est capturé comme un dispatch l'est, avec ce qu'un draw a de plus. Le programme sous test est l'étage dont le hachage est surveillé (`program.stage`) ; `translation` est sa traduction et son programme console, et l'autre étage du pipeline est capturé tel quel (`draw.partner`), jamais remplacé par une variante. On compare ainsi des variantes du pixel shader à vertex shader identique.
 
-**Assemblage.**
+**Le champ `draw`** (types dans `crates/viper-capture/src/draw.rs`, énumérations D3D12 gardées comme nombres) :
 
-- À capturer : les tampons de sommets et d'index (plages réellement lues), le format d'index, la topologie, le nombre d'instances, les sommets et instances de base, la disposition d'entrée du pipeline (`HostPipeline::inputs`).
-- Beaucoup de programmes console lisent leurs sommets par des chargements de tampon : la plage vient alors des vues, comme en A1.
-- Les rectangles et quads de la console passent par un étage géométrique de la couche (`rect_list_gs`) : le paquet doit porter ce DXIL aussi.
+| Champ | Contenu |
+|---|---|
+| `partner` | l'autre étage : `hash`, `stage` (`vertex` ou `pixel`), `dxil` et `console` (blobs) ; absent pour un programme de sommets dessiné sans étage de pixels |
+| `state` | l'état fixe du pipeline hôte, tel que la couche l'a donné à `CreateGraphicsPipelineState` : `inputs` (sémantique, index, format, emplacement, décalage, par instance, pas), `strip_cut`, `topology_type`, `rasterizer` (remplissage, élimination, sens, biais de profondeur et ses bornes, clip, multiéchantillonnage, lignes, `forced_samples`, rastérisation conservatrice), `depth_stencil` (test et écriture de profondeur, fonction, stencil, masques, faces avant et arrière), `blend` (alpha-to-coverage, indépendant, un mélange par cible), `sample_mask`, `target_formats`, `depth_format`, `samples` (nombre, qualité) |
+| `topology` | la topologie posée sur la liste hôte (`D3D_PRIMITIVE_TOPOLOGY`) |
+| `vertex_buffers` | par emplacement : ressource, décalage, octets, pas |
+| `index_buffer` | ressource, décalage, octets, format (`R16_UINT` ou `R32_UINT`) |
+| `targets` | les vues de cibles dans l'ordre des emplacements : ressource (absente : vue nulle typée), format, dimension, mip, tranches, plan |
+| `depth` | la vue de profondeur : ressource, format, dimension, mip, tranches, `flags` (`D3D12_DSV_FLAGS`, lecture seule de la profondeur ou du stencil) |
+| `viewports`, `scissors`, `blend_factor`, `stencil_ref` | ce que la liste a posé |
+| `call` | `indexed`, `count`, `instances`, `first` (premier sommet ou premier index), `base_vertex`, `first_instance` |
 
-**Rastériseur et sortie.**
+Les cibles et la profondeur sont des textures du paquet, avec leur contenu **avant** le draw (un draw lit ce que les précédents ont écrit : mélange, test de profondeur). Les sorties sont les cibles, la profondeur quand le draw peut l'écrire (`Draw::writes_depth` : écriture de profondeur ou de stencil permise par l'état et non interdite par la vue), et les ressources des vues UAV. Les tampons de sommets et d'index sont des plages de tampons comme les autres, rebasées de même.
 
-- L'état entier, déjà réduit à un texte par `GraphicsState::describe` : remplissage, élimination, sens, biais de profondeur, échantillons, viewport, scissor, bornes de profondeur.
-- Le mélange par cible, le facteur de mélange, les masques d'écriture et la référence de stencil, réglés sur la liste.
-- Le masque de quad de la console (`quad_mask`, variante de pipeline de la couche) est un état de plus.
+**La capture.** L'accroche est dans `draw` et `draw_indexed` de `crates/larp-gpu/src/draw.rs` (`package_draw`), entre le bind et l'appel, et l'état fixe est gardé par `HostPipeline::graphics` à la création du pipeline (`viper_capture::d3d12::state`). Les mots des listes de tables de **chaque** étage sont gardés au bind (`State::package_words`) : avant, seuls ceux du dernier étage l'étaient. Le reste est commun avec le dispatch : notes des descripteurs, propriétaires des vues, plages, rebasage, copies avant et après, écriture. `draws_in_frame` compte les draws du programme dans l'image.
 
-**Cibles et profondeur.**
+**Refus, avec leur raison dans le journal.** Un paquet infidèle est pire qu'un refus :
 
-- À capturer : le contenu initial de chaque cible, de la profondeur et du stencil juste avant le draw, puisqu'un draw lit ce que les précédents ont écrit.
-- Les textures de profondeur à deux plans ont deux sous-ressources par mip : la copie et le format des blobs doivent les distinguer.
-- Les jumeaux de couleur des plans de profondeur (`twin_plane_resource`) doivent rester liés à leur plan.
-- Les empreintes de sortie couvrent les cibles, la profondeur et les UAV.
+- un pipeline de mesh (« a mesh pipeline ») ;
+- une variante de masque de quad, ou un draw sous un masque de quad qui laisse des pixels de côté (« a quad sample mask ») ;
+- les rectangles de la console, que la couche complète par un étage géométrique ou sur le CPU (« rectangles, which the layer completes »), et tout pipeline fait avec un étage ou un test de bornes de profondeur de la couche (« its fixed-function state is not kept ») ;
+- des cibles multiéchantillonnées (« multisampled targets ») ;
+- un mélange qui lit le facteur de mélange quand la liste n'en a jamais posé (« a blend factor the list never set ») ;
+- une cible ou une profondeur qui n'est pas la copie hôte de sa texture titre, une vue de cible que le format ne sait pas décrire ;
+- un draw indirect (« an indirect draw (its counts in a record) ») ;
+- les refus du dispatch, appliqués à chaque étage : mémoire du titre par adresse, structures de rayons, vues choisies dans tout le tas, emplacement non noté, tampon inconnu, copies au-delà de `LARP_RECORD_PACKAGE_MB`.
 
-**Dérivées.** Elles se calculent par quads de 2×2 issus de la rastérisation. On rejoue donc le draw entier, jamais un sous-ensemble de pixels ; un scissor aligné sur des coordonnées paires préserve les quads si l'on réduit la zone. Les lanes auxiliaires et l'ordre des primitives sont déterministes sur un même matériel. Les écritures UAV d'un pixel shader sans ROV et les atomiques ne le sont pas : le contrôle A/A en deux exécutions reste obligatoire.
+Ne sont **pas** refusés, et ne sont donc fidèles qu'au contrôle A/A près : un tampon de sommets sans copie hôte (son emplacement n'est pas lié, lu comme des zéros, comme la couche le fait), les topologies de la console dessinées en liste de triangles (le paquet porte la topologie de l'hôte), une texture à la fois cible et lue (non vérifié).
 
-**Temps.** Celui d'un draw inclut sommets et rastérisation. On compare donc des variantes du pixel shader à vertex shader identique. Une variante qui change `discard` ou l'export de profondeur change aussi le test de profondeur précoce : à signaler à côté du verdict.
+**Le rejeu.** `viper-probe replay` lit un paquet `viper.draw/1` comme un autre (`apps/viper-probe/src/replay/d3d12/draw.rs`) : signature racine avec ses visibilités, ressources (les cibles avec `ALLOW_RENDER_TARGET`, la profondeur avec `ALLOW_DEPTH_STENCIL`), vues de cibles et de profondeur dans des tas à elles, pipeline graphique de l'état capturé (`viper_capture::d3d12::pipeline`) où la variante remplace l'étage sous test, puis :
 
-**Plan.**
+- `begin` : tas, signature racine graphique, pipeline, arguments, topologie, tampons de sommets et d'index, viewports, scissors, cibles, facteur de mélange, référence de stencil ;
+- `before`, hors des timestamps : tout le contenu capturé restauré, **cibles et profondeur comprises**, puis chaque ressource dans l'état du draw (`RENDER_TARGET`, `DEPTH_WRITE` ou `DEPTH_READ`, `UNORDERED_ACCESS`, ou tous les états de lecture) ;
+- entre les timestamps : le draw seul ;
+- `after` : relecture des sorties pour le verdict, retour en `COPY_DEST`.
 
-1. Étendre le manifeste : `pipeline` (état graphique, formats de cibles, échantillons), `targets` et `depth` (ressources initiales), `draw` (indexé ou non, comptes, bases), tampons de sommets et d'index en vues racine.
-2. Côté couche : accroche dans le chemin de draw de `crate::draw`, comme celle du dispatch, avec les cibles et la profondeur copiées avant et après. Le reste (notes de descripteurs, plages, rebasage, écriture) est déjà commun.
-3. Côté rejeu : pipeline graphique depuis le manifeste, vues de cibles et de profondeur, restauration de leur contenu.
-4. Tests WARP synthétiques : un triangle, un quad avec dérivées, un mélange, une profondeur.
-5. Mesh shaders (`dispatch_mesh`) : capturés comme un dispatch, avec l'état de rastérisation.
+Les variantes sont celles du dispatch : `base`, `aa:base`, `--dxil`, `--translate` et `--variants-file` (le programme console de l'étage sous test retraduit). Une variante est `incompatible-binding` si son `PSV0` lie un registre que la signature racine ne rend pas visible à son étage (`bindings::check_for`), si son interface hôte diffère de la capture, ou si ses parties de signature `ISG1`, `OSG1` ou `PSG1` diffèrent de celles du DXIL capturé (`bindings::same_signatures`) : un étage qui lit ou écrit autre chose ne se lie plus à son voisin ni à ses cibles. Les verdicts et la porte du chronométrage sont ceux du dispatch. Les enregistrements `viper.run/1` d'un draw portent les paramètres `program`, `stage` et `draw` (nombre de sommets ou d'index, instances), et la condition `draws_per_sample`.
+
+**Dérivées et quads.** Le draw est rejoué entier : les quads de 2×2 et les lanes auxiliaires sont ceux de la rastérisation, déterministes sur un même matériel. Les écritures UAV d'un pixel shader et les atomiques ne le sont pas ; le contrôle A/A en deux exécutions le dit (`nondeterministic`). Une variante qui change `discard` ou l'export de profondeur change aussi le test de profondeur précoce : son temps n'est pas comparable à une variante qui ne le fait pas.
+
+**Le temps.** Celui d'un draw comprend l'assemblage, les sommets et la rastérisation : seul l'écart entre variantes du même étage a un sens.
+
+**Autolab.** Un paquet `viper.draw/1` passe par `viper-lab autolab run` comme un paquet de dispatch : `autolab variants` retraduit le programme console de l'étage sous test, la sonde le rejoue, la sélection lit les mêmes enregistrements. Le seul changement dans `viper-lab` est l'étalonnage, qui accepte `draws_in_frame` (`Manifest::calls_in_frame`) ; les compteurs d'étalonnage gardent leurs noms (`calibration.dispatches_in_frame`, `calibration.game_ns_per_dispatch`) et comptent alors des draws.
+
+**Tests.** Sur le Mac : le format, le lecteur et ses refus, le générateur de draws synthétiques (`viper_capture::synthetic::draw` : un quad sur des cibles carrées de texels de 32 bits, une cible entière écrite, une cible flottante mélangée par addition, une profondeur testée et écrite, des constantes racine au même registre pour les deux étages, une texture lue par une table), l'écriture d'un paquet depuis une relecture avec son autre étage, les visibilités et les signatures. Sous Windows : l'aller-retour des descriptions D3D12 (état fixe, vues de cibles et de profondeur, viewports, signature racine avec visibilités), et le test WARP `synthetic_packages_replay_to_their_verdicts` qui compile une paire HLSL (`vs_6_0`, `ps_6_0`), en fait un paquet dont Rust calcule les sorties, et juge cinq variantes du pixel shader : la base et une compilation `-Od` (`ok`), une qui écrit autrement (`output-mismatch`), une qui lie `t1` et une qui lit une autre entrée (`incompatible-binding`) ; puis un rejeu `--time --smoke` qui chronomètre la base, son jumeau et la variante `-Od`, refuse celle qui écrit autrement et vérifie les enregistrements. Aucun temps n'est vérifié.
+
+## Ce que la campagne 17 a appris
+
+La session de capture de la campagne 17 (`97ade3e`, cinq programmes de calcul en `:p`) n'a écrit aucun paquet ([analyse de Codex](https://github.com/Ophi0n/VIper/blob/viper/results/2026-12-10-rx6700xt-autolab/results/analyse-echec-capture.md)). Ce qui est corrigé ici :
+
+1. `915ed81ea580a276`, `90f66a7ce8cd6085` et `df3aef23e6df0b24` sont dispatchés par `ExecuteIndirect` (classe `Bound::Writer` de `indirect.rs` : un enregistrement, pas de compte, numéro de premier groupe), chemin qui n'appelait pas le producteur de paquets. Le cas d'un enregistrement est maintenant capturé ; les autres sont refusés avec leur raison.
+2. `f8425d3c03df62a0` était refusé parce que son emplacement est dans la zone mise en scène, dont la ressource est tenue par `Staged` ou `FrameSet`, jamais par `HostHeap::kept`. La ressource est maintenant notée à la création de ces vues et des emplacements propres des listes.
+3. Les issues par programme et par image, et le bilan toutes les 30 s, disent ce qu'il advient de chaque programme, indépendamment des temps de carte.
+4. `LARP_CARD_TIMES` ne liste par relevé que les 40 genres de travail les plus lourds (et les 30 programmes de draws les plus lourds), sur plus de 1 400 : un programme léger ou intermittent peut tourner sans y paraître. En build `diag`, les genres de travail de la couche et les intervalles entre listes prennent plus de ces 40 places, et la session ralentie à 4,7 images par seconde change leur poids. Correction : en build `diagnostics`, les programmes de `LARP_RECORD` sont toujours listés au-delà des 40 et des 30 (`cardzones::recorded`). Le filtre de 2 000 draws par image de `viper-lab cardtimes` s'applique à tous les programmes à la fois et n'en fait disparaître aucun en particulier. `viper-lab cardtimes` classe désormais aussi les programmes par leur coût sur tous les relevés, avec leur couverture (tableau « program over all reports », clé `coverage` du JSON).
+5. DRED est la première cause du ralentissement de la session de capture : il se coupe maintenant par `LARP_D3D12_DRED=0`, et une capture se fait sans lui.
 
 ## Statut
 
-| Élément | Implémenté | Testé sur Mac | Compilé pour Windows | Testé en CI ou sur WARP | Validé sur la RX 6700 XT |
-|---|---|---|---|---|---|
-| Format `viper.dispatch/1`, écrivain, lecteur strict, validation, blobs | oui | oui (14 tests de `viper-capture`) | oui | oui : job `portable`, passage archived (`a1be5eb`) vert | sans objet |
-| Écriture d'un paquet depuis un plan et une relecture (`capture::write`) | oui | oui (données factices) | oui | oui : job `portable`, passage archived (`a1be5eb`) vert | en attente |
-| Contrôle des liaisons par `PSV0`, verdicts, enregistrement `viper.replay/1` | oui | oui | oui | oui : job `portable`, passage archived (`a1be5eb`) vert | en attente |
-| Générateur de paquets synthétiques (HLSL ou programme console traduit) | oui | oui (programme `vir-eligible` et cas de l'interprète console) | oui | oui : job `portable`, passage archived (`a1be5eb`) vert | sans objet |
-| Conversions D3D12 partagées (`viper_capture::d3d12`) | oui | non (Windows seulement) | oui | oui : job `windows`, même passage | en attente |
-| `viper-probe replay`, verdicts | oui | partie portable (10 tests du rejeu) | oui | 1 test WARP écrit (les deux formes de `vir-eligible`, une variante qui écrit autrement, une qui lie autrement, une table de vues, des textures) : lancé sur WARP au passage archived (`a1be5eb`), les deux variantes jugées `ok` | en attente |
-| `--translate` (retraduction par `with_options`) | oui | réglages seulement : aucun conteneur console dans le dépôt | oui | non | en attente |
-| Capture dans `larp-gpu` (`LARP_RECORD=<hash>:p`) | oui | non (Windows seulement) | oui (`--features diagnostics` et sans) | compilée par le job `diag` (`a1be5eb`, vert), aucun test | en attente |
-| Rejeu chronométré sur la session de mesure, porte des verdicts, `viper.run/1` | oui | plan, porte et enregistrement (tests portables) | oui | essai `--time --smoke` sur WARP écrit (base et forme par lane chronométrées, variante fausse refusée, enregistrements vérifiés) : lancé pour la première fois au second passage de la CI, sur la branche entièrement fusionnée, en cours à la rédaction | en attente |
-| Étalonnage contre `LARP_CARD_TIMES` (`--card-times`, `dispatches_in_frame`) | oui | calcul et lecture de `cardtimes.json` (test portable) | oui | non | en attente : une capture et une partie réelles |
-| Sommets et pixels (A2) | non : plan ci-dessus | non | non | non | non |
+| Élément | Conçu | Implémenté | Testé sur Mac | Vérifié mathématiquement | Validé en CI | Testé sur WARP | En attente de validation matérielle |
+|---|---|---|---|---|---|---|---|
+| Format `viper.dispatch/1`, écrivain, lecteur strict, validation, blobs | oui | oui | oui (tests de `viper-capture`) | sans objet | oui : passage archived (`a1be5eb`) | sans objet | sans objet |
+| Format `viper.draw/1` (`draw`, visibilités, plans), lecteur, refus, compatibilité octet pour octet des paquets de dispatch | oui | oui | oui (25 tests de `viper-capture`) | sans objet | non : branche non poussée | sans objet | sans objet |
+| Générateur de draws synthétiques, écriture d'un draw depuis une relecture | oui | oui | oui | sans objet | non | sans objet | sans objet |
+| Conversions D3D12 de l'état fixe, des vues de cibles, de la signature racine avec visibilités | oui | oui | non (Windows seulement), vérifié par le type | sans objet | non | tests écrits, jamais lancés | sans objet |
+| Rejeu d'un draw, verdicts, variantes, chronométrage, `viper.run/1` | oui | oui | partie portable (tests de `viper-probe`) | sans objet | non | test WARP écrit, jamais lancé | oui |
+| Contrôle des liaisons par visibilité, des signatures `ISG1`/`OSG1`/`PSG1` | oui | oui | oui | sans objet | non | dans le test WARP | sans objet |
+| Capture des draws dans `larp-gpu` | oui | oui | non (Windows seulement), vérifié par le type avec et sans `diagnostics` | sans objet | non | non : aucun test hors du jeu | oui |
+| Capture des dispatches indirects d'un enregistrement ; rejeu par `ExecuteIndirect` | oui | oui | partie portable | sans objet | non | rejeu : test WARP écrit ; capture : aucun test | oui |
+| Propriétaires des vues (mises en scène, emplacements de liste), barrières des copies | oui | oui | non, vérifié par le type | sans objet | non | non | oui |
+| Issues par programme et par image, bilan | oui | oui | non, vérifié par le type | sans objet | non | non | oui |
+| Programmes surveillés listés au-delà des 40 dans `LARP_CARD_TIMES` (`diag`) | oui | oui | non, vérifié par le type | sans objet | non | sans objet | oui |
+| Classement de `viper-lab cardtimes` par coût sur tous les relevés, couverture | oui | oui | oui | sans objet | non | sans objet | sans objet |
+| `LARP_D3D12_DRED=0` éteint DRED | oui | oui | non, vérifié par le type | sans objet | non | sans objet | oui |
+| Autolab sur un paquet de draw (étalonnage par `draws_in_frame`) | oui | oui | oui (tests d'autolab inchangés) | sans objet | non | non : le test d'autolab sur WARP n'emploie qu'un paquet de dispatch | oui |
 
 ## Ce qui n'est pas vérifié
 
-- Aucun paquet n'a été capturé en jeu : la capture n'a jamais tourné.
-- La couverture réelle des programmes chauds est inconnue : combien seront refusés, et pour quelle raison.
-- Le rejeu D3D12 n'a tourné que sur WARP, en CI (verdicts `ok` pour les deux variantes du test) ; son chronométrage n'a été que compilé, son essai WARP attend le second passage de la CI ; rien n'a tourné sur la carte.
-- Que les barrières de transition après la restauration vident bien les copies avant le premier timestamp sur la RX 6700 XT. Un échantillon `isolated` en dépend.
-- `--translate` n'a jamais traduit un vrai programme console.
-- La copie d'une texture lit son état sur la liste (`HostList::last_use`) et suit `barriers::read_first`, comme l'enregistreur de passes. Elle n'a pas été vérifiée sur les textures en disposition de ressource de shader.
-- Les copies de tampons supposent, comme l'enregistreur, que les tampons hôtes se copient dans l'état où la liste les a.
+- Aucun paquet n'a été capturé en jeu, ni de dispatch ni de draw : la capture n'a jamais écrit de paquet.
+- Rien de cette branche n'a tourné sous Windows : le code D3D12 est vérifié par le type seulement, et les tests WARP écrits n'ont jamais été lancés.
+- La capture des draws n'a aucun test hors du jeu : un test qui passerait par le vrai producteur de paquets demande l'hôte de la couche (tas, mise en scène, listes) et n'existe pas. De même pour les propriétaires des vues (une vue dans un emplacement du titre, une vue mise en scène gardée, un `FrameSet`, un emplacement de liste, un emplacement recyclé de A à B puis à nul) et pour la copie de l'enregistrement d'un dispatch indirect écrit par la carte.
+- Que la copie d'une cible ou d'une profondeur sur la liste, dans l'état où la liste l'a (`HostList::last_use`, `barriers::read_first`), lise le contenu que le draw voit. Les profondeurs à deux plans n'ont été copiées nulle part.
+- Le facteur de mélange d'une liste qui n'en a jamais posé est écrit `[1, 1, 1, 1]` ; le paquet est refusé si le mélange le lit.
+- La couverture réelle : combien de draws des programmes de pixels chauds seront refusés, et pour quelle raison. Le bilan toutes les 30 s le dira.
+- `--translate` d'un programme de pixels : `autolab variants` retraduit le programme console de l'étage sous test ; aucun conteneur console de pixels n'a été traduit par ce chemin.
+- Le rejeu chronométré d'un draw sur la carte, et que la restauration des cibles entre les échantillons soit finie avant le premier timestamp.
