@@ -77,7 +77,16 @@ La fusion avec la validation de traduction étendue (table `vir` de 107 à 210 e
 - `mad1010-123`, `-124`, `-128`, `-129` et `cvt1030-001`, `-003` (`dx10-clamp`), traduction : l'interpréteur DXIL exécute maintenant Saturate. Avec DX10_CLAMP clair, le matériel laisse passer le NaN par clamp ; la traduction (Saturate) le rend 0. Les vecteurs qui posent DX10_CLAMP s'accordent (`mad1010-120`, `-125`, `cvt1030-002`, `-004`). Nouvelle question au registre : le titre pose-t-il ce bit (RSRC1, que VIper ne lit pas) ?
 - `sdwa1030-005` (IEEE = 1) et `sdwa1030-006` (dénormaux f16 de sortie gardés) (`omod`), traduction : l'interpréteur DXIL exécute maintenant Frc ; la traduction applique OMOD que le matériel ignore. `sdwa1030-004`, où OMOD s'applique, s'accorde.
 
-Défaut du traducteur confirmé : sous le FLOAT_MODE 0xC0 du titre, RDNA 2 ignore OMOD sur un résultat f16 quel que soit IEEE, et la traduction l'applique (avant l'arrondi). Gardé comme test connu, `#[ignore]` avec le contre-exemple selon la règle de `difftest/mod.rs` : `vir::oracle::hardware::omod_on_an_f16_result_under_the_titles_float_mode` (`f16omod-015`, `-017`, `-019`, `-021`, `sdwa1030-006`), qui échoue aujourd'hui.
+Défaut du traducteur confirmé : sous le FLOAT_MODE 0xC0 du titre, RDNA 2 ignore OMOD sur un résultat f16 quel que soit IEEE, et la traduction l'applique (avant l'arrondi). Gardé comme test connu, `#[ignore]` avec le contre-exemple selon la règle de `difftest/mod.rs` : `vir::oracle::hardware::omod_on_an_f16_result_under_the_titles_float_mode` (`f16omod-015`, `-017`, `-019`, `-021`, `sdwa1030-006`), qui échouait alors.
+
+### 2.7 Après la correction d'OMOD (`viper/night`, 5c4e73ec)
+
+La traduction suit maintenant la porte du guide sous le MODE du titre (FLOAT_MODE 0xC0, IEEE pris clair) : résultat f32 mis à l'échelle après son arrondi, un zéro rendu +0 ; résultat f16 laissé tel quel (`LARP_OMOD=always` rend l'ancienne règle). Traduction : 118 accords, 129 écarts, 130 non exécutés. Le test `omod_on_an_f16_result_under_the_titles_float_mode` passe et n'est plus ignoré. 23 écarts sont résolus (`f16omod-001` à `-004` et `-013` à `-022`, `cvt1030-009`, `-013`, `cvtu16-001`, `mad1010-058`, `-069`, `-080`, `-135`, `sdwa1030-005`, `-006`). Quatre écarts nouveaux, aucun défaut :
+
+- `mad1010-064`, `-075`, `-085` (gfx1010, IEEE = 1, `(-0) × 1 + (-0)` avec OMOD) : le matériel ignore OMOD et garde -0 ; la traduction, qui prend IEEE clair, rend +0. Auparavant le -0 conservé par l'ancienne règle s'accordait par hasard. Cause `omod` (hypothèse IEEE clair).
+- `sdwa1030-004` (gfx1030, `v_fract_f16` SDWA `mul:2`, MODE 0 : f16 vidés, IEEE clair) : le matériel applique OMOD, puisque les dénormaux f16 de sortie sont vidés ; la traduction suit le MODE du titre, qui les garde, et ne l'applique pas. Ni la règle, ni SDWA (`sdwa1030-005`, `-006` s'accordent), ni le bit IEEE (clair des deux côtés) ne sont en cause : c'est un MODE que le titre n'utilise pas (`mode-denormaux-f16`).
+
+Trois causes ont été reprises : `cvt1030-007` et `-011` (f16 vidés) passent de `omod-ordre`/`omod` à `mode-denormaux-f16`, `cvt1030-008` à `denormaux-f32` (le matériel vide avant l'arrondi un résultat f32 trop petit, puis le met à l'échelle ; la traduction l'arrondit au plus petit normal).
 
 ## 3. Contre-décodage
 
@@ -202,6 +211,6 @@ Pour l'agent qui tient `vir/table.rs` et `spec.rs` (aucune n'a été faite ici).
 - Le job `llvm-decoder` n'a pas retourné depuis la correction du générateur : les 107 encodages corrigés et les 23 limites de LLVM 18 inscrites restent à confirmer au prochain passage.
 - Les deux défauts du décodeur (`_g16`, `attr63.w`) sont des tests connus, non corrigés (le décodeur est hors de ce chantier).
 - Les vecteurs d'interpolation (116) ne sont exécutés par aucune lecture : il faudrait un harnais de pixel shader pour la traduction, et la table `vir` n'a pas l'interpolation.
-- La traduction applique OMOD aux résultats f16 sous le MODE du titre : défaut gardé comme test connu (2.6), non corrigé (le traducteur est hors de ce chantier).
+- La règle OMOD de la traduction prend IEEE clair et le FLOAT_MODE du titre : IEEE n'est pas encore lu dans RSRC1 des enregistrements du titre (2.7).
 - Les écarts du décodeur trouvés par LLVM (GWS, `addtid`, `lds`, `image_atomic_cmpswap`, `lwe`, formes VOP3 de l'interpolation, `v_dot8_i32_i4`, images `_g16`) sont rangés, pas corrigés (le décodeur est dans `src`, hors de ce chantier).
 - Aucune sonde n'a tourné sur la RX 6700 XT.
