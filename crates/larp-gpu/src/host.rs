@@ -4740,8 +4740,8 @@ enum Late {
     /// bytes, and the value of the flight's host queue fence from which the
     /// card has run everything before the write ([`Sent`]'s `writes`).
     Write(usize, crate::queue::Written, usize, u64),
-    /// A fence (its address) signalled behind the flights before it.
-    Signal(usize, u64),
+    /// A fence signalled behind the flights before it.
+    Signal(crate::fence::FenceRef, u64),
 }
 
 struct Line {
@@ -4780,16 +4780,32 @@ struct Line {
 // into; touched under the lock.
 unsafe impl Send for Line {}
 
-static LINE: Mutex<Line> = Mutex::new(Line {
-    line: Vec::new(),
-    written: Vec::new(),
-    by_copy: Vec::new(),
-    lists: 0,
-    settling: false,
-    poke: false,
-    landed: Vec::new(),
-    in_hand: Vec::new(),
-});
+impl Line {
+    const fn new() -> Self {
+        Self {
+            line: Vec::new(),
+            written: Vec::new(),
+            by_copy: Vec::new(),
+            lists: 0,
+            settling: false,
+            poke: false,
+            landed: Vec::new(),
+            in_hand: Vec::new(),
+        }
+    }
+
+    /// A signal behind the flights in the line, or behind a settle under
+    /// way: whether there was one to go behind.
+    fn push_signal(&mut self, fence: crate::object::This, value: u64) -> bool {
+        if self.line.is_empty() && !self.settling {
+            return false;
+        }
+        self.line.push(Late::Signal(crate::fence::FenceRef::retain(fence), value));
+        true
+    }
+}
+
+static LINE: Mutex<Line> = Mutex::new(Line::new());
 /// Told when a flight joins [`LINE`] or it is poked.
 static LINE_MOVED: std::sync::Condvar = std::sync::Condvar::new();
 
@@ -5771,15 +5787,14 @@ fn stale_under_flights(runs: &[&HostList]) -> bool {
 /// A fence signal on a queue ([`late`]): goes behind the flights in the
 /// air, if there are any, and is set when they are settled. Whether it
 /// did; if not the caller sets the fence now.
-pub(crate) fn late_signal(fence: usize, value: u64) -> bool {
+pub(crate) fn late_signal(fence: crate::object::This, value: u64) -> bool {
     if !late() {
         return false;
     }
     let mut line = line();
-    if line.line.is_empty() && !line.settling {
+    if !line.push_signal(fence, value) {
         return false;
     }
-    line.line.push(Late::Signal(fence, value));
     LATE_STATS[14].fetch_add(1, Ordering::Relaxed);
     drop(line);
     // A signal alone (behind a settle under way) has no flight to wake
@@ -5787,6 +5802,38 @@ pub(crate) fn late_signal(fence: usize, value: u64) -> bool {
     LINE_MOVED.notify_one();
     RELAY_MOVED.notify_one();
     true
+}
+
+#[cfg(test)]
+mod late_signal_tests {
+    use super::{Late, Line};
+    use crate::fence::test_fence::{made, refs, title_release};
+
+    #[test]
+    fn a_late_signal_keeps_its_fence_until_made_or_dropped() {
+        let mut line = Line::new();
+        let (signalled, released, dropped) = (made(0), made(0), made(0));
+        assert!(!line.push_signal(signalled, 7), "nothing in the air to go behind");
+        assert_eq!(refs(signalled), 1);
+
+        line.settling = true;
+        assert!(line.push_signal(signalled, 7));
+        assert!(line.push_signal(released, 9));
+        assert_eq!(refs(signalled), 2);
+        assert_eq!(title_release(released), 1, "the title's release frees no fence a late signal is due on");
+        for item in line.line.drain(..) {
+            let Late::Signal(fence, value) = item else { unreachable!() };
+            crate::fence::set(fence.this(), value);
+        }
+        assert_eq!(crate::fence::value(signalled), 7);
+        assert_eq!(refs(signalled), 1);
+        assert_eq!(title_release(signalled), 0);
+
+        assert!(line.push_signal(dropped, 11));
+        line.line.clear();
+        assert_eq!(refs(dropped), 1);
+        assert_eq!(title_release(dropped), 0);
+    }
 }
 
 /// A queue stands at `wait`, which memory does not meet now ([`late`]):
@@ -8882,7 +8929,7 @@ impl Host {
                     landed.push((flight.lists, flight.order));
                 }
                 Late::Write(at, what, bytes, _) => what.write(at as *mut u8, bytes),
-                Late::Signal(fence, value) => crate::fence::set(fence as crate::object::This, value),
+                Late::Signal(fence, value) => crate::fence::set(fence.this(), value),
             }
         }
         if last > 0 {
