@@ -2390,6 +2390,37 @@ fn a_legacy_product_form_is_named_exactly_or_not_at_all() {
     }
 }
 
+/// What the output modifier (`mul:2`, `mul:4`, `div:2`) does. AMD's RDNA 2 guide (6.2.2),
+/// LLVM (`SIFoldOperands`) and ACO: nothing where MODE keeps the output denormals of the
+/// result's type or sets IEEE, else the scaling, a zero made +0; rocjitsu's RX 6800 XT
+/// (gfx1030) captures agree (f16, conversions, SDWA). The title's FLOAT_MODE (0xC0) keeps
+/// f16 and f64 denormals and flushes f32 ones; its IEEE bit is taken clear, as LLVM sets it
+/// for graphics programs (`docs/viper/nuit/corrections-traducteur.md`).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum OmodRule {
+    /// The guide's rule under the title's MODE: an f32 result scaled, a zero made +0; an
+    /// f16 result as it is.
+    Guide,
+    /// Every result scaled, the sign of a zero kept (before the captures).
+    Always,
+}
+
+pub(super) fn parse_omod(value: Option<&str>) -> OmodRule {
+    match value.map(str::trim) {
+        Some("always") => OmodRule::Always,
+        _ => OmodRule::Guide,
+    }
+}
+
+/// `LARP_OMOD` ([`OmodRule`]); unset or unknown: `guide`.
+pub(super) fn omod_rule() -> OmodRule {
+    if let Some(rule) = super::options::scoped(|o| o.omod) {
+        return rule;
+    }
+    static RULE: std::sync::OnceLock<OmodRule> = std::sync::OnceLock::new();
+    *RULE.get_or_init(|| parse_omod(std::env::var("LARP_OMOD").ok().as_deref()))
+}
+
 /// Whether BVH builder (`is_spilled`) atomic instructions emit a UAV device
 /// memory fence (`dx.op.barrier(2)`): on by default on AMD GPUs (port of
 /// VIctory-Belobug-AMD `72e748ea` / Darner `builder_fences`), off by default
@@ -6873,19 +6904,28 @@ impl<'a> Lower<'a> {
         self.s.m.bin(c, Bin::Or, old, field)
     }
 
+    /// An f32 result `f` under output modifier `omod` ([`omod_rule`]): times 2, 4 or ½, a
+    /// zero made +0; or, `LARP_OMOD=always`, the product alone.
+    fn scaled(&mut self, f: V, omod: u8) -> V {
+        if omod == 0 {
+            return f;
+        }
+        let factor = [1.0f32, 2.0, 4.0, 0.5][usize::from(omod)];
+        let k = self.s.m.f32(factor.to_bits());
+        let r = self.s.m.bin(self.cur, Bin::Mul, f, k);
+        if omod_rule() == OmodRule::Always {
+            return r;
+        }
+        let zero = self.s.m.f32(0);
+        let is_zero = self.s.m.cmp(self.cur, pred::OEQ, r, zero);
+        self.s.m.select(self.cur, is_zero, zero, r)
+    }
+
     fn write_f(&mut self, inst: &Inst, f: V, guard: Option<V>) -> Result<(), Why> {
         let Fields::Valu(v) = &inst.fields else {
             unreachable!()
         };
-        let mut f = f;
-        match v.omod {
-            0 => {}
-            k => {
-                let factor = [1.0f32, 2.0, 4.0, 0.5][usize::from(k)];
-                let c = self.s.m.f32(factor.to_bits());
-                f = self.s.m.bin(self.cur, Bin::Mul, f, c);
-            }
-        }
+        let mut f = self.scaled(f, v.omod);
         if v.clamp {
             f = self.unary(7, f);
         }
@@ -12433,13 +12473,10 @@ impl<'a> Lower<'a> {
             return self.write_f(inst, f, guard);
         }
         let float_result = |l: &mut Self, mut f: V| -> Result<(), Why> {
-            match v.omod {
-                0 => {}
-                k => {
-                    let factor = [1.0f32, 2.0, 4.0, 0.5][usize::from(k)];
-                    let k = l.s.m.f32(factor.to_bits());
-                    f = l.s.m.bin(l.cur, Bin::Mul, f, k);
-                }
+            if v.omod != 0 && omod_rule() == OmodRule::Always {
+                let factor = [1.0f32, 2.0, 4.0, 0.5][usize::from(v.omod)];
+                let k = l.s.m.f32(factor.to_bits());
+                f = l.s.m.bin(l.cur, Bin::Mul, f, k);
             }
             if v.clamp {
                 f = l.unary(7, f);

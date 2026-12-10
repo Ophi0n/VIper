@@ -80,7 +80,7 @@ const fn lever(name: &'static str, values: &'static [Value], why: &'static str) 
 const EXACT_FORMS: &[&str] = &["default", "or", "minabs"];
 
 /// Every switch of `larp_shader::SWITCHES`, in its order.
-pub const SWITCHES: [Switch; 20] = [
+pub const SWITCHES: [Switch; 21] = [
     Switch {
         name: "LARP_AMD_WIDEN",
         role: Role::Lever,
@@ -198,6 +198,11 @@ pub const SWITCHES: [Switch; 20] = [
         "LARP_NO_LIVE_QUADS",
         Role::Workaround,
         "killed lanes leaving at the kill: a fault's workaround",
+    ),
+    kept(
+        "LARP_OMOD",
+        Role::Workaround,
+        "the output modifier as RDNA 2 applies it under the title's MODE: semantics, no lever",
     ),
     lever(
         "LARP_SCALAR_MEMORY",

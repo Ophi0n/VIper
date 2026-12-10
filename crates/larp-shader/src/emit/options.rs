@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::sync::atomic::Ordering::Relaxed;
 
-use super::lower::{self, FmaForm, LegacyMul};
+use super::lower::{self, FmaForm, LegacyMul, OmodRule};
 use super::{NoLiveQuads, half_convert, shader};
 
 /// What the host tells the translator before it translates (`set_host_amd`,
@@ -79,6 +79,7 @@ pub struct Options {
     pub(super) defer_discards: bool,
     pub(super) heap_nonuniform: String,
     pub(super) native_half_ops: Option<bool>,
+    pub(super) omod: OmodRule,
     pub(super) host: HostModel,
 }
 
@@ -131,6 +132,7 @@ impl Options {
             defer_discards: is("LARP_DEFER_DISCARDS", "1"),
             heap_nonuniform: var("LARP_HEAP_NONUNIFORM").unwrap_or_default(),
             native_half_ops: switch(var("LARP_NATIVE_HALF_OPS").as_deref()),
+            omod: lower::parse_omod(var("LARP_OMOD").as_deref()),
             host,
         }
     }
@@ -240,6 +242,13 @@ impl Options {
             (
                 "LARP_NO_LIVE_QUADS",
                 every_or(self.no_live_quads_programs()),
+            ),
+            (
+                "LARP_OMOD",
+                String::from(match self.omod {
+                    OmodRule::Guide => "guide",
+                    OmodRule::Always => "always",
+                }),
             ),
             ("LARP_SCALAR_MEMORY", on(self.scalar_memory)),
             ("LARP_SHADER_LOOP_LIMIT", self.loop_limit.to_string()),

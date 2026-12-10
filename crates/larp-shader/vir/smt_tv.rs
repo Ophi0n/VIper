@@ -335,6 +335,14 @@ impl Program {
         Program { name: name.to_string(), body, module, shader, floats: [true; 4], reading: None }
     }
 
+    /// `body` translated with the switches `settings` (`NAME`, `VALUE`), the others unset.
+    pub fn translated(name: &str, body: Vec<u32>, settings: &[(&str, &str)]) -> Program {
+        let vars = |n: &str| settings.iter().find(|s| s.0 == n).map(|s| s.1.to_string());
+        let options = crate::emit::Options::from_vars(vars, crate::emit::HostModel::current());
+        let (module, shader, _) = crate::emit::with_options(&options, || Built::new(&body, false).translate());
+        Program { name: name.to_string(), body, module, shader, floats: [true; 4], reading: None }
+    }
+
     /// The claim that the console's `(word, float)` is the host's `bits`, and the sort
     /// and terms of both sides.
     fn same(&self, column: usize, console: &(String, String), bits: &str) -> (&'static str, String, String) {

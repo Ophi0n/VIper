@@ -344,8 +344,8 @@ fn class_of(r: &Record, verdict: &str, shown: Option<usize>) -> &'static str {
 
 /// The refutations the documentation explains, by a part of the form's text.
 const FINDINGS: &[(&str, &str)] = &[
-    (" mul:", "MODE question O1/O2: the guide makes OMOD do nothing where output denormals are kept and turn -0 into +0 (ACO, LLVM agree); the translation always multiplies"),
-    (" div:", "MODE question O1/O2: the guide makes OMOD do nothing where output denormals are kept and turn -0 into +0 (ACO, LLVM agree); the translation always multiplies"),
+    (" mul:", "MODE question O1: the translation scales an f32 result as the title's MODE has it (output denormals flushed: scaled, a zero made +0); with denormals kept the guide and the RDNA 2 captures ignore OMOD"),
+    (" div:", "MODE question O1: the translation scales an f32 result as the title's MODE has it (output denormals flushed: scaled, a zero made +0); with denormals kept the guide and the RDNA 2 captures ignore OMOD"),
     ("v_cndmask_b32 v8, -v1", "translator inexactness T5: v_cndmask_b32's source modifiers written as float operations (-0 - x) flush a denormal and may change a NaN's sign; the console moves bits"),
     ("v_fract_f32", "spec question F3: the ISA's text gives 1.0 for a tiny negative input, LLVM and the translator the float below 1 (probe P3)"),
     ("v_div_fmas_f32", "spec question F4: the table scales by 2^32 (AMD, LLVM), the translator by 2^64 or 2^-64 by the exponent of S2; not in the title (probe P4)"),
