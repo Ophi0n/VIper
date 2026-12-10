@@ -31,7 +31,7 @@ fn err(what: &str) -> impl Fn(windows::core::Error) -> String + '_ {
 }
 
 /// `viper-probe replay`: the package, each variant twice, a verdict a line; with
-/// `--time`, those judged `ok` timed.
+/// `--time`, those judged `ok` timed (and `output-mismatch` with `--time-differing`).
 pub fn run(args: &Replay) -> Result<(), String> {
     let package = Package::open(&args.package)?;
     let all = variants(&package, args)?;

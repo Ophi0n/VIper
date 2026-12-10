@@ -6,8 +6,9 @@
 //! or `failed`. With `--time`, the variants judged `ok` are then timed on the measurement
 //! session (`crate::bench`): the dispatch alone between the timestamps, the restore and the
 //! read-back outside them, in shuffled rounds with the reference kernel, until the
-//! stopping rule says enough; `viper.run/1` records. `--card-times` sets the base's time
-//! beside the game's for the same program.
+//! stopping rule says enough; `viper.run/1` records. `--time-differing` times those judged
+//! `output-mismatch` too, their records marked `output=differs`. `--card-times` sets the
+//! base's time beside the game's for the same program.
 //!
 //! Choosing the variants, judging them, the timing's plan and the calibration are portable
 //! and tested everywhere.
@@ -64,6 +65,11 @@ pub struct Replay {
     /// Times the variants judged `ok`; `viper.run/1` records to `--records`.
     #[arg(long)]
     pub time: bool,
+    /// With `--time`, also the variants judged `output-mismatch` beside an `ok` base, their
+    /// records marked `output=differs` with the dwords they differ by: what an exactness
+    /// fix costs, never an equivalent.
+    #[arg(long, requires = "time")]
+    pub time_differing: bool,
     /// isolated, chained:N or chained-barrier:N.
     #[arg(long, default_value = "isolated", value_parser = timing_mode)]
     pub mode: Mode,
@@ -109,8 +115,9 @@ pub fn timing(program: &str, mode: Mode, seed: u64, smoke: bool) -> Result<Spec,
 }
 
 /// What a variant's timing starts from: its identity in the record, and the verdict
-/// that gates it (not `ok`: refused or failed, never timed).
-pub fn outcome(p: &Package, v: &Variant, r: &Replayed, mode: Mode) -> Outcome {
+/// that gates it (not `ok`: refused or failed, never timed). With `differing`, an
+/// `output-mismatch` whose differing dwords were counted is timed, marked `output=differs`.
+pub fn outcome(p: &Package, v: &Variant, r: &Replayed, mode: Mode, differing: bool) -> Outcome {
     let m = &p.manifest;
     let params = BTreeMap::from([
         ("program".to_owned(), text(&m.program.hash)),
@@ -137,9 +144,14 @@ pub fn outcome(p: &Package, v: &Variant, r: &Replayed, mode: Mode) -> Outcome {
     );
     o.conditions.insert("cache".to_owned(), text("warm"));
     let why = || format!("{}: {}", r.verdict, r.reason.clone().unwrap_or_default());
-    match r.verdict {
-        Verdict::Ok => {}
-        Verdict::Failed => o.refuse(Status::Failed, why()),
+    match (r.verdict, r.differing_dwords) {
+        (Verdict::Ok, _) => {}
+        (Verdict::OutputMismatch, Some(dwords)) if differing => {
+            o.conditions.insert("output".to_owned(), text("differs"));
+            o.conditions
+                .insert("differing_dwords".to_owned(), num(dwords as f64));
+        }
+        (Verdict::Failed, _) => o.refuse(Status::Failed, why()),
         _ => o.refuse(Status::Refused, why()),
     }
     o

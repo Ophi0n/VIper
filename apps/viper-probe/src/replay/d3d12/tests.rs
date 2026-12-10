@@ -321,9 +321,35 @@ fn synthetic_packages_replay_to_their_verdicts() {
     timed_smoke(dxc, &dir, &cases[0]);
 }
 
+/// `viper-probe replay --time --smoke` on WARP over `p` and `variants`, plus `extra`: the
+/// records, each checked a well-formed `viper.run/1`.
+fn timed_records(p: &Package, variants: &[&Path], extra: &[&str]) -> Vec<viper_record::Run> {
+    let records = folder("timed-records");
+    let mut words: Vec<String> = ["viper-probe", "replay", &p.dir.display().to_string()]
+        .map(str::to_owned)
+        .to_vec();
+    words.extend(["--adapter", "warp", "--aa", "--time", "--smoke"].map(str::to_owned));
+    for v in variants {
+        words.extend(["--dxil".to_owned(), v.display().to_string()]);
+    }
+    words.extend(["--records".to_owned(), records.display().to_string()]);
+    words.extend(extra.iter().map(|w| (*w).to_owned()));
+    let Ok(cli::Command::Replay(args)) =
+        <cli::Cli as clap::Parser>::try_parse_from(&words).map(|c| c.command)
+    else {
+        panic!("{words:?}")
+    };
+    crate::replay::run(&args).unwrap_or_else(|why| panic!("the timed replay: {why}"));
+    let text = std::fs::read_to_string(records.join("records.jsonl")).expect("the records");
+    text.lines()
+        .map(|line| record::check(line).unwrap_or_else(|why| panic!("{why}: {line}")))
+        .collect()
+}
+
 /// `viper-probe replay --time --smoke` on WARP: a base and a variant that keep the
 /// package's outputs are timed, one that writes otherwise is refused untimed, the
-/// reference kernel is timed too, and every record is a well-formed `viper.run/1`.
+/// reference kernel is timed too, and every record is a well-formed `viper.run/1`. Then
+/// with `--time-differing`: the one that writes otherwise timed too, marked.
 fn timed_smoke(dxc: &Dxc, dir: &std::path::Path, case: &text::Case) {
     if let Err(why) = Bench::open(Choice::Warp) {
         say(&format!(
@@ -336,34 +362,7 @@ fn timed_smoke(dxc: &Dxc, dir: &std::path::Path, case: &text::Case) {
     std::fs::write(&per_lane, fixtures::PER_LANE).expect("the per-lane form");
     let writes = dir.join("other-writes.dxil");
     std::fs::write(&writes, compile(dxc, dir, "other-writes", OTHER_WRITES)).expect("a variant");
-    let records = folder("timed-records");
-    let words = [
-        "viper-probe".to_owned(),
-        "replay".to_owned(),
-        p.dir.display().to_string(),
-        "--adapter".to_owned(),
-        "warp".to_owned(),
-        "--dxil".to_owned(),
-        per_lane.display().to_string(),
-        "--dxil".to_owned(),
-        writes.display().to_string(),
-        "--aa".to_owned(),
-        "--time".to_owned(),
-        "--smoke".to_owned(),
-        "--records".to_owned(),
-        records.display().to_string(),
-    ];
-    let Ok(cli::Command::Replay(args)) =
-        <cli::Cli as clap::Parser>::try_parse_from(&words).map(|c| c.command)
-    else {
-        panic!("{words:?}")
-    };
-    crate::replay::run(&args).unwrap_or_else(|why| panic!("the timed replay: {why}"));
-    let text = std::fs::read_to_string(records.join("records.jsonl")).expect("the records");
-    let runs: Vec<_> = text
-        .lines()
-        .map(|line| record::check(line).unwrap_or_else(|why| panic!("{why}: {line}")))
-        .collect();
+    let runs = timed_records(&p, &[&per_lane, &writes], &[]);
     let named = |name: &str| {
         runs.iter()
             .find(|r| r.variant.name.ends_with(name))
@@ -396,4 +395,21 @@ fn timed_smoke(dxc: &Dxc, dir: &std::path::Path, case: &text::Case) {
     );
     assert_eq!(runs[0].plan.as_ref().and_then(|p| p.seed), Some(1));
     say(&format!("timed replay on WARP: {} records", runs.len()));
+
+    let runs = timed_records(&p, &[&writes], &["--time-differing"]);
+    let differs = (runs.iter())
+        .find(|r| r.variant.name.ends_with("other-writes.dxil"))
+        .expect("a record of the variant that writes otherwise");
+    assert!(
+        matches!(differs.status, Status::Ok | Status::Timeout),
+        "{:?} {:?}",
+        differs.status,
+        differs.reason
+    );
+    assert!(!differs.samples.is_empty());
+    assert_eq!(differs.conditions.get("output"), Some(&"differs".into()));
+    let dwords = differs.conditions.get("differing_dwords");
+    assert!(dwords.and_then(|d| d.as_f64()).is_some_and(|d| d > 0.0), "{dwords:?}");
+    assert_ne!(differs.fingerprint(), runs[0].fingerprint());
+    assert!(!runs[0].conditions.contains_key("output"), "the base keeps it");
 }

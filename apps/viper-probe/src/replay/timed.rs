@@ -3,7 +3,8 @@
 //! kernel, each variant warmed and its block sized, then rounds in a shuffled order of
 //! every variant still running and the reference kernel, until the stopping rule says
 //! enough. Samples are screened by their round's reference. A variant whose verdict is not
-//! `ok` is never timed: its record says why. `records.jsonl` (`viper.run/1`) and
+//! `ok` is never timed: its record says why. `--time-differing` lets an `output-mismatch`
+//! through, its record marked `output=differs`. `records.jsonl` (`viper.run/1`) and
 //! `rounds.txt` in the records folder.
 
 use std::collections::BTreeMap;
@@ -267,8 +268,8 @@ fn conditions(bench: &Bench, args: &Replay, p: &Package) -> Fields {
     ])
 }
 
-/// The variants of `judged` whose verdict is `ok`, timed; every variant's record and the
-/// reference kernel's written.
+/// The variants of `judged` their outcome lets through (`ok`, or `output-mismatch` with
+/// `--time-differing`), timed; every variant's record and the reference kernel's written.
 pub fn time(
     bench: &mut Bench,
     replayer: &Replayer,
@@ -291,7 +292,7 @@ pub fn time(
     let mut outcomes: Vec<Outcome> = all
         .iter()
         .zip(judged)
-        .map(|(v, (r, _))| outcome(p, v, r, spec.mode))
+        .map(|(v, (r, _))| outcome(p, v, r, spec.mode, args.time_differing))
         .collect();
     let session_until = Instant::now() + Duration::from_secs_f64(spec.warmup.ms / 1e3);
     loop {
