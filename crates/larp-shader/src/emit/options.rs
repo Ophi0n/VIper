@@ -7,6 +7,7 @@
 //! scope translate under their own options at once.
 
 use std::cell::RefCell;
+use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::sync::atomic::Ordering::Relaxed;
 
@@ -274,6 +275,70 @@ impl Options {
             .to_hex()
             .to_string()
     }
+
+    /// These options with the changes `text` names, as `viper-probe replay --translate` reads
+    /// them: `NAME=VALUE` pairs by commas, `NAME=` to unset one, `as-captured` for none. Each
+    /// name is one of [`Options::settings`]; the changes apply to those settings, which are then
+    /// read as a process with them for environment and host reads them. The host fields the
+    /// settings do not name (RDNA 2, the half-float operations probe, the learned list) stay
+    /// these options'.
+    pub fn changed(&self, text: &str) -> Result<Options, String> {
+        let mut settings: BTreeMap<&str, Option<String>> =
+            self.settings().into_iter().map(|(name, value)| (name, Some(value))).collect();
+        for (name, value) in changes(text)? {
+            let setting = settings
+                .get_mut(name)
+                .ok_or(format!("`{name}` is no setting of the translator"))?;
+            *setting = (!value.is_empty()).then(|| value.to_owned());
+        }
+        let get = |name: &str| settings.get(name).cloned().flatten();
+        let flag = |name: &str| get(name).is_some_and(|v| v == "1");
+        let number = |name: &str| get(name).and_then(|v| v.parse().ok()).unwrap_or(0);
+        let host = HostModel {
+            amd: flag("host.amd"),
+            rdna4: flag("host.rdna4"),
+            max_wave: number("host.max_wave"),
+            view_heap_limit: number("host.view_heap_limit"),
+            view_title_limit: number("host.view_title_limit"),
+            native_half: flag("host.native_half"),
+            native_min_max: flag("host.native_min_max"),
+            ..self.host.clone()
+        };
+        Ok(Options::from_vars(get, host))
+    }
+
+    /// The settings where these options differ from `base`, each `name=value` as
+    /// [`Options::canonical`] writes it, separated by spaces: empty for options that translate
+    /// as `base` does.
+    pub fn changes_from(&self, base: &Options) -> String {
+        let mine = self.settings();
+        let theirs = base.settings();
+        mine.iter()
+            .zip(&theirs)
+            .filter(|(mine, theirs)| mine != theirs)
+            .map(|((name, value), _)| format!("{name}={value}"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+}
+
+/// The settings `text` changes ([`Options::changed`]), each name with its value (empty: unset).
+fn changes(text: &str) -> Result<Vec<(&str, &str)>, String> {
+    if text.trim() == "as-captured" {
+        return Ok(Vec::new());
+    }
+    text.split(',')
+        .map(|pair| {
+            let (name, value) = pair
+                .trim()
+                .split_once('=')
+                .ok_or(format!("`{pair}` is no NAME=VALUE"))?;
+            if name.is_empty() {
+                return Err(format!("`{pair}` names no setting"));
+            }
+            Ok((name, value))
+        })
+        .collect()
 }
 
 /// A switch's `1` (on) or `0` (off), spaces aside; anything else leaves its default.

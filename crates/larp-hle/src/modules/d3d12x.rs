@@ -45,6 +45,8 @@ pub use larp_gpu::pipeline::{save_pipeline_cache, stacks_at_stall, wait_until_al
 /// Our own compiled shaders in place of translations, for the run's start and the offline
 /// translator.
 pub use larp_gpu::shader_replace;
+/// Translator options for single programs (`LARP_PROGRAM_OPTIONS`), for the offline translator.
+pub use larp_gpu::program_options;
 
 /// The title's watchdog heartbeat is at `at`: it is fed while the title's
 /// threads wait for pipelines.

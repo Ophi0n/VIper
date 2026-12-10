@@ -670,6 +670,12 @@ pub fn learned_takes(container: &[u8]) -> bool {
         })
 }
 
+/// The hash the program of `container` is known by (16 hex digits in the logs, the lists of
+/// `LARP_AMD_WIDEN` and the rules by hash); `None` for bytes that are no container.
+pub fn program_hash(container: &[u8]) -> Option<u64> {
+    Container::parse(container).ok().map(|c| by_hash::hash(&c))
+}
+
 /// Whether the container's program widens on this AMD host (`LARP_AMD_WIDEN`,
 /// `lower::amd_widen_here`): for the translation cache, which keys this per program so that a
 /// change of the list costs only the translations and pipelines of the programs it changes.
