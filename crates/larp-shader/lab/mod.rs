@@ -13,6 +13,37 @@ mod asm;
 #[allow(dead_code, unused_imports)]
 mod r#gen;
 
+/// The spec generator's pool is the tests' own (`difftest/pool.rs`, built from the vir
+/// table, which only test builds have): the benches draw the classic shapes, so it is empty.
+#[allow(dead_code)]
+mod pool {
+    use super::r#gen::Op;
+
+    pub(super) struct Template {
+        pub op: &'static Op,
+        pub weight: u32,
+        pub specials: Vec<u32>,
+    }
+
+    pub(super) struct Pool {
+        pub vector: Vec<Template>,
+        pub scalar: Vec<Template>,
+        pub compares: Vec<Template>,
+        pub cmpx: Vec<Template>,
+        pub flags: Vec<Template>,
+    }
+
+    static EMPTY: Pool = Pool { vector: Vec::new(), scalar: Vec::new(), compares: Vec::new(), cmpx: Vec::new(), flags: Vec::new() };
+
+    pub(super) fn pool() -> &'static Pool {
+        &EMPTY
+    }
+
+    pub(super) fn modifiers(_: &str) -> (bool, bool) {
+        (false, false)
+    }
+}
+
 use std::cell::{Cell, RefCell};
 
 use asm::*;
