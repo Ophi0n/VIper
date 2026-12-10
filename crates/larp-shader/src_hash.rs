@@ -1,10 +1,11 @@
 //! The translator's sources as the shader cache keys on them: each file's
 //! code as tokens, without its comments, its doc comments and its items
 //! only a test build compiles, which no translation reads, and without the
-//! files of the modules only a test build compiles ([`keyed_files`]). Used
-//! by the build scripts of larp-shader (its sources, `LARP_SHADER_SOURCES`)
-//! and of larp-gpu (`shader_cache.rs`, `LARP_SHADER_CACHE_SOURCE`), and by
-//! the tests of larp-shader. A change to those parts alone keeps the
+//! files of the modules only a test build compiles ([`keyed_files`]), with
+//! what else the translator is built from ([`translator`]). Used by the
+//! build scripts of larp-shader (its sources, `LARP_SHADER_SOURCES`) and of
+//! larp-gpu (`shader_cache.rs`, `LARP_SHADER_CACHE_SOURCE`), and by the
+//! tests of larp-shader. A change to those parts alone keeps the
 //! translations on disk; any other change to a token gives a new key.
 
 use std::fmt::Write as _;
@@ -121,6 +122,58 @@ pub fn digest(root: &Path, files: &[std::path::PathBuf]) -> std::io::Result<Stri
         }
     }
     Ok(hash.finalize().to_hex().to_string())
+}
+
+/// The translator's identity: each part (a name and its text) behind its
+/// length, as BLAKE3 hex. The build script's parts are the digest of the
+/// sources ([`digest`]), the package's and the workspace's manifests
+/// ([`manifest_lines`]), what `Cargo.lock` holds of the packages the
+/// translator is built from ([`locked`]) and the compiler's version.
+pub fn translator(parts: &[(&str, &str)]) -> String {
+    let mut hash = blake3::Hasher::new();
+    for (name, text) in parts {
+        for part in [name.as_bytes(), text.as_bytes()] {
+            hash.update(&(part.len() as u64).to_le_bytes());
+            hash.update(part);
+        }
+    }
+    hash.finalize().to_hex().to_string()
+}
+
+/// A TOML manifest's lines, each trimmed, without blank lines and `#`
+/// comment lines.
+pub fn manifest_lines(text: &str) -> String {
+    text.lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && !l.starts_with('#'))
+        .map(|l| format!("{l}\n"))
+        .collect()
+}
+
+/// The `Cargo.lock` entries of the package `root` and of every package it
+/// depends on, by name (every version of a name locked twice), dev and
+/// build dependencies included (Darner's `locked`).
+pub fn locked(lock: &str, root: &str) -> String {
+    let lock = lock.replace('\r', "");
+    let mut packages: std::collections::BTreeMap<&str, Vec<&str>> = Default::default();
+    let mut deps: std::collections::BTreeMap<&str, Vec<&str>> = Default::default();
+    for block in lock.split("[[package]]").skip(1) {
+        let block = block.split("\n[").next().unwrap_or(block).trim();
+        let Some(name) = block.lines().find_map(|l| l.strip_prefix("name = ")) else { continue };
+        let name = name.trim_matches('"');
+        packages.entry(name).or_default().push(block);
+        let listed = block.split_once("dependencies = [").map_or("", |(_, rest)| rest.split(']').next().unwrap_or(""));
+        let named = listed.split(',').filter_map(|d| d.trim().trim_matches('"').split(' ').next());
+        deps.entry(name).or_default().extend(named.filter(|d| !d.is_empty()));
+    }
+    let mut seen = std::collections::BTreeSet::new();
+    let mut todo = vec![root];
+    while let Some(name) = todo.pop() {
+        if seen.insert(name) {
+            todo.extend(deps.get(name).into_iter().flatten().copied());
+        }
+    }
+    seen.iter().filter_map(|name| packages.get(name)).flatten().map(|block| format!("{block}\n")).collect()
 }
 
 /// Whether an attribute is a `cfg` whose condition holds in test builds

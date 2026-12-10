@@ -45,8 +45,10 @@ pub enum ShaderError {
 /// translation is kept by what of them applies to its program instead,
 /// [`emit::rules_for`]) and the modules only a test build compiles, each as
 /// its tokens without comments, doc comments and test-only items
-/// (`build.rs`, `src_hash.rs`). A rebuild that changed no token of the code
-/// keeps them (the fork larp-amd, 4436f8f1); a change to comments,
+/// (`build.rs`, `src_hash.rs`); with the crate's and the workspace's
+/// manifests, what `Cargo.lock` holds of the packages the crate is built
+/// from, and the compiler's version. A rebuild that changed no token of the
+/// code keeps them (the fork larp-amd, 4436f8f1); a change to comments,
 /// documentation or tests alone does too.
 pub const SOURCES: &str = env!("LARP_SHADER_SOURCES");
 
@@ -87,14 +89,18 @@ mod src_hash;
 mod src_hash_tests {
     use std::path::{Path, PathBuf};
 
-    use super::src_hash::{canonical, digest, keyed_files};
+    use super::src_hash::{canonical, digest, keyed_files, locked, manifest_lines, translator};
 
     fn names(files: &[PathBuf]) -> Vec<String> {
         files.iter().map(|f| f.to_string_lossy().replace('\\', "/")).collect()
     }
 
+    fn read(path: &str) -> String {
+        std::fs::read_to_string(Path::new(env!("CARGO_MANIFEST_DIR")).join(path)).unwrap()
+    }
+
     #[test]
-    fn the_key_is_the_digest_of_the_sources_as_they_are() {
+    fn the_key_is_the_digest_of_the_translator_as_it_is() {
         let root = Path::new(env!("CARGO_MANIFEST_DIR"));
         let files = keyed_files(root).unwrap();
         let names = names(&files);
@@ -104,7 +110,67 @@ mod src_hash_tests {
         for test_only in ["src/emit/buffer_tests.rs", "src/emit/scalar_tests.rs", "src/emit/loop_exit_tests.rs"] {
             assert!(!names.iter().any(|f| f == test_only), "{test_only}");
         }
-        assert_eq!(digest(root, &files).unwrap(), super::SOURCES);
+        let lock = locked(&read("../../Cargo.lock"), "larp-shader");
+        for dependency in ["larp-shader", "zlib-rs", "blake3", "thiserror", "larp-tracy"] {
+            assert!(lock.contains(&format!("name = \"{dependency}\"\n")), "{dependency}");
+        }
+        assert!(!lock.contains("name = \"iced-x86\""), "the loader's alone");
+        let parts = [
+            ("sources", digest(root, &files).unwrap()),
+            ("Cargo.toml", manifest_lines(&read("Cargo.toml"))),
+            ("workspace Cargo.toml", manifest_lines(&read("../../Cargo.toml"))),
+            ("Cargo.lock", lock),
+            ("rustc", env!("LARP_SHADER_RUSTC").to_owned()),
+        ];
+        assert!(parts[4].1.starts_with("rustc 1."), "{}", parts[4].1);
+        let parts: Vec<(&str, &str)> = parts.iter().map(|(n, t)| (*n, t.as_str())).collect();
+        assert_eq!(translator(&parts), super::SOURCES);
+        for at in 0..parts.len() {
+            let mut changed = parts.clone();
+            changed[at].1 = "changed";
+            assert_ne!(translator(&changed), super::SOURCES, "{}", parts[at].0);
+        }
+    }
+
+    const LOCK: &str = "version = 4\n\n\
+        [[package]]\nname = \"a\"\nversion = \"1.0.0\"\ndependencies = [\n \"c\",\n]\n\n\
+        [[package]]\nname = \"b\"\nversion = \"1.0.0\"\n\n\
+        [[package]]\nname = \"b\"\nversion = \"2.0.0\"\n\n\
+        [[package]]\nname = \"c\"\nversion = \"1.0.0\"\nsource = \"registry+https://example\"\n\n\
+        [[package]]\nname = \"d\"\nversion = \"1.0.0\"\ndependencies = [\n \"a\",\n]\n\n\
+        [[package]]\nname = \"root\"\nversion = \"0.1.0\"\ndependencies = [\n \"a\",\n \"b 1.0.0\",\n]\n";
+
+    #[test]
+    fn the_lock_keys_the_packages_the_translator_is_built_from() {
+        let before = locked(LOCK, "root");
+        for name in ["a", "b", "c", "root"] {
+            assert!(before.contains(&format!("name = \"{name}\"\n")), "{name}");
+        }
+        assert!(!before.contains("name = \"d\""));
+        assert!(before.contains("version = \"2.0.0\""), "every version of a name locked twice");
+        for changed in [
+            LOCK.replace("name = \"c\"\nversion = \"1.0.0\"", "name = \"c\"\nversion = \"1.0.1\""),
+            LOCK.replace("registry+https://example", "registry+https://other"),
+            LOCK.replace("dependencies = [\n \"c\",\n]", "dependencies = [\n \"c\",\n \"d\",\n]"),
+            LOCK.replace("name = \"b\"\nversion = \"2.0.0\"", "name = \"b\"\nversion = \"2.0.1\""),
+        ] {
+            assert_ne!(locked(&changed, "root"), before, "{changed}");
+        }
+        for unchanged in [
+            LOCK.replace("name = \"d\"\nversion = \"1.0.0\"", "name = \"d\"\nversion = \"9.0.0\""),
+            format!("{LOCK}\n[[package]]\nname = \"e\"\nversion = \"1.0.0\"\n"),
+            LOCK.replace('\n', "\r\n"),
+        ] {
+            assert_eq!(locked(&unchanged, "root"), before, "{unchanged}");
+        }
+    }
+
+    #[test]
+    fn a_manifest_without_its_comments_and_blank_lines() {
+        let plain = manifest_lines("[package]\nname = \"x\"\n");
+        assert_eq!(manifest_lines("# about\n[package]\n\n  name = \"x\"  \r\n# end\n"), plain);
+        assert_ne!(manifest_lines("[package]\nname = \"y\"\n"), plain);
+        assert_ne!(manifest_lines("[package]\nname = \"x\" # here\n"), plain);
     }
 
     /// A tree of its own under the temporary folder, `files` written in it.
