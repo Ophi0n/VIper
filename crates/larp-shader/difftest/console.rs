@@ -19,6 +19,8 @@
 //! - `v_min_f32`/`v_max_f32` give the other source where one is a NaN (MODE
 //!   without IEEE) and order -0 below +0; `v_min3_f32`/`v_max3_f32` are two
 //!   of them; `v_mad_f32`/`v_mac_f32` round the product before the sum;
+//!   `v_fma_f32`/`v_fmac_f32` round once (`f32::mul_add`), and of NaNs give
+//!   the one the product then the sum would (no source fixes which);
 //! - a scalar shift or bit field takes the low five bits of its count; a
 //!   field of 32 bits or more (`s_bfe_*`, seven bits of width) is the whole
 //!   shifted source;
@@ -503,6 +505,10 @@ impl Wave<'_> {
             nan_of(f(x), &[x])
         };
         let (mul, add): (fn(f32, f32) -> f32, fn(f32, f32) -> f32) = (|x, y| x * y, |x, y| x + y);
+        let fused = |a: u32, b: u32, c: u32| {
+            let r = f32::from_bits(a).mul_add(f32::from_bits(b), f32::from_bits(c));
+            if r.is_nan() { float(add, float(mul, a, b), c) } else { r.to_bits() }
+        };
         let pick = |cond: bool, x: u32, y: u32| if cond { x } else { y };
         let low24 = |x: u32, signed: bool| if signed { ((x << 8) as i32 >> 8) as u32 } else { x & 0x00FF_FFFF };
         // Whether the operation reads floats and whether it makes one.
@@ -564,6 +570,8 @@ impl Wave<'_> {
                 "v_min3_f32" | "v_max3_f32" => min_max(name == "v_max3_f32", min_max(name == "v_max3_f32", a, b), c),
                 "v_mad_f32" => float(add, float(mul, a, b), c),
                 "v_mac_f32" => float(add, float(mul, a, b), old),
+                "v_fma_f32" => fused(a, b, c),
+                "v_fmac_f32" => fused(a, b, old),
                 "v_trunc_f32" => round(f32::trunc, a),
                 "v_ceil_f32" => round(f32::ceil, a),
                 "v_floor_f32" => round(f32::floor, a),
@@ -604,7 +612,7 @@ impl Wave<'_> {
                 "v_med3_u32" => a.max(b).min(c).max(a.min(b)),
                 _ => panic!("{name} is not supported"),
             };
-            let read = [a, b, c].into_iter().take(v.src.len()).any(denormal) || name == "v_mac_f32" && denormal(old);
+            let read = [a, b, c].into_iter().take(v.src.len()).any(denormal) || matches!(name, "v_mac_f32" | "v_fmac_f32") && denormal(old);
             self.world.denormals |= takes && read || makes && denormal(r);
             self.v[usize::from(reg)][l] = r;
         }
