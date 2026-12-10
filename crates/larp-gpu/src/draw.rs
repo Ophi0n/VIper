@@ -4184,6 +4184,10 @@ impl State {
         }
         if !self.bind(list, p, true) {
             DROPPED.fetch_add(1, Ordering::Relaxed);
+            #[cfg(feature = "diagnostics")]
+            if crate::passrec::package::noting() {
+                crate::passrec::package::dropped(p, false, "its bind failed");
+            }
             return;
         }
         let asked = [x, y, z];
@@ -4200,7 +4204,7 @@ impl State {
         #[cfg(feature = "diagnostics")]
         let recorded = self.record_before(list, true, || format!("dispatch {x}x{y}x{z}"));
         #[cfg(feature = "diagnostics")]
-        let packaged = self.package_before(list, p, [x, y, z]);
+        let packaged = self.package_before(list, p, crate::passrec::package::Call::Groups([x, y, z]));
         match group_base(p) {
             Some((param, dword)) if x > crate::indirect::PART => {
                 // More than the host runs in one dimension: in parts.
@@ -4245,13 +4249,18 @@ impl State {
     }
 
     /// With a program watched for dispatch packages (`crate::passrec::package`), before a
-    /// dispatch of `p` of `dispatch` groups: its package's plan and copies.
+    /// dispatch of `p` called as `call`: its package's plan and copies.
     #[cfg(feature = "diagnostics")]
-    fn package_before(&self, list: &HostList, p: &HostPipeline, dispatch: [u32; 3]) -> Option<crate::passrec::package::Token> {
+    fn package_before(
+        &self,
+        list: &HostList,
+        p: &HostPipeline,
+        call: crate::passrec::package::Call,
+    ) -> Option<crate::passrec::package::Token> {
         if !crate::passrec::package::noting() {
             return None;
         }
-        crate::passrec::package::before(list, p, dispatch, || self.package_bound(p))
+        crate::passrec::package::before(list, p, call, || self.package_bound(p))
     }
 
     /// What the compute bind just made of `p`: the root arguments the host list has, the
@@ -6706,6 +6715,15 @@ impl State {
             crate::pipeline::note_drop(self.pipeline as This);
             return false;
         };
+        // An indirect dispatch of a program watched for packages that does not run is
+        // counted with why (`crate::passrec::package`).
+        #[cfg(feature = "diagnostics")]
+        let why = |what: &str| {
+            why(what);
+            if kind == DISPATCH && crate::passrec::package::noting() {
+                crate::passrec::package::dropped(p, true, what);
+            }
+        };
         // Indirect rectangles (the title's tiled lighting, 256
         // indirect draws a frame, makes their corners from the vertex
         // number) are completed by the pipeline's geometry stage: the
@@ -6858,6 +6876,18 @@ impl State {
         let recorded = self.record_before(list, kind == DISPATCH, || {
             format!("indirect kind {kind} max {max} stride {stride} at {arguments:#x}{}", if parts.is_some() { " in parts" } else { "" })
         });
+        #[cfg(feature = "diagnostics")]
+        let packaged = if kind == DISPATCH {
+            use crate::passrec::package::Call;
+            let call = match (max, &counter, &parts) {
+                (_, _, Some(_)) => Call::Unpackaged("an indirect dispatch run in parts (more groups than the host runs at once)"),
+                (1, None, None) => Call::Indirect(&bounded, at),
+                _ => Call::Unpackaged("an indirect execution of several records, or of a count the card reads"),
+            };
+            self.package_before(list, p, call)
+        } else {
+            None
+        };
         // SAFETY: an open list with everything set; the scratch buffer and
         // host copies are kept alive by the list, and the signature is cached.
         unsafe {
@@ -6882,6 +6912,8 @@ impl State {
         };
         #[cfg(feature = "diagnostics")]
         crate::passrec::after(list, recorded);
+        #[cfg(feature = "diagnostics")]
+        crate::passrec::package::after(list, packaged);
         #[cfg(feature = "diagnostics")]
         self.cells_after(list, cells);
         #[cfg(feature = "diagnostics")]

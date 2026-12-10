@@ -4,14 +4,17 @@
 //! signature, the root arguments as the host list has them, every view-heap slot the
 //! dispatch reaches through its roots and its tables' lists, and a copy of every byte
 //! range and texture those name, before the dispatch and, for what it may write, after it.
+//! An indirect dispatch of one record is packaged with the groups its record holds, read
+//! back right before the execution reads them (`capture.indirect`).
 //!
 //! The views are described as the layer made them: each write of a host descriptor is
-//! noted ([`note_srv`] and its kin) while a program is watched so. A slot the dispatch
-//! reaches that was made otherwise, a program that reads title memory by address, traces
-//! structures or picks views by an index it computes, a root view in no known buffer: the
-//! package is not written, and the log says why. Packages go under
-//! `LARP_RECORD_PACKAGES_DIR` (else `packages/` beside the run's other records), never
-//! inside a git work tree; they never leave the PC.
+//! noted ([`note_srv`] and its kin) while a program is watched so, with the resource a
+//! list's own slot holds ([`note_held`]). A slot the dispatch reaches that was made
+//! otherwise, a program that reads title memory by address, traces structures or picks
+//! views by an index it computes, a root view in no known buffer: the package is not
+//! written, and the log says why. What became of each watched program, frame by frame, is
+//! said by [`outcomes`]. Packages go under `LARP_RECORD_PACKAGES_DIR` (else `packages/`
+//! beside the run's other records), never inside a git work tree; they never leave the PC.
 
 use std::collections::HashMap;
 use std::path::PathBuf;
@@ -32,6 +35,8 @@ use crate::host::HostList;
 use crate::pipeline::host::HostPipeline;
 use crate::resource::HostTexture;
 
+mod outcomes;
+
 // ----------------------------------------------------------------------------
 // The notes of host descriptors
 
@@ -48,10 +53,17 @@ pub(crate) enum Noted {
 
 static NOTES: Mutex<Option<HashMap<usize, Noted>>> = Mutex::new(None);
 
-/// Whether a program is watched for packages, and host descriptors are noted.
+/// Whether a program is watched for packages, and host descriptors are noted. The writer
+/// thread starts with the watch: it says each program's outcomes even if it never runs.
 pub(crate) fn noting() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    *ON.get_or_init(|| super::config().is_some_and(|c| c.watch.iter().any(|w| w.package)))
+    *ON.get_or_init(|| {
+        let on = super::config().is_some_and(|c| c.watch.iter().any(|w| w.package));
+        if on {
+            let _ = super::writer();
+        }
+        on
+    })
 }
 
 fn note(at: D3D12_CPU_DESCRIPTOR_HANDLE, noted: Noted) {
@@ -103,6 +115,24 @@ pub(crate) fn note_sampler(at: D3D12_CPU_DESCRIPTOR_HANDLE, desc: &D3D12_SAMPLER
     if noting() {
         note(at, Noted::Sampler(*desc));
     }
+}
+
+/// The resources slots of lists' own show (`HostHeap::make_held`), by descriptor: the heap
+/// keeps nothing there, the list holds them until it has run. Held here too until the slot
+/// is made again, while a program is watched for packages.
+static HELD: Mutex<Option<HashMap<usize, ID3D12Resource>>> = Mutex::new(None);
+
+/// A slot of a list's own at `at` now shows `resource`.
+pub(crate) fn note_held(at: D3D12_CPU_DESCRIPTOR_HANDLE, resource: Option<&ID3D12Resource>) {
+    if !noting() {
+        return;
+    }
+    let mut held = lock(&HELD);
+    let held = held.get_or_insert_with(HashMap::new);
+    match resource {
+        Some(r) => held.insert(at.ptr, r.clone()),
+        None => held.remove(&at.ptr),
+    };
 }
 
 // ----------------------------------------------------------------------------
@@ -184,16 +214,36 @@ fn buffer_width(resource: &ID3D12Resource) -> Option<u64> {
     (d.Dimension == D3D12_RESOURCE_DIMENSION_BUFFER).then_some(d.Width)
 }
 
-/// The view a noted descriptor makes, its resource entered in `plan`.
-fn view_of(plan: &mut Plan, slot: u32, noted: Noted, kept: Option<ID3D12Resource>, heap_view: u32) -> Result<View, Refused> {
+/// The live resources slot `slot` of `heap` may show: what the heap keeps there, what a list
+/// holds there (its own slots, [`note_held`]), and the host copy of the title texture its
+/// note names.
+fn showable(heap: &HostHeap, slot: u32, noted: Noted) -> Vec<ID3D12Resource> {
+    let mut all: Vec<ID3D12Resource> = heap.kept_at(slot).into_iter().collect();
+    all.extend(lock(&HELD).as_ref().and_then(|h| h.get(&heap.cpu(slot).ptr)).cloned());
+    if let Noted::Srv(_, title, _) | Noted::Uav(_, title, _) = noted
+        && title != 0
+    {
+        all.extend(super::host_texture(title, matches!(noted, Noted::Uav(..))).map(|t| t.texture.clone()));
+    }
+    all
+}
+
+/// The view a noted descriptor makes, its resource entered in `plan`: the resource the note
+/// names, found live among `showable` (else the descriptor was written by a path that notes
+/// nothing, or shows a resource let go since).
+fn view_of(plan: &mut Plan, slot: u32, noted: Noted, showable: Vec<ID3D12Resource>, heap_view: u32) -> Result<View, Refused> {
     let resource = match noted {
         Noted::Srv(r, ..) | Noted::Uav(r, ..) | Noted::Cbv(r, ..) => r,
         Noted::NullCbv | Noted::Sampler(_) => 0,
     };
-    let held = match (resource, kept) {
-        (0, _) => None,
-        (r, Some(k)) if k.as_raw() as usize == r => Some(k),
-        _ => return Err(format!("slot {slot}: the resource it was made of is not the one it holds")),
+    let held = match resource {
+        0 => None,
+        r => Some(showable.into_iter().find(|k| k.as_raw() as usize == r).ok_or_else(|| {
+            format!(
+                "slot {slot}: the resource its last noted write named is held neither by the heap, nor by a list, nor as \
+                 its title texture's host copy"
+            )
+        })?),
     };
     let Some(held) = held else {
         return match noted {
@@ -367,7 +417,7 @@ fn listed(words: &[u32], heap_view: u32) -> (Vec<u32>, Vec<(u64, u64)>) {
 
 /// The package of a dispatch of `p` bound as `b`, planned: the manifest with no blob,
 /// and its resources. `Err`: why it cannot be packaged.
-fn plan(p: &HostPipeline, b: &Bound, dispatch: [u32; 3]) -> Result<(Manifest, Vec<Planned>), Refused> {
+fn plan(p: &HostPipeline, b: &Bound, dispatch: Option<[u32; 3]>) -> Result<(Manifest, Vec<Planned>), Refused> {
     if let Some(why) = unpackaged(p) {
         return Err(why.to_owned());
     }
@@ -386,7 +436,7 @@ fn plan(p: &HostPipeline, b: &Bound, dispatch: [u32; 3]) -> Result<(Manifest, Ve
     };
     for (slot, note) in noted(views_heap, &mut slots.iter().copied()) {
         let view = match note {
-            Some(noted) => view_of(&mut plan, slot, noted, views_heap.kept_at(slot), heap_view)?,
+            Some(noted) => view_of(&mut plan, slot, noted, showable(views_heap, slot, noted), heap_view)?,
             None if slot == views_heap.title_null() => View::NullSrv { dimension: ViewDimension::Buffer, format: 0, raw: true },
             None => return Err(format!("slot {slot}: made where the recorder notes nothing")),
         };
@@ -434,7 +484,7 @@ fn plan(p: &HostPipeline, b: &Bound, dispatch: [u32; 3]) -> Result<(Manifest, Ve
         heap: ViewHeap { size: heap_size(views_heap), views: plan.views },
         samplers,
         arguments,
-        dispatch: Some(dispatch),
+        dispatch,
         draw: None,
         outputs: Vec::new(),
         capture: Default::default(),
@@ -545,6 +595,8 @@ struct Pending {
     planned: Vec<Planned>,
     dxil: Vec<u8>,
     console: Vec<u8>,
+    /// An indirect dispatch's: where its record's groups lie in the read-back.
+    indirect: Option<u64>,
 }
 
 static PENDING: Mutex<Vec<Pending>> = Mutex::new(Vec::new());
@@ -683,87 +735,91 @@ fn config() -> &'static Config {
     })
 }
 
-/// The dispatches of each watched program, by frame (`crate::queue::presented` at each):
-/// the last few frames, for the calibration of a replay against the card's times.
-static SEEN: Mutex<Option<HashMap<String, Vec<(u64, u32)>>>> = Mutex::new(None);
-const SEEN_FRAMES: usize = 8;
-
-fn seen(program: &str) {
-    let frame = crate::queue::presented();
-    let mut seen = lock(&SEEN);
-    let frames = seen.get_or_insert_with(HashMap::new).entry(program.to_owned()).or_default();
-    match frames.last_mut() {
-        Some(last) if last.0 == frame => last.1 += 1,
-        _ => frames.push((frame, 1)),
-    }
-    if frames.len() > SEEN_FRAMES {
-        frames.remove(0);
-    }
+/// How a dispatch of a watched program says its groups.
+pub(crate) enum Call<'a> {
+    /// A direct dispatch of these groups.
+    Groups([u32; 3]),
+    /// An indirect dispatch of the one record at this byte of this buffer: its groups are
+    /// read back at the dispatch.
+    Indirect(&'a ID3D12Resource, u64),
+    /// An indirect dispatch that is not packaged, and why.
+    Unpackaged(&'static str),
 }
 
-fn seen_in(program: &str, frame: u64) -> Option<u32> {
-    let seen = lock(&SEEN);
-    seen.as_ref()?.get(program)?.iter().find(|f| f.0 == frame).map(|f| f.1)
-}
-
-/// Packages taken and refusals said, per program.
-static TAKEN: Mutex<Option<HashMap<String, (u32, u32)>>> = Mutex::new(None);
-
-/// Whether a package of `program` is still wanted; counted if so.
-fn wanted(program: &str) -> bool {
-    let mut taken = lock(&TAKEN);
-    let n = taken.get_or_insert_with(HashMap::new).entry(program.to_owned()).or_default();
-    if n.0 >= config().most {
-        return false;
-    }
-    n.0 += 1;
-    true
-}
-
-fn refused(program: &str, why: &str) {
-    let mut taken = lock(&TAKEN);
-    let n = taken.get_or_insert_with(HashMap::new).entry(program.to_owned()).or_default();
-    n.0 = n.0.saturating_sub(1);
-    n.1 += 1;
-    if n.1 <= 4 {
-        tracing::warn!(program, "dispatch package: not written, {why}");
+impl Call<'_> {
+    fn kind(&self) -> outcomes::Kind {
+        match self {
+            Call::Groups(_) => outcomes::Kind::Dispatch,
+            Call::Indirect(..) | Call::Unpackaged(_) => outcomes::Kind::Indirect,
+        }
     }
 }
 
-/// Before a dispatch of `p` (`dispatch` groups) bound as `bound` on `list`: if its program
-/// is watched for packages, its plan and the copies of what it reads. `bound` is asked
-/// for only then.
-pub(crate) fn before<'a>(
-    list: &HostList,
-    p: &HostPipeline,
-    dispatch: [u32; 3],
-    bound: impl FnOnce() -> Bound<'a>,
-) -> Option<Token> {
-    let c = super::config()?;
+/// The bytes of an indirect dispatch's record: its groups in x, y and z.
+const RECORD: u64 = 12;
+
+/// The watched prefixes of packages, as `LARP_RECORD` names them.
+fn prefixes() -> Vec<&'static str> {
+    super::config().map_or_else(Vec::new, |c| c.watch.iter().filter(|w| w.package).map(|w| w.prefix.as_str()).collect())
+}
+
+fn watched(hash: &str) -> bool {
+    let hash = hash.as_bytes();
+    prefixes()
+        .iter()
+        .any(|w| hash.len() >= w.len() && hash[..w.len()].eq_ignore_ascii_case(w.as_bytes()))
+}
+
+/// Before a dispatch of `p` called as `call` and bound as `bound` on `list`: if its program
+/// is watched for packages, its call counted and, while one is wanted, its plan and the
+/// copies of what it reads. `bound` is asked for only then.
+pub(crate) fn before<'a>(list: &HostList, p: &HostPipeline, call: Call, bound: impl FnOnce() -> Bound<'a>) -> Option<Token> {
     let stage = p.stages.first()?;
-    let hash = stage.shader.hash.as_bytes();
-    let watched = c.watch.iter().any(|w| {
-        w.package && hash.len() >= w.prefix.len() && hash[..w.prefix.len()].eq_ignore_ascii_case(w.prefix.as_bytes())
-    });
-    if !watched {
+    let program = &stage.shader.hash;
+    if !watched(program) {
         return None;
     }
-    seen(&stage.shader.hash);
-    if !wanted(&stage.shader.hash) {
+    outcomes::called(program, call.kind());
+    if !outcomes::wanted(program, config().most) {
         return None;
     }
-    match start(list, p, dispatch, &bound()) {
-        Ok(token) => Some(token),
+    match start(list, p, &call, &bound()) {
+        Ok(token) => {
+            outcomes::started(program);
+            Some(token)
+        }
         Err(why) => {
-            refused(&stage.shader.hash, &why);
+            outcomes::refused(program, &why);
             None
         }
     }
 }
 
-fn start(list: &HostList, p: &HostPipeline, dispatch: [u32; 3], b: &Bound) -> Result<Token, Refused> {
-    let (manifest, planned) = plan(p, b, dispatch)?;
-    let (before, after, bytes) = layout(&planned, &manifest)?;
+/// A dispatch of watched `p` (`indirect` or not) that did not run, and why: counted with
+/// its frame's outcome.
+pub(crate) fn dropped(p: &HostPipeline, indirect: bool, why: &str) {
+    let Some(stage) = p.stages.first().filter(|s| watched(&s.shader.hash)) else {
+        return;
+    };
+    let kind = if indirect { outcomes::Kind::Indirect } else { outcomes::Kind::Dispatch };
+    outcomes::called(&stage.shader.hash, kind);
+    if outcomes::wanted(&stage.shader.hash, config().most) {
+        outcomes::refused(&stage.shader.hash, &format!("dropped, {why}"));
+    }
+}
+
+fn start(list: &HostList, p: &HostPipeline, call: &Call, b: &Bound) -> Result<Token, Refused> {
+    let groups = match *call {
+        Call::Groups(groups) => Some(groups),
+        Call::Indirect(..) => None,
+        Call::Unpackaged(why) => return Err(why.to_owned()),
+    };
+    let (manifest, planned) = plan(p, b, groups)?;
+    let (before, after, copied) = layout(&planned, &manifest)?;
+    let (indirect, bytes) = match call {
+        Call::Indirect(..) => (Some(copied), copied + RECORD),
+        _ => (None, copied),
+    };
     if bytes > config().cap {
         return Err(format!("{} MiB to copy, past LARP_RECORD_PACKAGE_MB", bytes >> 20));
     }
@@ -771,6 +827,11 @@ fn start(list: &HostList, p: &HostPipeline, dispatch: [u32; 3], b: &Bound) -> Re
         .ok_or("no read-back buffer")?;
     let copies: Vec<Option<&Copied>> = before.iter().map(Some).collect();
     record_copies(list, &planned, &manifest, &copies, &readback)?;
+    if let (Call::Indirect(record, offset), Some(at)) = (call, indirect) {
+        // SAFETY: an open list; live buffers; the record and its place inside both. The copy
+        // lies right before the execution that reads the record: what it reads is the record's.
+        unsafe { list.list.CopyBufferRegion(&readback, at, *record, *offset, RECORD) };
+    }
     let stage = p.stages.first().ok_or("no stage")?;
     let id = NEXT.fetch_add(1, Relaxed);
     let after = after.into_iter().collect();
@@ -786,6 +847,7 @@ fn start(list: &HostList, p: &HostPipeline, dispatch: [u32; 3], b: &Bound) -> Re
         copied: before,
         after,
         planned,
+        indirect,
     });
     let _ = super::writer();
     Ok(Token { id })
@@ -833,11 +895,13 @@ pub(crate) fn write_ready() {
     };
     for p in ready {
         if p.ordinal.is_none_or(|o| o > finished) {
+            outcomes::written(&p.manifest.program.hash, Err("its list never ran"));
             tracing::warn!(program = p.manifest.program.hash, "dispatch package: its list never ran, not written");
             continue;
         }
         write(p);
     }
+    outcomes::report(&prefixes());
 }
 
 fn write(p: Pending) {
@@ -854,7 +918,11 @@ fn write(p: Pending) {
     let mut manifest = p.manifest;
     manifest.capture.insert("submission".to_owned(), p.ordinal.unwrap_or(0).to_string());
     manifest.capture.insert("frame".to_owned(), p.frame.to_string());
-    if let Some(n) = seen_in(&program, p.frame) {
+    if let Some(at) = p.indirect {
+        manifest.dispatch = record(bytes, at);
+        manifest.capture.insert("indirect".to_owned(), "true".to_owned());
+    }
+    if let Some(n) = outcomes::calls_in(&program, p.frame) {
         manifest.capture.insert("dispatches_in_frame".to_owned(), n.to_string());
         let complete = crate::queue::presented() > p.frame;
         manifest.capture.insert("frame_complete".to_owned(), complete.to_string());
@@ -863,7 +931,20 @@ fn write(p: Pending) {
     // SAFETY: mapped above; nothing written.
     unsafe { p.readback.Unmap(0, Some(&D3D12_RANGE { Begin: 0, End: 0 })) };
     match written {
-        Ok(m) => tracing::info!(program, dir = %dir.display(), outputs = m.outputs.len(), "dispatch package: written"),
-        Err(why) => tracing::warn!(program, dir = %dir.display(), "dispatch package: not written, {why}"),
+        Ok(m) => {
+            outcomes::written(&program, Ok(()));
+            tracing::info!(program, dir = %dir.display(), outputs = m.outputs.len(), "dispatch package: written")
+        }
+        Err(why) => {
+            outcomes::written(&program, Err(&why));
+            tracing::warn!(program, dir = %dir.display(), "dispatch package: not written, {why}")
+        }
     }
+}
+
+/// The groups of an indirect dispatch's record read back at `at`.
+fn record(bytes: &[u8], at: u64) -> Option<[u32; 3]> {
+    let words = bytes.get(at as usize..(at + RECORD) as usize)?;
+    let word = |i: usize| u32::from_le_bytes([words[i], words[i + 1], words[i + 2], words[i + 3]]);
+    Some([word(0), word(4), word(8)])
 }
