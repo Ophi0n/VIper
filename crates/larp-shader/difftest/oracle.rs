@@ -33,6 +33,8 @@ pub(super) struct Freedoms {
     /// A fused product rounded twice: DXIL's FMad, which `dxil.rs` does not fuse.
     pub unfused: bool,
     /// A negated source as `-0 - x` (`lower.rs` `fsrc`): a NaN keeps its sign.
+    /// Not a move's (`v_mov_b32`, `v_cndmask_b32`), which the translation
+    /// negates by its sign bit too (T5, `lower.rs` `moved_src`).
     pub subtracted: bool,
     /// The output modifier applied as under the title's MODE (f32 denormals
     /// flushed, IEEE clear), which the translation assumes (`lower.rs`
@@ -98,7 +100,7 @@ impl Freedoms {
                 _ => None,
             });
         }
-        if self.subtracted {
+        if self.subtracted && !matches!(b.entry.name, "v_cndmask_b32" | "v_mov_b32") {
             out = out.map(&|e| match e {
                 Expr::Bin(Bin::Xor, x, k) if *k == Expr::Imm(0x8000_0000) => Some(Expr::Bin(Bin::FSub, k, x)),
                 _ => None,
