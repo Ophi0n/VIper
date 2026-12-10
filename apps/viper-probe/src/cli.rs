@@ -86,6 +86,11 @@ pub enum Command {
     WaveLayout(WaveLayout),
     /// Runs `semantic_probe.hlsl` over the table's rows (`VIR_PROBES_DUMP`).
     Semantic(Semantic),
+    /// Checks a capture manifest, its blobs and declared outputs without a GPU.
+    CheckPackage {
+        /// The package folder containing manifest.json and blobs.
+        package: PathBuf,
+    },
     /// Replays a captured dispatch package under its translation and variants, judged.
     Replay(crate::replay::Replay),
     /// Runs a GPU experiment: interleaved rounds, timestamps, `viper.run/1` records.

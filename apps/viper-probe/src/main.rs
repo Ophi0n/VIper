@@ -62,9 +62,24 @@ fn run(_: cli::Command) -> Result<(), RunError> {
         .into())
 }
 
+fn check_package(path: &std::path::Path) -> Result<(), RunError> {
+    let package = viper_capture::Package::open(path)?;
+    if package.manifest.outputs.is_empty() {
+        return Err("the package declares no observable output".to_owned().into());
+    }
+    println!(
+        "{} {}: valid package with {} observable output(s)",
+        package.manifest.program.hash,
+        package.manifest.program.stage,
+        package.manifest.outputs.len()
+    );
+    Ok(())
+}
+
 /// The commands that need no GPU, on any system; the others on Windows.
 fn dispatch(command: cli::Command) -> Result<(), RunError> {
     match command {
+        cli::Command::CheckPackage { package } => check_package(&package),
         cli::Command::Experiments => {
             lab::builtin::names().iter().for_each(|n| println!("{n}"));
             Ok(())

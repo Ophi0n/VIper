@@ -23,6 +23,7 @@ pub fn run(command: Command) -> Result<(), crate::RunError> {
         Command::RunDxil(args) => run_dxil(&args),
         Command::WaveLayout(args) => wave_layout(&args),
         Command::Semantic(args) => run_semantic(&args),
+        Command::CheckPackage { package } => return crate::check_package(&package),
         Command::Replay(args) => return crate::replay::run(&args),
         Command::Experiment(args) => crate::experiment::run(&args),
         Command::Experiments => {
