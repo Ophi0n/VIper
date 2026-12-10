@@ -683,9 +683,9 @@ fn the_settings_of_no_switch_and_no_host_read_as_they_did() {
     let edges = if super::on_wine() { "0" } else { "1" };
     let want = format!(
         "LARP_AMD_WIDEN=39f0e9aeb156a61c\nLARP_BVH_FENCES=0\nLARP_DEFER_DISCARDS=0\nLARP_FAST_LEGACY_MUL=0\n\
-         LARP_FMA_FORM=fmad\nLARP_HALF_ROUND=bits\nLARP_HEAP_FIRST_LANE=0\nLARP_HEAP_NONUNIFORM=none\nLARP_JOIN_EDGES={edges}\nLARP_LANE32=0\n\
+         LARP_FMA_FORM=fmad\nLARP_HALF_ROUND=bits\nLARP_HEAP_FIRST_LANE=0\nLARP_HEAP_NONUNIFORM=none\nLARP_JOIN_EDGES={edges}\nLARP_LANE32=0\nLARP_LEGACY_FMA=unfused\n\
          LARP_LEGACY_MUL_FORM=default\nLARP_LEGACY_MUL_PROOFS=0\nLARP_LOOP_EXIT={edges}\nLARP_LOOP_REPORT=0\n\
-         LARP_MAD64_CARRY=i64\nLARP_MESH_COUNTS=default\nLARP_MESH_EDGE_FLAGS=0\nLARP_NATIVE_HALF_OPS=0\nLARP_NO_LIVE_QUADS=none\n\
+         LARP_MAD64_CARRY=i64\nLARP_MESH_COUNTS=default\nLARP_MESH_EDGE_FLAGS=0\nLARP_NATIVE_HALF_OPS=0\nLARP_NO_LIVE_QUADS=none\nLARP_OMOD=guide\n\
          LARP_SCALAR_MEMORY=0\nLARP_SHADER_LOOP_LIMIT=1048576\nLARP_SHADER_OPT=127\nLARP_WAVE_FLOW=off\n\
          host.amd=0\nhost.max_wave=0\nhost.native_half=0\nhost.native_min_max=0\nhost.rdna4=0\n\
          host.view_heap_limit=0\nhost.view_title_limit=0\n"

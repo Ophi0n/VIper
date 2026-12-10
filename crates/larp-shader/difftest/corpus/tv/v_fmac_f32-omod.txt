@@ -1,17 +1,17 @@
-# MODE question O1/O2: the guide makes OMOD do nothing where output denormals are kept and turn -0 into +0 (ACO, LLVM agree); the translation always multiplies
+# MODE question O1: the translation scales an f32 result as the title's MODE has it (output denormals flushed: scaled, a zero made +0); with denormals kept the guide and the RDNA 2 captures ignore OMOD
 form v_fmac_f32 v8, v1, v2 mul:2
 opcode v_fmac_f32
 verdict refuted
 at kept strict
 column v8
 floats 1 0 0 0
-v1 0xbf800000
+v1 0xff7fffff
 v2 0x00000000
 v3 0x007fffff
-s0 0xbf800000
-s1 0x00000000
-s2 0x00000000
-s3 0x00000000
+s0 0x00000020
+s1 0x00000020
+s2 0x00000020
+s3 0x00000020
 console 0x007fffff
 words 7e100303 d52b0008 0a020501
 program

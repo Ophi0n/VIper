@@ -853,6 +853,7 @@ impl Shader {
                 (flags::WAVE_OPS, used.wave_ops),
                 (flags::NATIVE_LOW_PRECISION, used.native_half),
                 (flags::INT64, used.int64),
+                (flags::DOUBLES, used.doubles),
                 (flags::TYPED_UAV_LOADS, used.typed_uav_loads),
                 (flags::RESOURCE_HEAP, used.heap_views),
                 (flags::SAMPLER_HEAP, used.heap_samplers),

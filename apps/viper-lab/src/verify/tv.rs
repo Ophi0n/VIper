@@ -16,7 +16,10 @@
 //!   profile, the reference taken);
 //! - `counterexample` (optional): any JSON value, inputs and both sides' results;
 //! - `source`: the test that decided it, `path::test`;
-//! - `mode`, `profile` (optional): the names the tests give them.
+//! - `mode`, `profile` (optional): the names the tests give them;
+//! - `settings` (optional): the translator's switches the form was translated with
+//!   (`LARP_FMA_FORM=exact`); a record with settings is a variant's, kept apart from the
+//!   verdict of the default translation ([`verdict`], [`variants`]).
 
 use std::path::Path;
 
@@ -52,6 +55,8 @@ pub struct Record {
     pub mode: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub profile: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub settings: Option<String>,
 }
 
 impl Record {
@@ -164,6 +169,7 @@ fn other_reading(f: &FormDef, decoded: &str) -> Option<Record> {
         source: format!("crates/larp-shader/vir/smt_tests.rs:{} ({case})", line + 1),
         mode: None,
         profile: None,
+        settings: None,
     })
 }
 
@@ -221,12 +227,29 @@ fn lane_entry(f: &FormDef, decoded: &str) -> Option<Record> {
         source: TEST.to_owned(),
         mode: Some("KEPT".to_owned()),
         profile: None,
+        settings: None,
     })
 }
 
-/// One verdict of several records: a refutation wins, then a refutation through the
-/// host's freedom, then proofs only; otherwise unknown or out of domain.
+/// One verdict of the default translation's records: a refutation wins, then a refutation
+/// through the host's freedom, then proofs only; otherwise unknown or out of domain.
 pub fn verdict(records: &[&Record]) -> Option<String> {
+    let default: Vec<&Record> = records.iter().copied().filter(|r| r.settings.is_none()).collect();
+    combined(&default)
+}
+
+/// [`verdict`] of each variant's records, by its settings.
+pub fn variants(records: &[&Record]) -> std::collections::BTreeMap<String, String> {
+    let mut by: std::collections::BTreeMap<String, Vec<&Record>> = std::collections::BTreeMap::new();
+    for r in records {
+        if let Some(s) = &r.settings {
+            by.entry(s.clone()).or_default().push(r);
+        }
+    }
+    by.into_iter().filter_map(|(s, rs)| combined(&rs).map(|v| (s, v))).collect()
+}
+
+fn combined(records: &[&Record]) -> Option<String> {
     let has = |v: &str| records.iter().any(|r| r.verdict == v);
     let order = ["refuted", "host_freedom", "unknown", "out_of_domain"];
     let first = order.iter().find(|v| has(v)).map(|v| (*v).to_owned());

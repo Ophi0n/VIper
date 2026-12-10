@@ -107,6 +107,7 @@ pub(crate) enum Cast {
     UiToFp = 5,
     SiToFp = 6,
     FpTrunc = 7,
+    FpExt = 8,
     Bitcast = 11,
 }
 
@@ -332,6 +333,11 @@ impl Module {
     pub fn f32(&mut self, bits: u32) -> V {
         let t = self.float();
         self.constant(t, Const::Float(bits))
+    }
+    /// The f64 +0.0.
+    pub fn f64_zero(&mut self) -> V {
+        let t = self.double();
+        self.constant(t, Const::Float(0))
     }
     pub fn undef(&mut self, ty: Ty) -> V {
         self.constant(ty, Const::Undef)

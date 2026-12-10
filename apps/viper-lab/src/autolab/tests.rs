@@ -316,7 +316,7 @@ fn a_variant_is_the_smallest_change_for_each_distinct_dxil() {
     let v = variants::of(&p, false).expect("variants");
     assert_eq!(
         (v.points, v.withheld),
-        (288, 96),
+        (576, 192),
         "LARP_AMD_WIDEN=all left out"
     );
     assert_eq!(v.program, game_hash(&crate::tests::words(8)));
@@ -327,7 +327,7 @@ fn a_variant_is_the_smallest_change_for_each_distinct_dxil() {
     assert!(!v.found.is_empty());
     assert_eq!(
         v.same_as_base + v.found.iter().map(|f| f.points).sum::<usize>(),
-        192
+        384
     );
     let mut seen = vec![v.base_dxil.clone()];
     for f in &v.found {
@@ -347,7 +347,7 @@ fn a_variant_is_the_smallest_change_for_each_distinct_dxil() {
     let studied = variants::of(&p, true).expect("variants");
     assert_eq!(studied.withheld, 0);
     let all: usize = studied.found.iter().map(|f| f.points).sum();
-    assert_eq!(studied.same_as_base + all, 288);
+    assert_eq!(studied.same_as_base + all, 576);
     let dir = folder("words-out");
     variants::write(&v, &p, &dir).unwrap();
     let text = std::fs::read_to_string(dir.join("variants.txt")).unwrap();

@@ -1784,4 +1784,40 @@ pub(super) mod gpu {
         }
         assert!(ran > 0, "expected at least one D3D12 backend (hardware or WARP)");
     }
+
+    /// `f` as a console whose MODE flushes f32 denormals has it: a denormal input read as
+    /// the zero of its sign, a denormal result written as one.
+    fn flushed(a: u32, b: u32, c: u32) -> f32 {
+        let daz = |x: u32| f32::from_bits(if x & 0x7F80_0000 == 0 { x & 0x8000_0000 } else { x });
+        let r = daz(a).mul_add(daz(b), daz(c));
+        if r.is_subnormal() { f32::from_bits(r.to_bits() & 0x8000_0000) } else { r }
+    }
+
+    /// `LARP_FMA_FORM=exact` on the GPU: `v_fma_f32 v0, v1, v2, v3` gives the bits of
+    /// `f32::mul_add` (one rounding) on every hard and edge triple of `vir/smt_fma.rs`, a NaN
+    /// for a NaN: with f32 denormals kept, or, where the device flushes them, the flushed
+    /// result, the same way on every case. What the proof assumes of the host: IEEE f64
+    /// arithmetic to nearest even, `fpext` exact, `fptrunc` to nearest even.
+    #[test]
+    fn the_exact_multiply_add_rounds_once_on_the_gpu() {
+        use super::super::lower::{FmaForm, TEST_FMA_FORM};
+        let fma = [0xD54B_0000, 257 | 258 << 9 | 259 << 18];
+        let was = TEST_FMA_FORM.replace(Some(FmaForm::Exact));
+        let shader = build_valu_cs(&fma);
+        TEST_FMA_FORM.set(was);
+        let cases: Vec<[u32; 4]> = super::super::vir::smt_fma::hard_triples().into_iter().map(|[a, b, c]| [a, b, c, 0]).collect();
+        let same = |want: f32, got: u32| want.to_bits() == got || want.is_nan() && f32::from_bits(got).is_nan();
+        let mut tally = std::collections::BTreeMap::new();
+        run_cases(&shader, &cases, |backend, [a, b, c, _], got| {
+            let kept = same(f32::from_bits(a).mul_add(f32::from_bits(b), f32::from_bits(c)), got);
+            let flush = same(flushed(a, b, c), got);
+            assert!(kept || flush, "{backend}: fma({a:#010x}, {b:#010x}, {c:#010x}) = {got:#010x}, neither rounded once with denormals kept nor flushed");
+            let e = tally.entry(backend.to_owned()).or_insert((0, 0, 0));
+            *e = (e.0 + 1, e.1 + usize::from(kept), e.2 + usize::from(flush));
+        });
+        for (backend, (n, kept, flush)) in tally {
+            eprintln!("{backend}: {n} cases, {kept} as rounded once with denormals kept, {flush} flushed");
+            assert!(kept == n || flush == n, "{backend}: denormals kept for some cases and flushed for others");
+        }
+    }
 }

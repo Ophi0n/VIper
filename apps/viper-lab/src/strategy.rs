@@ -26,6 +26,8 @@ legacy-guarded: LARP_FAST_LEGACY_MUL=guarded
 legacy-proofs-guarded: LARP_LEGACY_MUL_PROOFS=1 LARP_FAST_LEGACY_MUL=guarded
 fma-fast: LARP_FMA_FORM=fast
 fma-split: LARP_FMA_FORM=split
+fma-exact: LARP_FMA_FORM=exact
+legacy-fma-fused: LARP_LEGACY_FMA=fused
 scalar-memory: LARP_SCALAR_MEMORY=1
 amd-widen-off: LARP_AMD_WIDEN=off
 amd-widen-all: LARP_AMD_WIDEN=all

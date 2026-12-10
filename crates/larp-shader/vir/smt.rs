@@ -233,6 +233,11 @@ impl Solver {
         })
     }
 
+    /// This solver with another limit for one question.
+    pub fn with_limit(&self, limit: Duration) -> Solver {
+        Solver { path: self.path.clone(), version: self.version.clone(), limit }
+    }
+
     /// Asks `q` under the name `name` (the file name with `LARP_SMT_DUMP`), and how long
     /// the solver took.
     pub fn check(&self, name: &str, q: &Query) -> (Answer, Duration) {

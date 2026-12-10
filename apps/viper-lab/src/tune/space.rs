@@ -80,7 +80,7 @@ const fn lever(name: &'static str, values: &'static [Value], why: &'static str) 
 const EXACT_FORMS: &[&str] = &["default", "or", "minabs"];
 
 /// Every switch of `larp_shader::SWITCHES`, in its order.
-pub const SWITCHES: [Switch; 23] = [
+pub const SWITCHES: [Switch; 25] = [
     Switch {
         name: "LARP_AMD_WIDEN",
         role: Role::Lever,
@@ -129,6 +129,7 @@ pub const SWITCHES: [Switch; 23] = [
             ),
             inexact("fast", "fast-math flags: the driver may contract"),
             inexact("split", "two roundings"),
+            exact("exact", "one rounding, through f64"),
         ],
         "the form of a console fused multiply-add",
     ),
@@ -159,6 +160,11 @@ pub const SWITCHES: [Switch; 23] = [
         "LARP_LANE32",
         Role::Workaround,
         "a wave32 pixel program's lane number below 32 on host waves of 64: a fix to measure",
+    ),
+    kept(
+        "LARP_LEGACY_FMA",
+        Role::Workaround,
+        "GFX10.1's or GFX10.3's reading of the legacy multiply-adds: semantics, no lever",
     ),
     lever(
         "LARP_LEGACY_MUL_FORM",
@@ -216,6 +222,11 @@ pub const SWITCHES: [Switch; 23] = [
         "LARP_NO_LIVE_QUADS",
         Role::Workaround,
         "killed lanes leaving at the kill: a fault's workaround",
+    ),
+    kept(
+        "LARP_OMOD",
+        Role::Workaround,
+        "the output modifier as RDNA 2 applies it under the title's MODE: semantics, no lever",
     ),
     lever(
         "LARP_SCALAR_MEMORY",

@@ -25,6 +25,8 @@ enum Val {
     Term(String),
     /// A `Float32` term, and its bits where a load or a bitcast gives them exactly.
     Float(String, Option<String>),
+    /// A `Float64` term.
+    Double(String),
     Undef,
 }
 
@@ -164,6 +166,14 @@ impl Reader<'_, '_> {
         }
     }
 
+    fn double(&self, v: &Val) -> Result<String, String> {
+        match v {
+            Val::Known(x) => Ok(format!("((_ to_fp 11 53) #x{x:016x})")),
+            Val::Double(t) => Ok(t.clone()),
+            other => Err(format!("{other:?} read as a double")),
+        }
+    }
+
     /// The bits of a float: exact where known, else any whose float it is (a NaN's are the
     /// host's).
     fn float_bits(&mut self, v: &Val) -> Result<String, String> {
@@ -199,6 +209,9 @@ impl Reader<'_, '_> {
 
     fn bin(&mut self, op: Bin, ty: crate::emit::bitcode::Ty, flags: u8, a: V, b: V) -> Result<Val, String> {
         let (x, y) = (self.get(a)?, self.get(b)?);
+        if self.m.types[ty.0 as usize] == TypeDef::Double {
+            return self.double_bin(op, &x, &y);
+        }
         let TypeDef::Int(n) = self.m.types[ty.0 as usize] else { return self.float_bin(op, flags, a, &x, &y) };
         if let (Val::Known(p), Val::Known(q)) = (&x, &y) {
             return Ok(int_bin(op, n, *p, *q).map_or(Val::Undef, Val::Known));
@@ -258,6 +271,18 @@ impl Reader<'_, '_> {
         Ok(Val::Float(self.h.bind(&format!("(ite {contract} {fused} {plain})")), None))
     }
 
+    /// A double operation, flags read as none (the lowering sets none on doubles).
+    fn double_bin(&mut self, op: Bin, x: &Val, y: &Val) -> Result<Val, String> {
+        let name = match op {
+            Bin::Add => "fp.add",
+            Bin::Sub => "fp.sub",
+            Bin::Mul => "fp.mul",
+            _ => return Err(format!("{op:?} of doubles is not modelled")),
+        };
+        let (p, q) = (self.double(x)?, self.double(y)?);
+        Ok(Val::Double(self.h.arith64(name, &p, &q)))
+    }
+
     /// The factors of `v` where it is a product with unsafe algebra.
     fn unsafe_product(&self, v: V) -> Option<(V, V)> {
         let V::Inst(i) = v else { return None };
@@ -271,6 +296,12 @@ impl Reader<'_, '_> {
     fn cast(&mut self, op: Cast, a: V, to: &TypeDef) -> Result<Val, String> {
         let from = self.ty(a).clone();
         let x = self.get(a)?;
+        match (op, &from, to) {
+            (Cast::FpExt, TypeDef::Float, TypeDef::Double) => return Ok(Val::Double(self.h.widen(&self.float(&x)?))),
+            (Cast::FpTrunc, TypeDef::Double, TypeDef::Float) => return Ok(Val::Float(self.h.narrow(&self.double(&x)?), None)),
+            (Cast::FpExt | Cast::FpTrunc, ..) => return Err(format!("{op:?} from {from:?} to {to:?} is not modelled")),
+            _ => {}
+        }
         if let Val::Known(k) = x {
             return Ok(cast(op, &from, to, k).map_or(Val::Undef, Val::Known));
         }
@@ -281,6 +312,8 @@ impl Reader<'_, '_> {
         let (m, n) = (bits(&from), bits(to));
         Ok(match op {
             Cast::Bitcast => match (&from, to, x) {
+                (TypeDef::Double, TypeDef::Int(64), x) => Val::Term(self.h.bits64(&self.double(&x)?)),
+                (TypeDef::Int(64), TypeDef::Double, Val::Term(t)) => Val::Double(format!("((_ to_fp 11 53) {t})")),
                 (TypeDef::Float, TypeDef::Int(_), x) => Val::Term(self.float_bits(&x)?),
                 (TypeDef::Int(_), TypeDef::Float, Val::Term(t)) => Val::Float(format!("(f {t})"), Some(t)),
                 (_, _, x) => x,
@@ -309,12 +342,16 @@ impl Reader<'_, '_> {
                 let free = self.h.choose_or("conversion", &format!("(_ BitVec {n})"), &saturated);
                 Val::Term(format!("(ite (and {lo} {hi}) ((_ {name} {n}) RTZ {t}) {free})"))
             }
-            Cast::FpTrunc => return Err("fptrunc is not modelled".into()),
+            Cast::FpTrunc | Cast::FpExt => unreachable!("read above"),
         })
     }
 
     fn cmp(&mut self, p: u8, a: V, b: V) -> Result<Val, String> {
         let (x, y) = (self.get(a)?, self.get(b)?);
+        if p <= 15 && *self.ty(a) == TypeDef::Double {
+            let (u, v) = (self.double(&x)?, self.double(&y)?);
+            return Ok(Val::Term(self.h.cmp64(p, &u, &v)));
+        }
         if p <= 15 {
             let (u, v) = (self.float(&x)?, self.float(&y)?);
             return Ok(Val::Term(self.h.cmp(p, &u, &v)));
@@ -348,6 +385,9 @@ impl Reader<'_, '_> {
             Val::Term(c) => c,
             other => return Err(format!("a select on {other:?}")),
         };
+        if matches!(self.ty(t), TypeDef::Double) {
+            return Ok(Val::Double(format!("(ite {c} {} {})", self.double(&x)?, self.double(&y)?)));
+        }
         if matches!(self.ty(t), TypeDef::Float) {
             let exact = |v: &Val| match v {
                 Val::Known(k) => Some(hex(*k as u32)),

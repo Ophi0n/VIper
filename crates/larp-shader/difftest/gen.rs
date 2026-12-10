@@ -842,7 +842,8 @@ const MODIFIED: u8 = 9;
 
 /// The case's console program as the console interpreter runs it: a fused
 /// product as a product rounded then a sum (`v_mad_f32`, `v_mac_f32`: the
-/// host's FMad unfused, as `dxil.rs` runs it); a modified source moved to a
+/// host's FMad unfused, as `dxil.rs` runs it), but fused where the
+/// translation is exact (`LARP_FMA_FORM=exact`); a modified source moved to a
 /// VGPR of its own, its sign bit cleared (`|x|`), then flipped (`-x`), or,
 /// `by_sub`, `-x` as `-0 - x`: the translation's form (`lower.rs` `fsrc`),
 /// the same but for the sign of a NaN. The same code as [`assemble`]'s for
@@ -868,9 +869,10 @@ fn plainly(body: &[Stmt], by_sub: bool) -> Vec<Stmt> {
 
 fn unfused(i: &Inst, by_sub: bool) -> Vec<Stmt> {
     let o = entry(i.op).expect("an instruction of OPS");
+    let exact = super::super::lower::fma_form() == super::super::lower::FmaForm::Exact;
     let op = match base(i.op) {
-        "v_fma_f32" => "v_mad_f32",
-        "v_fmac_f32" => "v_mac_f32",
+        "v_fma_f32" if !exact => "v_mad_f32",
+        "v_fmac_f32" if !exact => "v_mac_f32",
         name => name,
     };
     let mut out = Vec::new();

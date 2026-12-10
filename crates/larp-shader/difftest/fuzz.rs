@@ -68,7 +68,8 @@ const LIMIT: u32 = 4095;
 /// A fused product (`v_fma_f32`, `v_fmac_f32`) is compared with the product
 /// rounded, then the sum (`gen.rs` `reference`): what the host's FMad gives
 /// where it does not fuse, and what `dxil.rs` gives. The console fuses: the
-/// last bit may differ (`vir/rules.rs`). Told where the program has one.
+/// last bit may differ (`vir/rules.rs`). Told where the program has one, but
+/// with `LARP_FMA_FORM=exact`, where both round once.
 const UNFUSED: &str = "fused products, compared as an FMad that rounds twice";
 /// A source a modifier negates is `-0 - x` in the translation (`lower.rs`
 /// `fsrc`, LLVM 3.7 has no `fneg`): the console flips the sign bit, of a NaN
@@ -345,10 +346,11 @@ fn judge(case: &Case) -> Judged {
         Err(_) => return Judged::of(Disagree("hang", format!("the translator did not finish in {BUDGET:?}"))),
     };
     let fused = has(&case.body, |o| o.class() == FUSED);
-    let mut tally = Tally { choices: if fused { vec!["FMad unfused"] } else { Vec::new() }, ..Tally::default() };
+    let unfused = fused && super::super::lower::fma_form() != super::super::lower::FmaForm::Exact;
+    let mut tally = Tally { choices: if unfused { vec!["FMad unfused"] } else { Vec::new() }, ..Tally::default() };
     let mut events = census::decisions(&t.0, t.2, fused);
     let mut outcome = stores(case, &side, &t, &mut tally);
-    if fused && outcome == Agree {
+    if unfused && outcome == Agree {
         outcome = Known(UNFUSED);
     }
     if matches!(outcome, Agree | Known(_))

@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::ffi::OsString;
 use std::sync::atomic::Ordering::Relaxed;
 
-use super::lower::{self, FmaForm, LegacyMul};
+use super::lower::{self, FmaForm, LegacyMul, OmodRule};
 use super::{NoLiveQuads, half_convert, shader};
 
 /// What the host tells the translator before it translates (`set_host_amd`,
@@ -76,12 +76,14 @@ pub struct Options {
     pub(super) half_round_add: bool,
     pub(super) mad64_dwords: bool,
     pub(super) lane32: bool,
+    pub(super) legacy_fma_fused: bool,
     pub(super) amd_widen: Option<Vec<u64>>,
     pub(super) bvh_fences: Option<bool>,
     pub(super) heap_first_lane: Option<bool>,
     pub(super) defer_discards: bool,
     pub(super) heap_nonuniform: String,
     pub(super) native_half_ops: Option<bool>,
+    pub(super) omod: OmodRule,
     pub(super) host: HostModel,
 }
 
@@ -131,12 +133,14 @@ impl Options {
             half_round_add: is("LARP_HALF_ROUND", "add"),
             mad64_dwords: is("LARP_MAD64_CARRY", "dwords"),
             lane32: is("LARP_LANE32", "1"),
+            legacy_fma_fused: lower::parse_legacy_fma(var("LARP_LEGACY_FMA").as_deref()),
             amd_widen: lower::parse_amd_widen(&var("LARP_AMD_WIDEN").unwrap_or_default()),
             bvh_fences: switch(var("LARP_BVH_FENCES").as_deref()),
             heap_first_lane: switch(var("LARP_HEAP_FIRST_LANE").as_deref()),
             defer_discards: is("LARP_DEFER_DISCARDS", "1"),
             heap_nonuniform: var("LARP_HEAP_NONUNIFORM").unwrap_or_default(),
             native_half_ops: switch(var("LARP_NATIVE_HALF_OPS").as_deref()),
+            omod: lower::parse_omod(var("LARP_OMOD").as_deref()),
             host,
         }
     }
@@ -213,6 +217,7 @@ impl Options {
             FmaForm::FMad => "fmad",
             FmaForm::Fast => "fast",
             FmaForm::Split => "split",
+            FmaForm::Exact => "exact",
         };
         let every_or =
             |list: Option<Vec<u64>>| list.map_or_else(|| "all".to_owned(), |l| hashes(&l));
@@ -234,6 +239,10 @@ impl Options {
             ),
             ("LARP_JOIN_EDGES", on(self.join_edges())),
             ("LARP_LANE32", on(self.lane32)),
+            (
+                "LARP_LEGACY_FMA",
+                String::from(if self.legacy_fma_fused { "fused" } else { "unfused" }),
+            ),
             ("LARP_LEGACY_MUL_FORM", legacy_form.to_owned()),
             ("LARP_LEGACY_MUL_PROOFS", on(self.legacy_mul_proofs)),
             ("LARP_LOOP_EXIT", on(self.loop_exit())),
@@ -255,6 +264,13 @@ impl Options {
             (
                 "LARP_NO_LIVE_QUADS",
                 every_or(self.no_live_quads_programs()),
+            ),
+            (
+                "LARP_OMOD",
+                String::from(match self.omod {
+                    OmodRule::Guide => "guide",
+                    OmodRule::Always => "always",
+                }),
             ),
             ("LARP_SCALAR_MEMORY", on(self.scalar_memory)),
             ("LARP_SHADER_LOOP_LIMIT", self.loop_limit.to_string()),
