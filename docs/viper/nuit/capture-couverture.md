@@ -125,6 +125,20 @@ Sur la graine 8, deux variantes avec FMA exacte et `JOIN_EDGES=0` atteignent la 
 | Référence et timestamps | La référence varie de moins de 0,1 % entre manches et ne rejette aucune manche. Elle présente aussi un effet de bord à l’intérieur des listes. La résolution du compteur est de 10 ns et sa dérive relative GPU–CPU d’environ −35 ppm. L’écart entre les deux régimes de `f842…` dépasse 4 700 ticks. [Timestamps D3D12](https://learn.microsoft.com/en-us/windows/win32/direct3d12/timing). |
 | Cache, horloges et activité | Le journal initial indique un cache chaud et le mode d’horloge normal. Il ne contient ni compteurs de cache, ni fréquence réelle, ni température, ni activité externe échantillonnée. Chaque dispatch restaure environ 25 Mio depuis le tampon d’upload avant son premier timestamp. Cette copie et l’ordonnancement de la liste sont des pistes à départager. |
 
+### Contrôles sur le même paquet
+
+Les listes de A et B ont le même nombre de dispatchs. Leur A/A conserve le bootstrap apparié par manche, l’intervalle à 95 % et la fenêtre de ±2 %. Dans `restored:4`, chaque dispatch repart des octets capturés. Les quatre intervalles GPU séparés sont moyennés. Les restaurations et transitions de retour se font hors de ces intervalles. Les blocs gardent la durée murale pour éviter de sous-estimer le coût des listes.
+
+| Disposition par liste | Graine 41, ratio (IC 95 %) | Graine 42, ratio (IC 95 %) | Équivalence sur les deux graines |
+|---|---:|---:|---|
+| 16 dispatchs isolés | 1,0045 (0,9912 à 1,0180) | 1,0130 (0,9970 à 1,0292) | Non |
+| 16 dispatchs, quatre échantillons de quatre restaurations | 0,9936 (0,9811 à 1,0063) | 1,0046 (0,9931 à 1,0164) | Oui |
+| Un dispatch isolé | 0,9983 (0,9965 à 1,0002) | 0,9997 (0,9986 à 1,0007) | Oui |
+
+Le regroupement réduit l’incertitude de l’A/A. Le dispatch unique supprime le régime autour de 127 µs sur les deux graines et donne une base dont le P5–P95 reste entre 175,7 et 180,2 µs. Les deux intervalles A/A les plus étroits se fondent sur 1 000 manches appariées chacun. Le marqueur `timeout` indique ici que le critère interne de convergence a atteint sa limite de tours. Le test d’équivalence s’applique aux blocs conservés et aucune manche n’a été rejetée par la référence.
+
+Les relevés ADL à 1 Hz donnent des fréquences GPU médianes de 2 583 à 2 653 MHz et une fréquence mémoire médiane de 1 988 MHz. Les signes des corrélations entre latence et fréquence ou température changent entre les deux séries de listes longues. Le changement de régime réapparaît dans les listes de 16 dispatchs avec des températures médianes edge de 48 et 61 °C. Le pic externe échantillonné reste à 3,2 % par moteur sur des fenêtres de trois secondes. Ces résolutions écartent une dérive durable de fréquence, de température ou de charge externe comme explication principale. Une variation plus brève peut rester invisible. [Télémétrie AMD](https://gpuopen-librariesandsdks.github.io/adl/group__OVERDRIVE8API.html).
+
 Armer seulement les identifiants complets, avec un paquet au maximum par cible. Le superviseur reçoit `-CaptureSmokeTarget <hash>,<hash> -CaptureSmokeProbe <exe>`, avec les mêmes cibles en `:p` ou `:pa` dans `LARP_RECORD`. Prendre le menu prêt et le monde comme bornes indépendantes, puis arrêter au premier accusé d’écriture frais dont `viper-probe check-package` valide le paquet, à une perte du périphérique, ou après 30 secondes dans le monde. Un refus intermédiaire est consigné par cible, car un appel suivant peut lier d’autres ressources. Si aucune cible n’aboutit, consigner leurs compteurs et motifs, puis s’arrêter. Le contrôle CPU vérifie le contenu et exige une sortie observable. Il faut encore un rejeu `base: ok` sur la RX 6700 XT avant de lancer Autolab. [Modes du captureur](../../../crates/larp-gpu/src/passrec.rs) · [Supervision](../../../scripts/bench/Run-Bench.ps1).
 
 [Étude du suivi RenderDoc, de l’audit CPU et des oracles externes](capture-oracles.md).
