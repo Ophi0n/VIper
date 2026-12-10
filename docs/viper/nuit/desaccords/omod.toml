@@ -1,7 +1,7 @@
 id = "omod"
 question = "Quand le modificateur de sortie OMOD (mul:2, mul:4, div:2) s'applique-t-il : toujours, seulement avec IEEE = 0, ou seulement avec IEEE = 0 et les dénormaux de sortie du type du résultat vidés ?"
 etat = "ouverte"
-vecteurs = ["mad1010-061", "mad1010-062", "mad1010-063", "mad1010-072", "mad1010-082", "mad1010-093", "mad1010-112", "f16omod-013", "f16omod-015", "f16omod-017", "f16omod-019", "f16omod-021", "cvt1030-009", "cvt1030-010", "cvt1030-011", "cvt1030-012", "sdwa1030-005", "sdwa1030-006", "sdwa1030-007", "sdwa1030-008"]
+vecteurs = ["mad1010-061", "mad1010-062", "mad1010-063", "mad1010-072", "mad1010-082", "mad1010-093", "mad1010-112", "f16omod-013", "f16omod-015", "f16omod-017", "f16omod-019", "f16omod-021", "cvt1030-009", "cvt1030-010", "cvt1030-011", "cvt1030-012", "sdwa1030-004", "sdwa1030-005", "sdwa1030-006", "sdwa1030-007", "sdwa1030-008"]
 independance = "Le guide (R1, 6.2.2), LLVM (R2, SIFoldOperands) et ACO (R4) disent « ignoré si IEEE = 1 ou si les dénormaux de sortie sont permis » ; R2 et R4 suivent R1. Les captures RX 6800 XT (H-gfx1030 : conversions, LDEXP/FRACT f16 en SDWA et VOP3, MUL/ADD f16) le confirment pour RDNA 2 et sont indépendantes. Les captures RX 5700 XT (H-gfx1010) montrent sur le MAD f32 une porte sur IEEE seul : RDNA 1 diffère, ce qui ne tranche rien pour RDNA 2."
 
 [[lecture]]
@@ -54,11 +54,11 @@ lieu = "emulation/rocjitsu/lib/arith/COVERAGE.md:553-569 ; lib/arith/tests/fp/se
 lecture = "IeeeOnly"
 
 [[source]]
-nom = "Traduction de VIper : OMOD toujours appliqué"
+nom = "Traduction de VIper depuis viper/verify-fixes : la porte du guide sous le MODE du titre (résultat f32 mis à l'échelle, f16 non) ; LARP_OMOD=always rend l'ancienne règle"
 racine = "V"
 nature = "modele-de-compilateur"
-lieu = "crates/larp-shader/src/emit/lower.rs (omod) ; vecteurs mad1010-061 à -114, f16omod-*, cvt1030-*"
-lecture = "Always"
+lieu = "crates/larp-shader/src/emit/lower.rs (OmodRule) ; vecteurs f16omod-013 à -022, cvt1030-009, -013, sdwa1030-005, -006 désormais d'accord"
+lecture = "IeeeAndFlushedOutput"
 
 [test_materiel]
 appareil = "RX 6700 XT (gfx1031)"
@@ -67,7 +67,7 @@ d3d12 = "Non : le compilateur du pilote choisit seul d'émettre OMOD, et seuleme
 protocole = "s_setreg MODE (FP_DENORM f32 et f16/f64, IEEE) ; v_mul_f32 et v_mul_f16 avec mul:2 et div:2 sur 1.0 et sur le plus petit normal ; quatre MODE : (vidés, IEEE 0), (gardés, IEEE 0), (vidés, IEEE 1), (f32 vidés, f16 gardés = MODE du titre)."
 
 [viper]
-choix = "Always : la traduction applique OMOD quel que soit MODE ; ni la table vir ni la console ne décrivent OMOD (refus)."
+choix = "IeeeAndFlushedOutput, figée sur le MODE du titre (FLOAT_MODE 0xC0, IEEE pris clair) : OMOD sur un résultat f32 (un zéro rendu +0), rien sur un résultat f16. Ni la table vir ni la console ne décrivent OMOD (refus)."
 lieu = "crates/larp-shader/src/emit/lower.rs"
-risque = "Moyen. Sous le MODE du titre (FLOAT_MODE 0xC0 : f32 vidés, f16 et f64 gardés), RDNA 2 ignorerait OMOD sur tout résultat f16 ou f64 alors que VIper l'applique ; sur un résultat f32, il s'applique si IEEE = 0 (à lire dans RSRC1). Un census des instructions f16/f64 avec OMOD dans le titre mesurerait l'exposition."
-correction_proposee = "Spec : décrire OMOD dans vir (spec.rs) avec la porte IeeeAndFlushedOutput lue dans le MODE du programme, sur la foi de cvt1030-009 à -014, f16omod-013 à -022 et sdwa1030-005/-007/-008 (gfx1030). Traduction : ne pas émettre OMOD pour un résultat f16/f64 quand FLOAT_MODE garde leurs dénormaux (hors de ce chantier)."
+risque = "Faible si le titre tourne en IEEE clair, comme LLVM le pose pour les programmes graphiques : les écarts restants sont aux MODE que le titre n'utilise pas (IEEE = 1 : mad1010-061 à -114 sur gfx1010, cvt1030-012/-014 ; f32 de sortie gardés : cvt1030-010 ; f16 vidés : sdwa1030-004). Si un programme du titre pose IEEE, OMOD y serait appliqué à tort ; la règle ne suit pas non plus un MODE écrit en cours de programme."
+correction_proposee = "Traduction faite (viper/verify-fixes). Reste : lire IEEE dans RSRC1 des enregistrements du titre pour confirmer l'hypothèse IEEE clair, et décrire OMOD dans spec.rs avec la même porte."

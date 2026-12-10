@@ -1,7 +1,7 @@
 id = "omod-zero"
 question = "Un OMOD actif rend-il -0 en +0 ?"
 etat = "convergente"
-vecteurs = ["mad1010-058", "mad1010-069", "mad1010-080", "mad1010-135"]
+vecteurs = ["mad1010-058", "mad1010-064", "mad1010-069", "mad1010-075", "mad1010-080", "mad1010-085", "mad1010-135"]
 independance = "Le guide (R1, 6.2.2) et ACO (R4, qui en tient compte) disent oui ; ACO dérive en partie de R1. La capture RX 5700 XT (H-gfx1010) est indépendante et dit oui, sur RDNA 1. Aucune capture RDNA 2 publiée."
 
 [[lecture]]
@@ -35,11 +35,11 @@ lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:39
 lecture = "MinusZeroToPlus"
 
 [[source]]
-nom = "Traduction de VIper : -0 × 2 reste -0"
+nom = "Traduction de VIper depuis viper/verify-fixes : un zéro mis à l'échelle est rendu +0 (-0 × 2 restait -0 avant, et sous LARP_OMOD=always)"
 racine = "V"
 nature = "modele-de-compilateur"
 lieu = "crates/larp-shader/src/emit/lower.rs (omod)"
-lecture = "SignKept"
+lecture = "MinusZeroToPlus"
 
 [test_materiel]
 appareil = "RX 6700 XT (gfx1031)"
@@ -48,7 +48,7 @@ d3d12 = "Non : OMOD n'est pas exprimable en HLSL."
 protocole = "MODE f32 vidés, IEEE = 0 : v_add_f32 -0, -0 avec mul:2, mul:4, div:2 ; attendu +0."
 
 [viper]
-choix = "SignKept : la traduction multiplie (ou divise) le résultat, ce qui garde le signe du zéro."
+choix = "MinusZeroToPlus depuis viper/verify-fixes pour un résultat f32 (mad1010-058, -069, -080, -135 désormais d'accord) ; SignKept sous LARP_OMOD=always. Avec IEEE = 1, OMOD est ignoré et -0 doit rester -0 (mad1010-064, -075, -085 sur gfx1010) : la traduction, qui prend IEEE clair, rend +0."
 lieu = "crates/larp-shader/src/emit/lower.rs"
 risque = "Faible : un -0 au lieu de +0 ne se voit que dans une division ou un test de signe en aval."
 correction_proposee = "Spec et traduction : un OMOD actif rend +0 pour un résultat nul (ajout de +0.0 après la mise à l'échelle), sur la foi de mad1010-058/-069/-080 (gfx1010) et du guide 6.2.2."

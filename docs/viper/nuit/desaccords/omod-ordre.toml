@@ -28,11 +28,11 @@ lieu = "emulation/rocjitsu/tests/valu_fp_mode_test.cpp:2448-2456, 3951-3993 ; te
 lecture = "RoundThenScale"
 
 [[source]]
-nom = "Traduction de VIper : OMOD avant l'arrondi au format de destination"
+nom = "Traduction de VIper depuis viper/verify-fixes : résultat f32 mis à l'échelle après son arrondi, résultat f16 pas mis à l'échelle (ScaleThenRound sous LARP_OMOD=always)"
 racine = "V"
 nature = "modele-de-compilateur"
 lieu = "crates/larp-shader/src/emit/lower.rs ; vecteurs f16omod-001 à -004 (0x79ff au lieu de 0x7c00), cvt1030-007/-008, cvtu16-001 (0x7800 au lieu de 0x7c00)"
-lecture = "ScaleThenRound"
+lecture = "RoundThenScale"
 
 [test_materiel]
 appareil = "RX 6700 XT (gfx1031)"
@@ -41,7 +41,7 @@ d3d12 = "Non : OMOD n'est pas exprimable en HLSL ; le pilote ne l'émet que s'il
 protocole = "MODE f16 vidés et IEEE = 0 ; v_mul_f16 div:2 sur (1.5, 65504), v_cvt_f16_f32 mul:2 sur 0xb87fe800, v_cvt_f32_f64 mul:2 sur 0xb80fffffe8000000 ; RoundThenScale donne 0x7c00, +0, +0."
 
 [viper]
-choix = "ScaleThenRound pour les opérations f16 et les conversions qui rétrécissent : la traduction calcule en f32, applique OMOD, puis convertit."
+choix = "Sans objet sous le MODE du titre depuis viper/verify-fixes : un résultat f16 n'est plus mis à l'échelle, et un résultat f32 l'est après son arrondi (f16omod-001 à -004 et cvtu16-001 désormais d'accord). L'ordre reste ScaleThenRound sous LARP_OMOD=always."
 lieu = "crates/larp-shader/src/emit/lower.rs (OMOD des opérations f16 et des conversions)"
 risque = "Faible à moyen : l'écart naît aux bords (dépassement f16, dénormaux) ; sous le MODE du titre (f16 gardés), RDNA 2 ignorerait de toute façon OMOD sur un résultat f16 (question omod)."
 correction_proposee = "Spec : OMOD après l'arrondi au format du résultat et avant la mise à zéro de sortie, sur la foi de f16omod-001/-003, cvt1030-007/-008 et cvtu16-001 (gfx1030)."
