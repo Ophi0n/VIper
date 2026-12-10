@@ -3,7 +3,7 @@
 //! needs z3 and nothing else; it resumes from its journal when run again with the same
 //! settings.
 
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, anyhow};
 use clap::Subcommand;
@@ -61,6 +61,16 @@ pub enum Command {
         #[arg(long, default_value_t = 2)]
         depth: usize,
     },
+    /// The translator's table of the rules the selection names (`LARP_SYNTH_RULES`), written
+    /// from the registry: run from the repository's root.
+    Export {
+        #[arg(long, default_value = "docs/viper/nuit/synth/rules.jsonl")]
+        registry: PathBuf,
+        #[arg(long, default_value = "docs/viper/nuit/synth/selection.txt")]
+        selection: PathBuf,
+        #[arg(long, default_value = "crates/larp-shader/src/emit/synth_rules.rs")]
+        out: PathBuf,
+    },
 }
 
 pub fn run_command(command: Command) -> Result<()> {
@@ -109,7 +119,23 @@ pub fn run_command(command: Command) -> Result<()> {
         }
         Command::Report { out } => campaign::report(&out),
         Command::Harvest { files, depth } => harvest(&files, depth),
+        Command::Export {
+            registry,
+            selection,
+            out,
+        } => export(&registry, &selection, &out),
     }
+}
+
+fn export(registry: &Path, selection: &Path, out: &Path) -> Result<()> {
+    let records = viper_synth::registry::load(registry)?;
+    let text = std::fs::read_to_string(selection)
+        .with_context(|| format!("reading {}", selection.display()))?;
+    let selected = viper_synth::export::selection(&text)?;
+    let table = viper_synth::export::export(&records, &selected)?;
+    std::fs::write(out, &table).with_context(|| format!("writing {}", out.display()))?;
+    println!("{} rules written to {}", selected.len(), out.display());
+    Ok(())
 }
 
 fn harvest(files: &[PathBuf], depth: usize) -> Result<()> {

@@ -1,0 +1,11 @@
+# The rules of rules.jsonl the translator holds, each under the family LARP_SYNTH_RULES
+# switches it by: `<rule id> <family>`. `viper-lab synth export` writes
+# crates/larp-shader/src/emit/synth_rules.rs from this file and the registry; a line removed
+# is a rule removed from the translator.
+r-748a5004485e2094 bfe      # v_bfe_u32: (ubfe x o w)
+r-9f0854ba0c1fa8bf bfe      # v_bfe_i32: (ibfe x o w)
+r-ae1116dad96e3a7c bfm      # v_bfm_b32, s_bfm_b32: (bfi 0xffffffff b a 0)
+r-4eabd9491b287e8c mad24    # v_mad_u32_u24: (umad (and a 0xffffff) (and b 0xffffff) c)
+r-798b52f5ca6fd253 med3     # v_med3_i32: (smin (smax a b) (smax c (smin a b)))
+r-47943f5a309021cb mul24    # v_mul_u32_u24: (mul (and a 0xffffff) (and b 0xffffff))
+r-73c114154e2f38d9 mul24    # v_mul_i32_i24: (mul (ibfe a 0 24) (ibfe b 0 24))
