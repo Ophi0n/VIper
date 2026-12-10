@@ -103,7 +103,7 @@ Ce qui change, une fois :
 - `host_values` : `LARP_HOST_WAVE` n'y entre plus (il n'agissait sur rien) ; `LARP_NO_LIVE_QUADS` y entre aussi en valeur brute, en plus de sa valeur résolue (sans effet sur le partage : la valeur résolue y était déjà) ; `LARP_AMD_WIDEN`, désormais dans `SWITCHES`, est exclu de la boucle, puisque chaque programme qu'il prend est déjà clé par son octet par programme, et qu'un changement de liste ne doit retraduire que les programmes ajoutés ou retirés ; le fournisseur de l'hôte (`host_is_amd_now`) y entre, parce que la traduction en dépend directement (`v_med3_f32`, `v_rcp_f32`, minima demi-flottant, jointures de descripteurs) et qu'avec `LARP_BVH_FENCES`, `LARP_HEAP_FIRST_LANE` et `LARP_NO_LIVE_QUADS` posés à la main, rien d'autre dans la clé ne distinguait un hôte AMD d'un autre. C'était un trou de la clé, fermé ici.
 - La signature d'hôte (`host_signature`) change avec `host_values` : un futur manifeste se régénère comme après tout changement du traducteur.
 
-Aucune option ne manque à la clé : chaque champ de `Options` y entre par sa valeur résolue, par sa valeur brute, ou par programme, et `rdna2` n'agit qu'à travers la liste non uniforme effective qui y est. Un processus qui passerait par le cache en traduisant sous d'autres options que celles de son environnement (aucun aujourd'hui : le laboratoire appelle `stats::translate` sans cache) devrait mettre `Options::digest()` dans la partie par entrée ; c'est à faire avec l'autoréglage.
+Aucune option ne manque à la clé : chaque champ de `Options` y entre par sa valeur résolue, par sa valeur brute, ou par programme, et `rdna2` n'agit qu'à travers la liste non uniforme effective qui y est. Un processus qui passerait par le cache en traduisant sous d'autres options que celles de son environnement (aucun aujourd'hui : le laboratoire appelle `stats::translate` sans cache) devrait mettre `Options::digest()` dans la partie par entrée ; c'est fait pour les options par programme du jeu (section « Options par programme dans le jeu » ci-dessous).
 
 ## Statut
 
@@ -116,3 +116,74 @@ Aucune option ne manque à la clé : chaque champ de `Options` y entre par sa va
 | `viper-lab translate` en processus, `--isolate`, `settings` | oui | oui | oui | oui : jobs `portable` et `windows`, passage archived (`a1be5eb`) vert | en attente : une campagne sur le dump du propriétaire |
 
 Ce qui n'est pas vérifié : aucun programme pixel, mesh ou BVH dans le corpus, donc pas de comparaison d'octets pour `LARP_HEAP_FIRST_LANE`, `LARP_DEFER_DISCARDS`, `LARP_NO_LIVE_QUADS`, `LARP_MESH_*`, `LARP_BVH_FENCES` (seulement la valeur de l'accesseur) ; aucun test en build `diagnostics` ; aucune exécution sous Wine ; le jeu n'a pas tourné avec ce changement.
+
+## Options par programme dans le jeu : `LARP_PROGRAM_OPTIONS`
+
+Branche `viper/autolab-program-options`, sur `viper/autolab`. La chaîne du laboratoire capture un dispatch, le rejoue hors du jeu sous plusieurs traductions exactes du même programme et désigne la plus rapide. Il reste à la vérifier en jeu : même build, mêmes réglages, ce seul programme traduit autrement. Jusqu'ici toute option était globale ; ce fichier en donne à des programmes choisis.
+
+### Le texte des changements
+
+`Options::changed(&self, texte) -> Result<Options, String>` (`crates/larp-shader/src/emit/options.rs`) lit le texte de `viper-probe replay --translate` : des paires `NOM=VALEUR` séparées par des virgules, `NOM=` pour retirer un réglage, `as-captured` pour aucun changement. Chaque nom doit être un réglage de `Options::settings()` (les vingt commutateurs de `SWITCHES` et les sept champs `host.*`) ; un autre nom est refusé, comme une paire sans `=` ou sans nom, avec les messages du rejeu. Les changements s'appliquent aux réglages de la valeur, que `from_vars` relit ensuite comme un processus qui les aurait pour environnement et pour hôte : c'est ce que fait le rejeu sur les réglages d'un paquet. Les champs d'hôte que les réglages ne nomment pas (RDNA 2, sonde des opérations demi-flottant, liste apprise) restent ceux de la valeur. Sur les options d'un paquet ils sont à leur défaut, comme dans le rejeu ; dans le jeu ce sont ceux de la carte, si bien que `LARP_HEAP_NONUNIFORM=` y redonne le défaut de la RX 6700 XT. Une limite vient du format : une valeur ne peut pas contenir de virgule, donc une liste de plusieurs hachages ne s'écrit pas.
+
+Deux compléments. `Options::changes_from(&base)` donne les réglages où une valeur diffère de `base`, chacun `nom=valeur` comme dans `canonical()`, séparés par des espaces, vide pour deux valeurs qui traduisent pareil (`LARP_SHADER_OPT=0x7f` ne change rien). `larp_shader::emit::program_hash(conteneur)` donne le hachage sous lequel le traducteur connaît un programme : les seize premiers chiffres hexadécimaux du BLAKE3 du conteneur, ceux des journaux, des listes de `LARP_AMD_WIDEN` et des règles par hachage.
+
+Le rejeu garde pour l'instant sa propre lecture (`apps/viper-probe` est tenu par un autre travail). Les tests fixent que `changed` donne, sur les réglages d'un paquet, exactement les options qu'il construit aujourd'hui.
+
+### Le fichier
+
+`LARP_PROGRAM_OPTIONS=<chemin d'un fichier texte>`. Une ligne par programme : le hachage, seize chiffres hexadécimaux exactement (majuscules ou minuscules, sans `0x`), un blanc, puis le texte des changements. Les lignes vides et tout ce qui suit un `#` sont ignorés.
+
+```text
+# la variante gagnante du rejeu
+39f0e9aeb156a61c LARP_SHADER_OPT=0, LARP_FMA_FORM=fast
+3e28ebd6128bd351 as-captured   # témoin : les options du processus, sous une clé à part
+```
+
+La lecture est stricte et ne fait jamais tomber le jeu. Une ligne sans changements, un hachage mal formé, un texte qui ne se lit pas, un nom inconnu, un programme déjà listé plus haut ou le changement d'un réglage du processus donne l'avertissement `LARP_PROGRAM_OPTIONS: line N: <raison>; the line is left out`, et seule cette ligne est ignorée. Un fichier illisible donne un avertissement, et aucun programme n'a d'options propres.
+
+Trois réglages appartiennent au processus et sont refusés s'ils changent : `host.view_heap_limit` et `host.view_title_limit`, d'où découlent la disposition du tas de vues de l'hôte, `heap_view_slot` et `loop_report_slot`, que l'hôte remplit pour tous les programmes à la fois ; `LARP_LOOP_REPORT`, dont l'hôte ne place le tampon que si le processus l'a demandé. Un programme traduit avec d'autres valeurs lirait des places que l'hôte ne remplit pas. Écrits avec la valeur du processus, ils passent.
+
+### Ce que le jeu en fait
+
+Le fichier est lu une fois, à la première traduction, quand le modèle d'hôte et les limites du tas de vues sont posés. Les options d'un programme listé sont alors `Options::from_env()`, celles sous lesquelles le processus traduit hors portée, changées par sa ligne. Sans la variable, le coût est une lecture de `OnceLock` par traduction : `program_options::of` rend `None` sans même hacher le conteneur.
+
+`crates/larp-gpu/src/program_options.rs` donne `of(conteneur)`, `translating(conteneur, f)` et `under(options, f)`. Les chemins qui traduisent un programme pour le jeu passent par eux :
+
+- `shader_cache::translation`, sous `host_shader` et `host_shader_quad_masked` : la traduction d'un `Shader` et sa variante au masque de quad, à la création des pipelines comme au préchauffage. Le calcul de la partie par entrée de la clé (mode 32 lanes, drapeau `diagnostics`, règles par hachage, octet par programme de la liste apprise et de `LARP_AMD_WIDEN`) et la traduction se font dans `with_options` des options du programme. `build()` est calculé hors de la portée : fait dedans au premier appel, il figerait la clé de tout le processus sur les options d'un seul programme.
+- La vérification ponctuelle des entrées gardées (`spot_check`) retraduit sous les mêmes options ; sans cela chaque entrée listée vérifiée serait déclarée périmée, et la partie suivante retraduirait tout.
+- Le paquet de dispatch (`passrec/package.rs`, build `diagnostics`) écrit dans `settings` et `settings_digest` les options du programme, pas celles du processus : un rejeu `as-captured` retraduit ainsi sous les options du DXIL capturé.
+- `larp.exe translate`, avec ou sans `--pipelines` : chaque conteneur listé y est traduit dans la portée (`larp_hle::modules::d3d12x::program_options`).
+
+L'outil de vérification du manifeste (`shader_manifest`, test ignoré) ne lit pas le fichier, volontairement : il traduit un corpus pour des profils d'hôte, pas pour le jeu.
+
+Tout ce qui dérive de la traduction vient de la même traduction sous portée. L'hôte lie un programme d'après le `HostShader` qu'elle rend, gardé dans le `OnceLock` du `Shader` : la signature racine (données utilisateur, vues racine, échantillonneurs immédiats et statiques, vues indexées, demi-vues, vues par place), l'interface que le paquet de dispatch résume, et le code DXIL. La description d'un pipeline hôte et le nom de son blob compilé (`pipeline/blobs.rs`) hachent ce code : seuls les pipelines d'un programme listé se recompilent. Ce que l'hôte tire du conteneur console sans le traducteur (ressources lues, écritures, taille de groupe, test de profondeur avant le programme, compteurs de diagnostic `lane_reads` et `live_quad_kills`) ne lit aucune option. Les shaders que l'hôte fabrique à partir du DXIL traduit (géométrie des listes de rectangles, `rect_list_gs`, et pixel du masque de quad, `quad_mask_ps`) ne sont pas des programmes du titre : ils restent sous les options du processus et prennent la signature du DXIL traduit lui-même, donc s'accordent avec la variante.
+
+### Le journal
+
+À la lecture du fichier, une ligne `info` : `LARP_PROGRAM_OPTIONS: programs with options of their own`, avec `file` et `programs` (leur nombre). Puis, une fois par programme, à sa première traduction (ou au premier service de son entrée du cache), une ligne `info` : `LARP_PROGRAM_OPTIONS: this program is translated under options of its own`, avec `program` (le hachage), `changes` (les réglages qui diffèrent de ceux du processus, `changes_from`) et `digest` (`Options::digest()` des options du programme). Une campagne vérifie qu'une partie B a tourné la variante en cherchant la ligne du hachage et en comparant `digest` à l'empreinte que le laboratoire calcule : les options du paquet changées par le même texte. Les deux sont égales tant que le texte ne retire pas un commutateur dont le défaut vient de l'hôte, parce que les réglages du paquet sont ceux du processus A, même build et mêmes réglages.
+
+### Clé du cache
+
+La disposition de la partie par entrée ne change pas (`KEYED` octets, puis le conteneur). Pour un programme non listé, la partie traducteur reste `build()` : la clé est octet pour octet celle d'avant. Pour un programme listé, elle devient le BLAKE3 de `translator by sources, under a program's options\0`, de la clé par les sources et de `Options::digest()` des options du programme. Trois conséquences. Seules les entrées des programmes listés changent ; les autres programmes gardent leur traduction en cache et leurs pipelines compilés. La clé est propre à un programme et à un jeu d'options : retirer la ligne retrouve l'entrée d'avant, et deux variantes essayées l'une après l'autre gardent chacune la sienne. Enfin la clé d'un programme listé passe par les sources même quand le manifeste permet la clé par révisions : l'outil de vérification n'a vérifié les révisions que pour les réglages de ses profils, pas pour ceux d'une variante, donc une entrée listée n'est jamais servie après un changement du traducteur.
+
+Une fois, à cause du changement lui-même : les sources de `larp-shader` et le code de `shader_cache.rs` changent, donc la prochaine partie retraduit tout, comme après toute modification du traducteur.
+
+### Garanties pour les programmes non listés
+
+Aucune portée : `under(None, f)` appelle `f`, leur traduction suit le chemin d'avant. Leur clé est celle d'avant, ce que fixe un test. Rien de ce que le processus calcule pour lui-même ne voit le fichier : `LARP_PROGRAM_OPTIONS` n'est pas un commutateur du traducteur, il n'entre ni dans `SWITCHES` ni dans `host_values`, et `build()` est calculé hors de toute portée.
+
+### Tests
+
+- `larp-shader`, portables, dans `options_tests.rs` (hors de `src`, n'entre pas dans `SOURCES`), six tests : `changes_are_read_as_the_replay_reads_them` (les exemples des tests du rejeu, plus un nom inconnu, un champ d'hôte que les réglages ne nomment pas, un nom suivi d'un blanc) ; `changes_apply_to_a_packages_settings_as_the_replay_applies_them` (dix textes, sur les réglages du paquet des tests de `viper-probe`, donnent le même texte canonique que la construction actuelle du rejeu, reproduite dans le test) ; `changes_keep_the_host_the_settings_do_not_name` ; `changes_from_names_the_settings_that_differ` ; `changed_options_translate_as_their_switches` (le corpus traduit sous `changed("LARP_SHADER_OPT=0")` donne les octets d'un processus avec la variable posée) ; `a_program_is_known_by_its_hash`.
+- `larp-gpu`, Windows, dans le job `windows` de la CI : trois tests de l'analyseur (`program_options::tests` : un fichier lu avec commentaires, majuscules et tabulation ; dix lignes fautives, chacune refusée avec son numéro et sa raison ; un réglage du processus à sa propre valeur accepté) et un test de clé (`shader_cache::tests::only_the_programs_the_file_lists_change_their_key` : un programme absent du fichier garde `build()`, deux variantes ont deux clés, deux écritures d'une même variante une seule, et la clé d'un programme listé ne dépend pas de `build()` mais de la clé par les sources). Ces quatre tests ont aussi tourné sur Mac, hors du dépôt, dans un crate de brouillon qui inclut `program_options.rs` et une copie de `translator_key`.
+
+### Statut
+
+| Élément | Implémenté | Testé sur Mac | Compilé pour Windows | Testé en CI ou sur WARP | Validé sur la RX 6700 XT |
+|---|---|---|---|---|---|
+| `Options::changed`, `changes_from`, `program_hash` | oui | oui (six tests, `cargo test -p larp-shader` complet vert) | oui | en attente du job `portable` | sans objet |
+| Lecture de `LARP_PROGRAM_OPTIONS` | oui | oui, hors dépôt (crate de brouillon) | oui (cible MSVC, avec et sans `diagnostics`) | en attente du job `windows` | en attente : une partie avec un fichier, ses avertissements et ses lignes de journal |
+| Traduction sous portée : cache, vérification ponctuelle, paquet de dispatch, `larp.exe translate` | oui | non (larp-gpu ne compile que pour Windows) | oui | non : aucun test ne traduit un programme listé dans le jeu | en attente : une partie A sans fichier, une partie B avec la variante, la ligne du hachage et son `digest`, puis le temps du programme |
+| Clé du cache par programme | oui | oui, hors dépôt (copie de `translator_key`) | oui | en attente du job `windows` | en attente : vérifier que la partie B ne retraduit que les programmes listés et que la partie suivante sans fichier ressert les entrées d'avant |
+
+Ce qui n'est pas vérifié : aucune partie n'a tourné avec un fichier ; aucun test ne traduit un programme listé à travers `shader_cache::translation` (il faut l'appareil) ; le paquet de dispatch d'un programme listé n'a pas été écrit ni rejoué ; `larp.exe translate` n'a pas été lancé avec la variable.
