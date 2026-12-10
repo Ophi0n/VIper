@@ -1,4 +1,4 @@
-//! Exercise the event texture copy on a standalone D3D12 device.
+//! Produce and reopen synthetic event texture packages on a standalone D3D12 device.
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
 use windows::Win32::Graphics::Direct3D12::*;
@@ -97,7 +97,8 @@ fn an_event_texture_readback_preserves_its_shader_reads() {
             CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).expect("a DXGI factory");
         factory.EnumWarpAdapter().expect("the WARP adapter")
     };
-    assert_event_texture_readback(&adapter);
+    assert_event_texture_readback(&adapter, false, None);
+    assert_event_texture_readback(&adapter, true, None);
 }
 
 #[test]
@@ -118,10 +119,225 @@ fn an_event_texture_readback_preserves_its_shader_reads_on_rx_6700_xt() {
             .cast()
             .expect("the base DXGI adapter interface")
     };
-    assert_event_texture_readback(&adapter);
+    let export = std::env::var_os("VIPER_TEST_CAPTURE_DIR").map(std::path::PathBuf::from);
+    assert_event_texture_readback(&adapter, false, export.as_deref());
+    assert_event_texture_readback(&adapter, true, export.as_deref());
 }
 
-fn assert_event_texture_readback(adapter: &IDXGIAdapter) {
+const INITIAL: u32 = 0xe59a_740c;
+const GROUPS: [u32; 3] = [1, 1, 1];
+const GROUPS_AT: u64 = 32;
+
+struct PackageFolder {
+    path: std::path::PathBuf,
+    temporary_parent: Option<std::path::PathBuf>,
+}
+
+impl PackageFolder {
+    fn new(indirect: bool, export: Option<&std::path::Path>) -> Self {
+        let mode = if indirect { "indirect" } else { "direct" };
+        if let Some(export) = export {
+            std::fs::create_dir_all(export).expect("the synthetic export directory");
+            let path = export.join(mode);
+            std::fs::create_dir(&path).expect("a new synthetic export subdirectory");
+            return Self {
+                path,
+                temporary_parent: None,
+            };
+        }
+        let parent = std::env::temp_dir()
+            .canonicalize()
+            .expect("the temporary directory");
+        let timestamp = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .expect("a system clock after 1970")
+            .as_nanos();
+        let path = parent.join(format!(
+            "viper-event-package-{}-{timestamp}-{mode}",
+            std::process::id()
+        ));
+        std::fs::create_dir(&path).expect("a new synthetic temporary directory");
+        Self {
+            path,
+            temporary_parent: Some(parent),
+        }
+    }
+}
+
+impl Drop for PackageFolder {
+    fn drop(&mut self) {
+        if let Some(parent) = &self.temporary_parent
+            && let Ok(path) = self.path.canonicalize()
+            && path.parent() == Some(parent.as_path())
+        {
+            let _ = std::fs::remove_dir_all(path);
+        }
+    }
+}
+
+fn compile_fixture_shader(folder: &PackageFolder, for_replay: bool) -> Vec<u8> {
+    if !for_replay {
+        return compile(SHADER, s!("main"), s!("cs_5_0")).expect("compile the test shader");
+    }
+    let dxc = std::env::var_os("DXC")
+        .filter(|p| !p.is_empty())
+        .expect("set DXC to the installed HLSL compiler when exporting a replay package");
+    let source = folder.path.join("compute.hlsl");
+    let compiled = folder.path.join("compute.dxil");
+    std::fs::write(&source, SHADER).expect("write the synthetic HLSL");
+    let run = std::process::Command::new(dxc)
+        .args(["-nologo", "-T", "cs_6_0", "-E", "main"])
+        .arg(&source)
+        .arg("-Fo")
+        .arg(&compiled)
+        .output()
+        .expect("run the installed HLSL compiler");
+    assert!(
+        run.status.success(),
+        "DXC rejected the synthetic shader: {}",
+        String::from_utf8_lossy(&run.stderr)
+    );
+    let bytes = std::fs::read(&compiled).expect("read the synthetic DXIL");
+    std::fs::remove_file(source).expect("remove the temporary HLSL");
+    std::fs::remove_file(compiled)
+        .expect("remove the separate DXIL file now that the bytes are loaded");
+    bytes
+}
+
+fn submit_and_wait(
+    queue: &ID3D12CommandQueue,
+    list: &ID3D12GraphicsCommandList,
+    fence: &ID3D12Fence,
+    value: u64,
+) {
+    // SAFETY: callers hold each command's resources until the queue finishes.
+    unsafe {
+        list.Close().expect("close the list");
+        queue.ExecuteCommandLists(&[Some(list.cast().expect("a base command list"))]);
+        queue.Signal(fence, value).expect("signal completion");
+        fence
+            .SetEventOnCompletion(value, HANDLE::default())
+            .expect("wait for completion");
+    }
+}
+
+fn texture_manifest(view: super::View, output: u32, indirect: bool) -> super::Manifest {
+    use super::{
+        Argument, HeapView, Manifest, Parameter, Program, SCHEMA, SamplerHeap, Translation,
+        ViewHeap,
+    };
+    use viper_capture::{Range, RangeKind, RootLayout};
+
+    Manifest {
+        schema: SCHEMA.to_owned(),
+        program: Program {
+            hash: "0123456789abcdef".to_owned(),
+            stage: "compute".to_owned(),
+        },
+        translation: Translation {
+            settings: Default::default(),
+            settings_digest: String::new(),
+            translator: String::new(),
+            diagnostics: false,
+            interface: None,
+            dxil: String::new(),
+            console: None,
+        },
+        root: RootLayout {
+            flags: 0,
+            parameters: vec![
+                Parameter::Table {
+                    ranges: vec![Range {
+                        kind: RangeKind::Srv,
+                        register: 0,
+                        space: 0,
+                        count: 1,
+                        offset: 0,
+                        flags: 0,
+                    }],
+                },
+                Parameter::Uav {
+                    register: 0,
+                    space: 0,
+                    flags: 0,
+                },
+            ],
+            static_samplers: Vec::new(),
+            visibility: Vec::new(),
+        },
+        resources: Vec::new(),
+        heap: ViewHeap {
+            size: 1,
+            views: vec![HeapView { slot: 0, view }],
+        },
+        samplers: SamplerHeap {
+            size: 0,
+            samplers: Vec::new(),
+        },
+        arguments: vec![
+            Argument::Table(0),
+            Argument::View {
+                resource: Some(output),
+                offset: 0,
+            },
+        ],
+        dispatch: (!indirect).then_some(GROUPS),
+        draw: None,
+        outputs: Vec::new(),
+        capture: Default::default(),
+    }
+}
+
+fn assert_package(package: &viper_capture::Package, output: u32, indirect: bool) {
+    use super::Resource;
+
+    let manifest = &package.manifest;
+    assert_eq!(manifest.dispatch, Some(GROUPS));
+    assert_eq!(manifest.indirect(), indirect);
+    let Resource::Texture {
+        mips, subresources, ..
+    } = &manifest.resources[0]
+    else {
+        panic!("missing registry texture");
+    };
+    assert_eq!(*mips, 2);
+    assert_eq!(subresources.len(), TEXELS.len());
+    for (subresource, expected) in subresources.iter().zip(TEXELS) {
+        let bytes = package
+            .blob(subresource.blob.as_deref().expect("a mip blob"))
+            .expect("read the mip");
+        let expected: Vec<u8> = expected
+            .iter()
+            .copied()
+            .flat_map(u32::to_le_bytes)
+            .collect();
+        assert_eq!(bytes, expected);
+    }
+    let Resource::Buffer { ranges, .. } = &manifest.resources[output as usize] else {
+        panic!("missing output buffer");
+    };
+    assert_eq!(ranges.len(), 1);
+    let initial = package
+        .blob(ranges[0].blob.as_deref().expect("initial UAV blob"))
+        .expect("read the initial UAV");
+    assert_eq!(initial, INITIAL.to_le_bytes());
+    assert_eq!(manifest.outputs.len(), 1);
+    assert_eq!(manifest.outputs[0].resource, output);
+    let expected = (TEXELS[0][3] ^ TEXELS[1][0]).to_le_bytes();
+    assert_eq!(
+        manifest.outputs[0].hash,
+        viper_capture::output_hash([expected.as_slice()])
+    );
+}
+
+fn assert_event_texture_readback(
+    adapter: &IDXGIAdapter,
+    indirect: bool,
+    export: Option<&std::path::Path>,
+) {
+    use super::{Noted, Pending, Plan};
+    use std::sync::Arc;
+
     // SAFETY: the resources, descriptors, allocator and list live until their
     // submitted commands finish on the same queue.
     unsafe {
@@ -145,6 +361,9 @@ fn assert_event_texture_readback(adapter: &IDXGIAdapter) {
                 None::<&ID3D12PipelineState>,
             )
             .expect("a direct list");
+        let fence: ID3D12Fence = device
+            .CreateFence(0, D3D12_FENCE_FLAG_NONE)
+            .expect("a fence");
 
         let texture_desc = D3D12_RESOURCE_DESC {
             Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
@@ -179,18 +398,18 @@ fn assert_event_texture_readback(adapter: &IDXGIAdapter) {
         let last = footprints[1];
         let copy_bytes =
             last.Offset + u64::from(last.Footprint.RowPitch) * u64::from(last.Footprint.Height);
-        let mut staging_desc = crate::poolheap::buffer_desc(copy_bytes);
-        staging_desc.Flags = D3D12_RESOURCE_FLAG_NONE;
+        let mut upload_desc = crate::poolheap::buffer_desc(copy_bytes);
+        upload_desc.Flags = D3D12_RESOURCE_FLAG_NONE;
         let upload = committed(
             &device,
             D3D12_HEAP_TYPE_UPLOAD,
-            &staging_desc,
+            &upload_desc,
             D3D12_RESOURCE_STATE_GENERIC_READ,
         );
-        let texture_readback = committed(
+        let output = committed(
             &device,
-            D3D12_HEAP_TYPE_READBACK,
-            &staging_desc,
+            D3D12_HEAP_TYPE_DEFAULT,
+            &crate::poolheap::buffer_desc(4),
             D3D12_RESOURCE_STATE_COPY_DEST,
         );
 
@@ -199,24 +418,106 @@ fn assert_event_texture_readback(adapter: &IDXGIAdapter) {
             .Map(0, Some(&D3D12_RANGE::default()), Some(&mut mapped))
             .expect("map upload");
         let contents = std::slice::from_raw_parts_mut(mapped.cast::<u8>(), copy_bytes as usize);
-        for (at, byte_word) in samples(&footprints) {
-            contents[at..at + 4].copy_from_slice(&byte_word.to_le_bytes());
+        contents[..4].copy_from_slice(&INITIAL.to_le_bytes());
+        for (i, n) in GROUPS.iter().enumerate() {
+            let at = GROUPS_AT as usize + i * 4;
+            contents[at..at + 4].copy_from_slice(&n.to_le_bytes());
+        }
+        for (at, word) in samples(&footprints) {
+            contents[at..at + 4].copy_from_slice(&word.to_le_bytes());
         }
         upload.Unmap(0, None);
+        list.CopyBufferRegion(&output, 0, &upload, 0, 4);
         for (index, footprint) in footprints.iter().enumerate() {
             upload_subresource(&list, &texture, &upload, *footprint, index as u32);
         }
 
-        // Use the registry's combined read state for capture.
         let rest = D3D12_RESOURCE_STATES(
             D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE.0
                 | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0
                 | D3D12_RESOURCE_STATE_COPY_SOURCE.0,
         );
-        list.ResourceBarrier(&[transition(&texture, D3D12_RESOURCE_STATE_COPY_DEST, rest)]);
-        super::copy_texture_subresources(&list, &texture, &texture_readback, &footprints);
+        list.ResourceBarrier(&[
+            transition(&texture, D3D12_RESOURCE_STATE_COPY_DEST, rest),
+            transition(
+                &output,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+                D3D12_RESOURCE_STATE_COPY_SOURCE,
+            ),
+        ]);
+        submit_and_wait(&queue, &list, &fence, 1);
+        allocator
+            .Reset()
+            .expect("reset the allocator after the upload");
+        list.Reset(&allocator, None::<&ID3D12PipelineState>)
+            .expect("a fresh capture list");
+        let host_list =
+            crate::host::HostList::from_d3d12(list.clone(), None).expect("a capture list");
 
-        // A compute read on the same list, with no transition of the source after the copy.
+        let owner = crate::texevents::Hosted::capture_fixture(texture.clone(), rest);
+        owner.capture_sent(1);
+        let srv = D3D12_SHADER_RESOURCE_VIEW_DESC {
+            Format: DXGI_FORMAT_R32_UINT,
+            ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
+            Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
+            Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
+                Texture2D: D3D12_TEX2D_SRV {
+                    MipLevels: 2,
+                    ..Default::default()
+                },
+            },
+        };
+        let noted = Noted::EventSrv(texture.as_raw() as usize, Arc::downgrade(&owner), srv);
+        assert!(
+            super::view_of(
+                &mut Plan::default(),
+                0,
+                noted.clone(),
+                vec![texture.clone()],
+                u32::MAX,
+                0
+            )
+            .is_err_and(|e| e.contains("no completed full upload"))
+        );
+        let mut plan = Plan::default();
+        let view = super::view_of(
+            &mut plan,
+            0,
+            noted,
+            vec![texture.clone()],
+            u32::MAX,
+            fence.GetCompletedValue(),
+        )
+        .expect("capture accepts the texture once the upload is complete");
+        let output_index = plan.index(&output);
+        plan.read(output_index, 0, 4, 4, true);
+        let mut manifest = texture_manifest(view, output_index, indirect);
+        let mut planned = plan.resources;
+        super::rebase(&device, &mut manifest, &mut planned).expect("plan the synthetic resources");
+        let (mut copied, after, end) =
+            super::layout(&device, &planned, &manifest).expect("layout the capture copies");
+        let indirect_at = indirect.then_some(end);
+        let mut readback_desc =
+            crate::poolheap::buffer_desc(end + if indirect { super::RECORD } else { 0 });
+        readback_desc.Flags = D3D12_RESOURCE_FLAG_NONE;
+        let readback = committed(
+            &device,
+            D3D12_HEAP_TYPE_READBACK,
+            &readback_desc,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+        );
+        let before = copied.iter().map(Some).collect::<Vec<_>>();
+        let record = indirect_at.map(|at| (&upload, GROUPS_AT, at));
+        super::record_copies(
+            &device,
+            &host_list,
+            &planned,
+            &manifest,
+            &before,
+            (&readback, record),
+        )
+        .expect("record the production capture copies");
+
         let views: ID3D12DescriptorHeap = device
             .CreateDescriptorHeap(&D3D12_DESCRIPTOR_HEAP_DESC {
                 Type: D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV,
@@ -225,7 +526,11 @@ fn assert_event_texture_readback(adapter: &IDXGIAdapter) {
                 ..Default::default()
             })
             .expect("a shader-visible descriptor heap");
-        device.CreateShaderResourceView(&texture, None, views.GetCPUDescriptorHandleForHeapStart());
+        device.CreateShaderResourceView(
+            &texture,
+            Some(&srv),
+            views.GetCPUDescriptorHandleForHeapStart(),
+        );
         let range = D3D12_DESCRIPTOR_RANGE {
             RangeType: D3D12_DESCRIPTOR_RANGE_TYPE_SRV,
             NumDescriptors: 1,
@@ -249,7 +554,8 @@ fn assert_event_texture_readback(adapter: &IDXGIAdapter) {
             ],
         )
         .expect("the shader's root signature");
-        let shader = compile(SHADER, s!("main"), s!("cs_5_0")).expect("compile the test shader");
+        let folder = PackageFolder::new(indirect, export);
+        let shader = compile_fixture_shader(&folder, export.is_some());
         let pipeline: ID3D12PipelineState = device
             .CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
                 pRootSignature: std::mem::transmute_copy(&root),
@@ -260,68 +566,82 @@ fn assert_event_texture_readback(adapter: &IDXGIAdapter) {
                 ..Default::default()
             })
             .expect("the test compute pipeline");
-        let mut output_desc = crate::poolheap::buffer_desc(4);
-        let output = committed(
-            &device,
-            D3D12_HEAP_TYPE_DEFAULT,
-            &output_desc,
-            D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
-        );
-        output_desc.Flags = D3D12_RESOURCE_FLAG_NONE;
-        let shader_readback = committed(
-            &device,
-            D3D12_HEAP_TYPE_READBACK,
-            &output_desc,
-            D3D12_RESOURCE_STATE_COPY_DEST,
-        );
         list.SetDescriptorHeaps(&[Some(views.clone())]);
         list.SetComputeRootSignature(&root);
         list.SetComputeRootDescriptorTable(0, views.GetGPUDescriptorHandleForHeapStart());
         list.SetComputeRootUnorderedAccessView(1, output.GetGPUVirtualAddress());
         list.SetPipelineState(&pipeline);
-        list.Dispatch(1, 1, 1);
+        list.ResourceBarrier(&[transition(
+            &output,
+            D3D12_RESOURCE_STATE_COPY_SOURCE,
+            D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
+        )]);
+        let signature = indirect.then(|| {
+            let arg = D3D12_INDIRECT_ARGUMENT_DESC {
+                Type: D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH,
+                ..Default::default()
+            };
+            let desc = D3D12_COMMAND_SIGNATURE_DESC {
+                ByteStride: super::RECORD as u32,
+                NumArgumentDescs: 1,
+                pArgumentDescs: &arg,
+                NodeMask: 0,
+            };
+            let mut signature: Option<ID3D12CommandSignature> = None;
+            device
+                .CreateCommandSignature(&desc, None, &mut signature)
+                .expect("a dispatch-only signature");
+            signature.expect("the indirect signature")
+        });
+        if let Some(signature) = &signature {
+            list.ExecuteIndirect(signature, 1, &upload, GROUPS_AT, None, 0);
+        } else {
+            list.Dispatch(GROUPS[0], GROUPS[1], GROUPS[2]);
+        }
         list.ResourceBarrier(&[transition(
             &output,
             D3D12_RESOURCE_STATE_UNORDERED_ACCESS,
             D3D12_RESOURCE_STATE_COPY_SOURCE,
         )]);
-        list.CopyBufferRegion(&shader_readback, 0, &output, 0, 4);
-        list.Close().expect("close the list");
-        let fence: ID3D12Fence = device
-            .CreateFence(0, D3D12_FENCE_FLAG_NONE)
-            .expect("a fence");
-        queue.ExecuteCommandLists(&[Some(list.cast().expect("a base command list"))]);
-        queue.Signal(&fence, 1).expect("signal completion");
-        if fence.SetEventOnCompletion(1, HANDLE::default()).is_err() {
-            while fence.GetCompletedValue() < 1 {
-                std::thread::yield_now();
-            }
-        }
+        let outputs = after.iter().map(Option::as_ref).collect::<Vec<_>>();
+        super::record_copies(
+            &device,
+            &host_list,
+            &planned,
+            &manifest,
+            &outputs,
+            (&readback, None),
+        )
+        .expect("record package outputs after the shader read");
+        super::mark_outputs(&mut copied, &after);
+        submit_and_wait(&queue, &list, &fence, 2);
         device
             .GetDeviceRemovedReason()
             .expect("the GPU remains available");
 
-        let range = D3D12_RANGE {
-            Begin: 0,
-            End: copy_bytes as usize,
+        let pending = Pending {
+            id: 1,
+            list: host_list.id(),
+            ordinal: Some(2),
+            frame: 0,
+            readback,
+            manifest,
+            copied,
+            after,
+            planned: Arc::new(planned),
+            dxil: shader,
+            console: Vec::new(),
+            partner: None,
+            indirect: indirect_at,
         };
-        texture_readback
-            .Map(0, Some(&range), Some(&mut mapped))
-            .expect("map texture readback");
-        let contents = std::slice::from_raw_parts(mapped.cast::<u8>(), range.End);
-        for (at, expected) in samples(&footprints) {
-            assert_eq!(
-                u32::from_le_bytes(contents[at..at + 4].try_into().unwrap()),
-                expected
-            );
+        let written = super::finish_package(&folder.path, pending)
+            .expect("write the production capture format");
+        let package =
+            viper_capture::Package::open(&folder.path).expect("reopen the synthetic package");
+        assert_eq!(package.manifest, written);
+        assert_package(&package, output_index, indirect);
+        if export.is_some() {
+            eprintln!("synthetic package: {}", folder.path.display());
         }
-        texture_readback.Unmap(0, Some(&D3D12_RANGE::default()));
-        let range = D3D12_RANGE { Begin: 0, End: 4 };
-        shader_readback
-            .Map(0, Some(&range), Some(&mut mapped))
-            .expect("map shader readback");
-        let read = std::ptr::read_unaligned(mapped.cast::<u32>());
-        shader_readback.Unmap(0, Some(&D3D12_RANGE::default()));
-        assert_eq!(read, TEXELS[0][3] ^ TEXELS[1][0]);
     }
 }

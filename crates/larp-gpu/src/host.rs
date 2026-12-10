@@ -6791,52 +6791,7 @@ impl Host {
         } else {
             (None, crate::allocators::closed_list(crate::allocators::DIRECT, &self.device)?)
         };
-        {
-            let prelude = OnceLock::new();
-            #[cfg(feature = "diagnostics")]
-            crate::passes::watch(&list);
-            let list7 = list.cast::<ID3D12GraphicsCommandList7>()?;
-            Ok(HostList {
-                list,
-                list7,
-                deferred: Mutex::default(),
-                held_lately: Default::default(),
-                scratch: Mutex::default(),
-                named: Mutex::default(),
-                entries: Mutex::default(),
-                away: Mutex::default(),
-                has_away: std::sync::atomic::AtomicBool::new(false),
-                dirty: std::sync::atomic::AtomicBool::new(lease.is_some()),
-                twins: Mutex::default(),
-                pass_state: std::sync::atomic::AtomicBool::new(false),
-                uses_changed: std::sync::atomic::AtomicU64::new(0),
-                texture_writes: std::sync::atomic::AtomicU64::new(0),
-                prelude,
-                behind: OnceLock::new(),
-                leases: Mutex::new([lease, None, None]),
-                pipelines: Mutex::default(),
-                budget: OnceLock::new(),
-                card_budget: OnceLock::new(),
-                indirect_args: Mutex::default(),
-                card_constants: Mutex::default(),
-                card_reads: Mutex::default(),
-                repeat: std::sync::atomic::AtomicU8::new(0),
-                hudless: std::sync::atomic::AtomicU64::new(0),
-                card_fills: Mutex::default(),
-                card_declared: Mutex::default(),
-                card_closed: Mutex::default(),
-                id: std::sync::atomic::AtomicU64::new(fresh_id()),
-                refresh_epoch: std::sync::atomic::AtomicU64::new(0),
-                _alive: Counted::new(),
-                queries: crate::query::OnList::default(),
-                zones: crate::cardzones::OnList::default(),
-                notes: Mutex::default(),
-                #[cfg(feature = "diagnostics")]
-                stamps: OnceLock::new(),
-                #[cfg(feature = "diagnostics")]
-                barrier_marks: Mutex::default(),
-            })
-        }
+        HostList::from_d3d12(list, lease)
     }
 
     /// The card's clock ([`CARD_CLOCK_US`]), made when it first runs.
@@ -10640,6 +10595,56 @@ impl Host {
 }
 
 impl HostList {
+    pub(crate) fn from_d3d12(
+        list: ID3D12GraphicsCommandList,
+        lease: Option<crate::allocators::Lease>,
+    ) -> windows::core::Result<Self> {
+        let prelude = OnceLock::new();
+        #[cfg(feature = "diagnostics")]
+        crate::passes::watch(&list);
+        let list7 = list.cast::<ID3D12GraphicsCommandList7>()?;
+        Ok(Self {
+            list,
+            list7,
+            deferred: Mutex::default(),
+            held_lately: Default::default(),
+            scratch: Mutex::default(),
+            named: Mutex::default(),
+            entries: Mutex::default(),
+            away: Mutex::default(),
+            has_away: std::sync::atomic::AtomicBool::new(false),
+            dirty: std::sync::atomic::AtomicBool::new(lease.is_some()),
+            twins: Mutex::default(),
+            pass_state: std::sync::atomic::AtomicBool::new(false),
+            uses_changed: std::sync::atomic::AtomicU64::new(0),
+            texture_writes: std::sync::atomic::AtomicU64::new(0),
+            prelude,
+            behind: OnceLock::new(),
+            leases: Mutex::new([lease, None, None]),
+            pipelines: Mutex::default(),
+            budget: OnceLock::new(),
+            card_budget: OnceLock::new(),
+            indirect_args: Mutex::default(),
+            card_constants: Mutex::default(),
+            card_reads: Mutex::default(),
+            repeat: std::sync::atomic::AtomicU8::new(0),
+            hudless: std::sync::atomic::AtomicU64::new(0),
+            card_fills: Mutex::default(),
+            card_declared: Mutex::default(),
+            card_closed: Mutex::default(),
+            id: std::sync::atomic::AtomicU64::new(fresh_id()),
+            refresh_epoch: std::sync::atomic::AtomicU64::new(0),
+            _alive: Counted::new(),
+            queries: crate::query::OnList::default(),
+            zones: crate::cardzones::OnList::default(),
+            notes: Mutex::default(),
+            #[cfg(feature = "diagnostics")]
+            stamps: OnceLock::new(),
+            #[cfg(feature = "diagnostics")]
+            barrier_marks: Mutex::default(),
+        })
+    }
+
     /// The timestamp heap and its read-back buffer (diagnostics, timing on).
     #[cfg(feature = "diagnostics")]
     fn stamps(&self) -> Option<&(ID3D12QueryHeap, ID3D12Resource)> {

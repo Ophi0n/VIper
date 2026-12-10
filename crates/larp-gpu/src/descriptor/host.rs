@@ -1643,7 +1643,7 @@ impl HostHeap {
             crate::shows::wrote(self.cpu(index), Some(buffer), "as a root view's raw buffer view")
         };
         #[cfg(feature = "capture")]
-        crate::passrec::package::note_uav(self.cpu(index), Some(buffer), Some(&desc), 0);
+        crate::passrec::package::note_uav(self.cpu(index), Some(buffer), Some(&desc), None);
         self.set_shift(index, 0);
         self.keep_shown(index, buffer);
     }
@@ -1676,7 +1676,7 @@ impl HostHeap {
         };
         crate::shows::wrote(self.cpu(index), None, "null");
         #[cfg(feature = "capture")]
-        crate::passrec::package::note_uav(self.cpu(index), None, Some(&desc), 0);
+        crate::passrec::package::note_uav(self.cpu(index), None, Some(&desc), None);
     }
 
     /// The shader-visible handle of slot `index`.
@@ -3031,7 +3031,7 @@ fn buffer_uav(
     };
     crate::shows::wrote(at, Some(&shadow.buffer), "as an unordered buffer view");
     #[cfg(feature = "capture")]
-    crate::passrec::package::note_uav(at, Some(&shadow.buffer), Some(&desc), 0);
+    crate::passrec::package::note_uav(at, Some(&shadow.buffer), Some(&desc), None);
     #[cfg(feature = "diagnostics")]
     made_how(
         true,
@@ -3389,7 +3389,7 @@ pub(super) fn make(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<(Kept
                 };
                 crate::shows::wrote(at, Some(texture), "as a shader view of an object");
                 #[cfg(feature = "capture")]
-                crate::passrec::package::note_srv(at, Some(texture), desc.as_ref(), resource as usize);
+                crate::passrec::package::note_srv(at, Some(texture), desc.as_ref(), Some(&copy));
                 Some((Some(texture.clone()), 0))
             } else if let (Some((data, len)), Some(desc)) =
                 (crate::resource::buffer_bytes(resource), desc)
@@ -3459,7 +3459,10 @@ pub(super) fn make(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<(Kept
             };
             crate::shows::wrote(at, Some(texture), "as an unordered view of an object");
             #[cfg(feature = "capture")]
-            crate::passrec::package::note_uav(at, Some(texture), desc.as_ref(), resource as usize);
+            if crate::passrec::package::noting() {
+                let owner = crate::resource::capture_owner(resource, texture);
+                crate::passrec::package::note_uav(at, Some(texture), desc.as_ref(), owner.as_ref());
+            }
             Some((Some(texture.clone()), 0))
         }
         View::Sampler(words) => {
@@ -3824,7 +3827,7 @@ pub(super) fn null_for(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) {
     };
     crate::shows::wrote(at, None, "null");
     #[cfg(feature = "capture")]
-    crate::passrec::package::note_uav(at, None, Some(&desc), 0);
+    crate::passrec::package::note_uav(at, None, Some(&desc), None);
 }
 
 /// How a shader takes the channels of a view's format.
@@ -3977,7 +3980,7 @@ fn null_buffer_view(at: D3D12_CPU_DESCRIPTOR_HANDLE) {
     };
     crate::shows::wrote(at, None, "null");
     #[cfg(feature = "capture")]
-    crate::passrec::package::note_srv(at, None, Some(&desc), 0);
+    crate::passrec::package::note_srv(at, None, Some(&desc), None);
 }
 
 /// [`null_buffer_view`]'s description.
@@ -4010,7 +4013,7 @@ fn null_like(words: &[u32; 10], at: D3D12_CPU_DESCRIPTOR_HANDLE) {
     };
     crate::shows::wrote(at, None, "null");
     #[cfg(feature = "capture")]
-    crate::passrec::package::note_srv(at, None, Some(&desc), 0);
+    crate::passrec::package::note_srv(at, None, Some(&desc), None);
 }
 
 /// [`null_like`]'s description; `None` if `words` names no texture
@@ -4050,7 +4053,7 @@ pub(super) fn null_view(at: D3D12_CPU_DESCRIPTOR_HANDLE) {
     };
     crate::shows::wrote(at, None, "null");
     #[cfg(feature = "capture")]
-    crate::passrec::package::note_srv(at, None, Some(&desc), 0);
+    crate::passrec::package::note_srv(at, None, Some(&desc), None);
 }
 
 /// [`null_view`]'s description.

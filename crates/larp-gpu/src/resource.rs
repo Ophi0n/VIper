@@ -2150,6 +2150,25 @@ pub(crate) fn host_copy_made(this: This) -> Option<std::sync::Arc<HostTexture>> 
     hosted(this, false).map(|made| made.0)
 }
 
+/// The already-made host texture or twin that a view of the live title resource names.
+#[cfg(feature = "capture")]
+pub(crate) fn capture_owner(
+    this: This,
+    texture: &windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+) -> Option<std::sync::Arc<HostTexture>> {
+    use windows::core::Interface;
+    let (copy, twin) = hosted(this, false)?;
+    let matches = |copy: &HostTexture| copy.texture.as_raw() == texture.as_raw();
+    if matches(&copy) {
+        return Some(copy);
+    }
+    let twin = twin?;
+    if matches(&twin.colour) {
+        return Some(twin.colour.clone());
+    }
+    twin.plane.as_ref().filter(|plane| matches(plane)).cloned()
+}
+
 /// Whether `this` is one of our resources (a pointer the title hands back).
 pub(crate) fn is_resource(this: This) -> bool {
     // SAFETY: the caller's pointer is an object of ours or null.

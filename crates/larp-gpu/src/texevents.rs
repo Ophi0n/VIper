@@ -521,9 +521,13 @@ impl Hosted {
         } else {
             rest
         };
-        Some(Hosted {
+        Some(Self::described(desc, shape.desc, kind, rest))
+    }
+
+    fn described(desc: D3D12_RESOURCE_DESC, title: [u32; 14], kind: usize, rest: D3D12_RESOURCE_STATES) -> Self {
+        Self {
             desc,
-            title: shape.desc,
+            title,
             made: OnceLock::new(),
             kind,
             ready: AtomicBool::new(false),
@@ -536,7 +540,18 @@ impl Hosted {
             rest,
             #[cfg(feature = "diagnostics")]
             present: std::sync::atomic::AtomicU32::new(crate::texlevels::NEVER_READ),
-        })
+        }
+    }
+
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn capture_fixture(texture: ID3D12Resource, rest: D3D12_RESOURCE_STATES) -> Arc<Self> {
+        // SAFETY: the test owns a live committed resource.
+        let desc = unsafe { texture.GetDesc() };
+        let mut hosted = Self::described(desc, [0; 14], 0, rest);
+        hosted.made = OnceLock::from(Some((texture, 0)));
+        ALIVE[0].fetch_add(1, Relaxed);
+        ALIVE_BY[size_class(0)][0].fetch_add(1, Relaxed);
+        Arc::new(hosted)
     }
 
     /// For the levels of a mip handle's `shape` (`crate::mips`): described,
@@ -578,9 +593,9 @@ impl Hosted {
     }
 
     #[cfg(feature = "capture")]
-    pub(crate) fn capture_ready(&self) -> bool {
+    pub(crate) fn capture_ready(&self, finished: u64) -> bool {
         let number = self.capture_uploaded.load(Relaxed);
-        number != 0 && crate::host::finished() >= number
+        number != 0 && finished >= number
     }
 
     /// The host's description of it.

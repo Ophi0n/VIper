@@ -163,6 +163,21 @@ pub(crate) fn refused(program: &str, why: &str) {
     });
 }
 
+/// A started package was discarded intentionally and releases its place in the quota.
+pub(crate) fn retry(program: &str, why: &str) {
+    with(|p| {
+        let n = p.taken.entry(program.to_owned()).or_default();
+        n.0 = n.0.saturating_sub(1);
+        let totals = p.totals.entry(program.to_owned()).or_default();
+        totals.lost += 1;
+        let seen = totals.refused.entry(format!("lost: {why}")).or_default();
+        *seen += 1;
+        if *seen <= 4 {
+            tracing::warn!(program, "dispatch package: not written, {why} (eligible to retry)");
+        }
+    });
+}
+
 /// A package of `program` started and then written, or lost (its list never ran, its
 /// outputs not copied, its writing failed).
 pub(crate) fn written(program: &str, done: Result<(), &str>) {
@@ -298,6 +313,29 @@ mod tests {
                  2 plans entered, 1 packages started, 1 written, 0 lost, 0 pending; not made: \
                  1 x a slot made by a path not noted, 1 x dropped, its bind failed"
             )
+        );
+    }
+
+    #[test]
+    fn a_started_empty_record_releases_the_quota_for_a_later_dispatch() {
+        let program = "c0ffee01c0ffee01";
+        called(program, Kind::Indirect);
+        assert!(wanted(program, 1));
+        started(program);
+        assert!(!wanted(program, 1));
+
+        retry(program, "an indirect record with zero groups");
+
+        called(program, Kind::Indirect);
+        assert!(wanted(program, 1));
+        started(program);
+        written(program, Ok(()));
+        assert!(!wanted(program, 1));
+
+        let all = with(|p| totals(p, program));
+        assert!(
+            all.contains("2 plans entered, 2 packages started, 1 written, 1 lost, 0 pending; not made: 1 x lost: an indirect record with zero groups"),
+            "{all}"
         );
     }
 

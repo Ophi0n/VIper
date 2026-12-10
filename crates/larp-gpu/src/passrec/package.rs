@@ -18,7 +18,7 @@
 //! beside the run's other records), never inside a git work tree; they never leave the PC.
 
 use std::collections::HashMap;
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::atomic::{AtomicU64, Ordering::Relaxed};
 use std::sync::{Arc, Mutex, OnceLock, Weak};
 
@@ -48,13 +48,13 @@ pub(crate) use outcomes::Kind;
 // ----------------------------------------------------------------------------
 // The notes of host descriptors
 
-/// A host descriptor as the layer wrote it: the resource by its pointer (0: none), the
-/// title resource it was made from (0: none), its description (none: the default view).
+/// A host descriptor as the layer wrote it: its COM pointer, exact texture owner when
+/// known, and description (none: the default view).
 #[derive(Clone)]
 pub(crate) enum Noted {
-    Srv(usize, usize, Option<D3D12_SHADER_RESOURCE_VIEW_DESC>),
+    Srv(usize, Option<Weak<HostTexture>>, Option<D3D12_SHADER_RESOURCE_VIEW_DESC>),
     EventSrv(usize, Weak<Hosted>, D3D12_SHADER_RESOURCE_VIEW_DESC),
-    Uav(usize, usize, Option<D3D12_UNORDERED_ACCESS_VIEW_DESC>),
+    Uav(usize, Option<Weak<HostTexture>>, Option<D3D12_UNORDERED_ACCESS_VIEW_DESC>),
     Cbv(usize, u64, u32),
     NullCbv,
     Sampler(D3D12_SAMPLER_DESC),
@@ -94,15 +94,15 @@ fn raw(resource: Option<&ID3D12Resource>) -> usize {
     resource.map_or(0, |r| r.as_raw() as usize)
 }
 
-/// A shader resource view written at `at` (`title`: the title resource it shows, 0 none).
+/// A shader resource view written at `at`.
 pub(crate) fn note_srv(
     at: D3D12_CPU_DESCRIPTOR_HANDLE,
     resource: Option<&ID3D12Resource>,
     desc: Option<&D3D12_SHADER_RESOURCE_VIEW_DESC>,
-    title: usize,
+    owner: Option<&Arc<HostTexture>>,
 ) {
     if noting() {
-        note(at, Noted::Srv(raw(resource), title, desc.copied()));
+        note(at, Noted::Srv(raw(resource), owner.map(Arc::downgrade), desc.copied()));
     }
 }
 
@@ -122,10 +122,10 @@ pub(crate) fn note_uav(
     at: D3D12_CPU_DESCRIPTOR_HANDLE,
     resource: Option<&ID3D12Resource>,
     desc: Option<&D3D12_UNORDERED_ACCESS_VIEW_DESC>,
-    title: usize,
+    owner: Option<&Arc<HostTexture>>,
 ) {
     if noting() {
-        note(at, Noted::Uav(raw(resource), title, desc.copied()));
+        note(at, Noted::Uav(raw(resource), owner.map(Arc::downgrade), desc.copied()));
     }
 }
 
@@ -263,10 +263,9 @@ fn buffer_width(resource: &ID3D12Resource) -> Option<u64> {
 fn showable(heap: &HostHeap, slot: u32, noted: &Noted) -> Vec<ID3D12Resource> {
     let mut all: Vec<ID3D12Resource> = heap.kept_at(slot).into_iter().collect();
     all.extend(lock(&HELD).as_ref().and_then(|h| h.get(&heap.cpu(slot).ptr)).cloned());
-    if let Noted::Srv(_, title, _) | Noted::Uav(_, title, _) = noted
-        && *title != 0
+    if let Noted::Srv(_, Some(owner), _) | Noted::Uav(_, Some(owner), _) = noted
     {
-        all.extend(super::host_texture(*title, matches!(noted, Noted::Uav(..))).map(|t| t.texture.clone()));
+        all.extend(owner.upgrade().map(|t| t.texture.clone()));
     }
     all
 }
@@ -274,7 +273,14 @@ fn showable(heap: &HostHeap, slot: u32, noted: &Noted) -> Vec<ID3D12Resource> {
 /// The view a noted descriptor makes, its resource entered in `plan`: the resource the note
 /// names, found live among `showable` (else the descriptor was written by a path that notes
 /// nothing, or shows a resource let go since).
-fn view_of(plan: &mut Plan, slot: u32, noted: Noted, showable: Vec<ID3D12Resource>, heap_view: u32) -> Result<View, Refused> {
+fn view_of(
+    plan: &mut Plan,
+    slot: u32,
+    noted: Noted,
+    showable: Vec<ID3D12Resource>,
+    heap_view: u32,
+    finished: u64,
+) -> Result<View, Refused> {
     let resource = match &noted {
         Noted::Srv(r, ..) | Noted::EventSrv(r, ..) | Noted::Uav(r, ..) | Noted::Cbv(r, ..) => *r,
         Noted::NullCbv | Noted::Sampler(_) => 0,
@@ -318,11 +324,13 @@ fn view_of(plan: &mut Plan, slot: u32, noted: Noted, showable: Vec<ID3D12Resourc
     resource.uav |= view.writes();
     if buffer_width(&held).is_none() {
         let source = match noted {
-            Noted::EventSrv(_, owner, _) => TextureSource::Event(event_source(&held, &owner).map_err(|why| format!("slot {slot}: {why}"))?),
-            Noted::Srv(_, title, _) | Noted::Uav(_, title, _) => {
-                let texture = super::host_texture(title, view.writes())
+            Noted::EventSrv(_, owner, _) => {
+                TextureSource::Event(event_source(&held, &owner, finished).map_err(|why| format!("slot {slot}: {why}"))?)
+            }
+            Noted::Srv(_, owner, _) | Noted::Uav(_, owner, _) => {
+                let texture = owner.and_then(|owner| owner.upgrade())
                     .filter(|t| t.texture.as_raw() == held.as_raw())
-                    .ok_or_else(|| format!("slot {slot}: a texture that is not its title resource's host copy"))?;
+                    .ok_or_else(|| format!("slot {slot}: its exact title texture owner is unavailable"))?;
                 TextureSource::Title(texture)
             }
             _ => return Ok(view),
@@ -335,7 +343,7 @@ fn view_of(plan: &mut Plan, slot: u32, noted: Noted, showable: Vec<ID3D12Resourc
     Ok(view)
 }
 
-fn event_source(resource: &ID3D12Resource, owner: &Weak<Hosted>) -> Result<Arc<Hosted>, Refused> {
+fn event_source(resource: &ID3D12Resource, owner: &Weak<Hosted>, finished: u64) -> Result<Arc<Hosted>, Refused> {
     let owner = owner.upgrade().ok_or("its registry texture was retired")?;
     if !owner.made().is_some_and(|r| r.as_raw() == resource.as_raw()) {
         return Err("its registry texture no longer matches the descriptor".into());
@@ -343,11 +351,8 @@ fn event_source(resource: &ID3D12Resource, owner: &Weak<Hosted>) -> Result<Arc<H
     if !owner.capture_source() {
         return Err("its registry texture has no supported capture copy state (mip handle)".into());
     }
-    if !owner.capture_ready() {
+    if !owner.capture_ready(finished) {
         return Err("its registry texture has no completed full upload".into());
-    }
-    if planes(owner.desc())? != 1 {
-        return Err("its registry texture has more than one plane".into());
     }
     Ok(owner)
 }
@@ -493,7 +498,13 @@ fn listed(words: &[u32], heap_view: u32) -> (Vec<u32>, Vec<(u64, u64)>) {
 
 /// The package of a dispatch of `p` bound as `b`, planned: the manifest with no blob,
 /// and its resources. `Err`: why it cannot be packaged.
-fn plan(p: &HostPipeline, tested: &Stage, b: &Bound, dispatch: Option<[u32; 3]>) -> Result<(Manifest, Vec<Planned>), Refused> {
+fn plan(
+    device: &ID3D12Device,
+    p: &HostPipeline,
+    tested: &Stage,
+    b: &Bound,
+    dispatch: Option<[u32; 3]>,
+) -> Result<(Manifest, Vec<Planned>), Refused> {
     if let Some(why) = unpackaged(p) {
         return Err(why.to_owned());
     }
@@ -511,14 +522,17 @@ fn plan(p: &HostPipeline, tested: &Stage, b: &Bound, dispatch: Option<[u32; 3]>)
         let notes = lock(&NOTES);
         slots.map(|slot| (slot, notes.as_ref().and_then(|n| n.get(&heap.cpu(slot).ptr).cloned()))).collect()
     };
+    let finished = crate::host::finished();
     for (slot, note) in noted(views_heap, &mut slots.iter().copied()) {
         let view = match note {
-            Some(Noted::EventSrv(..)) if !views_heap.held_by_lists(slot) => {
-                return Err(format!("slot {slot}: a registry texture in a mutable title slot"));
+            Some(Noted::EventSrv(..) | Noted::Srv(_, Some(_), _) | Noted::Uav(_, Some(_), _))
+                if !views_heap.held_by_lists(slot) =>
+            {
+                return Err(format!("slot {slot}: a texture in a mutable title slot"));
             }
             Some(noted) => {
                 let live = showable(views_heap, slot, &noted);
-                view_of(&mut plan, slot, noted, live, heap_view)?
+                view_of(&mut plan, slot, noted, live, heap_view, finished)?
             }
             None if slot == views_heap.title_null() => View::NullSrv { dimension: ViewDimension::Buffer, format: 0, raw: true },
             None => return Err(format!("slot {slot}: made where the recorder notes nothing")),
@@ -571,18 +585,18 @@ fn plan(p: &HostPipeline, tested: &Stage, b: &Bound, dispatch: Option<[u32; 3]>)
         outputs: Vec::new(),
         capture: Default::default(),
     };
-    rebase(&mut manifest, &mut plan.resources)?;
+    rebase(device, &mut manifest, &mut plan.resources)?;
     Ok((manifest, plan.resources))
 }
 
 /// Each buffer's ranges captured from the last 64 KiB boundary before its first that keeps
 /// its views whole (from its start if a view begins before that), its views and root
 /// views moved back by it; and its resource entries.
-fn rebase(m: &mut Manifest, planned: &mut [Planned]) -> Result<(), Refused> {
+fn rebase(device: &ID3D12Device, m: &mut Manifest, planned: &mut [Planned]) -> Result<(), Refused> {
     for (i, r) in planned.iter_mut().enumerate() {
         let i = i as u32;
         if r.texture.is_some() {
-            m.resources.push(texture_entry(r)?);
+            m.resources.push(texture_entry(device, r)?);
             continue;
         }
         let ranges = viper_capture::merge(r.extents.clone());
@@ -613,11 +627,15 @@ fn rebase(m: &mut Manifest, planned: &mut [Planned]) -> Result<(), Refused> {
     Ok(())
 }
 
-fn texture_entry(r: &Planned) -> Result<Resource, Refused> {
+fn texture_entry(device: &ID3D12Device, r: &Planned) -> Result<Resource, Refused> {
     // SAFETY: a live resource.
     let d = unsafe { r.resource.GetDesc() };
-    let mut entry = viper_capture::d3d12::texture(&d, r.uav, planes(&d)?).ok_or("a multisampled texture")?;
-    let (layouts, _) = footprints(&d, 0)?;
+    let planes = viper_capture::d3d12::planes(device, d.Format);
+    if matches!(r.texture, Some(TextureSource::Event(_))) && planes != 1 {
+        return Err("a registry texture has more than one plane".into());
+    }
+    let mut entry = viper_capture::d3d12::texture(&d, r.uav, planes).ok_or("a multisampled texture")?;
+    let (layouts, _) = footprints(device, &d, 0)?;
     if let Resource::Texture { subresources, .. } = &mut entry {
         *subresources = layouts
             .iter()
@@ -632,22 +650,15 @@ fn texture_entry(r: &Planned) -> Result<Resource, Refused> {
     Ok(entry)
 }
 
-/// The planes of a texture's format: two for a depth format with stencil.
-fn planes(d: &D3D12_RESOURCE_DESC) -> Result<u32, Refused> {
-    let host = crate::host::host().ok_or("no host")?;
-    Ok(viper_capture::d3d12::planes(&host.device, d.Format))
-}
-
 /// Every subresource's placed footprint from `base` (each plane's), its rows and row bytes,
 /// and the bytes all take.
-fn footprints(d: &D3D12_RESOURCE_DESC, base: u64) -> Result<(Vec<(D3D12_PLACED_SUBRESOURCE_FOOTPRINT, u32, u64)>, u64), Refused> {
-    let host = crate::host::host().ok_or("no host")?;
+fn footprints(device: &ID3D12Device, d: &D3D12_RESOURCE_DESC, base: u64) -> Result<(Vec<(D3D12_PLACED_SUBRESOURCE_FOOTPRINT, u32, u64)>, u64), Refused> {
     let layers = if d.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D { 1 } else { u32::from(d.DepthOrArraySize) };
-    let n = (u32::from(d.MipLevels) * layers * planes(d)?) as usize;
+    let n = (u32::from(d.MipLevels) * layers * viper_capture::d3d12::planes(device, d.Format)) as usize;
     let (mut layouts, mut rows, mut row_bytes, mut total) = (vec![Default::default(); n], vec![0u32; n], vec![0u64; n], 0u64);
     // SAFETY: outputs for `n` subresources of a texture's description.
     unsafe {
-        host.device.GetCopyableFootprints(
+        device.GetCopyableFootprints(
             d,
             0,
             n as u32,
@@ -697,7 +708,7 @@ pub(crate) struct Token {
 
 /// Where each resource's copies go from `at` on, before and after the dispatch: the
 /// read-back's places and its size.
-fn layout(planned: &[Planned], m: &Manifest) -> Result<(Vec<Copied>, Vec<Option<Copied>>, u64), Refused> {
+fn layout(device: &ID3D12Device, planned: &[Planned], m: &Manifest) -> Result<(Vec<Copied>, Vec<Option<Copied>>, u64), Refused> {
     let mut at = 0u64;
     let mut place = |r: &Resource| -> Result<Copied, Refused> {
         Ok(match r {
@@ -714,7 +725,7 @@ fn layout(planned: &[Planned], m: &Manifest) -> Result<(Vec<Copied>, Vec<Option<
             },
             Resource::Texture { .. } => {
                 let d = viper_capture::d3d12::texture_desc(r).ok_or("a texture too large")?;
-                let (layouts, total) = footprints(&d, at)?;
+                let (layouts, total) = footprints(device, &d, at)?;
                 at = (at + total).next_multiple_of(ALIGN);
                 Copied::Texture {
                     before: layouts
@@ -743,6 +754,7 @@ fn layout(planned: &[Planned], m: &Manifest) -> Result<(Vec<Copied>, Vec<Option<
 
 /// Validates the texture copies before recording any commands into the list.
 fn record_copies(
+    device: &ID3D12Device,
     list: &HostList,
     planned: &[Planned],
     m: &Manifest,
@@ -755,7 +767,7 @@ fn record_copies(
         .iter()
         .zip(copied)
         .map(|(p, c)| match c {
-            Some(Copied::Texture { before, .. }) => prepare_texture(list, p, before, bytes).map(Some),
+            Some(Copied::Texture { before, .. }) => prepare_texture(device, list, p, before, bytes).map(Some),
             _ => Ok(None),
         })
         .collect::<Result<Vec<_>, _>>()?;
@@ -796,14 +808,18 @@ struct TextureCopy {
     footprints: Vec<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>,
 }
 
-fn prepare_texture(list: &HostList, planned: &Planned, rows: &[Rows], bytes: u64) -> Result<TextureCopy, Refused> {
+fn prepare_texture(device: &ID3D12Device, list: &HostList, planned: &Planned, rows: &[Rows], bytes: u64) -> Result<TextureCopy, Refused> {
     const DEPTH_STENCIL: u32 = 0x2;
     // SAFETY: a live texture.
     let d = unsafe { planned.resource.GetDesc() };
     let barriers = match planned.texture.as_ref().ok_or("a texture of no host copy")? {
         TextureSource::Title(texture) => {
             let state = list.last_use(texture).ok_or("a texture the list has no use of")?;
-            crate::barriers::read_first(&planned.resource, state, d.Flags.0 as u32 & DEPTH_STENCIL != 0)
+            let barriers = crate::barriers::read_first(&planned.resource, state, d.Flags.0 as u32 & DEPTH_STENCIL != 0);
+            if barriers.is_some() && rows.len() != 1 {
+                return Err("a writable texture's full subresource layouts are not tracked for capture".into());
+            }
+            barriers
         }
         TextureSource::Event(owner) => {
             if planned.uav || planned.written || !owner.capture_source() {
@@ -812,7 +828,7 @@ fn prepare_texture(list: &HostList, planned: &Planned, rows: &[Rows], bytes: u64
             None
         }
     };
-    let (layouts, _) = footprints(&d, 0)?;
+    let (layouts, _) = footprints(device, &d, 0)?;
     if layouts.len() != rows.len() || layouts.is_empty() {
         return Err("a texture's read-back layout has the wrong subresource count".into());
     }
@@ -968,8 +984,9 @@ fn start(
     (groups, call): (Option<[u32; 3]>, &Call),
     b: &Bound,
 ) -> Result<Token, Refused> {
-    let (manifest, planned) = plan(p, tested, b, groups)?;
-    let (before, after, copied) = layout(&planned, &manifest)?;
+    let device = &crate::host::host().ok_or("no host")?.device;
+    let (manifest, planned) = plan(device, p, tested, b, groups)?;
+    let (before, after, copied) = layout(device, &planned, &manifest)?;
     let (indirect, bytes) = match call {
         Call::Indirect(..) => (Some(copied), copied + RECORD),
         _ => (None, copied),
@@ -986,7 +1003,7 @@ fn start(
         (Call::Indirect(from, offset), Some(at)) => Some((*from, *offset, at)),
         _ => None,
     };
-    record_copies(list, &planned, &manifest, &copies, (&readback, record))?;
+    record_copies(device, list, &planned, &manifest, &copies, (&readback, record))?;
     // The writer may give up before this list runs, or decline its outputs.
     let planned = Arc::new(planned);
     list.hold(Box::new((readback.clone(), Arc::clone(&planned))));
@@ -1020,13 +1037,18 @@ pub(crate) fn after(list: &HostList, token: Option<Token>) {
     let mut pending = lock(&PENDING);
     let Some(p) = pending.iter_mut().find(|p| p.id == token.id) else { return };
     let copies: Vec<Option<&Copied>> = p.after.iter().map(Option::as_ref).collect();
-    if let Err(why) = record_copies(list, &p.planned, &p.manifest, &copies, (&p.readback, None)) {
+    let device = crate::host::host().map(|h| &h.device).ok_or_else(|| "no host".to_owned());
+    if let Err(why) = device.and_then(|device| record_copies(device, list, &p.planned, &p.manifest, &copies, (&p.readback, None))) {
         tracing::warn!(program = p.manifest.program.hash, "dispatch package: not written, its outputs not copied: {why}");
         outcomes::written(&p.manifest.program.hash, Err("its outputs not copied"));
         pending.retain(|q| q.id != token.id);
         return;
     }
-    for (c, a) in p.copied.iter_mut().zip(&p.after) {
+    mark_outputs(&mut p.copied, &p.after);
+}
+
+fn mark_outputs(copied: &mut [Copied], after: &[Option<Copied>]) {
+    for (c, a) in copied.iter_mut().zip(after) {
         match (c, a) {
             (Copied::Buffer { after, .. }, Some(Copied::Buffer { before, .. })) => *after = Some(before.clone()),
             (Copied::Texture { after, .. }, Some(Copied::Texture { before, .. })) => *after = Some(before.clone()),
@@ -1069,46 +1091,64 @@ pub(crate) fn write_ready() {
 fn write(p: Pending) {
     let program = p.manifest.program.hash.clone();
     let dir = config().dir.join(format!("{program}-{}", p.id));
-    let mut data = std::ptr::null_mut();
-    // SAFETY: a read-back buffer whose copies have run.
-    if unsafe { p.readback.Map(0, None, Some(&mut data)) }.is_err() || data.is_null() {
-        tracing::warn!(program, "dispatch package: its read-back could not be mapped");
-        return;
-    }
-    // SAFETY: the buffer's whole width, mapped above.
-    let bytes = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), p.readback.GetDesc().Width as usize) };
-    let mut manifest = p.manifest;
-    manifest.capture.insert("submission".to_owned(), p.ordinal.unwrap_or(0).to_string());
-    manifest.capture.insert("frame".to_owned(), p.frame.to_string());
-    if let Some(at) = p.indirect {
-        manifest.dispatch = record(bytes, at);
-        manifest.capture.insert("indirect".to_owned(), "true".to_owned());
-    }
-    let draws = manifest.draw.is_some();
-    if let Some(n) = outcomes::calls_in(&program, p.frame, draws) {
-        let key = if draws { "draws_in_frame" } else { "dispatches_in_frame" };
-        manifest.capture.insert(key.to_owned(), n.to_string());
-        let complete = crate::queue::presented() > p.frame;
-        manifest.capture.insert("frame_complete".to_owned(), complete.to_string());
-    }
-    let programs = viper_capture::capture::Programs {
-        dxil: &p.dxil,
-        console: Some(&p.console),
-        partner: p.partner.as_ref().map(|(dxil, console)| (&dxil[..], Some(&console[..]))),
-    };
-    let written = viper_capture::capture::write(&dir, manifest, &p.copied, programs, bytes);
-    // SAFETY: mapped above; nothing written.
-    unsafe { p.readback.Unmap(0, Some(&D3D12_RANGE { Begin: 0, End: 0 })) };
-    match written {
+    match finish_package(&dir, p) {
         Ok(m) => {
             outcomes::written(&program, Ok(()));
             tracing::info!(program, dir = %dir.display(), outputs = m.outputs.len(), "dispatch package: written")
         }
-        Err(why) => {
+        Err(FinishError::NoDispatch) => outcomes::retry(&program, "an indirect record with zero groups"),
+        Err(FinishError::Lost(why)) => {
             outcomes::written(&program, Err(&why));
             tracing::warn!(program, dir = %dir.display(), "dispatch package: not written, {why}")
         }
     }
+}
+
+#[derive(Debug)]
+enum FinishError {
+    NoDispatch,
+    Lost(Refused),
+}
+
+fn finish_package(dir: &Path, p: Pending) -> Result<Manifest, FinishError> {
+    let program = &p.manifest.program.hash;
+    let mut data = std::ptr::null_mut();
+    // SAFETY: a read-back buffer whose copies have run.
+    if unsafe { p.readback.Map(0, None, Some(&mut data)) }.is_err() || data.is_null() {
+        return Err(FinishError::Lost("its read-back could not be mapped".into()));
+    }
+    // SAFETY: the buffer's whole width, mapped above.
+    let bytes = unsafe { std::slice::from_raw_parts(data.cast::<u8>(), p.readback.GetDesc().Width as usize) };
+    let draws = p.manifest.draw.is_some();
+    let calls = outcomes::calls_in(program, p.frame, draws);
+    let written = (|| {
+        let mut manifest = p.manifest;
+        manifest.capture.insert("submission".to_owned(), p.ordinal.unwrap_or(0).to_string());
+        manifest.capture.insert("frame".to_owned(), p.frame.to_string());
+        if let Some(at) = p.indirect {
+            let groups = record(bytes, at).ok_or_else(|| FinishError::Lost("its indirect record is incomplete".into()))?;
+            if groups.contains(&0) {
+                return Err(FinishError::NoDispatch);
+            }
+            manifest.dispatch = Some(groups);
+            manifest.capture.insert("indirect".to_owned(), "true".to_owned());
+        }
+        if let Some(n) = calls {
+            let key = if draws { "draws_in_frame" } else { "dispatches_in_frame" };
+            manifest.capture.insert(key.to_owned(), n.to_string());
+            let complete = crate::queue::presented() > p.frame;
+            manifest.capture.insert("frame_complete".to_owned(), complete.to_string());
+        }
+        let programs = viper_capture::capture::Programs {
+            dxil: &p.dxil,
+            console: Some(&p.console),
+            partner: p.partner.as_ref().map(|(dxil, console)| (&dxil[..], Some(&console[..]))),
+        };
+        viper_capture::capture::write(dir, manifest, &p.copied, programs, bytes).map_err(FinishError::Lost)
+    })();
+    // SAFETY: mapped above; nothing written.
+    unsafe { p.readback.Unmap(0, Some(&D3D12_RANGE { Begin: 0, End: 0 })) };
+    written
 }
 
 /// The groups of an indirect dispatch's record read back at `at`.
@@ -1130,8 +1170,8 @@ mod tests {
         assert!(!noting());
         assert!(!super::super::names_watched("0123456789abcdef:p"));
         let at = D3D12_CPU_DESCRIPTOR_HANDLE { ptr: 0x1000 };
-        note_srv(at, None, None, 0);
-        note_uav(at, None, None, 0);
+        note_srv(at, None, None, None);
+        note_uav(at, None, None, None);
         note_cbv(at, None, &D3D12_CONSTANT_BUFFER_VIEW_DESC::default());
         note_sampler(at, &D3D12_SAMPLER_DESC::default());
         note_held(at, None);
