@@ -267,3 +267,44 @@ pub(crate) fn report(prefixes: &[&str]) {
     let all: Vec<String> = prefixes.iter().map(|prefix| totals(p, prefix)).collect();
     tracing::info!("dispatch packages over {now} frames presented: {}", all.join(" | "));
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn a_frame_and_the_totals_say_every_call_and_outcome() {
+        let program = "c0ffee00c0ffee00";
+        called(program, Kind::Dispatch);
+        assert!(wanted(program, 1));
+        refused(program, "a slot made by a path not noted");
+        called(program, Kind::Indirect);
+        assert!(wanted(program, 1));
+        started(program);
+        written(program, Ok(()));
+        called(program, Kind::Dispatch);
+        assert!(!wanted(program, 1));
+        dropped(program, Kind::Dispatch, "its bind failed");
+
+        let frame = crate::queue::presented();
+        assert_eq!(calls_in(program, frame, false), Some(4));
+        assert_eq!(calls_in(program, frame, true), Some(0));
+        let (seen, all) = with(|p| (outcome(p, "c0ffee00", frame), totals(p, "c0ffee00")));
+        assert_eq!(seen, format!("{program} dispatched directly and dispatched indirectly, a package started"));
+        assert_eq!(
+            all,
+            format!(
+                "{program} in 1 frames, 3 dispatched directly, 1 indirectly, 0 drawn, 1 of them dropped before the hook; \
+                 2 plans entered, 1 packages started, 1 written, 0 lost, 0 pending; not made: \
+                 1 x a slot made by a path not noted, 1 x dropped, its bind failed"
+            )
+        );
+    }
+
+    #[test]
+    fn a_program_never_called_is_said_so() {
+        let (seen, all) = with(|p| (outcome(p, "0badf00d", 0), totals(p, "0badf00d")));
+        assert_eq!(seen, "neither dispatched nor drawn");
+        assert_eq!(all, "0badf00d never dispatched nor drawn");
+    }
+}

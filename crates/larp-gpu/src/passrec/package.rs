@@ -1009,3 +1009,35 @@ fn record(bytes: &[u8], at: u64) -> Option<[u32; 3]> {
     let word = |i: usize| u32::from_le_bytes([words[i], words[i + 1], words[i + 2], words[i + 3]]);
     Some([word(0), word(4), word(8)])
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn without_a_watched_program_the_hooks_note_nothing() {
+        if std::env::var_os("LARP_RECORD").is_some() {
+            return;
+        }
+        assert!(!noting());
+        assert!(!super::super::names_watched("0123456789abcdef:p"));
+        let at = D3D12_CPU_DESCRIPTOR_HANDLE { ptr: 0x1000 };
+        note_srv(at, None, None, 0);
+        note_uav(at, None, None, 0);
+        note_cbv(at, None, &D3D12_CONSTANT_BUFFER_VIEW_DESC::default());
+        note_sampler(at, &D3D12_SAMPLER_DESC::default());
+        note_held(at, None);
+        assert!(lock(&NOTES).is_none());
+        assert!(lock(&HELD).is_none());
+    }
+
+    #[test]
+    fn an_indirect_record_reads_its_three_groups() {
+        let mut bytes = vec![0u8; 32];
+        for (i, groups) in [7u32, 1, 3].into_iter().enumerate() {
+            bytes[16 + 4 * i..20 + 4 * i].copy_from_slice(&groups.to_le_bytes());
+        }
+        assert_eq!(record(&bytes, 16), Some([7, 1, 3]));
+        assert_eq!(record(&bytes, 24), None);
+    }
+}
