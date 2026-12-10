@@ -45,6 +45,7 @@
 mod asm;
 mod console;
 mod fuzz;
+mod oracle;
 mod r#gen;
 mod partition;
 mod reduce;

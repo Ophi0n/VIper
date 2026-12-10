@@ -19,25 +19,29 @@
 //! (`tests.rs`); every entry carries what public sources say of it; `probes` holds the
 //! hardware checks, designed and not yet run. `docs/viper/vir-design.md` has the design,
 //! the migration plan and every finding.
+//!
+//! The differential fuzzer reads the table too (`difftest/oracle.rs`, `difftest/pool.rs`):
+//! its pool of instructions, their forms and special values, and a console that runs the
+//! table's entries.
 
 mod check;
 #[path = "../difftest/console.rs"]
 mod console;
 mod effects;
-mod enc;
-mod harness;
-mod interp;
+pub(super) mod enc;
+pub(super) mod harness;
+pub(super) mod interp;
 mod lower;
 mod probes;
 mod rules;
 pub(crate) mod smt;
 mod smt_expr;
 pub(crate) mod smt_fp;
-mod smt_forms;
+pub(super) mod smt_forms;
 mod smt_tests;
-mod smt_tv;
+pub(super) mod smt_tv;
 mod smt_uniform;
-mod spec;
-mod table;
+pub(super) mod spec;
+pub(super) mod table;
 mod tests;
-mod types;
+pub(super) mod types;
