@@ -173,7 +173,7 @@ fn beside(cost_of: &[String], found: &[variants::Found]) -> Vec<String> {
 }
 
 /// `--card-times` for the probe where the game's times name the program and the package
-/// counts its dispatches in the frame; otherwise none, and why in `notes`.
+/// counts its dispatches or draws in the frame; otherwise none, and why in `notes`.
 fn calibration<'a>(
     file: Option<&'a Path>,
     cards: Option<&Value>,
@@ -184,8 +184,7 @@ fn calibration<'a>(
     let program = p.manifest.program.hash.as_str();
     let programs = doc.pointer("/all/programs").and_then(Value::as_object);
     let named = programs.is_some_and(|all| all.keys().any(|k| k.starts_with(program)));
-    let counted =
-        (p.manifest.capture.get("dispatches_in_frame")).is_some_and(|n| n.parse::<f64>().is_ok());
+    let counted = p.manifest.calls_in_frame().is_some();
     let why = match (named, counted) {
         (true, true) => return Some(file),
         (false, _) => "no calibration: the game's card times do not name the program",
