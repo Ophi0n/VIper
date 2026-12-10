@@ -7,12 +7,16 @@
 //! numbers ([`eval`]) and in SMT-LIB ([`encode`]), and the tests hold the two against each
 //! other. `docs/viper/nuit/synth.md` has the design and the results.
 
+pub mod cost;
 pub mod encode;
+pub mod enumerate;
 pub mod eval;
 pub mod expr;
 pub mod inputs;
 pub mod op;
+pub mod registry;
 pub mod smt;
+pub mod synth;
 #[cfg(test)]
 mod tests;
 pub mod ty;
