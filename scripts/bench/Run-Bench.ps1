@@ -20,6 +20,13 @@ Each run leaves <OutDir>\<Label>\<A|B>-<n>\play.log and run.json, for Summarize-
 In a package this reads bin\larp.exe and logs\play.log and starts the launcher; it writes
 only under -OutDir and never opens the game's files.
 
+-CaptureSmokeTarget opts a single run into a short capture check. Set LARP_RECORD to
+<target>:p and LARP_RECORD_PACKAGES_DIR to a fresh absolute folder in the run's environment.
+The default world wait is 480 seconds from launch (-CaptureSmokeWorldTimeoutSeconds).
+The capture window is 30 seconds from the first in-world report. A confirmed written
+package for the target can end the run as soon as it is written. An exact
+-CaptureSmokeStableRefusal counts only after the first in-world report.
+
 .EXAMPLE
 .\Run-Bench.ps1 -PackageA C:\larp-dev -PackageB C:\larp-branch -Label loop-exit
 
@@ -45,7 +52,12 @@ param(
     # The package's own start file, as double-clicked: series-s.cmd or series-x.cmd.
     [string]$Launcher = 'series-s.cmd',
     [int]$MinDraws = 2000,
-    [string]$OutDir = 'bench'
+    [string]$OutDir = 'bench',
+    [ValidatePattern('^[0-9a-fA-F]{16}$')]
+    [string]$CaptureSmokeTarget,
+    [string[]]$CaptureSmokeStableRefusal = @(),
+    [ValidateRange(1, 2147483647)]
+    [int]$CaptureSmokeWorldTimeoutSeconds = 480
 )
 
 $ErrorActionPreference = 'Stop'
@@ -92,9 +104,36 @@ foreach ($name in @($EnvA.Keys) + @($EnvB.Keys)) {
 }
 
 $chosen = @(
-    @{ Name = 'A'; Package = (Resolve-Path -LiteralPath $PackageA).Path; Env = $EnvA },
-    @{ Name = 'B'; Package = (Resolve-Path -LiteralPath $PackageB).Path; Env = $EnvB }
-) | Where-Object { $Sides.Contains($_.Name) }
+    @(
+        @{ Name = 'A'; Package = (Resolve-Path -LiteralPath $PackageA).Path; Env = $EnvA },
+        @{ Name = 'B'; Package = (Resolve-Path -LiteralPath $PackageB).Path; Env = $EnvB }
+    ) | Where-Object { $Sides.Contains($_.Name) }
+)
+
+$smoke = [bool]$CaptureSmokeTarget
+if (-not $smoke -and ($CaptureSmokeStableRefusal.Count -or
+    $PSBoundParameters.ContainsKey('CaptureSmokeWorldTimeoutSeconds'))) {
+    throw 'Capture smoke options require CaptureSmokeTarget.'
+}
+if ($smoke) {
+    if ($Runs -ne 1 -or $chosen.Count -ne 1) { throw 'A capture smoke test needs -Runs 1 and one side.' }
+    if (-not $PSBoundParameters.ContainsKey('Seconds')) { $Seconds = 30 }
+    if ($Seconds -lt 1) { throw 'A capture smoke window must be positive.' }
+    $pollSeconds = 1
+    $smokeSide = $chosen[0].Env
+    $expectedRecord = '{0}:p' -f $CaptureSmokeTarget
+    if ($smokeSide['LARP_RECORD'] -ne $expectedRecord) { throw "Set LARP_RECORD=$expectedRecord for the selected side." }
+    $packages = [string]$smokeSide['LARP_RECORD_PACKAGES_DIR']
+    if (-not $packages -or -not [IO.Path]::IsPathRooted($packages)) {
+        throw 'Set LARP_RECORD_PACKAGES_DIR to an absolute, fresh folder.'
+    }
+    $packages = [IO.Path]::GetFullPath($packages)
+    if ((Test-Path -LiteralPath $packages -PathType Leaf) -or
+        (Get-ChildItem -LiteralPath $packages -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+        throw 'A capture smoke test needs a fresh package output folder.'
+    }
+    . (Join-Path $PSScriptRoot 'Capture-Smoke.ps1')
+}
 $root = Join-Path $OutDir $Label
 if (Test-Path -LiteralPath $root) { throw "$root exists already: give another -Label." }
 $draw = [System.Random]::new($Seed)
@@ -117,6 +156,9 @@ for ($n = 1; $n -le $Runs; $n++) {
         }
         $variables = @($side.Env.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' '
         $what = "start $launch with [$variables], measure $Seconds s of the world, copy $log"
+        if ($smoke) {
+            $what = "start $launch, check capture $CaptureSmokeTarget with a $CaptureSmokeWorldTimeoutSeconds s world wait and up to $Seconds s in-world, copy $log"
+        }
         if (-not $PSCmdlet.ShouldProcess($dest, $what)) { continue }
         if (Get-Process -Name larp -ErrorAction SilentlyContinue) { throw 'larp.exe is running already: close it first.' }
         Write-Host "[$($side.Name)-$n] $what"
@@ -132,16 +174,38 @@ for ($n = 1; $n -le $Runs; $n++) {
         $seen = $false
         $gone = 0
         $ended = 'larp.exe exited'
+        $captureGame = $null
+        $smokeResult = $null
         try {
             $started = Start-Process -FilePath $launch -WorkingDirectory $dir -PassThru
+            if ($smoke) { $null = $started.Handle }
             while ($true) {
                 Start-Sleep -Seconds $pollSeconds
+                if ($smoke) {
+                    if (-not $captureGame) { $captureGame = Find-CaptureSmokeGame $started $exe }
+                    $lines = @()
+                    if ($captureGame) { $lines = @(Read-CaptureSmokeLog $log $start) }
+                    $smokeResult = Get-CaptureSmokeDecision $lines $start (Get-Date) $CaptureSmokeTarget $packages `
+                        $CaptureSmokeStableRefusal $frameLine $MinDraws $Seconds $CaptureSmokeWorldTimeoutSeconds $world
+                    if (-not $world -and $smokeResult.World) {
+                        Write-Host "  the world is running: checking capture for up to $Seconds s"
+                    }
+                    $world = $smokeResult.World
+                    if ($smokeResult.Ended) {
+                        $ended = $smokeResult.Ended
+                        break
+                    }
+                    $running = $captureGame -and -not $captureGame.HasExited
+                } else {
+                    $running = @(Get-Process -Name larp -ErrorAction SilentlyContinue).Count -gt 0
+                }
                 # A launcher may run larp.exe for a moment before the game: two polls without one end the run.
-                if (Get-Process -Name larp -ErrorAction SilentlyContinue) { $seen = $true; $gone = 0 }
+                if ($running) { $seen = $true; $gone = 0 }
                 elseif ($seen) { $gone++; if ($gone -ge 2) { break } }
                 elseif ((Get-Date) -gt $start.AddSeconds($startupSeconds)) {
                     throw "larp.exe did not start within $startupSeconds s of $launch"
                 }
+                if ($smoke) { continue }
                 if (-not $world -and (Test-WorldRunning $log $start)) {
                     $world = Get-Date
                     Write-Host "  the world is running: measuring for $Seconds s"
@@ -150,8 +214,13 @@ for ($n = 1; $n -le $Runs; $n++) {
             }
         }
         finally {
-            Stop-Game $started
-            foreach ($name in $saved.Keys) { Set-ProcessVariable $name ($saved[$name]) }
+            try {
+                if ($smoke) { Stop-CaptureSmoke $captureGame $started }
+                else { Stop-Game $started }
+            }
+            finally {
+                foreach ($name in $saved.Keys) { Set-ProcessVariable $name ($saved[$name]) }
+            }
         }
         $finished = Get-Date
 
@@ -163,8 +232,10 @@ for ($n = 1; $n -le $Runs; $n++) {
         else {
             Write-Warning "$log was not written by this run: nothing copied."
         }
-        if (-not $world) { Write-Warning "No frame line of $MinDraws draws/frame or more: the world never ran." }
-        [ordered]@{
+        if (-not $world -and $ended -ne 'capture smoke written') {
+            Write-Warning "No frame line of $MinDraws draws/frame or more: the world never ran."
+        }
+        $record = [ordered]@{
             label        = $Label
             side         = $side.Name
             run          = $n
@@ -182,7 +253,17 @@ for ($n = 1; $n -le $Runs; $n++) {
             seconds      = $Seconds
             minDraws     = $MinDraws
             ended        = $ended
-        } | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dest 'run.json') -Encoding UTF8
+        }
+        if ($smoke) {
+            $record['captureSmoke'] = @{
+                target = $CaptureSmokeTarget
+                worldTimeoutSeconds = $CaptureSmokeWorldTimeoutSeconds
+                manifest = $smokeResult.Manifest
+                refusal = $smokeResult.Refusal
+            }
+            Write-Host "  $ended"
+        }
+        $record | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dest 'run.json') -Encoding UTF8
     }
 }
 Write-Host "Done: $root. Next: .\Summarize-Bench.ps1 -Path $root"

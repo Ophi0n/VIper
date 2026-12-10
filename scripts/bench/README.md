@@ -24,3 +24,24 @@ Each run leaves `<OutDir>\<Label>\<A|B>-<n>\play.log` and `run.json`; `run.json`
 Rounds, not runs, decide: with three runs a side no exact rank test can go below p = 0.10, so six rounds is the floor and eight to ten is better (`docs/viper/lab/recherche-mesure.md`, 5.5). The verdict comes from `viper-lab results import bench` then `viper-lab results compare` (`docs/viper/lab/resultats.md`): the import pairs A-n with B-n by label and round and keeps the seed and position in each record; the comparison gives B/A with its interval and a verdict (`improved`, `regressed`, `equivalent`, `inconclusive`) against a threshold δ, 3 % by default for the game. `summary.md` compares the sides' medians with the run-to-run spread and says "not distinguishable from noise" when the difference is inside it, a rule with no known error rate: read it as a first look. `summary.csv` has samples, median, mean, p5 and p95 for every run, side and metric. `samples\` holds invented numbers in the real line formats, nothing measured.
 
 The script does not read `viper.plan/1` files: it draws its own order from its seed. It does not stop on a device removal and does not warm a package up; check each run's `play.log` yourself.
+
+## Essai court de capture
+
+Le mode -CaptureSmokeTarget contrôle une seule passe. L'attente du premier relevé en jeu
+dure au plus 480 secondes depuis le lancement (-CaptureSmokeWorldTimeoutSeconds). La
+fenêtre de capture dure ensuite 30 secondes par défaut. Le superviseur s'arrête dès le
+premier paquet du programme demandé dont le journal confirme l'écriture et dont le
+manifeste est complet, même au menu. Les refus exacts donnés avec
+-CaptureSmokeStableRefusal comptent à partir du premier relevé en jeu. Un retrait du GPU
+est prioritaire.
+
+    .\Test-CaptureSmoke.ps1
+    $c = @{ LARP_RECORD = '1234567890abcdef:p'; LARP_RECORD_PACKAGES_DIR = 'D:\lab\capture-essai' }
+    .\Run-Bench.ps1 -Package 'D:\lab\pkg-test' -EnvA $c -Sides A -Runs 1 -Label capture-smoke -CaptureSmokeTarget 1234567890abcdef
+
+Le dossier destiné au paquet est absolu et neuf. Les causes de refus passées au superviseur
+sont des libellés complets du journal, sans le préfixe « dispatch package: not written, ».
+Un libellé sans préfixe de slot couvre aussi la même raison précédée de « slot N: ».
+Le lanceur doit transmettre les deux variables au jeu. Les résultats suivent le même dossier
+de passe que le banc et run.json ajoute l'issue de l'essai. Le superviseur ferme uniquement
+le jeu issu de ce lancement et son lanceur.
