@@ -39,11 +39,16 @@ pub const FLOATS: [u32; 20] = [
     0x0000_0020,
 ];
 
+/// [`FLOATS`] in the order seeds take them: zeros, ones, infinities and a NaN first.
+const SEED_ORDER: [usize; 20] = [
+    0, 1, 2, 3, 12, 13, 14, 6, 7, 10, 9, 5, 4, 8, 11, 15, 16, 17, 18, 19,
+];
+
 /// Edge values of a type, plainest first: for integers zero, one, the extremes, the masks
 /// around 24 and 31 bits.
 pub fn special(ty: Ty) -> Vec<u64> {
     match ty {
-        Ty::F32 => FLOATS.iter().map(|&x| u64::from(x)).collect(),
+        Ty::F32 => SEED_ORDER.iter().map(|&x| u64::from(FLOATS[x])).collect(),
         Ty::I1 => vec![0, 1],
         _ => {
             let m = ty.mask();
