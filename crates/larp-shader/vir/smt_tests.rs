@@ -558,3 +558,53 @@ fn both_forms_of_the_mad64_carry_are_validated() {
     }
     assert_ne!(modules[0], modules[1], "the two forms are one module");
 }
+
+/// The words `p`'s module stores as `v8` to `v11` for inputs `v1` to `v3`, as terms of `q`.
+fn stored_terms(p: &Program, q: &mut super::smt::Query) -> [String; 4] {
+    let inputs = ["v1", "v2", "v3"].map(String::from);
+    inputs.iter().for_each(|x| q.declare(x, "(_ BitVec 32)"));
+    let against = harness::host(&p.shader, &harness::worlds(0).swap_remove(0), 1);
+    smt_tv::host(&p.module, &against, &mut Host::new(q, Profile::INTERPRETER), 0, &inputs).unwrap_or_else(|why| panic!("{}: {why}", p.name))
+}
+
+/// A float inline constant (codes 240 to 248) in a 64-bit operand is the double, read from the
+/// modules: both dwords through the vector reader (`v_lshrrev_b64 v[8:9], 0, c`) and the
+/// scalar one (`s_mov_b64 s[20:21], c`, then `v10`, `v11`), equal to SMT-LIB's binary64 of the
+/// real number (1/(2 pi): LLVM's 0x3fc45f306dc9c882); and `v_cmp_eq_u64 vcc, 1.0, v[1:2]` holds
+/// exactly where `v[1:2]` is the double 1.0 (Darner 6c8ce401). Before, the float's bits were
+/// zero-extended by the one and sign-extended by the other.
+#[test]
+fn float_inline_constants_in_64_bit_operands_are_doubles() {
+    let Some(z3) = solver("vir::smt_tests::float_inline_constants_in_64_bit_operands_are_doubles") else { return };
+    let reals = ["0.5", "(- 0.5)", "1.0", "(- 1.0)", "2.0", "(- 2.0)", "4.0", "(- 4.0)"];
+    for code in 240u32..=248 {
+        let body = vec![
+            0xD400_0000 | 0x300 << 16 | 8,
+            k(0) | code << 9,
+            0xBE80_0000 | 20 << 16 | 0x04 << 8 | code,
+            0x7E00_0000 | 10 << 17 | 1 << 9 | 20,
+            0x7E00_0000 | 11 << 17 | 1 << 9 | 21,
+        ];
+        let p = Program::new(&format!("inline constant {code} in 64-bit operands"), body);
+        let mut q = super::smt::Query::new();
+        let [lo, hi, slo, shi] = stored_terms(&p, &mut q);
+        let double = match reals.get(code as usize - 240) {
+            Some(real) => format!("((_ to_fp 11 53) RNE {real})"),
+            None => "((_ to_fp 11 53) #x3fc45f306dc9c882)".to_string(),
+        };
+        let read = |hi: &str, lo: &str| format!("(= ((_ to_fp 11 53) (concat {hi} {lo})) {double})");
+        let claim = format!("(and {} {})", read(&hi, &lo), read(&shi, &slo));
+        let (verdict, took) = z3.prove(&p.name, q, &claim);
+        println!("{} | {took:.0?} | {verdict}", p.name);
+        assert_eq!(verdict, Verdict::Proved, "{}", p.name);
+    }
+    let compare = vec![0x7C00_0000 | 0xE2 << 17 | 1 << 9 | 242, 0xD400_0000 | 0x101 << 16 | 8, k(0) | k(1) << 9 | 106 << 18];
+    let p = Program::new("v_cmp_eq_u64 against 1.0", compare);
+    let mut q = super::smt::Query::new();
+    let [equal, ..] = stored_terms(&p, &mut q);
+    let claim = format!("(= {equal} (ite (= (concat v2 v1) #x3ff0000000000000) #x00000001 #x00000000))");
+    let (verdict, took) = z3.prove(&p.name, q, &claim);
+    println!("{} | {took:.0?} | {verdict}", p.name);
+    assert_eq!(verdict, Verdict::Proved);
+    held_against_the_interpreters(z3, &Program { floats: false, ..p }, false);
+}

@@ -928,6 +928,31 @@ pub(super) mod gpu {
         assert!(counts.is_empty(), "v_mad_u64_u32 mismatches: {counts:?}\n{}", first.join("\n"));
     }
 
+    /// A float inline constant in a 64-bit operand reads as the double on the host, in the
+    /// vector reader (`v_lshrrev_b64 v[5:6], 0, c`) and the scalar one (`s_mov_b64 s[20:21], c`),
+    /// as LLVM's AMDGPU backend decodes every 64-bit operand type (Darner 6c8ce401); before,
+    /// the float's bits were zero-extended by the one and sign-extended by the other.
+    #[test]
+    fn float_inline_constants_read_as_doubles_in_64_bit_operands() {
+        let doubles = [0.5f64, -0.5, 1.0, -1.0, 2.0, -2.0, 4.0, -4.0].map(f64::to_bits);
+        let mut wrong = Vec::new();
+        for (code, bits) in (240u16..).zip(doubles.into_iter().chain([0x3FC4_5F30_6DC9_C882])) {
+            for dword in 0..2u8 {
+                let vector = [0x35 << 26 | 0x300 << 16 | 5, 0x80 | u32::from(code) << 9, vop1(0x001, 0, vgpr(5 + dword))];
+                let scalar = [0xBE80_0000 | 20 << 16 | 0x04 << 8 | u32::from(code), vop1(0x001, 0, sgpr(20 + dword))];
+                let want = (bits >> (32 * u32::from(dword))) as u32;
+                for (form, body) in [("v_lshrrev_b64", &vector[..]), ("s_mov_b64", &scalar[..])] {
+                    run_cases(&build_valu_cs(body), &[[0; 4]], |backend, _, got| {
+                        if got != want {
+                            wrong.push(format!("{backend} {form} of {code}, dword {dword}: {got:#010x}, want {want:#010x}"));
+                        }
+                    });
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     const VCC_LO: u32 = 106;
     const EXEC_LO: u32 = 126;
     /// VOPC `v_cmp_eq_u32 vcc_lo, k, v0` (`k` an inline constant 0..=64; v0: the thread's id).
