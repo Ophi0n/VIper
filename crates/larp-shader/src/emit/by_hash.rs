@@ -62,9 +62,24 @@ const S_NOP: u32 = 0xBF80_0000;
 /// order: a program may have several, each a stretch of its own.
 fn code_rules(code: &[u8]) -> impl Iterator<Item = &'static Code> {
     let (len, fnv) = (code.len(), code_key(code));
-    CODE.iter()
+    code_table()
+        .iter()
         .filter(|r| r.every_host || super::host_uses_wave32())
         .filter(move |r| r.len == len && r.fnv == fnv)
+}
+
+#[cfg(test)]
+thread_local! {
+    /// For tests on this thread: [`code_table`] in place of [`CODE`].
+    static TEST_CODE: std::cell::Cell<Option<&'static [Code]>> = const { std::cell::Cell::new(None) };
+}
+
+fn code_table() -> &'static [Code] {
+    #[cfg(test)]
+    if let Some(table) = TEST_CODE.get() {
+        return table;
+    }
+    CODE
 }
 
 /// `code` (a program's GFX10 code as stored) with what [`CODE`] replaces in that program on
@@ -453,16 +468,37 @@ pub const NO_RULES: [u8; 32] = [0; 32];
 /// (`by_hash/`, `sites/`) are not among the translator's sources ([`crate::sources`]): an
 /// entry edited, added or removed changes the key of the programs it applies to and of no
 /// other. What an entry's fields mean is this file's and the lowering's code, which are.
+///
+/// A host whose widest waves are 64 lanes translates a program that does not translate for 64
+/// once more with the forms for 32 (`translate`, `lower::with_forced_wave32`), and with the
+/// [`CODE`] rules for such hosts: the digest then covers what that retry reads too, where it
+/// differs (LarpCity 90cbf681).
 pub fn rules_for(container: &[u8]) -> [u8; 32] {
     let Ok(c) = Container::parse(container) else {
         return NO_RULES;
     };
-    let h = hash(&c);
+    let program = super::translated_program(&c).ok();
+    let own = rules_digest(&c, program.as_ref());
+    if !super::lower::host_runs_wave64() || super::host_uses_wave32() {
+        return own;
+    }
+    let retried = super::lower::with_forced_wave32(|| rules_digest(&c, program.as_ref()));
+    if retried == own {
+        return own;
+    }
+    let mut both = blake3::Hasher::new();
+    both.update(&own);
+    both.update(&retried);
+    *both.finalize().as_bytes()
+}
+
+/// [`rules_for`] with the rules this host's forms read.
+fn rules_digest(c: &Container, program: Option<&crate::native::NativeProgram>) -> [u8; 32] {
+    let h = hash(c);
     let mut f = Feed(blake3::Hasher::new());
     let mut any = false;
     // [`CODE`], by the code of the program `translate` builds from
     // (`NativeProgram::patched_code`), on this host
-    let program = super::translated_program(&c).ok();
     for rule in program.iter().flat_map(|p| code_rules(&p.code)) {
         let Code { len, fnv, from, to, words, every_host } = rule;
         f.u64(1);
@@ -475,7 +511,7 @@ pub fn rules_for(container: &[u8]) -> [u8; 32] {
         any = true;
     }
     // [`TABLE`], by the code's key
-    let r = rules(&c);
+    let r = rules(c);
     if r != Rules::default() {
         let Rules { swizzle_exec, unread } = r;
         f.u64(2);
@@ -583,5 +619,47 @@ impl Feed {
         for item in items {
             each(self, item);
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::emit::{HostModel, Options, with_options};
+
+    const S_ENDPGM: u32 = 0xBF81_0000;
+
+    /// A [`CODE`] table of one rule for the program whose code is `code`.
+    fn table(code: &[u8], words: &'static [u32], every_host: bool) -> &'static [Code] {
+        let rule = Code { len: code.len(), fnv: code_key(code), from: 0, to: 4, words, every_host };
+        Box::leak(Box::new([rule]))
+    }
+
+    /// [`rules_for`] on a host whose widest waves are `max_wave` lanes, with `table` for [`CODE`].
+    fn digest(container: &[u8], max_wave: u32, table: &'static [Code]) -> [u8; 32] {
+        let host = Options::from_vars(|_| None, HostModel { max_wave, ..HostModel::default() });
+        let was = TEST_CODE.replace(Some(table));
+        let digest = with_options(&host, || rules_for(container));
+        TEST_CODE.set(was);
+        digest
+    }
+
+    #[test]
+    fn the_wave32_retry_keys_the_code_rules_it_reads() {
+        let container = crate::emit::options_tests::container(&[S_ENDPGM], true);
+        let code = S_ENDPGM.to_le_bytes();
+        let wave32_only = table(&code, &[S_NOP], false);
+        let every_host = table(&code, &[S_NOP], true);
+        for lanes in [0, 32, 64] {
+            assert_eq!(digest(&container, lanes, &[]), NO_RULES, "{lanes}");
+        }
+        let on64 = digest(&container, 64, wave32_only);
+        assert_ne!(on64, NO_RULES, "a host of 64 lanes retries with the rule");
+        assert_ne!(digest(&container, 64, table(&code, &[0xBF80_0001], false)), on64, "an edit to it");
+        let on32 = digest(&container, 32, wave32_only);
+        assert_ne!(on32, NO_RULES);
+        assert_ne!(on64, on32, "both forms keyed, not only the retry's");
+        assert_eq!(digest(&container, 0, wave32_only), NO_RULES, "a host that runs no retry");
+        assert_eq!(digest(&container, 64, every_host), digest(&container, 32, every_host), "one form only");
     }
 }

@@ -220,7 +220,7 @@ fn stored(data: &[u8]) -> Vec<u8> {
 
 /// A console container holding the compute program `code` of [`corpus`]'s frame, by the
 /// layout `crate::native` documents.
-fn container(code: &[u32], wave64: bool) -> Vec<u8> {
+pub(super) fn container(code: &[u32], wave64: bool) -> Vec<u8> {
     const ABSENT: u64 = 0xDEAD_BEEF_DEAD_BEEF;
     const RECORD: usize = 0x68;
     const STAGE_DATA: usize = RECORD + 0x54;
