@@ -316,6 +316,7 @@ pub fn time(
         }
         match block(bench, &pass, shape(spec.mode), &spec) {
             Ok(block) => items.push(Timed { pass, n, block }),
+            Err(why) if bench.stopped() => return Err(why),
             Err(why) => outcomes[n].refuse(Status::Refused, why),
         }
     }

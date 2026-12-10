@@ -24,6 +24,7 @@ use viper_capture::{
 use windows::Win32::Graphics::Direct3D12::*;
 
 use super::{Replay, Variant, differs, hashes, line, record, variants, verdict};
+use crate::RunError;
 use crate::bench::{Bench, Work};
 use crate::gpu::{buffer, transition};
 
@@ -36,18 +37,22 @@ fn err(what: &str) -> impl Fn(windows::core::Error) -> String + '_ {
 
 /// `viper-probe replay`: the package, each variant twice, a verdict a line; with
 /// `--time`, those judged `ok` timed (and `output-mismatch` with `--time-differing`).
-pub fn run(args: &Replay) -> Result<(), String> {
+pub fn run(args: &Replay) -> Result<(), RunError> {
     let package = Package::open(&args.package)?;
     let all = variants(&package, args)?;
     let mut bench = Bench::open(args.adapter)?;
     println!("adapter: {}", bench.adapter.line());
     if args.clock == "dev-stable" {
-        bench.stable_power()?;
+        bench
+            .stable_power()
+            .map_err(|why| gpu_error(&mut bench, why))?;
     }
-    let replayer = Replayer::new(&bench.host, &package)?;
+    let replayer =
+        Replayer::new(&bench.host, &package).map_err(|why| gpu_error(&mut bench, why))?;
     let mut lines = String::new();
     let mut judged = Vec::new();
     let mut base: Option<Vec<Vec<u8>>> = None;
+    let mut stopped = None;
     for v in &all {
         let (mut r, pso, wrote) = replay(&mut bench, &replayer, &package, v);
         r.differing_dwords = differs(&r, base.as_deref(), &wrote);
@@ -57,15 +62,54 @@ pub fn run(args: &Replay) -> Result<(), String> {
         println!("{}", line(&r));
         lines += &r.json();
         lines.push('\n');
+        if r.verdict == Verdict::Failed && bench.stopped() {
+            stopped = Some(
+                r.reason
+                    .clone()
+                    .unwrap_or_else(|| "the GPU stopped during replay".to_owned()),
+            );
+        }
         judged.push((r, pso));
+        if stopped.is_some() {
+            break;
+        }
     }
-    if let Some(out) = &args.out {
-        std::fs::write(out, lines).map_err(|e| format!("{}: {e}", out.display()))?;
+    if stopped.is_none() && bench.stopped() {
+        stopped = Some("the GPU stopped during replay".to_owned());
     }
+    let saved = args.out.as_ref().map_or(Ok(()), |out| {
+        std::fs::write(out, lines).map_err(|e| format!("{}: {e}", out.display()))
+    });
+    if let Some(mut why) = stopped {
+        if let Err(e) = saved {
+            why.push_str(&format!(". Saving partial verdicts failed: {e}"));
+        }
+        // The outstanding command list may still reference its resources after a timeout.
+        std::mem::forget((replayer, judged));
+        return Err(RunError::GpuStopped(why));
+    }
+    saved?;
     if !args.time {
         return Ok(());
     }
-    super::timed::time(&mut bench, &replayer, &package, &all, &judged, args)
+    let result = match super::timed::time(&mut bench, &replayer, &package, &all, &judged, args) {
+        Ok(()) if bench.stopped() => Err(RunError::GpuStopped(
+            "the GPU stopped during timing".to_owned(),
+        )),
+        result => result.map_err(|why| gpu_error(&mut bench, why)),
+    };
+    if matches!(&result, Err(RunError::GpuStopped(_))) {
+        std::mem::forget((replayer, judged));
+    }
+    result
+}
+
+fn gpu_error(bench: &mut Bench, why: String) -> RunError {
+    if bench.stopped() {
+        RunError::GpuStopped(why)
+    } else {
+        RunError::Other(why)
+    }
 }
 
 /// `v` run twice on `bench` and judged; its pipeline where it was made, and what its first

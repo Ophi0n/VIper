@@ -231,7 +231,18 @@ impl Bench {
             .map_err(|e| format!("SetStablePowerState: {}", err(e)))
     }
 
+    pub(crate) fn stopped(&mut self) -> bool {
+        if !self.lost {
+            // SAFETY: a query on the live D3D12 device.
+            self.lost = unsafe { self.host.device.GetDeviceRemovedReason() }.is_err();
+        }
+        self.lost
+    }
+
     fn begin(&self) -> Result<(), String> {
+        if self.lost {
+            return Err("the GPU has stopped executing probe work".to_owned());
+        }
         // SAFETY: the GPU has finished every list recorded from the allocator (each
         // submission is waited for).
         unsafe {

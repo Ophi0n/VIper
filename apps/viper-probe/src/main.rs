@@ -35,13 +35,35 @@ use clap::Parser;
 #[cfg(windows)]
 use commands::run;
 
+#[derive(Debug)]
+pub(crate) enum RunError {
+    Other(String),
+    GpuStopped(String),
+}
+
+impl From<String> for RunError {
+    fn from(why: String) -> Self {
+        Self::Other(why)
+    }
+}
+
+impl std::fmt::Display for RunError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::Other(why) | Self::GpuStopped(why) => f.write_str(why),
+        }
+    }
+}
+
 #[cfg(not(windows))]
-fn run(_: cli::Command) -> Result<(), String> {
-    Err("it needs Windows: the probes run on a D3D12 adapter".to_owned())
+fn run(_: cli::Command) -> Result<(), RunError> {
+    Err("it needs Windows: the probes run on a D3D12 adapter"
+        .to_owned()
+        .into())
 }
 
 /// The commands that need no GPU, on any system; the others on Windows.
-fn dispatch(command: cli::Command) -> Result<(), String> {
+fn dispatch(command: cli::Command) -> Result<(), RunError> {
     match command {
         cli::Command::Experiments => {
             lab::builtin::names().iter().for_each(|n| println!("{n}"));
@@ -50,7 +72,7 @@ fn dispatch(command: cli::Command) -> Result<(), String> {
         cli::Command::Experiment(args) if args.plan_only => {
             let spec = lab::builtin::load(&args.spec, args.smoke)?;
             let out = args.out.clone().unwrap_or_else(|| lab::out_dir(&spec.name));
-            lab::design::plan_only(spec, &out)
+            lab::design::plan_only(spec, &out).map_err(Into::into)
         }
         command => run(command),
     }
@@ -61,7 +83,11 @@ fn main() -> ExitCode {
         Ok(()) => ExitCode::SUCCESS,
         Err(why) => {
             eprintln!("viper-probe: {why}");
-            ExitCode::FAILURE
+            match why {
+                // The Autolab process boundary recognizes exit code 3.
+                RunError::GpuStopped(_) => ExitCode::from(3),
+                RunError::Other(_) => ExitCode::FAILURE,
+            }
         }
     }
 }

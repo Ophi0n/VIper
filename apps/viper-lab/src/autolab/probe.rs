@@ -13,6 +13,21 @@ pub trait Probe {
     fn run(&self, args: &[String], log: &Path) -> Result<()>;
 }
 
+#[derive(Debug)]
+pub(super) struct GpuStopped(PathBuf);
+
+impl std::fmt::Display for GpuStopped {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(
+            f,
+            "viper-probe stopped after the GPU failed (see {})",
+            self.0.display()
+        )
+    }
+}
+
+impl std::error::Error for GpuStopped {}
+
 /// The executable itself, in a process of its own.
 pub struct Executable(pub PathBuf);
 
@@ -22,8 +37,17 @@ impl Probe for Executable {
             .args(args)
             .output()
             .with_context(|| format!("starting {}", self.0.display()))?;
-        std::fs::write(log, [out.stdout, out.stderr].concat())
-            .with_context(|| format!("writing {}", log.display()))?;
+        let logged = std::fs::write(log, [out.stdout, out.stderr].concat())
+            .with_context(|| format!("writing {}", log.display()));
+        // viper-probe reserves exit code 3 for a replay stopped by the GPU.
+        if out.status.code() == Some(3) {
+            let stop = anyhow::Error::new(GpuStopped(log.to_owned()));
+            return Err(match logged {
+                Ok(()) => stop,
+                Err(why) => stop.context(why),
+            });
+        }
+        logged?;
         ensure!(
             out.status.success(),
             "viper-probe {}: {} (see {})",

@@ -14,8 +14,8 @@ use crate::layout::{self, Outcome, Variant};
 use crate::semantic::{self, Probe, Ran, Row};
 use crate::text::{self, Adapter, json, json_list, json_object};
 
-pub fn run(command: Command) -> Result<(), String> {
-    match command {
+pub fn run(command: Command) -> Result<(), crate::RunError> {
+    let result = match command {
         Command::Adapters => {
             gpu::list().map(|lines| lines.iter().for_each(|line| println!("{line}")))
         }
@@ -23,7 +23,7 @@ pub fn run(command: Command) -> Result<(), String> {
         Command::RunDxil(args) => run_dxil(&args),
         Command::WaveLayout(args) => wave_layout(&args),
         Command::Semantic(args) => run_semantic(&args),
-        Command::Replay(args) => crate::replay::run(&args),
+        Command::Replay(args) => return crate::replay::run(&args),
         Command::Experiment(args) => crate::experiment::run(&args),
         Command::Experiments => {
             crate::lab::builtin::names()
@@ -31,7 +31,8 @@ pub fn run(command: Command) -> Result<(), String> {
                 .for_each(|n| println!("{n}"));
             Ok(())
         }
-    }
+    };
+    result.map_err(Into::into)
 }
 
 fn read(path: &Path) -> Result<Vec<u8>, String> {

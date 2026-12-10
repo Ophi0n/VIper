@@ -562,6 +562,54 @@ impl Probe for Fake {
     }
 }
 
+#[cfg(any(windows, unix))]
+#[test]
+fn a_stopped_gpu_skips_the_next_timing_process_and_package() {
+    struct StopAtTiming(Fake);
+
+    impl Probe for StopAtTiming {
+        fn run(&self, args: &[String], log: &Path) -> anyhow::Result<()> {
+            if !args.iter().any(|arg| arg == "--time") {
+                return self.0.run(args, log);
+            }
+            self.0.calls.borrow_mut().push(args.to_vec());
+            #[cfg(windows)]
+            let (shell, exit) = ("cmd.exe", ["/D", "/C", "exit", "3"].map(str::to_owned));
+            #[cfg(unix)]
+            let (shell, exit) = ("sh", ["-c", "exit 3"].map(str::to_owned));
+            Executable(shell.into()).run(&exit, log)
+        }
+    }
+
+    let dir = folder("gpu-stop-captures");
+    let code = crate::tests::words(8);
+    console_package(&dir.join("a-first"), "1111111111111111", &code, &[]);
+    console_package(&dir.join("b-second"), "2222222222222222", &code, &[]);
+    let out = folder("gpu-stop-run");
+    let args = run_args(&[
+        dir.to_str().unwrap(),
+        "--probe",
+        "viper-probe.exe",
+        "--out",
+        out.to_str().unwrap(),
+    ]);
+    let probe = StopAtTiming(Fake {
+        calls: RefCell::new(Vec::new()),
+    });
+    let stopped = run::run(&args, &probe)
+        .err()
+        .expect("the GPU stop is fatal");
+    assert!(stopped.is::<super::probe::GpuStopped>(), "{stopped:#}");
+    let calls = probe.0.calls.borrow();
+    assert_eq!(calls.len(), 2);
+    assert!(calls.iter().all(|args| args[1].ends_with("a-first")));
+    assert!(!calls[0].iter().any(|arg| arg == "--time"));
+    assert!(calls[1].iter().any(|arg| arg == "--time"));
+    let report = std::fs::read_to_string(out.join("autolab.md")).unwrap();
+    assert!(report.contains("stopped after the GPU failed"), "{report}");
+    assert!(!report.contains("b-second"), "{report}");
+}
+
 #[test]
 fn a_capture_without_expected_outputs_cannot_qualify_variants() {
     let dir = folder("no-expected-outputs");

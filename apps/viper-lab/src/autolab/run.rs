@@ -17,7 +17,7 @@ use viper_record::store::append_new;
 use viper_record::{Record, Run};
 
 use super::page;
-use super::probe::{Probe, Replay};
+use super::probe::{GpuStopped, Probe, Replay};
 use super::select::{self, Process, Program};
 use super::variants;
 
@@ -286,7 +286,12 @@ fn replay(
     ))
 }
 
-fn package(args: &RunArgs, probe: &dyn Probe, dir: &Path, cards: Option<&Value>) -> Done {
+fn package(
+    args: &RunArgs,
+    probe: &dyn Probe,
+    dir: &Path,
+    cards: Option<&Value>,
+) -> (Done, Option<anyhow::Error>) {
     let name = dir.file_name().map_or_else(
         || "package".to_owned(),
         |n| n.to_string_lossy().into_owned(),
@@ -305,8 +310,16 @@ fn package(args: &RunArgs, probe: &dyn Probe, dir: &Path, cards: Option<&Value>)
             done.program = p.manifest.program.hash.clone();
             replay(args, probe, &p, &work, cards, &mut done)
         });
-    done.outcome = judged.map_err(|e| format!("{e:#}"));
-    done
+    match judged {
+        Err(stop) if stop.is::<GpuStopped>() => {
+            done.outcome = Err(format!("{stop:#}"));
+            (done, Some(stop))
+        }
+        outcome => {
+            done.outcome = outcome.map_err(|e| format!("{e:#}"));
+            (done, None)
+        }
+    }
 }
 
 fn card_times(path: Option<&Path>) -> Result<Option<Value>> {
@@ -333,9 +346,15 @@ pub fn run(args: &RunArgs, probe: &dyn Probe) -> Result<Vec<Done>> {
     let mut all = Vec::new();
     for dir in &found {
         println!("{}", dir.display());
-        let done = package(args, probe, dir, cards.as_ref());
+        let (done, stop) = package(args, probe, dir, cards.as_ref());
         println!("  {}", page::line(&done));
         all.push(done);
+        if let Some(stop) = stop {
+            return Err(match page::write(args, &all) {
+                Ok(()) => stop,
+                Err(why) => stop.context(why),
+            });
+        }
     }
     page::write(args, &all)?;
     Ok(all)
