@@ -122,8 +122,10 @@ jobs:
           --skip difftest::passes_keep_every_result
 
       # `viper-lab autolab run` end to end: the real viper-probe replays a synthetic package
-      # on WARP in smoke mode, two processes with an A/A twin; the test checks the report
-      # and the records, never a time (WARP's mean nothing). Elsewhere it is skipped.
+      # of a console program and its three variants on WARP in smoke mode, two processes
+      # with an A/A twin, then `autolab verify` reads made-up runs; the test checks the
+      # verdicts, records and reports, never a time (WARP's mean nothing). Elsewhere it is
+      # skipped.
       - name: Autolab on WARP
         timeout-minutes: 20
         run: |
