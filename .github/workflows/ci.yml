@@ -250,6 +250,9 @@ jobs:
         with:
           save-if: ${{ github.event_name != 'pull_request' }}
 
+      - name: Build the benches of the lab feature
+        run: cargo check --locked -p larp-shader -p viper-bench --features larp-shader/lab,viper-bench/lab --benches
+
       - name: Install z3 for the SMT proofs
         run: sudo apt-get update && sudo apt-get install -y z3 && z3 --version
 
