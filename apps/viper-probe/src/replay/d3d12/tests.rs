@@ -1,9 +1,11 @@
 //! Replays of synthetic packages on the hardware adapter and WARP, those there are (a CI
 //! runner has WARP alone): the proof of concept's program in its two forms against what
 //! the console interpreter stores, HLSL variants that write otherwise or bind otherwise,
-//! a table of buffer views, and textures; then, on WARP, a timed replay in smoke mode
-//! whose records are checked. One test, its parts in turn: several GPU tests at once on
-//! WARP have hung `larp-shader`'s.
+//! a table of buffer views, textures, an indirect dispatch, and a draw ([`draws`]); then,
+//! on WARP, timed replays in smoke mode whose records are checked. One test, its parts in
+//! turn: several GPU tests at once on WARP have hung `larp-shader`'s.
+
+mod draws;
 
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
@@ -40,14 +42,28 @@ fn devices() -> Vec<(Bench, String)> {
 }
 
 fn compile(dxc: &Dxc, dir: &Path, name: &str, hlsl: &str) -> Vec<u8> {
+    compile_as(dxc, dir, name, hlsl, "cs_6_6", &[])
+}
+
+/// `hlsl` compiled under `profile` with `args`, left in `dir` as `<name>.dxil`.
+fn compile_as(
+    dxc: &Dxc,
+    dir: &Path,
+    name: &str,
+    hlsl: &str,
+    profile: &str,
+    args: &[&str],
+) -> Vec<u8> {
     std::fs::create_dir_all(dir).expect("a folder");
     let source = dir.join(format!("{name}.hlsl"));
     std::fs::write(&source, hlsl).expect("the source");
-    dxc.compile(
+    let args: Vec<String> = args.iter().map(|a| (*a).to_owned()).collect();
+    dxc.compile_with(
         &source,
         "main",
-        "cs_6_6",
+        profile,
         &[],
+        &args,
         &dir.join(format!("{name}.dxil")),
     )
     .unwrap_or_else(|why| panic!("{name}: {why}"))
@@ -56,7 +72,7 @@ fn compile(dxc: &Dxc, dir: &Path, name: &str, hlsl: &str) -> Vec<u8> {
 fn variant(p: &Package, name: &str, dxil: Vec<u8>) -> Variant {
     Variant {
         name: name.to_owned(),
-        refused: bindings::check(&dxil, &p.manifest.root).err(),
+        refused: super::super::refusal(p, &dxil),
         dxil,
         settings_digest: None,
         settings: None,
@@ -327,10 +343,12 @@ fn synthetic_packages_replay_to_their_verdicts() {
             Verdict::Ok,
             "{adapter}, textures"
         );
+        draws::to_their_verdicts(&mut bench, &adapter, dxc, &dir);
     }
     let Some(dxc) = &dxc else { return };
     timed_smoke(dxc, &dir, &cases[0]);
     indirect_smoke(&table_package(&compile(dxc, &dir, "sum", SUM), true));
+    draws::timed(dxc, &dir);
 }
 
 /// `viper-probe replay --time --smoke` on WARP of a package captured from an indirect

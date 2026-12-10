@@ -2,16 +2,20 @@
 //! ([`Replayer::new`]), then any number of runs of any pipeline made under that root
 //! signature, on the measurement session (`crate::bench`) as a [`Pass`]:
 //!
-//! - `begin`: heaps, root signature, pipeline, arguments ([`Replayer::record_bind`]);
+//! - `begin`: heaps, root signature, pipeline, arguments ([`Replayer::record_bind`]), and a
+//!   draw's input buffers, viewports, scissors and targets ([`draw`]);
 //! - `before`, outside the timestamps: every captured range and subresource copied again
-//!   from the package ([`Replayer::record_restore`]; all resources start and end a sample
-//!   in `COPY_DEST`, bytes outside the ranges keep the zeros a committed resource starts
-//!   with), then each into the state the dispatch uses it in ([`Replayer::record_enter`]);
-//! - `dispatch`, between the timestamps: the dispatch alone;
+//!   from the package, render targets and depth included ([`Replayer::record_restore`]; all
+//!   resources start and end a sample in `COPY_DEST`, bytes outside the ranges keep the
+//!   zeros a committed resource starts with), then each into the state the dispatch or
+//!   draw uses it in ([`Replayer::record_enter`]);
+//! - `dispatch`, between the timestamps: the dispatch or the draw alone;
 //! - `after`, outside the timestamps: the outputs copied to the read-back buffer when the
 //!   pass reads, every resource back to `COPY_DEST` ([`Replayer::record_leave`]).
 //!
 //! [`Replayer::written`] then reads back what the last pass that read wrote.
+
+mod draw;
 
 use larp_shader::emit::host::Host;
 use viper_capture::{
@@ -170,6 +174,33 @@ enum Bound {
     Table(u64),
 }
 
+/// Root argument `a` at parameter `i` of the compute or graphics root signature.
+///
+/// # Safety
+/// An open list with the root signature set; what `a` names lives until the list has run.
+unsafe fn argument(list: &ID3D12GraphicsCommandList, i: u32, a: &Bound, compute: bool) {
+    let table = |handle: u64| D3D12_GPU_DESCRIPTOR_HANDLE { ptr: handle };
+    // SAFETY: the caller's; constants are copied by the call.
+    unsafe {
+        match (a, compute) {
+            (Bound::Constants(v), true) => {
+                list.SetComputeRoot32BitConstants(i, v.len() as u32, v.as_ptr().cast(), 0)
+            }
+            (Bound::Constants(v), false) => {
+                list.SetGraphicsRoot32BitConstants(i, v.len() as u32, v.as_ptr().cast(), 0)
+            }
+            (Bound::Cbv(at), true) => list.SetComputeRootConstantBufferView(i, *at),
+            (Bound::Cbv(at), false) => list.SetGraphicsRootConstantBufferView(i, *at),
+            (Bound::Srv(at), true) => list.SetComputeRootShaderResourceView(i, *at),
+            (Bound::Srv(at), false) => list.SetGraphicsRootShaderResourceView(i, *at),
+            (Bound::Uav(at), true) => list.SetComputeRootUnorderedAccessView(i, *at),
+            (Bound::Uav(at), false) => list.SetGraphicsRootUnorderedAccessView(i, *at),
+            (Bound::Table(at), true) => list.SetComputeRootDescriptorTable(i, table(*at)),
+            (Bound::Table(at), false) => list.SetGraphicsRootDescriptorTable(i, table(*at)),
+        }
+    }
+}
+
 pub struct Replayer {
     host: Host,
     root: ID3D12RootSignature,
@@ -181,9 +212,14 @@ pub struct Replayer {
     /// Per output: the resource and where its bytes go.
     reads: Vec<(usize, Vec<Place>)>,
     arguments: Vec<Bound>,
-    dispatch: [u32; 3],
-    /// An indirect dispatch's: its execution of one record of the groups.
-    indirect: Option<Indirect>,
+    call: Call,
+}
+
+/// What a sample runs between its timestamps.
+enum Call {
+    /// A dispatch of these groups; an indirect one's executed from a record of them.
+    Dispatch([u32; 3], Option<Indirect>),
+    Draw(Box<draw::Drawn>),
 }
 
 struct Indirect {
@@ -320,8 +356,12 @@ fn places(
     }
 }
 
-/// The state a dispatch reads or writes `r` in, by the views and arguments that name it.
+/// The state a dispatch or a draw reads or writes `r` in, by the views, arguments and
+/// targets that name it.
 fn state(m: &Manifest, index: u32) -> D3D12_RESOURCE_STATES {
+    if let Some(d) = &m.draw {
+        return draw::state(m, d, index);
+    }
     if viper_capture::check::writable(m).contains(&index) {
         return D3D12_RESOURCE_STATE_UNORDERED_ACCESS;
     }
@@ -392,7 +432,6 @@ fn fill(p: &Package, r: &Resource, places: &[Place], image: &mut [u8]) -> Result
 impl Replayer {
     pub fn new(host: &Host, p: &Package) -> Result<Replayer, String> {
         let m = &p.manifest;
-        let dispatch = m.dispatch.ok_or("a draw package: not replayed yet")?;
         let host = Host {
             device: host.device.clone(),
         };
@@ -413,10 +452,14 @@ impl Replayer {
                     D3D12_HEAP_TYPE_DEFAULT,
                     D3D12_RESOURCE_STATE_COPY_DEST,
                 )?,
-                Resource::Texture { .. } => texture(
-                    device,
-                    &viper_capture::d3d12::texture_desc(r).ok_or("a texture too large")?,
-                )?,
+                Resource::Texture { .. } => {
+                    let mut desc =
+                        viper_capture::d3d12::texture_desc(r).ok_or("a texture too large")?;
+                    if let Some(d) = &m.draw {
+                        desc.Flags |= draw::flags(d, i as u32);
+                    }
+                    texture(device, &desc)?
+                }
             };
             made.push(Made {
                 resource,
@@ -469,10 +512,17 @@ impl Replayer {
             .transpose()?;
         let views = heap(device, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, m.heap.size)?;
         let samplers = heap(device, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, m.samplers.size)?;
-        let indirect = m
-            .indirect()
-            .then(|| indirect(device, dispatch))
-            .transpose()?;
+        let call = match (&m.draw, m.dispatch) {
+            (Some(d), _) => {
+                let resources: Vec<&ID3D12Resource> = made.iter().map(|m| &m.resource).collect();
+                Call::Draw(Box::new(draw::Drawn::new(device, p, d, &resources)?))
+            }
+            (None, Some(groups)) => {
+                let indirect = m.indirect().then(|| indirect(device, groups));
+                Call::Dispatch(groups, indirect.transpose()?)
+            }
+            (None, None) => return Err("a package of neither a dispatch nor a draw".to_owned()),
+        };
         let replayer = Replayer {
             host,
             root,
@@ -483,8 +533,7 @@ impl Replayer {
             readback,
             reads,
             arguments: Vec::new(),
-            dispatch,
-            indirect,
+            call,
         };
         replayer.describe(m)?;
         let arguments = replayer.bind(m)?;
@@ -622,11 +671,16 @@ impl Replayer {
             .collect()
     }
 
-    /// A pipeline of `dxil` under the package's root signature.
+    /// A pipeline of `dxil` under the package's root signature: a draw's of the captured
+    /// state, `dxil` in place of its stage under test.
     pub fn pipeline(&self, dxil: &[u8]) -> Result<ID3D12PipelineState, String> {
-        self.host
-            .compute_pipeline_with(&self.root, dxil)
-            .map_err(|e| format!("the pipeline: {e}"))
+        match &self.call {
+            Call::Draw(d) => d.pipeline(&self.host.device, &self.root, dxil),
+            Call::Dispatch(..) => self
+                .host
+                .compute_pipeline_with(&self.root, dxil)
+                .map_err(|e| format!("the pipeline: {e}")),
+        }
     }
 
     pub fn record_restore(&self, list: &ID3D12GraphicsCommandList) {
@@ -687,45 +741,42 @@ impl Replayer {
             .filter(|h| h.is_some())
             .cloned()
             .collect();
+        let draw = match &self.call {
+            Call::Draw(d) => Some(d),
+            Call::Dispatch(..) => None,
+        };
         // SAFETY: an open list; the heaps, root signature, pipeline and every resource an
         // argument names live as long as the replayer; constants are copied by the call.
         unsafe {
             if !heaps.is_empty() {
                 list.SetDescriptorHeaps(&heaps);
             }
-            list.SetComputeRootSignature(&self.root);
+            match draw {
+                Some(_) => list.SetGraphicsRootSignature(&self.root),
+                None => list.SetComputeRootSignature(&self.root),
+            }
             list.SetPipelineState(pso);
             for (i, a) in self.arguments.iter().enumerate() {
-                let i = i as u32;
-                match a {
-                    Bound::Constants(values) => list.SetComputeRoot32BitConstants(
-                        i,
-                        values.len() as u32,
-                        values.as_ptr().cast(),
-                        0,
-                    ),
-                    Bound::Cbv(address) => list.SetComputeRootConstantBufferView(i, *address),
-                    Bound::Srv(address) => list.SetComputeRootShaderResourceView(i, *address),
-                    Bound::Uav(address) => list.SetComputeRootUnorderedAccessView(i, *address),
-                    Bound::Table(handle) => list.SetComputeRootDescriptorTable(
-                        i,
-                        D3D12_GPU_DESCRIPTOR_HANDLE { ptr: *handle },
-                    ),
-                }
+                argument(list, i as u32, a, draw.is_none());
             }
+        }
+        if let Some(d) = draw {
+            d.bind(list);
         }
     }
 
     /// The dispatch, executed indirectly from a record of its groups where the captured one
-    /// was indirect.
+    /// was indirect; or the draw.
     pub fn record_dispatch(&self, list: &ID3D12GraphicsCommandList) {
-        let [x, y, z] = self.dispatch;
         // SAFETY: an open list, bound by `record_bind`; the signature and the record, in an
         // upload buffer the card reads as arguments, live as long as the replayer.
         unsafe {
-            match &self.indirect {
-                Some(i) => list.ExecuteIndirect(&i.signature, 1, &i.record, 0, None, 0),
-                None => list.Dispatch(x, y, z),
+            match &self.call {
+                Call::Dispatch(_, Some(i)) => {
+                    list.ExecuteIndirect(&i.signature, 1, &i.record, 0, None, 0)
+                }
+                Call::Dispatch([x, y, z], None) => list.Dispatch(*x, *y, *z),
+                Call::Draw(d) => d.call(list),
             }
         }
     }
