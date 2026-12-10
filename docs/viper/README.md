@@ -27,6 +27,8 @@ VIper est un fork privé de recherche sur la performance et l'exactitude de [lar
 | 15 | [15-campagne-cache-chaud.md](15-campagne-cache-chaud.md) | La seconde campagne de mesure, à cache chaud : préconditions, texte pour l'agent (en anglais), décisions, outillage manquant |
 | 16 | [16-campagne-laboratoire.md](16-campagne-laboratoire.md) | La première validation matérielle du laboratoire : ce qu'elle valide, ce que le propriétaire prépare, texte pour l'agent (en anglais), décisions |
 | 17 | [17-campagne-autolab.md](17-campagne-autolab.md) | Campagne courte et prioritaire : la chaîne autolab de la capture au verdict en jeu, et une première optimisation trouvée par l'expérience ; à lancer avant la 16, au même commit |
+| 18 | [18-campagne-nuit.md](18-campagne-nuit.md) | Validation sur la RX 6700 XT des travaux de la nuit (Verify, Synth, corrections du traducteur, cache, runtime), épinglée sur `51ad095` de `viper/night` ; après la 17 |
+| nuit | [nuit/README.md](nuit/README.md) | Bilan de la nuit autonome : recherches, catalogue des instructions, validation des traductions, oracles, synthèse, apports amont, état de la CI, limites |
 | L | [lab/README.md](lab/README.md) | Le laboratoire autonome : la boucle, chaque outil et sa commande, statut, limitations, feuille de route, synthèse des recherches |
 | A | [research-architectures.md](research-architectures.md) | Annexe sourcée : faits matériels vérifiés, compilateurs, architectures, DXIL d'origine, avec URL et étiquettes de vérification |
 | B | [vir-design.md](vir-design.md) | Annexe technique en anglais de l'IR typée et du backend fidèle aux waves |
