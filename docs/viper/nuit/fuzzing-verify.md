@@ -205,3 +205,30 @@ LARP_SMT_REQUIRED=1 LARP_SMT_TIMEOUT_MS=120000 \
 ## 9. Après la fusion des correctifs du traducteur (`viper/fuzz-verify-2`)
 
 Sur `viper/night`, avec la nouvelle règle d'OMOD de la traduction (résultat f32 mis à l'échelle puis un zéro rendu +0, résultat f16 non mis à l'échelle, sous le MODE du titre ; [corrections-traducteur.md](corrections-traducteur.md), section 4 ; registre `omod` et `omod-zero`), `spec_programs_match_the_table` trouvait 5 désaccords (graines `0x30000008e`, `0x30000011a`, `0x30000011e`, `0x300000124`, `0x300000126`). Tous viennent d'OMOD : la liberté `omod` de la console de la table multipliait sans rendre +0 un zéro, l'ancienne règle. Les consoles gardent les dénormaux, MODE où le guide (6.2.2), LLVM, ACO et les captures gfx1030 rendent OMOD sans effet : elles ne sont pas fausses pour leur MODE, et la traduction suit celui du titre. Rien n'est changé dans les interprètes ; la liberté `omod` suit désormais la règle de la traduction, et les cinq programmes sont rangés en zone connue : trois sous O1, deux sous « première lane », la zone rencontrée en dernier. Aucun défaut du traducteur. Exemple ajouté à `verdicts_are_told_apart` : -0 + -0 `mul:2`, console -0, traduction +0.
+
+## 10. Les produits fusionnés tenus à l'arrondi unique de la console (`viper/fuzz-verify-3`)
+
+La boucle de recherche rejetait `LARP_FMA_FORM=exact` : 697 programmes spec sur 4 000 ([boucle-recherche.md](boucle-recherche.md), 6.2). Cause confirmée : la console de la table prenait toujours la liberté « produit fusionné arrondi deux fois » (`fuzz.rs` `Console::run`), quel que soit le réglage. Sous `exact` la traduction arrondit une fois, comme la console ; la référence s'écartait. Correctif, dans `difftest/` seulement : la liberté suit la forme écrite par la traduction (`Console::base`). `v_fma_f32`, `v_fmac_f32` et `v_fma_mix_f32` ne sont arrondis deux fois que sous `fmad`, la forme par défaut, seul cas où DXIL laisse l'hôte arrondir deux fois. Sous les autres formes, les deux consoles arrondissent une fois (`f32::mul_add`). Sous `LARP_LEGACY_FMA=fused`, la console de la table lit `v_mac_legacy_f32` et `v_mad_legacy_f32` comme les formes fusionnées de GFX10.3 (`Freedoms::legacy_fused`) ; sans cette lecture, 36 programmes sur 4 000 rejettent ce réglage.
+
+Restaient alors 16 programmes sur 20 000 sous `exact`, tous de la même cause. Arrondi une fois, `0 × ∞ + NaN` donne le NaN de l'addende dans la table, celui du produit (le NaN par défaut) dans `dxil.rs`, par les doubles de la forme exacte, et dans `console.rs`. Des opérations entières lisent ensuite ces bits (`while v6 & 1`) et changent le flot. DXIL laisse les bits d'un NaN à l'hôte : c'est une zone connue, propre à la console de la table, « the NaN of a fused product whose product is invalid » (`Freedoms::product_nan` ; test `a_fused_product_s_nan_is_the_product_s_where_the_host_chooses`). Les 16 programmes y sont rangés. Aucun défaut du traducteur.
+
+Générateur spec, graines `0x3_0000_0000` à `0x3_0000_4e1f`, passes par défaut et le réglage, sur le Mac (230 à 290 s par campagne, cinq à la fois).
+
+| Réglage | Générés | Refusés | Comparés | Désaccords | Accord complet | Sous choix de l'hôte | Partiel (part comparée) | Traductions changées | Constats ajoutés |
+|---|---|---|---|---|---|---|---|---|---|
+| options par défaut | 20 000 | 1 223 | 18 777 | 0 | 909 | 11 708 | 6 160 (94,5 %) | | |
+| `LARP_FMA_FORM=exact` | 20 000 | 1 223 | 18 777 | 0 | 1 318 | 11 218 | 6 241 (94,6 %) | 13 100 | 0 : accepté |
+| `LARP_FMA_FORM=fmad` | 20 000 | 1 223 | 18 777 | 0 | 909 | 11 708 | 6 160 (94,5 %) | 0 | 0 : rejeté, rien testé |
+| `LARP_FMA_FORM=fast` | 20 000 | 1 223 | 18 777 | 3 404 | 1 311 | 9 400 | 4 662 (94,7 %) | 13 100 | 3 404 : rejeté |
+| `LARP_FMA_FORM=split` | 20 000 | 1 223 | 18 777 | 3 404 | 1 311 | 9 400 | 4 662 (94,7 %) | 13 100 | 3 404 : rejeté |
+| `LARP_LEGACY_FMA=fused` | 20 000 | 1 223 | 18 777 | 0 | 909 | 11 707 | 6 161 (94,5 %) | 1 016 | 0 : accepté |
+
+Sous `exact`, 410 programmes ne sont plus « known: fused products » et 71 finissent sur la zone du NaN d'un produit invalide (la zone rencontrée en dernier). `fast` et `split` arrondissent deux fois dans `dxil.rs` ; ils sont désormais tenus à l'arrondi unique et le perdent dans 17 % des programmes, comme `exact` sous l'ancienne référence (`lower.rs` `FmaForm` les dit non exacts). Leurs graines comprennent `0x30000000a` et `0x300000004`, vérifiées à la main par la boucle. Les 0 de la section 3 les tenaient au produit arrondi deux fois.
+
+Graine `0x300006c83` (« thread 0 stores 0xffc00000 in v2, the console 0x7fc00000 ») : lacune du juge, pas du traducteur. Depuis T5 (`lower.rs` `moved_src`), la traduction nie la source d'un déplacement (`v_mov_b32`, `v_cndmask_b32`) par son bit de signe, celle des autres instructions par `-0 - x`. La liberté `subtracted` prenait `-0 - x` pour toutes, si bien qu'aucune lecture n'expliquait un programme qui nie les deux sortes. Elle exclut désormais les déplacements. La graine est rangée en zone connue (O1, la zone rencontrée en dernier). `corpus/known-negated-nan-move.txt`, écrit à la main d'après elle, nie les deux sortes et passe chacune par une moitié : désaccord sous l'ancien juge, zone connue depuis.
+
+```sh
+LARP_FUZZ_GEN=spec LARP_FUZZ_SEEDS=20000 LARP_FUZZ_PASSES=default LARP_FUZZ_REDUCE=0 LARP_FUZZ_GATE=LARP_FMA_FORM=exact \
+  cargo test -p larp-shader --release --lib fuzz::campaign -- --ignored --nocapture
+LARP_FUZZ_GEN=spec LARP_FUZZ_START=0x300006c83 cargo test -p larp-shader --release --lib the_program_of_a_seed -- --ignored --nocapture
+```
