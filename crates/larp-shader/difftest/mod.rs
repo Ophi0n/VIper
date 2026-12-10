@@ -774,6 +774,71 @@ fn bytes_are_as_before_without_the_new_switches() {
     assert_eq!(digests, BEFORE);
 }
 
+/// A console pixel program (`wave64` or wave32) that stores its lane's number
+/// (`v_mbcnt_lo_u32_b32 v0, -1, 0`) at four times it in the raw view of its table (`s4`) and
+/// exports nothing (`exp null`), translated by `emit` under `vars` (on a plain host): its module and DXIL.
+fn lane_number_pixel(wave64: bool, vars: &[(&str, &str)]) -> (Module, HostShader) {
+    use super::{HostModel, Options, with_options};
+    let code = bytes(&[
+        0xBE85_0380,
+        0xF408_0202,
+        0xFA00_0000,
+        0xD765_0000,
+        193 | 128 << 9,
+        0x1A << 25 | 1 << 17 | 256 << 9 | 130,
+        0xE000_0000 | 0x1C << 18 | 1 << 12,
+        0x80 << 24 | 2 << 16 | 1,
+        0xF800_1890,
+        0,
+        0xBF81_0000,
+    ]);
+    let table = RootParam { root: RootType::Table, table_offset_dwords: 0, sgprs: 1, base_register: 0, user_data: 4, slot: 1 };
+    let view = UsedResource { kind: ResourceType::Uav, root: RootType::Table, table_offset_dwords: 0, lower_bound: 0, stride: 0, dwords: 4, user_data: 4, slot: 1 };
+    let native = NativeProgram {
+        stage: HwStage::Ps,
+        wave64,
+        vgprs: 4,
+        layout: vec![table],
+        used: vec![view],
+        io: StageIo::Ps { inputs: Vec::new(), input_addr: 0, db_shader_control: 0, patches: Vec::new() },
+        code,
+    };
+    let options = Options::from_vars(|name| vars.iter().find(|(n, _)| *n == name).map(|(_, v)| (*v).to_owned()), HostModel::default());
+    let p = ir::build(&native.code, native.wave64, native.vgprs).expect("ir::build");
+    let st = structure::structure(&p).expect("structure");
+    let res = resource::track(&p, &native.layout, native.stage, Some(&st)).expect("resource::track");
+    let io = io::raise(&p, &native).expect("io::raise");
+    let c = crate::dxbc::Container { digest: [0; 16], version: (0, 0), size: 0, parts: Vec::new(), raw: &[] };
+    let (made, module) = with_options(&options, || capture(|| super::emit(&c, &native, &p, &st, &io, &res)));
+    (module.expect("a module"), made.expect("emit"))
+}
+
+/// [`lane_number_pixel`] of a wave32 program on host waves of 64 lanes, run by `dxil.rs`: each
+/// lane stores the host's lane held to 32 (every lane from 32 on stores 32 at dword 32), as
+/// before `LARP_LANE32` existed (the digest taken with the lowering of c5fffff, the commit before), and with
+/// `LARP_LANE32=1` the console's, below 32 (LarpCity 00779b82: lanes 32 to 63 are lanes 0 to
+/// 31 of a second console wave). On host waves of 32 both store the same; a wave64 program is
+/// translated alike either way.
+#[test]
+fn a_wave32_pixel_programs_lane_number_on_host_waves_of_64() {
+    const BEFORE: &str = "7189fc415cd535566d35de470496c81257bb431e951c58ce922527e9393cfd81";
+    let stored = |(module, shader): &(Module, HostShader), wave| {
+        let world = World { constants: [0; 4], input: vec![0; 4 * THREADS as usize], output: bytes(&[0xDEAD_BEEF; THREADS as usize]) };
+        let out = host_run(module, shader, &world, wave, THREADS).output;
+        (0..THREADS as usize).map(|k| dword(&out, k)).collect::<Vec<u32>>()
+    };
+    let host = lane_number_pixel(false, &[]);
+    let console = lane_number_pixel(false, &[("LARP_LANE32", "1")]);
+    assert_eq!(blake3::hash(&host.1.dxil).to_hex().as_str(), BEFORE);
+    let held = (0..THREADS).map(|l| if l <= 32 { l } else { 0xDEAD_BEEF }).collect::<Vec<_>>();
+    let below = (0..THREADS).map(|l| if l < 32 { l } else { 0xDEAD_BEEF }).collect::<Vec<_>>();
+    assert_eq!(stored(&host, 64), held);
+    assert_eq!(stored(&console, 64), below);
+    assert_eq!(stored(&host, 32), stored(&console, 32));
+    let wide = |vars: &[(&str, &str)]| lane_number_pixel(true, vars).1.dxil;
+    assert_eq!(wide(&[]), wide(&[("LARP_LANE32", "1")]));
+}
+
 /// The legacy products by what is certain of their factors store what the console
 /// stores, for every pair of special values, as the translator writes them today.
 #[test]

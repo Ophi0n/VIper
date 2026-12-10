@@ -80,7 +80,7 @@ const fn lever(name: &'static str, values: &'static [Value], why: &'static str) 
 const EXACT_FORMS: &[&str] = &["default", "or", "minabs"];
 
 /// Every switch of `larp_shader::SWITCHES`, in its order.
-pub const SWITCHES: [Switch; 20] = [
+pub const SWITCHES: [Switch; 23] = [
     Switch {
         name: "LARP_AMD_WIDEN",
         role: Role::Lever,
@@ -132,6 +132,14 @@ pub const SWITCHES: [Switch; 20] = [
         ],
         "the form of a console fused multiply-add",
     ),
+    lever(
+        "LARP_HALF_ROUND",
+        &[
+            exact("bits", ""),
+            exact("add", "the same half for every input on a D3D12 host (z3)"),
+        ],
+        "the form of a conversion to an f16 to nearest even where no native one is used",
+    ),
     kept(
         "LARP_HEAP_FIRST_LANE",
         Role::Workaround,
@@ -146,6 +154,11 @@ pub const SWITCHES: [Switch; 20] = [
         "LARP_JOIN_EDGES",
         &[exact("1", ""), exact("0", "")],
         "empty edge blocks left out of the module",
+    ),
+    kept(
+        "LARP_LANE32",
+        Role::Workaround,
+        "a wave32 pixel program's lane number below 32 on host waves of 64: a fix to measure",
     ),
     lever(
         "LARP_LEGACY_MUL_FORM",
@@ -178,6 +191,11 @@ pub const SWITCHES: [Switch; 20] = [
         "LARP_LOOP_REPORT",
         Role::Diagnostic,
         "the diagnostics build's loop report",
+    ),
+    kept(
+        "LARP_MAD64_CARRY",
+        Role::Workaround,
+        "the carry of v_mad_u64_u32 compared on dwords: a driver fault's workaround",
     ),
     kept(
         "LARP_MESH_COUNTS",

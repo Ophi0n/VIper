@@ -505,3 +505,112 @@ fn uniformity_by_self_composition_against_scalar_rs() {
     println!("{same} values decided alike, {} proved beyond scalar.rs", more_all.len());
     assert!(more_all.iter().any(|m| m.starts_with("v1 - v1")), "{more_all:?}");
 }
+
+/// `v_cvt_f16_f32` in both forms of `LARP_HALF_ROUND` (`bits`, the default, and `add`, one
+/// f32 addition), read from the modules, against the table's rounding to nearest even (IEEE's
+/// conversion, `smt_expr.rs`) for every input: the same half on hosts that keep denormals,
+/// flush them, or decide at each operation. Both sides agree with the interpreters too.
+#[test]
+fn both_forms_of_the_rounding_to_a_half_are_validated() {
+    use crate::emit::{HostModel, Options, with_options};
+    let Some(z3) = solver("vir::smt_tests::both_forms_of_the_rounding_to_a_half_are_validated") else { return };
+    let per_operation = (Mode::SPEC, Profile::d3d(Denormals::Any));
+    let mut modules = Vec::new();
+    for form in ["bits", "add"] {
+        let options = Options::from_vars(|name| (name == "LARP_HALF_ROUND").then(|| form.to_owned()), HostModel::default());
+        let body = enc::words("v_cvt_f16_f32", 8, &[v(1)], 0);
+        let p = with_options(&options, || Program::new(&format!("v_cvt_f16_f32, LARP_HALF_ROUND={form}"), body));
+        let p = Program { floats: false, ..p };
+        for at in [KEPT, FLUSHED, per_operation] {
+            assert_eq!(validated(z3, &p, at), Verdict::Proved, "{form}");
+        }
+        held_against_the_interpreters(z3, &p, true);
+        println!("LARP_HALF_ROUND={form}: {} instructions, {} bytes of DXIL", p.module.size(), p.shader.dxil.len());
+        modules.push(p.shader.dxil);
+    }
+    assert_ne!(modules[0], modules[1], "the two forms are one module");
+}
+
+/// `v_mad_u64_u32 v[8:9], s20, v1, v2, v[2:3]` (the addend's low dword the second factor:
+/// the form whose carry AMD's compiler gets wrong on RDNA 3, Darner fa0e0448) and its carry
+/// as `v10` (`v_cndmask_b32_e64 v10, 0, 1, s20`), in both forms of `LARP_MAD64_CARRY`, read
+/// from the modules: for every input, the two dwords and the carry of
+/// `v1 * v2 + (v3 << 32 | v2)` in 65 bits. The reading agrees with `dxil.rs`.
+#[test]
+fn both_forms_of_the_mad64_carry_are_validated() {
+    use crate::emit::{HostModel, Options, with_options};
+    let Some(z3) = solver("vir::smt_tests::both_forms_of_the_mad64_carry_are_validated") else { return };
+    let body = vec![0xD400_0000 | 0x176 << 16 | 20 << 8 | 8, v(1) | v(2) << 9 | v(2) << 18, 0xD400_0000 | 0x101 << 16 | 10, k(0) | k(1) << 9 | 20 << 18];
+    let sum = "(bvadd (bvmul ((_ zero_extend 96) v1) ((_ zero_extend 96) v2)) ((_ zero_extend 64) (concat v3 v2)))";
+    let mut modules = Vec::new();
+    for form in ["i64", "dwords"] {
+        let options = Options::from_vars(|name| (name == "LARP_MAD64_CARRY").then(|| form.to_owned()), HostModel::default());
+        let name = format!("v_mad_u64_u32 sharing its factor, LARP_MAD64_CARRY={form}");
+        let p = with_options(&options, || Program::new(&name, body.clone()));
+        let mut q = super::smt::Query::new();
+        let inputs = ["v1", "v2", "v3"].map(String::from);
+        inputs.iter().for_each(|x| q.declare(x, "(_ BitVec 32)"));
+        let against = harness::host(&p.shader, &harness::worlds(0).swap_remove(0), 1);
+        let stored = smt_tv::host(&p.module, &against, &mut Host::new(&mut q, Profile::INTERPRETER), 0, &inputs).unwrap_or_else(|why| panic!("{name}: {why}"));
+        let claim = format!(
+            "(and (= {} ((_ extract 31 0) {sum})) (= {} ((_ extract 63 32) {sum})) (= {} ((_ zero_extend 31) ((_ extract 64 64) {sum}))))",
+            stored[0], stored[1], stored[2]
+        );
+        let (verdict, took) = z3.prove(&name, q, &claim);
+        println!("{name} | {took:.0?} | {verdict}");
+        assert_eq!(verdict, Verdict::Proved, "{name}");
+        modules.push(p.shader.dxil.clone());
+        held_against_the_interpreters(z3, &Program { floats: false, ..p }, false);
+    }
+    assert_ne!(modules[0], modules[1], "the two forms are one module");
+}
+
+/// The words `p`'s module stores as `v8` to `v11` for inputs `v1` to `v3`, as terms of `q`.
+fn stored_terms(p: &Program, q: &mut super::smt::Query) -> [String; 4] {
+    let inputs = ["v1", "v2", "v3"].map(String::from);
+    inputs.iter().for_each(|x| q.declare(x, "(_ BitVec 32)"));
+    let against = harness::host(&p.shader, &harness::worlds(0).swap_remove(0), 1);
+    smt_tv::host(&p.module, &against, &mut Host::new(q, Profile::INTERPRETER), 0, &inputs).unwrap_or_else(|why| panic!("{}: {why}", p.name))
+}
+
+/// A float inline constant (codes 240 to 248) in a 64-bit operand is the double, read from the
+/// modules: both dwords through the vector reader (`v_lshrrev_b64 v[8:9], 0, c`) and the
+/// scalar one (`s_mov_b64 s[20:21], c`, then `v10`, `v11`), equal to SMT-LIB's binary64 of the
+/// real number (1/(2 pi): LLVM's 0x3fc45f306dc9c882); and `v_cmp_eq_u64 vcc, 1.0, v[1:2]` holds
+/// exactly where `v[1:2]` is the double 1.0 (Darner 6c8ce401). Before, the float's bits were
+/// zero-extended by the one and sign-extended by the other.
+#[test]
+fn float_inline_constants_in_64_bit_operands_are_doubles() {
+    let Some(z3) = solver("vir::smt_tests::float_inline_constants_in_64_bit_operands_are_doubles") else { return };
+    let reals = ["0.5", "(- 0.5)", "1.0", "(- 1.0)", "2.0", "(- 2.0)", "4.0", "(- 4.0)"];
+    for code in 240u32..=248 {
+        let body = vec![
+            0xD400_0000 | 0x300 << 16 | 8,
+            k(0) | code << 9,
+            0xBE80_0000 | 20 << 16 | 0x04 << 8 | code,
+            0x7E00_0000 | 10 << 17 | 1 << 9 | 20,
+            0x7E00_0000 | 11 << 17 | 1 << 9 | 21,
+        ];
+        let p = Program::new(&format!("inline constant {code} in 64-bit operands"), body);
+        let mut q = super::smt::Query::new();
+        let [lo, hi, slo, shi] = stored_terms(&p, &mut q);
+        let double = match reals.get(code as usize - 240) {
+            Some(real) => format!("((_ to_fp 11 53) RNE {real})"),
+            None => "((_ to_fp 11 53) #x3fc45f306dc9c882)".to_string(),
+        };
+        let read = |hi: &str, lo: &str| format!("(= ((_ to_fp 11 53) (concat {hi} {lo})) {double})");
+        let claim = format!("(and {} {})", read(&hi, &lo), read(&shi, &slo));
+        let (verdict, took) = z3.prove(&p.name, q, &claim);
+        println!("{} | {took:.0?} | {verdict}", p.name);
+        assert_eq!(verdict, Verdict::Proved, "{}", p.name);
+    }
+    let compare = vec![0x7C00_0000 | 0xE2 << 17 | 1 << 9 | 242, 0xD400_0000 | 0x101 << 16 | 8, k(0) | k(1) << 9 | 106 << 18];
+    let p = Program::new("v_cmp_eq_u64 against 1.0", compare);
+    let mut q = super::smt::Query::new();
+    let [equal, ..] = stored_terms(&p, &mut q);
+    let claim = format!("(= {equal} (ite (= (concat v2 v1) #x3ff0000000000000) #x00000001 #x00000000))");
+    let (verdict, took) = z3.prove(&p.name, q, &claim);
+    println!("{} | {took:.0?} | {verdict}", p.name);
+    assert_eq!(verdict, Verdict::Proved);
+    held_against_the_interpreters(z3, &Program { floats: false, ..p }, false);
+}

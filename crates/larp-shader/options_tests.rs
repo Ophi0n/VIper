@@ -95,6 +95,8 @@ const V_CVT_PKRTZ_F16_F32: u32 = 0x2F;
 const V_CMP_GT_U32: u32 = 0xC4;
 const V_MBCNT_LO_U32_B32: u32 = 0x365;
 const V_MBCNT_HI_U32_B32: u32 = 0x366;
+const V_CNDMASK_B32_E64: u32 = 0x101;
+const V_MAD_U64_U32: u32 = 0x176;
 
 /// A lane-mask skip of `region`: lanes whose thread id is 8 or more leave it out (`exec`
 /// saved in `s[save..]`, 64-bit operations for a wave of 64).
@@ -167,6 +169,13 @@ fn corpus() -> Vec<(&'static str, bool, Vec<u32>)> {
     let first_lane = vec![vop2(V_AND_B32, 2, k(3), V), vop1(V_READFIRSTLANE_B32, 22, V + 2), vop2(V_ADD_NC_U32, 4, 22, 0)];
     let lanes64 = [vop3(V_MBCNT_LO_U32_B32, 2, MINUS_ONE, k(0)), vop3(V_MBCNT_HI_U32_B32, 4, MINUS_ONE, V + 2)].concat();
     let count64 = vec![sop1(S_BCNT1_I32_B64, 22, EXEC), vop1(V_MOV_B32, 4, 22)];
+    let mad64 = vec![
+        vop1(V_MOV_B32, 1, k(0)),
+        0xD400_0000 | V_MAD_U64_U32 << 16 | 20 << 8 | 2,
+        V | V << 9 | V << 18,
+        0xD400_0000 | V_CNDMASK_B32_E64 << 16 | 4,
+        k(0) | k(1) << 9 | 20 << 18,
+    ];
     let memory = [&smem(1, 12, 0, 16)[..], &smem(0, 14, 12, 0), &[vop1(V_MOV_B32, 4, 14)]].concat();
     let joined = [skip(false, 20, &smem(2, 8, 4, 32)), vec![vop1(V_MOV_B32, 4, V)]].concat();
     let constants = [&smem(2, 12, 4, 64)[..], &smem(8, 22, 12, 0), &[vop1(V_MOV_B32, 4, 22)]].concat();
@@ -185,6 +194,7 @@ fn corpus() -> Vec<(&'static str, bool, Vec<u32>)> {
         ("first_lane64", true, first_lane),
         ("lanes64", true, lanes64),
         ("count64", true, count64),
+        ("mad64", false, mad64),
         ("memory", false, memory),
         ("joined", false, joined),
         ("constants", false, constants),
@@ -386,6 +396,9 @@ fn cases() -> Vec<Case> {
         set("plain", plain, "LARP_FMA_FORM", "fast", true),
         set("plain", plain, "LARP_FMA_FORM", "split", true),
         set("plain", plain, "LARP_NATIVE_HALF_OPS", "1", true),
+        set("plain", plain, "LARP_HALF_ROUND", "add", true),
+        set("plain", plain, "LARP_MAD64_CARRY", "dwords", true),
+        set("plain", plain, "LARP_LANE32", "1", false),
         set("plain", plain, "LARP_HEAP_NONUNIFORM", &legacy, true),
         set("plain", plain, "LARP_BVH_FENCES", "1", false),
         set("plain", plain, "LARP_HEAP_FIRST_LANE", "1", false),
@@ -574,7 +587,7 @@ fn every_switch_reaches_its_accessor() {
         set(&mut host);
         options(&[(name, value)], host)
     };
-    let switches: [(&str, &str, fn(&mut HostModel), fn() -> bool, bool); 26] = [
+    let switches: [(&str, &str, fn(&mut HostModel), fn() -> bool, bool); 29] = [
         ("LARP_LOOP_EXIT", "0", amd, super::loop_exit, false),
         ("LARP_JOIN_EDGES", "0", amd, super::join_edges, false),
         ("LARP_SCALAR_MEMORY", "1", amd, super::scalar_memory, true),
@@ -590,6 +603,9 @@ fn every_switch_reaches_its_accessor() {
         ("", "", amd, lower::heap_first_lane, true),
         ("LARP_DEFER_DISCARDS", "1", amd, lower::defer_pixel_discards, true),
         ("LARP_NATIVE_HALF_OPS", "1", amd, half::native_ops, true),
+        ("LARP_HALF_ROUND", "add", amd, half::round_by_add, true),
+        ("LARP_MAD64_CARRY", "dwords", amd, lower::mad64_carry_on_dwords, true),
+        ("LARP_LANE32", "1", amd, lower::console_lane32, true),
         ("LARP_LOOP_REPORT", "1", amd, super::loop_report, cfg!(feature = "diagnostics")),
         ("", "", amd, super::host_is_amd_now, true),
         ("", "", |h| h.rdna4 = true, super::host_is_rdna4, true),
@@ -667,9 +683,9 @@ fn the_settings_of_no_switch_and_no_host_read_as_they_did() {
     let edges = if super::on_wine() { "0" } else { "1" };
     let want = format!(
         "LARP_AMD_WIDEN=39f0e9aeb156a61c\nLARP_BVH_FENCES=0\nLARP_DEFER_DISCARDS=0\nLARP_FAST_LEGACY_MUL=0\n\
-         LARP_FMA_FORM=fmad\nLARP_HEAP_FIRST_LANE=0\nLARP_HEAP_NONUNIFORM=none\nLARP_JOIN_EDGES={edges}\n\
+         LARP_FMA_FORM=fmad\nLARP_HALF_ROUND=bits\nLARP_HEAP_FIRST_LANE=0\nLARP_HEAP_NONUNIFORM=none\nLARP_JOIN_EDGES={edges}\nLARP_LANE32=0\n\
          LARP_LEGACY_MUL_FORM=default\nLARP_LEGACY_MUL_PROOFS=0\nLARP_LOOP_EXIT={edges}\nLARP_LOOP_REPORT=0\n\
-         LARP_MESH_COUNTS=default\nLARP_MESH_EDGE_FLAGS=0\nLARP_NATIVE_HALF_OPS=0\nLARP_NO_LIVE_QUADS=none\n\
+         LARP_MAD64_CARRY=i64\nLARP_MESH_COUNTS=default\nLARP_MESH_EDGE_FLAGS=0\nLARP_NATIVE_HALF_OPS=0\nLARP_NO_LIVE_QUADS=none\n\
          LARP_SCALAR_MEMORY=0\nLARP_SHADER_LOOP_LIMIT=1048576\nLARP_SHADER_OPT=127\nLARP_WAVE_FLOW=off\n\
          host.amd=0\nhost.max_wave=0\nhost.native_half=0\nhost.native_min_max=0\nhost.rdna4=0\n\
          host.view_heap_limit=0\nhost.view_title_limit=0\n"

@@ -743,6 +743,216 @@ pub(super) mod gpu {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
+    /// The f16 the console's `v_cvt_f16_f32` gives for f32 bits `x` under MODE's default
+    /// rounding, worked out apart from the translation by integer arithmetic on the units of
+    /// the half's spacing: nearest, ties to even; f32 denormals read as zero; 65520 and above
+    /// infinity; a NaN's payload top, quieted. (From lisan-al-gaib af7fdf8c.)
+    fn half_nearest(x: u32) -> u32 {
+        let sign = x >> 16 & 0x8000;
+        let a = x & 0x7FFF_FFFF;
+        if a > 0x7F80_0000 {
+            return sign | 0x7E00 | (a >> 13 & 0x3FF);
+        }
+        let exp = (a >> 23) as i32;
+        if exp == 0 {
+            return sign;
+        }
+        if exp == 0xFF {
+            return sign | 0x7C00;
+        }
+        let mant = u64::from(a & 0x7F_FFFF | 0x80_0000);
+        let e = exp - 127;
+        let unit = (e - 10).max(-24);
+        let drop = unit - (exp - 150);
+        let q = if drop <= 0 {
+            mant << -drop
+        } else if drop >= 64 {
+            0
+        } else {
+            let (q, rest, half) = (mant >> drop, mant & ((1 << drop) - 1), 1u64 << (drop - 1));
+            q + u64::from(rest > half || (rest == half && q & 1 == 1))
+        };
+        let h = if unit == -24 { q } else { ((e + 14) as u64) * 1024 + q };
+        sign | h.min(0x7C00) as u32
+    }
+
+    /// The f32 an f16's bits stand for.
+    fn half_value(h: u32) -> f32 {
+        let (sign, exp, frac) = (h >> 15 & 1, h >> 10 & 0x1F, h & 0x3FF);
+        let v = match exp {
+            0 => frac as f32 * (-24f32).exp2(),
+            0x1F if frac == 0 => f32::INFINITY,
+            0x1F => f32::NAN,
+            _ => (1.0 + frac as f32 / 1024.0) * (exp as f32 - 15.0).exp2(),
+        };
+        if sign == 1 { -v } else { v }
+    }
+
+    /// f32 bits around every rounding case of f32 to f16, both signs: halves (every one below
+    /// 2^-13 and at the top, a stride between), the midpoints to the next half and one f32 ulp
+    /// either side; zeros, f32 denormals, infinities, NaNs, the overflow edge, random words.
+    fn half_rounding_cases() -> Vec<u32> {
+        let mut xs = vec![
+            0, 1, 0x7F_FFFF, 0x7F80_0000, 0x7FC0_0000, 0x7F80_0001, 0x7FFF_FFFF, 0x7FC1_2345, 0x7F7F_FFFF,
+            65504f32.to_bits(), 65519f32.to_bits(), 65519.996f32.to_bits(), 65520f32.to_bits(), 65536f32.to_bits(),
+            1e10f32.to_bits(), (-24f32).exp2().to_bits(), (-25f32).exp2().to_bits(), (-26f32).exp2().to_bits(),
+            (3.0 * (-25f32).exp2()).to_bits(), (-14f32).exp2().to_bits(), ((-14f32).exp2() - (-25f32).exp2()).to_bits(),
+        ];
+        for h in (0..0x7C00u32).filter(|&h| h < 0x0800 || h > 0x7B00 || h % 7 == 0) {
+            let (lo, hi) = (half_value(h), half_value(h + 1));
+            let mid = ((f64::from(lo) + f64::from(hi)) / 2.0) as f32;
+            xs.extend([lo.to_bits(), mid.to_bits(), mid.to_bits() + 1, mid.to_bits().saturating_sub(1)]);
+        }
+        let mut seed = 0x2545_F491u32;
+        for _ in 0..4096 {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            xs.push(seed);
+        }
+        let negative: Vec<u32> = xs.iter().map(|x| x ^ 0x8000_0000).collect();
+        xs.extend(negative);
+        xs
+    }
+
+    /// `v_cvt_f16_f32 v0, v1` and `v_add_f16 v0, v1, v2` round to nearest even on the host in
+    /// both forms of `LARP_HALF_ROUND` (no native conversion), for every rounding case; the sum
+    /// of two normal halves is exact in f32, so rounding it once is the console's rounding.
+    /// On a card, the `add` form's addition is the driver's: this is its check there.
+    #[test]
+    fn halves_round_to_nearest_even_on_the_host_in_both_forms() {
+        use super::super::{HostModel, Options, with_options};
+        let conversions: Vec<[u32; 4]> = half_rounding_cases().into_iter().map(|x| [x, 0, 0, 0]).collect();
+        let normal = |h: u32| h & 0x7C00 != 0 && h & 0x7C00 != 0x7C00;
+        let mut seed = 0x9E37_79B9u32;
+        let mut sums = vec![[0x3C00, 0x1000, 0, 0], [0x3C01, 0x1000, 0, 0], [0x7BFF, 0x5000, 0, 0], [0x3C00, 0xBC00, 0, 0]];
+        while sums.len() < 6000 {
+            seed ^= seed << 13;
+            seed ^= seed >> 17;
+            seed ^= seed << 5;
+            let (a, b) = (seed & 0xFFFF, seed >> 16);
+            if normal(a) && normal(b) {
+                sums.push([a, b, 0, 0]);
+            }
+        }
+        let mut wrong = Vec::new();
+        for form in ["bits", "add"] {
+            let options = Options::from_vars(|name| (name == "LARP_HALF_ROUND").then(|| form.to_owned()), HostModel::default());
+            let convert = with_options(&options, || build_valu_cs(&[vop1(0x00A, 0, vgpr(1))]));
+            let add = with_options(&options, || build_valu_cs(&[0x032 << 25 | 2 << 9 | u32::from(vgpr(1))]));
+            run_cases(&convert, &conversions, |backend, [x, ..], got| {
+                let want = half_nearest(x);
+                if got & 0xFFFF != want && wrong.len() < 20 {
+                    wrong.push(format!("{form}, {backend}: f16({x:#010x}) = {:#06x}, want {want:#06x}", got & 0xFFFF));
+                }
+            });
+            run_cases(&add, &sums, |backend, [a, b, ..], got| {
+                let want = half_nearest((half_value(a) + half_value(b)).to_bits());
+                if got & 0xFFFF != want && wrong.len() < 20 {
+                    wrong.push(format!("{form}, {backend}: {a:#06x} + {b:#06x} = {:#06x}, want {want:#06x}", got & 0xFFFF));
+                }
+            });
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
+    /// `v_mad_u64_u32` gives `{carry, D} = a * b + c` (65 bits), in both forms of
+    /// `LARP_MAD64_CARRY`, with the addend in a pair of its own (`v[3:4]`) and sharing the second
+    /// factor's register (`v[2:3]`, whose low dword is then `b`). Every case runs; the
+    /// mismatches are counted by form, device, addend and output before the test fails. On an
+    /// RX 7900 XT the `i64` form's carry is wrong in 124 of the 324 runs of the shared form
+    /// and the `dwords` form's in none (Darner fa0e0448, from jaxe #90); WARP is right either
+    /// way. Run on the RX 6700 XT, this says whether RDNA 2's compiler has the same fault.
+    #[test]
+    fn v_mad_u64_u32_matches_its_definition_in_both_forms() {
+        use super::super::{HostModel, Options, with_options};
+        let factors: [u32; 6] = [0, 1, 2, 0xFFFF, 0x8000_0000, 0xFFFF_FFFF];
+        let addends: [u64; 9] = [
+            0,
+            1,
+            0xFFFF_FFFF,
+            0x1_0000_0000,
+            0x1_FFFF_FFFF,
+            0x7FFF_FFFF_FFFF_FFFF,
+            0xFFFF_FFFE_0000_0002,
+            0xFFFF_FFFF_0000_0000,
+            0xFFFF_FFFF_FFFF_FFFF,
+        ];
+        let mut cases: Vec<[u32; 4]> = Vec::new();
+        for a in factors {
+            for b in factors {
+                cases.extend(addends.map(|c| [a, b, c as u32, (c >> 32) as u32]));
+            }
+        }
+        let mut counts: std::collections::BTreeMap<String, usize> = Default::default();
+        let mut first = Vec::new();
+        for form in ["i64", "dwords"] {
+            let options = Options::from_vars(|name| (name == "LARP_MAD64_CARRY").then(|| form.to_owned()), HostModel::default());
+            // v_mad_u64_u32 v[5:6], s20, v1, v2, v[third:third+1]; then v0 = the carry
+            // (v_cndmask_b32_e64 v0, 0, 1, s20), v5 or v6.
+            for (third, addend) in [(3u8, "v[3:4]"), (2, "v[2:3]")] {
+                for output in ["carry", "low", "high"] {
+                    let mut body = vec![
+                        0x35 << 26 | 0x176 << 16 | 20 << 8 | 5,
+                        u32::from(vgpr(1)) | u32::from(vgpr(2)) << 9 | u32::from(vgpr(third)) << 18,
+                    ];
+                    match output {
+                        "carry" => body.extend([0x35 << 26 | 0x101 << 16, 0x80 | 0x81 << 9 | 20 << 18]),
+                        "low" => body.push(vop1(0x001, 0, vgpr(5))),
+                        _ => body.push(vop1(0x001, 0, vgpr(6))),
+                    }
+                    let shader = with_options(&options, || build_valu_cs(&body));
+                    let at = usize::from(third) - 1;
+                    run_cases(&shader, &cases, |backend, inp, got| {
+                        let (a, b) = (inp[0], inp[1]);
+                        let c = u64::from(inp[at]) | u64::from(inp[at + 1]) << 32;
+                        let sum = u128::from(a) * u128::from(b) + u128::from(c);
+                        let want = match output {
+                            "carry" => (sum >> 64) as u32,
+                            "low" => sum as u32,
+                            _ => (sum >> 32) as u32,
+                        };
+                        if got != want {
+                            *counts.entry(format!("{form} {backend} {addend} {output}")).or_default() += 1;
+                            if first.len() < 12 {
+                                first.push(format!("{form} {backend} {addend} {output}: ({a:#x}, {b:#x}, {c:#x}) = {got:#x}, want {want:#x}"));
+                            }
+                        }
+                    });
+                }
+            }
+        }
+        for (what, n) in &counts {
+            eprintln!("v_mad_u64_u32 {what}: {n} of {} wrong", cases.len());
+        }
+        assert!(counts.is_empty(), "v_mad_u64_u32 mismatches: {counts:?}\n{}", first.join("\n"));
+    }
+
+    /// A float inline constant in a 64-bit operand reads as the double on the host, in the
+    /// vector reader (`v_lshrrev_b64 v[5:6], 0, c`) and the scalar one (`s_mov_b64 s[20:21], c`),
+    /// as LLVM's AMDGPU backend decodes every 64-bit operand type (Darner 6c8ce401); before,
+    /// the float's bits were zero-extended by the one and sign-extended by the other.
+    #[test]
+    fn float_inline_constants_read_as_doubles_in_64_bit_operands() {
+        let doubles = [0.5f64, -0.5, 1.0, -1.0, 2.0, -2.0, 4.0, -4.0].map(f64::to_bits);
+        let mut wrong = Vec::new();
+        for (code, bits) in (240u16..).zip(doubles.into_iter().chain([0x3FC4_5F30_6DC9_C882])) {
+            for dword in 0..2u8 {
+                let vector = [0x35 << 26 | 0x300 << 16 | 5, 0x80 | u32::from(code) << 9, vop1(0x001, 0, vgpr(5 + dword))];
+                let scalar = [0xBE80_0000 | 20 << 16 | 0x04 << 8 | u32::from(code), vop1(0x001, 0, sgpr(20 + dword))];
+                let want = (bits >> (32 * u32::from(dword))) as u32;
+                for (form, body) in [("v_lshrrev_b64", &vector[..]), ("s_mov_b64", &scalar[..])] {
+                    run_cases(&build_valu_cs(body), &[[0; 4]], |backend, _, got| {
+                        if got != want {
+                            wrong.push(format!("{backend} {form} of {code}, dword {dword}: {got:#010x}, want {want:#010x}"));
+                        }
+                    });
+                }
+            }
+        }
+        assert!(wrong.is_empty(), "{}", wrong.join("\n"));
+    }
+
     const VCC_LO: u32 = 106;
     const EXEC_LO: u32 = 126;
     /// VOPC `v_cmp_eq_u32 vcc_lo, k, v0` (`k` an inline constant 0..=64; v0: the thread's id).

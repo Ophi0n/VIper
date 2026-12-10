@@ -217,6 +217,16 @@ fn inline_f16(c: u8) -> u32 {
     ][usize::from(c - 240)]
 }
 
+/// The bits of inline float constant `c` (240..=248) in a 64-bit operand, integer or float:
+/// the double, as LLVM's AMDGPU backend reads these codes for every 64-bit operand type
+/// (Darner 6c8ce401). 1/(2 pi) is LLVM's 0x3fc45f306dc9c882, an ulp below the nearest double.
+fn inline_f64(c: u8) -> u64 {
+    match c {
+        248 => 0x3FC4_5F30_6DC9_C882,
+        _ => [0.5f64, -0.5, 1.0, -1.0, 2.0, -2.0, 4.0, -4.0][usize::from(c - 240)].to_bits(),
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Numeric {
     Unorm,
@@ -1144,14 +1154,41 @@ thread_local! {
     static SPLIT_JOINS: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
 }
 
+/// Runs `f` with this thread's `flag` at `on`. The value before is back when `f` returns or
+/// unwinds: a caller that catches a translation's panic (`viper-lab`, `difftest`) goes on
+/// translating as before it (LarpCity 214411c5, for [`with_split_joins`]).
+fn with_flag<R>(flag: &'static std::thread::LocalKey<std::cell::Cell<bool>>, on: bool, f: impl FnOnce() -> R) -> R {
+    struct Restore(&'static std::thread::LocalKey<std::cell::Cell<bool>>, bool);
+    impl Drop for Restore {
+        fn drop(&mut self) {
+            self.0.set(self.1);
+        }
+    }
+    let _restore = Restore(flag, flag.replace(on));
+    f()
+}
+
 /// Runs `f` with a descriptor joined where lanes that took a per-lane branch meet again made
 /// each lane's own, a non-uniform handle ([`Lower::split_join`]), not asked of the retry that
 /// takes the branch wave-wide: the form after that retry failed.
 pub(super) fn with_split_joins<T>(f: impl FnOnce() -> T) -> T {
-    let was = SPLIT_JOINS.replace(true);
-    let r = f();
-    SPLIT_JOINS.set(was);
-    r
+    with_flag(&SPLIT_JOINS, true, f)
+}
+
+/// A panic inside [`with_split_joins`] or [`with_forced_wave32`], caught as `viper-lab` catches
+/// a translation's, leaves the setting it found, outside any scope and inside one.
+#[cfg(test)]
+#[test]
+fn a_panic_inside_a_scope_leaves_the_setting_it_found() {
+    let panics = |scope: fn(fn()), flag: &'static std::thread::LocalKey<std::cell::Cell<bool>>| {
+        let was = flag.get();
+        assert!(std::panic::catch_unwind(|| scope(|| panic!("a lowering that panics"))).is_err());
+        assert_eq!(flag.get(), was);
+    };
+    panics(with_split_joins, &SPLIT_JOINS);
+    panics(with_forced_wave32, &FORCED_WAVE32);
+    with_split_joins(|| panics(with_split_joins, &SPLIT_JOINS));
+    assert!(!SPLIT_JOINS.get() && !FORCED_WAVE32.get());
 }
 
 /// The blocks where the last lowering on this thread wanted every lane and did not have it
@@ -2471,6 +2508,36 @@ pub fn defer_pixel_discards() -> bool {
     matches!(std::env::var("LARP_DEFER_DISCARDS").ok().as_deref().map(str::trim), Some("1"))
 }
 
+/// Whether the carry out of `v_mad_u64_u32` is compared on the dwords of the sum and the
+/// addend, the high ones first (`LARP_MAD64_CARRY=dwords`), rather than as one i64 compare
+/// (`i64`, the default): the same carry either way (`vir::smt_tests`).
+///
+/// Why: AMD's D3D12 compiler gives the i64 compare's carry wrong where the addend shares a
+/// register with the second factor (124 of 324 runs on an RX 7900 XT, Darner fa0e0448 from
+/// jaxe #90; WARP right). Not known on RDNA 2: `buffer_tests`
+/// `v_mad_u64_u32_matches_its_definition_in_both_forms` run on the card tells.
+pub(super) fn mad64_carry_on_dwords() -> bool {
+    if let Some(on) = super::options::scoped(|o| o.mad64_dwords) {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| matches!(std::env::var("LARP_MAD64_CARRY").ok().as_deref().map(str::trim), Some("dwords")))
+}
+
+/// Whether a wave32 pixel or vertex program's own lane number (`v_mbcnt` of every lane) is
+/// the console's, below 32, rather than the host's lane (`LARP_LANE32=1`; LarpCity 00779b82).
+/// The same on a host whose waves for these stages are 32 lanes; on one of 64 (RADV's pixel
+/// waves) the host's lanes 32 to 63 are lanes 0 to 31 of a second console wave, and without
+/// it they all count 32. Whether AMD's D3D12 driver runs the RX 6700 XT's pixel programs in
+/// waves of 64 is not known (Radeon GPU Analyzer, `gfx1031`, tells).
+pub(super) fn console_lane32() -> bool {
+    if let Some(on) = super::options::scoped(|o| o.lane32) {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| matches!(std::env::var("LARP_LANE32").ok().as_deref().map(str::trim), Some("1")))
+}
+
 /// Programs whose every non-constant heap index is marked non-uniform (`NonUniformResourceIndex`)
 /// in [`super::shader::Shader::heap_handle`], by the 16-hex-digit hash the log names them by.
 ///
@@ -2712,10 +2779,7 @@ thread_local! {
 /// no wave operation and no exchange between the two host waves for those. Exact; asked for
 /// per program (`super::by_hash`), so that every other program's translation stays as it is.
 pub(super) fn with_made<R>(f: impl FnOnce() -> R) -> R {
-    let was = MADE.replace(true);
-    let r = f();
-    MADE.set(was);
-    r
+    with_flag(&MADE, true, f)
 }
 
 /// Whether [`with_made`] holds on this thread.
@@ -2729,10 +2793,7 @@ pub(super) fn made_on() -> bool {
 /// depend on the other half. Those rules are only on here, so every other program is lowered
 /// as before.
 pub(super) fn with_console_branches<R>(f: impl FnOnce() -> R) -> R {
-    let was = CONSOLE_BRANCHES.replace(true);
-    let r = f();
-    CONSOLE_BRANCHES.set(was);
-    r
+    with_flag(&CONSOLE_BRANCHES, true, f)
 }
 
 /// As [`with_local_waves`], with every other use of a lane mask as a number
@@ -2743,10 +2804,7 @@ pub(super) fn with_console_branches<R>(f: impl FnOnce() -> R) -> R {
 /// thread group gets per-half results. The last resort for programs that
 /// do not translate otherwise.
 pub(super) fn with_local_waves_any<R>(f: impl FnOnce() -> R) -> R {
-    let was = LOCAL_ANY.replace(true);
-    let r = with_local_waves(f);
-    LOCAL_ANY.set(was);
-    r
+    with_flag(&LOCAL_ANY, true, || with_local_waves(f))
 }
 
 /// Runs `f` with (`on`) the LDS reads of lanes outside EXEC kept inside the group's memory:
@@ -2755,10 +2813,7 @@ pub(super) fn with_local_waves_any<R>(f: impl FnOnce() -> R) -> R {
 /// [`super::by_hash::idle_lds_reads`] names, so that every other program is lowered as
 /// before.
 pub(super) fn with_idle_lds_reads<R>(on: bool, f: impl FnOnce() -> R) -> R {
-    let was = IDLE_LDS_READS.replace(on);
-    let r = f();
-    IDLE_LDS_READS.set(was);
-    r
+    with_flag(&IDLE_LDS_READS, on, f)
 }
 
 /// Runs `f` with console wave64 programs on 32-lane hosts lowered with each
@@ -2778,10 +2833,7 @@ pub(super) fn with_idle_lds_reads<R>(on: bool, f: impl FnOnce() -> R) -> R {
 /// say, with one wave per thread group) gets its half's result. It is used
 /// only for programs that do not translate otherwise.
 pub(super) fn with_local_waves<R>(f: impl FnOnce() -> R) -> R {
-    let was = LOCAL_WAVES.replace(true);
-    let r = f();
-    LOCAL_WAVES.set(was);
-    r
+    with_flag(&LOCAL_WAVES, true, f)
 }
 
 /// The refusal of a descriptor load that no instruction uses.
@@ -2798,10 +2850,7 @@ thread_local! {
 /// harmless where nothing needs its dwords, and those programs must keep translating as
 /// they did.
 pub(super) fn with_measured_descriptors<R>(f: impl FnOnce() -> R) -> R {
-    let was = MEASURED.replace(true);
-    let r = f();
-    MEASURED.set(was);
-    r
+    with_flag(&MEASURED, true, f)
 }
 
 thread_local! {
@@ -2818,10 +2867,7 @@ thread_local! {
 /// depth-tested before it runs (a killed pixel must not write depth or
 /// stencil). Every other translation is as before.
 pub(super) fn with_quad_mask<R>(f: impl FnOnce() -> R) -> R {
-    let was = QUAD_MASK.replace(true);
-    let r = f();
-    QUAD_MASK.set(was);
-    r
+    with_flag(&QUAD_MASK, true, f)
 }
 
 /// Runs `f` with console wave64 compute programs lowered as for a host of 64-lane waves and
@@ -2830,10 +2876,7 @@ pub(super) fn with_quad_mask<R>(f: impl FnOnce() -> R) -> R {
 /// For the program as the console runs it (every branch on a lane mask taken by the wave,
 /// [`crate::structure::structure_wide`]); other programs are refused by the rewrite.
 pub(super) fn with_lane_pairs<R>(f: impl FnOnce() -> R) -> R {
-    let was = LANE_PAIRS.replace(true);
-    let r = f();
-    LANE_PAIRS.set(was);
-    r
+    with_flag(&LANE_PAIRS, true, f)
 }
 
 thread_local! {
@@ -2845,10 +2888,7 @@ thread_local! {
 /// proven to store the same whatever lanes the wave holds ([`super::partition`]): the wave
 /// that answers is the host's own, of any size, and no wave size is declared for them.
 pub(super) fn with_wave_flow<R>(f: impl FnOnce() -> R) -> R {
-    let was = WAVE_FLOW.replace(true);
-    let r = f();
-    WAVE_FLOW.set(was);
-    r
+    with_flag(&WAVE_FLOW, true, f)
 }
 
 /// Whether an instruction of this name samples with implicit derivatives, which the console
@@ -2925,10 +2965,7 @@ pub fn host_max_wave() -> u32 {
 /// lanes. What it makes declares its wave size (`WaveSize(32)`, or 64 where it still needs
 /// them), which such a host takes either way.
 pub(super) fn with_forced_wave32<R>(f: impl FnOnce() -> R) -> R {
-    let was = FORCED_WAVE32.replace(true);
-    let r = f();
-    FORCED_WAVE32.set(was);
-    r
+    with_flag(&FORCED_WAVE32, true, f)
 }
 
 pub(super) fn reads_mask_as_data(st: &Structured, i: &Inst) -> bool {
@@ -5744,14 +5781,11 @@ impl<'a> Lower<'a> {
         if super::half_convert::native_ops() && rtz {
             return self.s.narrow_native(self.cur, f, true);
         }
+        if !rtz && super::half_convert::round_by_add() {
+            return self.f16_bits_by_add(f);
+        }
         let c = self.cur;
-        let x = self.as_int(f);
-        let sign_shift = self.s.m.i32(16);
-        let sign_mask = self.s.m.i32(0x8000);
-        let sign = self.s.m.bin(c, Bin::LShr, x, sign_shift);
-        let sign = self.s.m.bin(c, Bin::And, sign, sign_mask);
-        let abs_mask = self.s.m.i32(0x7fff_ffff);
-        let abs = self.s.m.bin(c, Bin::And, x, abs_mask);
+        let (sign, abs) = self.f16_sign_and_magnitude(f);
         let infinity = self.s.m.i32(0x7f80_0000);
         let shift = self.s.m.i32(13);
         // Cap the exponent before rebiasing: finite overflow gives the largest
@@ -5795,7 +5829,59 @@ impl<'a> Lower<'a> {
             self.s.m.bin(c, Bin::And, bits, mask)
         };
         let finite = self.s.m.select(c, small, den, normal);
+        self.f16_signed(abs, finite, sign)
+    }
+
+    /// [`Self::f16_bits`] to nearest even by one f32 addition, which the host rounds to
+    /// nearest even (`LARP_HALF_ROUND=add`; from lisan-al-gaib af7fdf8c). With `E` the
+    /// exponent of `|f|` held to the halves' -14 to 15, `|f| + 2^(E + 13)` is `|f|` rounded
+    /// to the halves' spacing at `E`, and its bits above those of `2^(E + 13)` count the
+    /// half's units past `(E + 14) * 1024`; from 65520 the count passes infinity's and is
+    /// held there. An f32 denormal sums to `2^-1` itself, flushed or not: a zero.
+    fn f16_bits_by_add(&mut self, f: V) -> V {
+        let c = self.cur;
+        let i32t = self.s.t.i32;
+        let (sign, abs) = self.f16_sign_and_magnitude(f);
+        let exponent_mask = self.s.m.i32(0x7f80_0000);
+        let exponent = self.s.m.bin(c, Bin::And, abs, exponent_mask);
+        let (lowest, highest) = (self.s.m.i32(0x3880_0000), self.s.m.i32(0x4700_0000));
+        let exponent = self.s.op(c, "binary.i32", Attr::ReadNone, i32t, 39, &[exponent, lowest]);
+        let exponent = self.s.op(c, "binary.i32", Attr::ReadNone, i32t, 40, &[exponent, highest]);
+        let up = self.s.m.i32(13 << 23);
+        let unit = self.s.m.bin(c, Bin::Add, exponent, up);
+        let (magnitude, unit_float) = (self.as_float(abs), self.as_float(unit));
+        let sum = self.s.m.bin(c, Bin::Add, magnitude, unit_float);
+        let sum = self.as_int(sum);
+        let units = self.s.m.bin(c, Bin::Sub, sum, unit);
+        let shift = self.s.m.i32(13);
+        let base = self.s.m.bin(c, Bin::LShr, unit, shift);
+        let half = self.s.m.bin(c, Bin::Add, base, units);
+        let rebase = self.s.m.i32((126u32 * 1024).wrapping_neg());
+        let half = self.s.m.bin(c, Bin::Add, half, rebase);
+        let infinity = self.s.m.i32(0x7c00);
+        let finite = self.s.op(c, "binary.i32", Attr::ReadNone, i32t, 40, &[half, infinity]);
+        self.f16_signed(abs, finite, sign)
+    }
+
+    /// The sign of f32 `f` as an f16's (bit 15), and its magnitude's bits.
+    fn f16_sign_and_magnitude(&mut self, f: V) -> (V, V) {
+        let c = self.cur;
+        let x = self.as_int(f);
+        let sign_shift = self.s.m.i32(16);
+        let sign_mask = self.s.m.i32(0x8000);
+        let sign = self.s.m.bin(c, Bin::LShr, x, sign_shift);
+        let sign = self.s.m.bin(c, Bin::And, sign, sign_mask);
+        let abs_mask = self.s.m.i32(0x7fff_ffff);
+        (sign, self.s.m.bin(c, Bin::And, x, abs_mask))
+    }
+
+    /// `finite`, the half of the f32 magnitude `abs` where that is no NaN, else the NaN's
+    /// payload top quieted; with `sign` on.
+    fn f16_signed(&mut self, abs: V, finite: V, sign: V) -> V {
+        let c = self.cur;
+        let infinity = self.s.m.i32(0x7f80_0000);
         let is_nan = self.s.m.cmp(c, pred::IUGT, abs, infinity);
+        let shift = self.s.m.i32(13);
         let payload = self.s.m.bin(c, Bin::LShr, abs, shift);
         let mask = self.s.m.i32(0x3ff);
         let payload = self.s.m.bin(c, Bin::And, payload, mask);
@@ -6177,6 +6263,18 @@ impl<'a> Lower<'a> {
         self.s.flags |= flags::WAVE_OPS;
         self.clane = Some(cl);
         cl
+    }
+
+    /// Whether `v_mbcnt` `inst` counts every lane below this one in a wave32 program whose lanes
+    /// are the host's (pixel, vertex), the count then taken below 32 ([`console_lane32`]).
+    fn counts_a_wave32_lane(&self, inst: &Inst) -> bool {
+        let Fields::Valu(v) = &inst.fields else {
+            return false;
+        };
+        self.mask_data == MaskData::Host
+            && !self.x.native.wave64
+            && matches!(v.src.first(), Some(&Operand::Const(193)))
+            && console_lane32()
     }
 
     /// A group barrier with an LDS fence in `block`.
@@ -8549,13 +8647,15 @@ impl<'a> Lower<'a> {
             l.operand(inst, op)
         };
         let sext16 = |l: &mut Self| l.s.m.i32(i32::from(imm.unwrap_or(0) as i16) as u32);
-        // Dword `h` of 64-bit source `k` (inline constants sign-extend).
+        // Dword `h` of 64-bit source `k` (integer inline constants sign-extend, float ones
+        // are doubles: `inline_f64`).
         let half = |l: &mut Self, k: usize, h: u8| -> Result<V, Why> {
             match src.get(k) {
                 Some(&Operand::Scalar { code, .. }) if code != NULL => {
                     let v = inst.read(Reg::S(code + h)).ok_or("an unread operand")?;
                     l.i32_of(v)
                 }
+                Some(&Operand::Const(code @ 240..=248)) => Ok(l.s.m.i32((inline_f64(code) >> (32 * u32::from(h))) as u32)),
                 Some(op) if h == 0 => l.operand(inst, op),
                 Some(Operand::Const(k)) => {
                     let x = crate::resource::inline(*k).ok_or("a special operand")?;
@@ -11065,11 +11165,12 @@ impl<'a> Lower<'a> {
                 let b = self.s.m.cast(c, Cast::ZExt, b, i64t);
                 let product = self.s.m.bin(c, Bin::Mul, a, b);
                 let r = self.s.m.bin(c, Bin::Add, product, x);
-                let carry = self.s.m.cmp(c, pred::IULT, r, x);
+                let wide = (!mad64_carry_on_dwords()).then(|| self.s.m.cmp(c, pred::IULT, r, x));
                 let Some(Operand::Vector { reg, .. }) = v.dst else {
                     return Err("a 64-bit result");
                 };
                 let (lo, hi) = self.split64(r);
+                let carry = wide.unwrap_or_else(|| self.below_on_dwords((lo, hi), x));
                 self.write(inst, Reg::V(reg), lo, guard);
                 self.write(inst, Reg::V(reg + 1), hi, guard);
                 if let Some(Operand::Scalar { code, .. }) = v.carry
@@ -11966,7 +12067,8 @@ impl<'a> Lower<'a> {
         }
     }
 
-    /// A 64-bit source (a register pair; inline constants sign-extend).
+    /// A 64-bit source (a register pair; integer inline constants sign-extend, float ones are
+    /// doubles: [`inline_f64`]).
     fn src64(&mut self, inst: &Inst, k: usize) -> Result<V, Why> {
         let Fields::Valu(v) = &inst.fields else {
             unreachable!()
@@ -11988,6 +12090,7 @@ impl<'a> Lower<'a> {
             Operand::Scalar { code, .. } if code != NULL => {
                 pair(self, Reg::S(code), Reg::S(code + 1))
             }
+            Operand::Const(k @ 240..=248) => Ok(self.s.m.int_const(i64t, inline_f64(k) as i64)),
             Operand::Const(k @ 128..=208) => {
                 let x = crate::resource::inline(k).ok_or("a special operand")?;
                 Ok(self.s.m.int_const(i64t, i64::from(x as i32)))
@@ -12022,18 +12125,7 @@ impl<'a> Lower<'a> {
             }
             Operand::Const(128) => (self.s.m.i32(0), self.s.m.i32(0)),
             Operand::Const(c @ 240..=248) => {
-                const INLINE_F64: [f64; 9] = [
-                    0.5,
-                    -0.5,
-                    1.0,
-                    -1.0,
-                    2.0,
-                    -2.0,
-                    4.0,
-                    -4.0,
-                    1.0 / std::f64::consts::TAU,
-                ];
-                let bits = INLINE_F64[(c - 240) as usize].to_bits();
+                let bits = inline_f64(c);
                 (self.s.m.i32(bits as u32), self.s.m.i32((bits >> 32) as u32))
             }
             // GFX10 places a 32-bit literal in the high 32 bits of a 64-bit float operand.
@@ -12172,6 +12264,18 @@ impl<'a> Lower<'a> {
         let hi = self.s.m.bin(c, Bin::LShr, x, k32);
         let hi = self.s.m.cast(c, Cast::Trunc, hi, self.s.t.i32);
         (lo, hi)
+    }
+
+    /// Whether the 64 bits of `(lo, hi)` are below `x` (unsigned), compared on their dwords,
+    /// the high ones first.
+    fn below_on_dwords(&mut self, (lo, hi): (V, V), x: V) -> V {
+        let c = self.cur;
+        let (xlo, xhi) = self.split64(x);
+        let high_below = self.s.m.cmp(c, pred::IULT, hi, xhi);
+        let high_same = self.s.m.cmp(c, pred::EQ, hi, xhi);
+        let low_below = self.s.m.cmp(c, pred::IULT, lo, xlo);
+        let low_decides = self.s.m.bin(c, Bin::And, high_same, low_below);
+        self.s.m.bin(c, Bin::Or, high_below, low_decides)
     }
 
     /// Source `k` of a 16-bit operation in the low 16 bits (the rest 0):
@@ -13275,6 +13379,7 @@ impl<'a> Lower<'a> {
                     self.cross_lane(false)?;
                 }
                 let lane = self.console_lane();
+                let lane = if self.counts_a_wave32_lane(inst) { m31(self, lane) } else { lane };
                 // With every bit set, the population is the length of the
                 // prefix in this half. Adjacent low and high counts then add
                 // to the lane number (up to 64) without building either mask.
