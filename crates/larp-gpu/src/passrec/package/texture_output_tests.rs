@@ -6,7 +6,9 @@ use std::sync::Arc;
 use viper_capture::{Range, RangeKind, RootLayout};
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
 use windows::Win32::Graphics::Direct3D12::*;
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R32_UINT, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT_R32_FLOAT, DXGI_FORMAT_R32_TYPELESS, DXGI_FORMAT_R32_UINT, DXGI_SAMPLE_DESC,
+};
 use windows::Win32::Graphics::Dxgi::IDXGIAdapter;
 use windows::core::Interface;
 
@@ -29,6 +31,13 @@ use super::{
 const INITIAL: [u32; 4] = [13, 29, 55, 101];
 const INPUT: [u32; 4] = [11, 23, 47, 97];
 const EXPECTED: [u32; 4] = [50, 110, 212, 400];
+const DEPTH_INPUT: [u32; 4] = [
+    0.125f32.to_bits(),
+    0.25f32.to_bits(),
+    0.5f32.to_bits(),
+    0.75f32.to_bits(),
+];
+const DEPTH_EXPECTED: [u32; 4] = [55, 119, 229, 399];
 const SUBRESOURCE: [u32; 6] = [0; 6];
 const UAV_USE: u32 = D3D12_RESOURCE_STATE_UNORDERED_ACCESS.0 as u32;
 const GENERIC_READ: u32 = D3D12_BARRIER_LAYOUT_GENERIC_READ.0 as u32;
@@ -44,15 +53,37 @@ const SHADER: &str = "
         target[xy] = target[xy] * 3 + source.Load(int3(xy, 0));
     }
 ";
+const DEPTH_SHADER: &str = "
+    RWTexture2D<uint> target : register(u0);
+    Texture2D<float> source : register(t0);
+
+    [numthreads(2, 2, 1)]
+    void main(uint3 id : SV_DispatchThreadID) {
+        uint2 xy = id.xy;
+        target[xy] = target[xy] * 3 + uint(source.Load(int3(xy, 0)) * 128.0);
+    }
+";
+
+#[derive(Clone, Copy)]
+enum Source {
+    Color,
+    LegacyColor,
+    Depth,
+}
 
 #[test]
 fn a_title_uav_captures_texels_before_and_after_a_dispatch() {
-    assert_title_texture_capture(&warp(), false, None);
+    assert_title_texture_capture(&warp(), Source::Color, None);
 }
 
 #[test]
 fn a_legacy_title_srv_is_copied_and_restored_on_the_same_queue() {
-    assert_title_texture_capture(&warp(), true, None);
+    assert_title_texture_capture(&warp(), Source::LegacyColor, None);
+}
+
+#[test]
+fn a_depth_srv_captures_texels_read_by_compute() {
+    assert_title_texture_capture(&warp(), Source::Depth, None);
 }
 
 #[test]
@@ -70,15 +101,18 @@ fn title_textures_capture_on_rx_6700_xt() {
             )
     });
     let export = dir.as_deref().zip(dxc.as_deref());
-    assert_title_texture_capture(&adapter, false, export);
-    assert_title_texture_capture(&adapter, true, export);
+    assert_title_texture_capture(&adapter, Source::Color, export);
+    assert_title_texture_capture(&adapter, Source::LegacyColor, export);
+    assert_title_texture_capture(&adapter, Source::Depth, export);
 }
 
 fn assert_title_texture_capture(
     adapter: &IDXGIAdapter,
-    legacy_source: bool,
+    source_kind: Source,
     export: Option<(&Path, &OsStr)>,
 ) {
+    let legacy_source = matches!(source_kind, Source::LegacyColor);
+    let depth_source = matches!(source_kind, Source::Depth);
     // SAFETY: all interfaces and descriptors remain live for their calls, and all
     // resources, descriptor heaps and the allocator remain live through the fence.
     unsafe {
@@ -146,9 +180,18 @@ fn assert_title_texture_capture(
             Some(LAYOUT_UNORDERED_ACCESS)
         );
         assert_eq!(host_list.last_use(&owner), Some(UAV_USE));
-        let (source, source_upload) =
-            source_texture(&device, &host_list, texture_desc, legacy_source);
-        assert_eq!(host_list.last_use(&source), None);
+        let (source, source_upload, depth_layout) =
+            source_texture(&device, &host_list, texture_desc, source_kind);
+        if depth_source {
+            host_list.uses(
+                std::ptr::null(),
+                &source,
+                D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0 as u32,
+            );
+            assert_eq!(host_list.last_use(&source), Some(crate::host::TEXTURE_READ));
+        } else {
+            assert_eq!(host_list.last_use(&source), None);
+        }
 
         let uav = D3D12_UNORDERED_ACCESS_VIEW_DESC {
             Format: DXGI_FORMAT_R32_UINT,
@@ -172,7 +215,11 @@ fn assert_title_texture_capture(
             views.GetCPUDescriptorHandleForHeapStart(),
         );
         let srv = D3D12_SHADER_RESOURCE_VIEW_DESC {
-            Format: DXGI_FORMAT_R32_UINT,
+            Format: if depth_source {
+                DXGI_FORMAT_R32_FLOAT
+            } else {
+                DXGI_FORMAT_R32_UINT
+            },
             ViewDimension: D3D12_SRV_DIMENSION_TEXTURE2D,
             Shader4ComponentMapping: D3D12_DEFAULT_SHADER_4_COMPONENT_MAPPING,
             Anonymous: D3D12_SHADER_RESOURCE_VIEW_DESC_0 {
@@ -292,17 +339,27 @@ fn assert_title_texture_capture(
             active.sync[0] = 0;
             active.access[0] = NO_ACCESS;
             host_list.stated(&source, &active, false);
+        } else if let Some(depth_layout) = depth_layout {
+            let refused =
+                record(&before).expect_err("a depth SRV needs exact layouts in this list");
+            assert!(refused.contains("depth read without in-list layouts"));
+            host_list.stated(&source, &depth_layout, false);
+            assert_eq!(
+                host_list.capture_layouts_declared(&source, 1),
+                Ok(Some(vec![GENERIC_READ]))
+            );
         } else {
             assert_partial_layout_refusal(&device, &host_list, texture_desc);
         }
         record(&before).expect("copy the input texels and restore both layouts");
-        let mode = if legacy_source {
-            "title-legacy-srv"
-        } else {
-            "title-uav"
+        let mode = match source_kind {
+            Source::Color => "title-uav",
+            Source::LegacyColor => "title-legacy-srv",
+            Source::Depth => "title-depth-srv",
         };
         let temporary = PackageFolder::new(mode, None);
-        let shader = compile_fixture_shader(SHADER, &temporary, export.map(|(_, dxc)| dxc));
+        let hlsl = if depth_source { DEPTH_SHADER } else { SHADER };
+        let shader = compile_fixture_shader(hlsl, &temporary, export.map(|(_, dxc)| dxc));
         if export.is_some() {
             viper_capture::bindings::check(&shader, &manifest.root)
                 .expect("replayable DXIL bindings");
@@ -345,7 +402,7 @@ fn assert_title_texture_capture(
         let written = super::finish_package(&folder.path, pending).expect("write the UAV package");
         let package = viper_capture::Package::open(&folder.path).expect("open the UAV package");
         assert_eq!(package.manifest, written);
-        assert_texels(&package);
+        assert_texels(&package, depth_source);
         if exported.is_some() {
             eprintln!("synthetic package: {}", folder.path.display());
         }
@@ -356,17 +413,28 @@ fn source_texture(
     device: &ID3D12Device,
     list: &HostList,
     mut desc: D3D12_RESOURCE_DESC,
-    legacy: bool,
-) -> (Arc<HostTexture>, ID3D12Resource) {
+    kind: Source,
+) -> (
+    Arc<HostTexture>,
+    ID3D12Resource,
+    Option<crate::barriers::Texture>,
+) {
+    let legacy = matches!(kind, Source::LegacyColor);
+    let depth = matches!(kind, Source::Depth);
     desc.Flags = D3D12_RESOURCE_FLAG_NONE;
+    if depth {
+        desc.Format = DXGI_FORMAT_R32_TYPELESS;
+        desc.Flags = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL;
+    }
     let initial = if legacy {
         D3D12_RESOURCE_STATE_COPY_DEST
     } else {
         D3D12_RESOURCE_STATE_COMMON
     };
     let texture = committed(device, D3D12_HEAP_TYPE_DEFAULT, &desc, initial);
-    let (upload, footprint) = texture_upload(device, &desc, &INPUT);
-    let owner = if legacy {
+    let input = if depth { &DEPTH_INPUT } else { &INPUT };
+    let (upload, footprint) = texture_upload(device, &desc, input);
+    let (owner, depth_layout) = if legacy {
         let rest = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         upload_subresource(&list.list, &texture, &upload, footprint, 0);
         // SAFETY: the upload ended in COPY_DEST and both resources live through submission.
@@ -374,7 +442,10 @@ fn source_texture(
             list.list
                 .ResourceBarrier(&[transition(&texture, initial, rest)])
         };
-        HostTexture::loaded_capture_fixture(texture, rest.0 as u32)
+        (
+            HostTexture::loaded_capture_fixture(texture, rest.0 as u32),
+            None,
+        )
     } else {
         let to_read = upload_enhanced(
             &list.list,
@@ -383,14 +454,20 @@ fn source_texture(
             (GENERIC_READ, ACCESS_SHADER_RESOURCE | ACCESS_COPY_SOURCE),
         );
         let owner = HostTexture::capture_title_fixture(texture, LAYOUT_COMMON);
-        list.stated(&owner, &to_read, false);
-        assert_eq!(
-            list.capture_layouts_declared(&owner, 1),
-            Ok(Some(vec![GENERIC_READ]))
-        );
-        owner
+        if depth {
+            // The caller first checks the producer's refusal with just the
+            // registered shader use. It then supplies this exact declaration.
+            (owner, Some(to_read))
+        } else {
+            list.stated(&owner, &to_read, false);
+            assert_eq!(
+                list.capture_layouts_declared(&owner, 1),
+                Ok(Some(vec![GENERIC_READ]))
+            );
+            (owner, None)
+        }
     };
-    (owner, upload)
+    (owner, upload, depth_layout)
 }
 
 fn texture_upload(
@@ -579,15 +656,21 @@ fn manifest(output: super::View, input: super::View) -> Manifest {
     }
 }
 
-fn assert_texels(package: &viper_capture::Package) {
+fn assert_texels(package: &viper_capture::Package, depth_source: bool) {
+    let (source_format, input, expected) = if depth_source {
+        (DXGI_FORMAT_R32_TYPELESS, DEPTH_INPUT, DEPTH_EXPECTED)
+    } else {
+        (DXGI_FORMAT_R32_UINT, INPUT, EXPECTED)
+    };
     assert_eq!(package.manifest.resources.len(), 2);
-    for (resource, (expected_uav, expected_bytes)) in package
-        .manifest
-        .resources
-        .iter()
-        .zip([(true, INITIAL), (false, INPUT)])
+    for (resource, (expected_uav, expected_format, expected_bytes)) in
+        package.manifest.resources.iter().zip([
+            (true, DXGI_FORMAT_R32_UINT, INITIAL),
+            (false, source_format, input),
+        ])
     {
         let Resource::Texture {
+            format,
             mips: 1,
             planes: 1,
             uav,
@@ -598,6 +681,7 @@ fn assert_texels(package: &viper_capture::Package) {
             panic!("a single-plane, single-mip texture in the manifest");
         };
         assert_eq!(*uav, expected_uav);
+        assert_eq!(*format, expected_format.0 as u32);
         let [mip] = subresources.as_slice() else {
             panic!("a single mip")
         };
@@ -608,11 +692,15 @@ fn assert_texels(package: &viper_capture::Package) {
             .expect("read the initial mip");
         assert_eq!(initial, words_bytes(&expected_bytes));
     }
+    if depth_source {
+        assert!(matches!(&package.manifest.heap.views[1].view,
+            super::View::SrvTexture { format, .. } if *format == DXGI_FORMAT_R32_FLOAT.0 as u32));
+    }
     assert_eq!(package.manifest.outputs.len(), 1);
     assert_eq!(package.manifest.outputs[0].resource, 0);
     assert_eq!(
         package.manifest.outputs[0].hash,
-        viper_capture::output_hash([words_bytes(&EXPECTED).as_slice()])
+        viper_capture::output_hash([words_bytes(&expected).as_slice()])
     );
 }
 
