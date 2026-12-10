@@ -44,6 +44,10 @@ pub struct Replay<'a> {
     pub out: &'a Path,
     /// Variants that widen every program run too (`--allow-widen-all`).
     pub widen_all: bool,
+    /// Changes translated beside the variants file's (`--translate`).
+    pub translate: &'a [String],
+    /// Timed, those judged `output-mismatch` too, marked (`--time-differing`).
+    pub differing: bool,
 }
 
 fn words(items: &[&str]) -> Vec<String> {
@@ -60,6 +64,9 @@ impl Replay<'_> {
         let mut args = words(&["replay"]);
         args.extend([path(self.package), "--adapter".into(), self.adapter.into()]);
         args.extend(["--variants-file".into(), path(self.variants)]);
+        for changes in self.translate {
+            args.extend(["--translate".into(), changes.clone()]);
+        }
         args.extend(["--out".into(), path(self.out)]);
         if self.widen_all {
             args.push("--allow-widen-all".into());
@@ -81,6 +88,9 @@ impl Replay<'_> {
         args.extend([seed.to_string(), "--records".into(), path(records)]);
         if smoke {
             args.push("--smoke".into());
+        }
+        if self.differing {
+            args.push("--time-differing".into());
         }
         if let Some(file) = card_times {
             args.extend(["--card-times".into(), path(file)]);
