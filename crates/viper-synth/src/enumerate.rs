@@ -282,7 +282,7 @@ impl<'a> Search<'a> {
                 };
             }
             search.insert(
-                Prod::Leaf(leaf.clone()),
+                || Prod::Leaf(leaf.clone()),
                 ty,
                 0,
                 leaf.is_const(),
@@ -341,7 +341,7 @@ impl<'a> Search<'a> {
     #[allow(clippy::too_many_arguments)]
     fn insert(
         &mut self,
-        prod: Prod,
+        prod: impl FnOnce() -> Prod,
         ty: Ty,
         size: usize,
         constant: bool,
@@ -368,7 +368,7 @@ impl<'a> Search<'a> {
             ty,
             size: size as u8,
             constant,
-            prods: vec![(prod, rough)],
+            prods: vec![(prod(), rough)],
         });
         self.vals.extend_from_slice(out);
         self.pois.extend_from_slice(pois);
@@ -377,18 +377,21 @@ impl<'a> Search<'a> {
         Insert::New
     }
 
-    fn alternative(&mut self, c: u32, prod: Prod, r: (u32, u32)) -> Insert {
+    fn alternative(&mut self, c: u32, prod: impl FnOnce() -> Prod, r: (u32, u32)) -> Insert {
         let k = self.k;
-        let class = &mut self.classes[c as usize];
+        let class = &self.classes[c as usize];
+        let beaten = class.prods.iter().any(|(_, (i, d))| *i <= r.0 && *d <= r.1);
+        if beaten || class.prods.len() >= k {
+            return Insert::Duplicate;
+        }
+        let prod = prod();
         let Prod::App(_, _, args) = &prod else {
             return Insert::Duplicate;
         };
-        let older = args.iter().all(|&a| a < c);
-        let beaten = class.prods.iter().any(|(_, (i, d))| *i <= r.0 && *d <= r.1);
-        if !older || beaten || class.prods.len() >= k {
+        if !args.iter().all(|&a| a < c) {
             return Insert::Duplicate;
         }
-        class.prods.push((prod, r));
+        self.classes[c as usize].prods.push((prod, r));
         Insert::Alternative
     }
 
@@ -445,7 +448,11 @@ impl<'a> Search<'a> {
                 }
                 let mut pick = vec![0usize; args.len()];
                 loop {
-                    let chosen: Vec<u32> = pick.iter().zip(&lists).map(|(&i, l)| l[i]).collect();
+                    let mut held = [0u32; 4];
+                    for (slot, (&i, l)) in held.iter_mut().zip(pick.iter().zip(&lists)) {
+                        *slot = l[i];
+                    }
+                    let chosen = &held[..args.len()];
                     let skip = (pair && chosen[0] > chosen[1])
                         || (self.knobs.constant_ops
                             && chosen.iter().all(|&c| self.classes[c as usize].constant));
@@ -458,10 +465,10 @@ impl<'a> Search<'a> {
                             break 'all;
                         }
                         self.evaluate(*op, *ret, &chosen, &mut out, &mut pois);
-                        let prod = Prod::App(*op, *ret, chosen.clone());
+                        let prod = || Prod::App(*op, *ret, chosen.to_vec());
                         if *ret == self.goal && self.matches(&out, &pois) {
                             level.roots += 1;
-                            roots.push(prod.clone());
+                            roots.push(prod());
                         }
                         let all_poison = pois.iter().enumerate().all(|(w, &x)| {
                             x == if (w + 1) * 64 <= n {
@@ -491,8 +498,12 @@ impl<'a> Search<'a> {
 
     fn evaluate(&self, op: Op, ret: Ty, args: &[u32], out: &mut [u64], pois: &mut [u64]) {
         let arg0 = self.classes[args[0] as usize].ty;
-        let slices: Vec<&[u64]> = args.iter().map(|&a| self.values(a)).collect();
-        let poisons: Vec<&[u64]> = args.iter().map(|&a| self.poison(a)).collect();
+        let mut slices: [&[u64]; 4] = [&[]; 4];
+        let mut poisons: [&[u64]; 4] = [&[]; 4];
+        for (k, &a) in args.iter().enumerate() {
+            slices[k] = self.values(a);
+            poisons[k] = self.poison(a);
+        }
         pois.fill(0);
         let mut vals = [Val::of(0); 4];
         for (p, slot) in out.iter_mut().enumerate() {

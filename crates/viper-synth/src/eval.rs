@@ -138,8 +138,11 @@ fn result(r: f32, operands: &[u32], flush_out: bool) -> u32 {
 }
 
 fn arith(on: bool, operands: &[u32], op: impl Fn(&[f32]) -> f32) -> u32 {
-    let read: Vec<f32> = operands.iter().map(|&x| f(flush(on, x))).collect();
-    result(op(&read), operands, on)
+    let mut read = [0f32; 3];
+    for (slot, &x) in read.iter_mut().zip(operands) {
+        *slot = f(flush(on, x));
+    }
+    result(op(&read[..operands.len()]), operands, on)
 }
 
 fn legacy_mul(env: &Env, a: u32, b: u32) -> u32 {
@@ -266,7 +269,10 @@ pub fn apply(op: Op, ret: Ty, arg0: Ty, args: &[Val], env: &Env) -> Val {
     if args.iter().any(|a| a.poison) {
         return Val::POISON;
     }
-    let x: Vec<u64> = args.iter().map(|a| a.bits).collect();
+    let mut x = [0u64; 4];
+    for (slot, a) in x.iter_mut().zip(args) {
+        *slot = a.bits;
+    }
     let w = |k: usize| x[k] as u32;
     let mask = ret.mask();
     let bits = arg0.bits();
