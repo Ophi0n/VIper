@@ -6,11 +6,14 @@
 //! - [`llvm`]: a corpus of encodings for every opcode of the decoder and of AMD's RDNA 2 XML,
 //!   the decoder's names against the XML, and the decoder against LLVM's disassembler
 //!   (`llvm-mc` in CI Linux, LLVM's own disassembler tests on the Mac);
+//! - [`arith`]: the exchange files of the rj-arith oracle (`scripts/oracles/rj_arith`, CI
+//!   Linux) against the derived interpreter;
 //! - [`register`]: the register of disagreements between references,
 //!   `docs/viper/nuit/desaccords`.
 //!
 //! `docs/viper/nuit/oracles.md` says what each checks and what they found.
 
+mod arith;
 mod hardware;
 mod llvm;
 mod register;

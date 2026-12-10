@@ -68,3 +68,49 @@ jobs:
           path: ${{ runner.temp }}/oracles/
           if-no-files-found: warn
           retention-days: 30
+
+  # rj-arith built on its own (scripts/oracles/rj_arith): a failed build is the finding the
+  # first run is for; the comparison reports differences and fails only on missing results.
+  rj-arith:
+    name: rj-arith against the derived interpreter
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install the toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+
+      - name: Write VIper's cases
+        env:
+          RJ_ARITH_CASES: ${{ runner.temp }}/oracles/rj-arith-cases.txt
+        run: |
+          mkdir -p "$RUNNER_TEMP/oracles"
+          cargo test --locked -p larp-shader --lib vir::oracle::arith::write_the_rj_arith_cases -- --ignored
+
+      - name: Build rj-arith and run the harness
+        run: |
+          cmake --version
+          c++ --version
+          scripts/oracles/rj_arith/build.sh "$RUNNER_TEMP/rj-arith" \
+            "$RUNNER_TEMP/oracles/rj-arith-cases.txt" "$RUNNER_TEMP/oracles/rj-arith-results.txt" \
+            2>&1 | tee "$RUNNER_TEMP/oracles/rj-arith-build.log"
+
+      - name: Compare
+        env:
+          RJ_ARITH_RESULTS: ${{ runner.temp }}/oracles/rj-arith-results.txt
+          VIPER_ORACLE_REPORT: ${{ runner.temp }}/oracles/rj-arith-report.txt
+        run: cargo test --locked -p larp-shader --lib vir::oracle::arith::rj_arith_against_the_derived_interpreter -- --ignored --nocapture
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: rj-arith-report
+          path: ${{ runner.temp }}/oracles/
+          if-no-files-found: warn
+          retention-days: 30
