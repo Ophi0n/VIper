@@ -158,13 +158,29 @@ fn is_op(e: &Expr, op: Op) -> bool {
     matches!(e, Expr::App(o, _, _) if *o == op)
 }
 
-/// `and(x, mask)` with the mask within the low 24 bits, or a constant below 2^24.
+/// The low 24 bits of a value, zero- or sign-extended: what a 24-bit product reads of its
+/// operand anyway, so the driver drops it there.
+fn truncation24(e: &Expr) -> bool {
+    match e {
+        Expr::App(Op::And, _, a) => a.iter().any(|x| constant(x) == Some(0xFF_FFFF)),
+        Expr::App(Op::LShr | Op::AShr, _, a) => {
+            constant(&a[1]) == Some(8)
+                && matches!(&a[0], Expr::App(Op::Shl, _, s) if constant(&s[1]) == Some(8))
+        }
+        Expr::App(Op::Ubfe | Op::Ibfe, _, a) => {
+            constant(&a[1]) == Some(0) && constant(&a[2]) == Some(24)
+        }
+        _ => false,
+    }
+}
+
+/// A value of 24 bits at most: a 24-bit product takes it.
 fn fits24(e: &Expr) -> bool {
     match e {
         Expr::Const(_, x) => *x < 1 << 24,
         Expr::App(Op::And, _, a) => a.iter().any(|x| constant(x).is_some_and(|m| m < 1 << 24)),
         Expr::App(Op::Ubfe, _, a) => constant(&a[2]).is_some_and(|w| (1..=24).contains(&(w & 31))),
-        _ => false,
+        _ => truncation24(e),
     }
 }
 
@@ -187,6 +203,9 @@ fn absorbed(op: Op, t: Ty, args: &[Expr]) -> Option<usize> {
         Op::Or => find(&[Op::Shl, Op::And, Op::Or]),
         Op::Xor => find(&[Op::Xor]),
         Op::Shl if constant(&args[1]).is_some() => find(&[Op::Add]).filter(|&k| k == 0),
+        Op::LShr | Op::AShr if constant(&args[1]).is_some() => {
+            matches!(&args[0], Expr::App(Op::Shl, _, s) if constant(&s[1]).is_some()).then_some(0)
+        }
         Op::And => {
             let mask = args.iter().find_map(constant)?;
             let low = mask != 0 && (mask + 1) & mask == 0;
@@ -250,7 +269,7 @@ fn node(e: &Expr, vars: &[Var], used: Use) -> Node {
     };
     let free = match used {
         Use::Fused | Use::Modifier | Use::Bfi => true,
-        Use::Mul24 => *op == Op::And,
+        Use::Mul24 => truncation24(e),
         Use::Plain => false,
     };
     let fused_bfi = bit_insert(*op, args);
@@ -357,6 +376,13 @@ mod tests {
         assert_eq!(of("(and (lshr x 8:i32) 255:i32)", v).valu, 1);
         let mul24 = of("(mul (and x 0x00ffffff:i32) (and y 0x00ffffff:i32))", v);
         assert_eq!((mul24.dxil, mul24.valu, mul24.slow), (3, 1, 0));
+        let shifted = of(
+            "(mul (lshr (shl x 8:i32) 8:i32) (lshr (shl y 8:i32) 8:i32))",
+            v,
+        );
+        assert_eq!((shifted.dxil, shifted.valu, shifted.slow), (5, 1, 0));
+        assert_eq!(of("(lshr (shl x 8:i32) 16:i32)", v).valu, 1);
+        assert_eq!(of("(mul (ubfe x 8:i32 8:i32) y)", v).valu, 2);
         assert_eq!(of("(mul x y)", v).slow, 1);
         assert_eq!(of("(xor y (and (xor x y) z))", v).valu, 1);
         assert_eq!(
