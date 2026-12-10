@@ -46,6 +46,11 @@ pub(super) struct Freedoms {
     /// finding N2: the table takes the second as it is, from the guide's
     /// pseudo-code; DXIL leaves a NaN's bits free).
     pub quiet: bool,
+    /// The NaN of a fused product the product's, then the addend's, as
+    /// `dxil.rs` gives it, by FMad or by the exact form's doubles (the table
+    /// takes the first NaN source: the two differ where the product is
+    /// invalid and the addend a NaN). DXIL leaves a NaN's bits free.
+    pub product_nan: bool,
     /// The high half of an inline float constant read as a half is 0, as the
     /// translation reads it (open finding H2; `lower.rs` `f16_operand`).
     pub high_constants: bool,
@@ -80,6 +85,16 @@ impl Freedoms {
                     }
                     _ => None,
                 },
+                _ => None,
+            });
+        }
+        if self.product_nan {
+            out = out.map(&|e| match e {
+                Expr::Tri(Tri::Fma, x, y, z) => {
+                    let fused = || boxed(Expr::Tri(Tri::Fma, x.clone(), y.clone(), z.clone()));
+                    let nan = Expr::Cmp(Cond::U, Num::F32, fused(), fused());
+                    Some(Expr::Select(boxed(nan), boxed(Expr::Bin(Bin::FAdd, boxed(Expr::Bin(Bin::FMul, x.clone(), y.clone())), z.clone())), fused()))
+                }
                 _ => None,
             });
         }
@@ -360,24 +375,26 @@ mod tests {
     use std::collections::BTreeMap;
 
     use super::super::r#gen::{FULL, base, generate, has, reference};
+    use super::super::text::File;
     use super::super::{console_run, fuzz};
     use super::*;
 
     /// The table's console and the hand-written one store the same of the
-    /// full generator's programs (their fused products rounded twice, as
-    /// `v_mad_f32`, which the table does not have: those are counted apart),
-    /// but where the two read an instruction otherwise on purpose: N2, the
-    /// bits of two NaNs `v_min_f32` and `v_max_f32` give.
+    /// full generator's programs (their fused products rounded once, as the
+    /// console does, the NaN of an invalid product the product's, as
+    /// `console.rs` gives it), but where the two read an instruction
+    /// otherwise on purpose: N2, the bits of two NaNs `v_min_f32` and
+    /// `v_max_f32` give.
     #[test]
     fn the_two_consoles_store_the_same_of_generated_programs() {
         let (mut compared, mut differ, mut undescribed) = (0, Vec::new(), BTreeMap::<String, usize>::new());
         for seed in FULL..FULL + 300 {
             let case = generate(seed);
-            let code = reference(&case, false, false);
+            let code = reference(&case, false, true);
             for input in fuzz::inputs(&case) {
                 let world = fuzz::world(&input);
                 let Ok((want, ..)) = fuzz::caught(|| console_run(&code, case.wave64, case.threads, false, &world)) else { continue };
-                match run(&code, case.wave64, case.threads, false, &world, Freedoms::default()) {
+                match run(&code, case.wave64, case.threads, false, &world, Freedoms { product_nan: true, ..Freedoms::default() }) {
                     Ok(got) if got.world.output == want.output => compared += 1,
                     Ok(_) => {
                         compared += 1;
@@ -392,5 +409,18 @@ mod tests {
         let n2 = |seed: u64| has(&generate(seed).body, |o| matches!(base(o.name), "v_min_f32" | "v_max_f32" | "v_min3_f32" | "v_max3_f32"));
         assert!(compared > 300, "{compared} dispatches compared");
         assert!(differ.iter().all(|&seed| n2(seed)), "the consoles differ on seeds {differ:#x?}");
+    }
+
+    /// `0 × ∞ + NaN` rounded once: the table gives the addend's NaN, and
+    /// under `product_nan` the product's, as `console.rs` and `dxil.rs` do.
+    #[test]
+    fn a_fused_product_s_nan_is_the_product_s_where_the_host_chooses() {
+        let text = "seed 0x300000000\nthreads 1\nconstants 0x7f800000 0 0 0\nlane 0x7f800001 0 0\nv_fma_f32 v4, 0, s0, v1\nstore v4, 3";
+        let case = File::parse(text).expect("a program").case;
+        let (code, world) = (reference(&case, false, true), fuzz::world(&fuzz::inputs(&case)[0]));
+        let (hand, ..) = fuzz::caught(|| console_run(&code, false, 1, false, &world)).expect("console.rs runs it");
+        let table = |host| run(&code, false, 1, false, &world, host).expect("the table runs it").world.output;
+        assert_ne!(table(Freedoms::default()), hand.output);
+        assert_eq!(table(Freedoms { product_nan: true, ..Freedoms::default() }), hand.output);
     }
 }

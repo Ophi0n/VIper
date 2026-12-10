@@ -107,6 +107,13 @@ const FRACT: &str = "v_fract_f32 kept below 1 (F3)";
 /// Told, for the table's console, where the stores are those of the table
 /// quieting the first.
 const TWO_NANS: &str = "the minimum or maximum of two NaNs (N2)";
+/// A fused product whose product is invalid (`0 × ∞`) and whose addend is
+/// a NaN, compared rounded once (`LARP_FMA_FORM` other than `fmad`): the
+/// table gives the addend's NaN, `dxil.rs` and `console.rs` the product's.
+/// DXIL leaves the bits of a NaN result free; integer operations carry them
+/// to the stores. Told, for the table's console, where the stores are
+/// those of the table giving the product's.
+const PRODUCT_NAN: &str = "the NaN of a fused product whose product is invalid (the host's)";
 /// The bits of a NaN result, where every dword the stores differ in is a
 /// NaN on both sides: DXIL leaves the sign and payload of a NaN, and whether
 /// a signalling one is quieted, to the host (as `vir/smt_forms.rs` counts
@@ -126,7 +133,7 @@ const ORDERED: &str = "FMin/FMax zeros ordered as the console";
 /// of the table's console reading 0.
 const HIGH_CONSTANT: &str = "the high half of an inline constant read as a half (H2)";
 /// More than one of the host's choices above in one program.
-const SEVERAL: &str = "the host's choices of the known areas at once (O1, F3, N2, H2, the sign of a negated NaN)";
+const SEVERAL: &str = "the host's choices of the known areas at once (O1, F3, N2, H2, the sign of a negated NaN, a fused product's NaN)";
 
 /// The kind of a finding whose console run made a first-lane read with
 /// EXEC empty: the console reads lane 0 of the wave, the translation the
@@ -350,6 +357,11 @@ fn dwords(got: &World, want: &World, threads: u32) -> (usize, usize) {
     })
 }
 
+/// Whether `body` has a fused product.
+fn fused(body: &[Stmt]) -> bool {
+    has(body, |o| o.class() == FUSED || matches!(base(o.name), "v_fma_mix_f32"))
+}
+
 /// Whether the case is held to the table's console ([`Console`]).
 fn held_to_table(case: &Case) -> bool {
     case.seed >> 32 == SPEC >> 32 || spec_only(&case.body)
@@ -434,6 +446,10 @@ impl Console {
             out.push((TWO_NANS, Freedoms { quiet: true, ..Freedoms::default() }));
             all.quiet = true;
         }
+        if held_to_table(case) && fused(&case.body) && !Console::base().unfused {
+            out.push((PRODUCT_NAN, Freedoms { product_nan: true, ..Freedoms::default() }));
+            all.product_nan = true;
+        }
         if out.len() > 1 {
             out.push((SEVERAL, all));
         }
@@ -479,7 +495,7 @@ fn judge(case: &Case) -> Judged {
         Ok(Err(panic)) => return Judged::of(Disagree("panic", format!("the translator panicked: {panic}"))),
         Err(_) => return Judged::of(Disagree("hang", format!("the translator did not finish in {BUDGET:?}"))),
     };
-    let fused = has(&case.body, |o| o.class() == FUSED || matches!(base(o.name), "v_fma_mix_f32"));
+    let fused = fused(&case.body);
     let unfused = fused && side.console.base.unfused;
     let mut tally = Tally { choices: if unfused { vec!["FMad unfused"] } else { Vec::new() }, ..Tally::default() };
     if has(&case.body, |o| base(o.name) == "v_rcp_f32") {
