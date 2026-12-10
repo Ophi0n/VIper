@@ -132,7 +132,7 @@ struct Class {
     /// Built of constants alone.
     constant: bool,
     /// The first production, then alternatives, each with a rough (isa, dxil).
-    prods: Vec<(Prod, (u32, u32))>,
+    prods: Vec<(Prod, Rough)>,
 }
 
 /// Counts of one size.
@@ -207,12 +207,17 @@ fn compositions(total: usize, parts: usize) -> Vec<Vec<usize>> {
         .collect()
 }
 
-/// The rough (isa, dxil) of an operation on top of its operands'.
-fn rough(op: Op) -> (u32, u32) {
+/// A rough (vector, scalar, DXIL) count of a form: what decides whether a class keeps it
+/// beside the forms it has.
+type Rough = (u32, u32, u32);
+
+/// The rough count of an operation giving a `ret`, on top of its operands'.
+fn rough(op: Op, ret: Ty) -> Rough {
     match op {
-        Op::FAbs | Op::FNeg | Op::Bitcast | Op::Trunc => (0, 1),
-        Op::FMad => (2, 1),
-        _ => (1, 1),
+        Op::FAbs | Op::FNeg | Op::Bitcast | Op::Trunc => (0, 0, 1),
+        Op::FMad => (2, 0, 1),
+        Op::And | Op::Or | Op::Xor | Op::Not | Op::Select if ret == Ty::I1 => (0, 1, 1),
+        _ => (1, 0, 1),
     }
 }
 
@@ -288,7 +293,7 @@ impl<'a> Search<'a> {
                 leaf.is_const(),
                 &out,
                 &pois,
-                (0, 0),
+                (0, 0, 0),
                 true,
             );
         }
@@ -347,7 +352,7 @@ impl<'a> Search<'a> {
         constant: bool,
         out: &[u64],
         pois: &[u64],
-        rough: (u32, u32),
+        rough: Rough,
         store: bool,
     ) -> Insert {
         let h = self.hash(ty, out, pois);
@@ -377,10 +382,13 @@ impl<'a> Search<'a> {
         Insert::New
     }
 
-    fn alternative(&mut self, c: u32, prod: impl FnOnce() -> Prod, r: (u32, u32)) -> Insert {
+    fn alternative(&mut self, c: u32, prod: impl FnOnce() -> Prod, r: Rough) -> Insert {
         let k = self.k;
         let class = &self.classes[c as usize];
-        let beaten = class.prods.iter().any(|(_, (i, d))| *i <= r.0 && *d <= r.1);
+        let beaten = class
+            .prods
+            .iter()
+            .any(|(_, (v, s, d))| *v <= r.0 && *s <= r.1 && *d <= r.2);
         if beaten || class.prods.len() >= k {
             return Insert::Duplicate;
         }
@@ -403,11 +411,10 @@ impl<'a> Search<'a> {
         })
     }
 
-    fn rough_of(&self, op: Op, args: &[u32]) -> (u32, u32) {
-        let (i, d) = rough(op);
-        args.iter().fold((i, d), |(i, d), &a| {
-            let (ai, ad) = self.classes[a as usize].prods[0].1;
-            (i + ai, d + ad)
+    fn rough_of(&self, op: Op, ret: Ty, args: &[u32]) -> Rough {
+        args.iter().fold(rough(op, ret), |(v, s, d), &a| {
+            let (av, as_, ad) = self.classes[a as usize].prods[0].1;
+            (v + av, s + as_, d + ad)
         })
     }
 
@@ -478,7 +485,7 @@ impl<'a> Search<'a> {
                             }
                         });
                         if !all_poison {
-                            let r = self.rough_of(*op, &chosen);
+                            let r = self.rough_of(*op, *ret, chosen);
                             match self.insert(prod, *ret, size, false, &out, &pois, r, store) {
                                 Insert::New => level.kept += 1,
                                 Insert::Alternative => level.alternatives += 1,
