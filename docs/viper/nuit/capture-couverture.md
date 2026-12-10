@@ -102,6 +102,29 @@ Autolab a parcouru 4 032 points, exécuté 2 688 traductions et retenu sept DXIL
 
 Pour `90f…`, l’audit des dispatchs indirects a relevé 114 vérifications réussies, un refus distinct et zéro vérification bloquée sur douze échantillons. Le refus concerne une texture de profondeur `R32_TYPELESS` à une sous-ressource sans layout local établi. Les observations du registre incluent `GENERIC_READ` et `UNDEFINED`. Le registre doit être consulté au point de soumission pour établir le layout utilisable par la copie. Le paquet du titre, ses binaires, les valeurs des ressources et les journaux bruts restent dans le laboratoire local.
 
+## Bruit du chronométrage de `f842…`
+
+Variations descriptives du temps par dispatch par rapport à la base. Les intervalles à 95 % viennent des blocs appariés par manche. Les sept variantes reproduisent les deux sorties. Le contrôle A/A a échoué et ces comparaisons restent exploratoires.
+
+| Options `LARP_` | Graine 7, variation (IC 95 %) | Graine 8, variation (IC 95 %) |
+|---|---:|---:|
+| `JOIN_EDGES=0` | +0,8 % (−2,2 à +3,7) | +2,8 % (+0,4 à +5,3) |
+| `HALF_ROUND=add` | +2,4 % (−0,8 à +5,7) | +7,1 % (+3,8 à +10,5) |
+| `HALF_ROUND=add,JOIN_EDGES=0` | +0,3 % (−2,6 à +3,4) | +2,9 % (+0,3 à +5,6) |
+| `FMA_FORM=exact` | +180,3 % (+170,4 à +189,9) | +160,3 % (+151,5 à +169,7) |
+| `FMA_FORM=exact,JOIN_EDGES=0` | +180,1 % (+170,2 à +189,7) | +175,4 % (+169,0 à +182,2) |
+| `FMA_FORM=exact,HALF_ROUND=add` | +184,1 % (+174,8 à +192,9) | +162,1 % (+153,2 à +171,6) |
+| `FMA_FORM=exact,HALF_ROUND=add,JOIN_EDGES=0` | +180,7 % (+170,4 à +191,2) | +177,5 % (+171,0 à +184,4) |
+
+Sur la graine 8, deux variantes avec FMA exacte et `JOIN_EDGES=0` atteignent la limite de convergence de l’échantillonnage. Leurs échantillons restent disponibles. La pénalité de FMA exacte reste visible dans les deux régimes. À régime égal, `JOIN_EDGES=0` varie de −0,26 à +0,15 %, et `HALF_ROUND=add` de +2,52 à +3,08 %. Le regroupement par régime est descriptif.
+
+| Facteur | Observation sur les deux processus d’origine |
+|---|---|
+| Durée et position dans la liste | Chaque bloc de la base et de son jumeau mélange les deux régimes, autour de 127 et 178 µs. Le premier dispatch est rapide dans 79 à 84 % des blocs. Les deux derniers sont toujours dans le régime lent ou au-delà, avec des pointes jusqu’à 1,9 ms. Les listes de la base et du jumeau n’avaient pas la même longueur, 19/21 et 20/18. |
+| Ordre entre variantes | Inverser le passage de la base et de son jumeau dans une manche laisse leur ratio médian entre 0,999 et 1,002, avec de larges queues dans les deux ordres. |
+| Référence et timestamps | La référence varie de moins de 0,1 % entre manches et ne rejette aucune manche. Elle présente aussi un effet de bord à l’intérieur des listes. La résolution du compteur est de 10 ns et sa dérive relative GPU–CPU d’environ −35 ppm. L’écart entre les deux régimes de `f842…` dépasse 4 700 ticks. [Timestamps D3D12](https://learn.microsoft.com/en-us/windows/win32/direct3d12/timing). |
+| Cache, horloges et activité | Le journal initial indique un cache chaud et le mode d’horloge normal. Il ne contient ni compteurs de cache, ni fréquence réelle, ni température, ni activité externe échantillonnée. Chaque dispatch restaure environ 25 Mio depuis le tampon d’upload avant son premier timestamp. Cette copie et l’ordonnancement de la liste sont des pistes à départager. |
+
 Armer seulement les identifiants complets, avec un paquet au maximum par cible. Le superviseur reçoit `-CaptureSmokeTarget <hash>,<hash> -CaptureSmokeProbe <exe>`, avec les mêmes cibles en `:p` ou `:pa` dans `LARP_RECORD`. Prendre le menu prêt et le monde comme bornes indépendantes, puis arrêter au premier accusé d’écriture frais dont `viper-probe check-package` valide le paquet, à une perte du périphérique, ou après 30 secondes dans le monde. Un refus intermédiaire est consigné par cible, car un appel suivant peut lier d’autres ressources. Si aucune cible n’aboutit, consigner leurs compteurs et motifs, puis s’arrêter. Le contrôle CPU vérifie le contenu et exige une sortie observable. Il faut encore un rejeu `base: ok` sur la RX 6700 XT avant de lancer Autolab. [Modes du captureur](../../../crates/larp-gpu/src/passrec.rs) · [Supervision](../../../scripts/bench/Run-Bench.ps1).
 
 [Étude du suivi RenderDoc, de l’audit CPU et des oracles externes](capture-oracles.md).
