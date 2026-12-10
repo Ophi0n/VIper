@@ -26,6 +26,8 @@ Un programme de calcul chaud est capturé en jeu. La chaîne traduit son program
 
 Un gain du rejeu reste une prédiction pour le jeu. Seul `autolab verify` le mesure en jeu.
 
+**Le coût de l'exactitude.** Une correction qui rend la traduction plus exacte change la sortie par rapport à une capture faite avec l'ancienne traduction : le rejeu la juge `output-mismatch`. `autolab run --cost-of` la chronomètre quand même, à part, et ne la choisit jamais (section « Le coût de l'exactitude »).
+
 ## La chaîne pas à pas
 
 ### 1. La capture
@@ -71,6 +73,7 @@ Capturé avec `LARP_JOIN_EDGES=0`, `masked` donne la variante `LARP_JOIN_EDGES=`
 viper-lab autolab run <captures> --probe <viper-probe.exe> --out DIR
     [--card-times cardtimes.json] [--processes 2] [--seed 1] [--threshold-pct 2]
     [--adapter hardware] [--smoke] [--allow-widen-all] [--package C:\larp-dev]
+    [--cost-of <CHANGEMENTS>]...
 ```
 
 Une valeur écrite est le défaut. `--processes` vaut au moins 2 ; le processus k, compté à partir de 1, prend la graine `--seed + k − 1`. `--smoke` ne sert qu'à éprouver la plomberie, sur WARP : aucun temps n'y veut rien dire. `--allow-widen-all` passe à `autolab variants` et à chaque appel de la sonde (`viper-probe replay ... --allow-widen-all`), pour une étude délibérée seulement ; sans lui, la sonde ne reçoit jamais ce drapeau. `--package` est le paquet release que les commandes de vérification lancent.
@@ -80,10 +83,10 @@ Une valeur écrite est le défaut. `--processes` vaut au moins 2 ; le processus 
 **Pour chaque paquet**, dans `<out>\packages\<dossier du paquet>\` :
 
 1. Les variantes, comme `autolab variants` : `variants.txt` et `variants.json`. Si elles échouent (garde, pas de programme console), `variants.txt` ne contient que la ligne `# no variants: <raison>` et le rapport le note. La base et son jumeau sont tout de même chronométrés : le plancher de bruit A/A est mesuré quand même.
-2. La passe de verdicts, non chronométrée : `viper-probe replay <paquet> --adapter A --variants-file variants.txt --out verdicts.jsonl`, sa sortie dans `verdicts.log`.
+2. La passe de verdicts, non chronométrée : `viper-probe replay <paquet> --adapter A --variants-file variants.txt --out verdicts.jsonl`, sa sortie dans `verdicts.log`. Chaque texte de `--cost-of` que `variants.txt` ne liste pas s'y ajoute en `--translate <texte>` ; sans variantes, aucun.
 3. La porte de la base. Si `base` n'est pas `ok`, le paquet est « not judged » (« the capture is not faithful for this program ») et rien n'est chronométré. Une base `refused`, parce que les réglages capturés élargissent tout programme, donne à la place « the base is refused: <raison> ».
-4. `timed.txt` : les textes de changements que la passe de verdicts a jugés `ok`.
-5. Les processus chronométrés, l'un après l'autre : `viper-probe replay <paquet> --adapter A --variants-file timed.txt --out p<k>/verdicts.jsonl --aa --time --seed <s> --records p<k> [--smoke] [--card-times F]`. Sortie dans `p<k>.log`, enregistrements dans `p<k>/records.jsonl` et `p<k>/rounds.txt`. Chaque processus juge de nouveau ses variantes, puis chronomètre les `ok` avec la base, son jumeau `aa:base` et le noyau de référence, en manches mélangées par sa graine.
+4. `timed.txt` : les textes de changements que la passe de verdicts a jugés `ok`, puis ceux de `--cost-of` jugés `output-mismatch` dont les mots différents ont été comptés.
+5. Les processus chronométrés, l'un après l'autre : `viper-probe replay <paquet> --adapter A --variants-file timed.txt --out p<k>/verdicts.jsonl --aa --time --seed <s> --records p<k> [--smoke] [--card-times F]`. Sortie dans `p<k>.log`, enregistrements dans `p<k>/records.jsonl` et `p<k>/rounds.txt`. Chaque processus juge de nouveau ses variantes, puis chronomètre les `ok` avec la base, son jumeau `aa:base` et le noyau de référence, en manches mélangées par sa graine. Quand `timed.txt` porte une variante de `--cost-of` à la sortie différente, la commande prend aussi `--time-differing`.
 6. Les enregistrements de chaque processus vont à la fin de `<out>\runs.jsonl`, un magasin `viper-record` sans doublon de `run_id`.
 
 **L'étalonnage.** `--card-times` n'est transmis à la sonde que si le `cardtimes.json` nomme le programme (une clé de `all.programs` qui commence par son hachage) et si le paquet compte ses dispatches dans l'image (`capture.dispatches_in_frame`). Sinon le rapport porte une note « no calibration: ... » : la sonde s'arrête sur un étalonnage qu'elle ne peut pas faire.
@@ -150,9 +153,11 @@ Le contrôle du digest repose sur une propriété d'[options.md](options.md) : l
 
 - son verdict dans la passe non chronométrée est `ok` ;
 - l'A/A tient ;
-- dans chaque processus, son enregistrement est `ok` ou `timeout` (la règle d'arrêt a atteint sa limite de temps, les échantillons sont gardés) et son intervalle de B/A est tout entier sous 1 − δ : borne haute < 1 − δ.
+- dans chaque processus, son enregistrement est `ok` ou `timeout` (la règle d'arrêt a atteint sa limite de temps, les échantillons sont gardés) et son intervalle de B/A est tout entier sous 1 − δ : borne haute < 1 − δ ;
+- dans aucun processus son enregistrement n'est marqué `output=differs` ;
+- `--cost-of` ne la nomme pas.
 
-Chaque perdant reçoit sa raison : son verdict, pas d'enregistrement, pas d'intervalle, ou « B/A x [l, h] does not lie below 1 - δ » dans le processus k.
+Chaque perdant reçoit sa raison : son verdict, pas d'enregistrement, « its output differs from the capture's », pas d'intervalle, ou « B/A x [l, h] does not lie below 1 - δ » dans le processus k. Une variante de `--cost-of` n'est jamais candidate : elle va au coût de l'exactitude (section suivante).
 
 **Plusieurs gagnants.** Entre les gagnants d'un programme, et d'un paquet à l'autre d'un même programme, la chaîne garde celui dont la plus haute borne haute sur les processus est la plus basse : le gain le plus sûr.
 
@@ -165,6 +170,42 @@ Chaque perdant reçoit sa raison : son verdict, pas d'enregistrement, pas d'inte
 
 Ce choix est une **hypothèse** tant que des rejeux A/A sur la carte n'ont pas donné le vrai plancher de bruit.
 
+## Le coût de l'exactitude
+
+Branche `viper/replay-cost`, sur `viper/night` à `ca53272b`. Commits : `081c6a19` (la condition `output` entre dans l'empreinte), `96117a57` (le rejeu compte les mots qui diffèrent), `235b40a2` (`viper-probe replay --time-differing`), `bc82fc85` (mise en forme du test WARP), `60713fae` (`autolab run --cost-of`).
+
+**Le problème.** Les corrections du traducteur qui rendent la traduction plus exacte, `LARP_FMA_FORM=exact` et `LARP_LEGACY_FMA=fused` ([corrections-traducteur.md](../nuit/corrections-traducteur.md)), changent la sortie par rapport à une capture faite avec l'ancienne traduction, inexacte. Le rejeu les juge `output-mismatch` et, jusqu'ici, ne les chronométrait jamais : leur coût ne se mesurait pas. `LARP_FMA_FORM=exact` est un point de l'espace exact, donc `variants.txt` peut le lister, mais il y finit `output-mismatch` dès que l'arrondi unique change un bit ; `LARP_LEGACY_FMA=fused` n'est pas dans l'espace (rôle `Workaround`).
+
+**Le rejeu : `viper-probe replay --time --time-differing`.** Le drapeau, qui demande `--time`, chronomètre aussi les variantes jugées `output-mismatch`, et elles seules : jamais `incompatible-binding`, `nondeterministic`, `failed` ou `refused`. Il faut encore que la base soit `ok`. Le rejeu garde alors ce que la base a écrit, qui est la sortie capturée à l'empreinte près, et compte pour chaque `output-mismatch` les mots de 32 bits qui en diffèrent, sortie par sortie (un mot présent d'un seul côté compte). Le compte va dans l'enregistrement `viper.replay/1` (`differing_dwords`), avec ou sans le drapeau. Sans base `ok`, il n'y a pas de compte et rien de différent n'est chronométré.
+
+**Le marquage.** L'enregistrement `viper.run/1` d'une variante chronométrée ainsi porte deux conditions : `output` = `differs` et `differing_dwords` = le compte. Son statut reste `ok` ou `timeout`, ses échantillons sont ceux d'une variante ordinaire. `output` entre dans l'empreinte d'environnement de `viper-record` (`FINGERPRINTED`) : un tel enregistrement n'est jamais dans une série, un historique ou une comparaison de `viper-lab results` avec ceux d'une sortie exacte. Les enregistrements des variantes exactes ne portent pas `output`, leur empreinte est inchangée.
+
+**Autolab : `autolab run --cost-of <CHANGEMENTS>`.** Le drapeau se répète, un texte de changements à chaque fois, lu comme `--translate` ; un nom qui n'est pas un réglage du traducteur est refusé avant tout rejeu. Pour chaque paquet dont les variantes ont été trouvées :
+
+1. un texte que `variants.txt` ne liste pas passe à la passe de verdicts en `--translate` ;
+2. jugé `ok`, ou `output-mismatch` avec son compte, il entre dans `timed.txt` ; les processus chronométrés reçoivent `--time-differing` quand l'un d'eux diffère ;
+3. `select.rs` met chacun face à la base comme une variante ordinaire, par manches appariées, B/A et intervalle à 95 % dans chaque processus, mais à part (`Program::costs`) : il n'est jamais gagnant, quel que soit son verdict, et n'entre jamais dans `program-options.txt`. Sa raison : « its output differs from the capture's by N dwords: its cost, never a winner », « asked for its cost: never a winner » s'il est `ok`, ou son verdict s'il n'a pas été chronométré.
+
+Un texte de `--cost-of` que `variants.txt` liste déjà quitte les candidats pour le coût de l'exactitude. Sans `--cost-of`, rien ne change : une variante `output-mismatch` est « verdict output-mismatch: never timed ».
+
+**Le rapport.** `autolab.md` prend une section « The cost of exactness », avant les options de programme : par paquet et par texte, le verdict, les mots qui diffèrent, B/A [95 %] et nanosecondes par dispatch de chaque processus, l'état de l'A/A et la raison. `autolab.json` donne `cost_of` (les textes demandés) et, par paquet jugé, `replay.cost_of_exactness`, aux champs d'une variante (`differing_dwords` compris). Le B/A d'un coût est mesuré sur la carte comme celui d'un candidat ; son `estimated_gain_ms_per_frame`, négatif quand B/A dépasse 1, reste une estimation.
+
+```powershell
+& $lab autolab run $W\captures --probe $P --out $W\autolab --seed 7 `
+    --cost-of LARP_FMA_FORM=exact --cost-of LARP_LEGACY_FMA=fused
+```
+
+**Tests**, sur le Mac :
+
+- `viper-record` : `the_fingerprint_follows_host_toolchain_and_kept_conditions_only` vérifie aussi que `output=differs` change l'empreinte ;
+- `viper-capture` : `differing_dwords` s'écrit et se relit, absent d'un enregistrement sans compte ;
+- `viper-probe`, deux nouveaux : `a_mismatch_counts_the_dwords_it_differs_by_from_an_ok_base` (les octets d'une sortie donnent l'empreinte capturée, deux mots changés comptés 2, rien sans base `ok` ni pour un autre verdict) ; `a_differing_output_is_timed_when_asked_for_and_marked` (`--time-differing` demande `--time` ; une `output-mismatch` comptée passe la porte avec les deux conditions, pas sans le drapeau ni sans compte ; `incompatible-binding`, `nondeterministic`, `refused` et `failed` jamais) ;
+- `viper-lab`, deux nouveaux : `the_cost_of_exactness_is_timed_apart_and_never_wins` (deux paquets et la sonde substituée : `--cost-of` validé, `--translate` seulement pour un texte que `variants.txt` ne liste pas, `--time-differing` aux seuls processus chronométrés, les deux corrections à la sortie différente chronométrées à 0,8 de la base, plus rapides que le gagnant à 0,9, et jamais gagnantes ; `program-options.txt`, `autolab.json`, la section de `autolab.md`, et `runs.jsonl` où seuls leurs enregistrements portent `output=differs`) ; `a_record_marked_differs_never_wins` (un gagnant dont l'enregistrement d'un processus est marqué perd au profit du suivant ; une variante `ok` nommée par `--cost-of` va aux coûts).
+
+`cargo test -p viper-probe -p viper-lab -p viper-capture -p viper-record` : 103, 120 (et 4 ignorés), 16 et 53 réussis. Clippy ne signale rien hors de `larp-shader` ; le contrôle de types Windows (`cargo check -p viper-probe -p viper-lab --tests --target x86_64-pc-windows-msvc`, compilateurs factices) passe sans avertissement.
+
+**WARP.** Le test du rejeu chronométré (`replay::d3d12::tests`, Windows) refait une passe `--time --smoke --time-differing` avec la variante HLSL qui écrit autrement : chronométrée, marquée `output=differs`, un compte positif, une autre empreinte que la base. Pas encore lancé : rien n'a été poussé.
+
 ## Mesuré et estimé
 
 | Grandeur | Statut | Où |
@@ -175,6 +216,8 @@ Ce choix est une **hypothèse** tant que des rejeux A/A sur la carte n'ont pas d
 | A/A, par processus | **mesuré** sur la carte | `aa`, `aa_equivalent` |
 | Gain en jeu, en millisecondes de carte par image | **estimé** | `estimated_gain_ms_per_frame` |
 | Temps de carte du programme et temps d'image, A contre B | **mesuré** en jeu, par `autolab verify` | `verify.json` |
+| B/A d'une variante de `--cost-of`, par processus | **mesuré** sur la carte, jamais pour choisir | `cost_of_exactness` |
+| Mots qui diffèrent de la capture | **mesuré** par le rejeu, contre la sortie de la base | `differing_dwords` |
 | `dxil_bytes` | compte statique, listé, jamais utilisé pour choisir | `variants.json` |
 
 **L'estimation.** Gain = `calibration.card_ms_per_frame` × (1 − la plus haute estimation de B/A sur les processus). `calibration.card_ms_per_frame` est le temps du programme en jeu, tiré de `LARP_CARD_TIMES` : il entre dans les compteurs de l'enregistrement `base` quand `--card-times` a été donné. `autolab.md` marque ce gain **Estimated** ; `autolab.json` le nomme `estimated_gain_ms_per_frame` et le décrit dans sa phrase `estimates`. Il reste une estimation tant qu'`autolab verify` ne l'a pas mesuré. Les compteurs d'étalonnage (`calibration.card_ms_per_frame`, `calibration.dispatches_in_frame`, `calibration.game_ns_per_dispatch`, `calibration.ratio`) sont montrés à côté. Le temps en jeu est une moyenne par dispatch qui inclut le recouvrement avec le reste de l'image ([capture-niveau-a.md](capture-niveau-a.md), « Étalonnage ») : rien ne garantit qu'un rapport mesuré sur un dispatch isolé s'y applique tel quel.
@@ -292,20 +335,20 @@ Le jeu ignore tout ce qui suit `#` ([options.md](options.md), « Le fichier ») 
 | Champ | Contenu |
 |---|---|
 | `kind` | `autolab` |
-| `captures`, `adapter`, `smoke`, `processes`, `seeds`, `threshold_pct` | les arguments du lancement, les graines de chaque processus |
+| `captures`, `adapter`, `smoke`, `processes`, `seeds`, `threshold_pct`, `cost_of` | les arguments du lancement, les graines de chaque processus |
 | `rule` | la règle de sélection en une phrase |
 | `estimates` | comment le gain en jeu est estimé, et qu'il reste une estimation jusqu'à `autolab verify` |
 | `packages` | par paquet : `package`, `program`, `variants` (leur nombre), `status` (`judged` ou `not judged`), `notes`, `replay` |
-| `replay` d'un paquet jugé | `base_ns_per_dispatch` (par processus), `aa`, `aa_equivalent`, `delta`, `calibration`, `variants` |
+| `replay` d'un paquet jugé | `base_ns_per_dispatch` (par processus), `aa`, `aa_equivalent`, `delta`, `calibration`, `variants`, `cost_of_exactness` (les variantes de `--cost-of`, aux mêmes champs, jamais gagnantes) |
 | `replay` d'un paquet non jugé | `reason` |
 | `aa`, et `processes` d'une variante | par processus : `seed`, `status`, `ns_per_dispatch`, `ratio` (`estimate`, `low`, `high`, `method`), `rounds_paired` ; `null` pour une variante sans enregistrement |
-| `replay.variants` | `name`, `settings`, `settings_digest`, `dxil`, `verdict`, `processes`, `winner`, `why`, `estimated_gain_ms_per_frame` |
+| `replay.variants` | `name`, `settings`, `settings_digest`, `dxil`, `verdict`, `differing_dwords`, `processes`, `winner`, `why`, `estimated_gain_ms_per_frame` |
 | `winners` | `program`, `settings`, `settings_digest`, `worst_high` (la plus haute borne haute de B/A sur les processus), `estimated_gain_ms_per_frame`, `package` |
 | `verification` | les commandes de vérification |
 
 ### `autolab.md`
 
-La règle et la nature de chaque nombre (mesuré, **Estimated**), puis par paquet : ses notes, les compteurs d'étalonnage, une table de l'A/A par processus (graine, nanosecondes de la base par dispatch, B/A [95 %], manches appariées) et une table des variantes (B/A [95 %] et nanosecondes par processus, gain estimé, gagnant, raison). Viennent ensuite les gagnants et les commandes de vérification. En mode `--smoke`, l'en-tête dit qu'aucun temps ne veut rien dire.
+La règle et la nature de chaque nombre (mesuré, **Estimated**), puis par paquet : ses notes, les compteurs d'étalonnage, une table de l'A/A par processus (graine, nanosecondes de la base par dispatch, B/A [95 %], manches appariées) et une table des variantes (B/A [95 %] et nanosecondes par processus, gain estimé, gagnant, raison). Avec `--cost-of`, la section « The cost of exactness » suit les paquets. Viennent ensuite les gagnants et les commandes de vérification. En mode `--smoke`, l'en-tête dit qu'aucun temps ne veut rien dire.
 
 ### `verify.json` et `verify.md`
 
@@ -326,6 +369,9 @@ La règle et la nature de chaque nombre (mesuré, **Estimated**), puis par paque
 | `viper.replay/1` | `settings`, facultatif | le texte de changements de la variante : `as-captured` pour `base` et `aa:base`, absent pour un `--dxil`. Un enregistrement plus ancien, sans ce champ, se lit toujours |
 | `viper.run/1` | `variant.settings` | `dxil` (empreinte), `settings_digest`, et maintenant `settings`, le même texte |
 | `viper.replay/1` | `verdict` | une nouvelle valeur, `refused`, après `ok`, `output-mismatch`, `incompatible-binding`, `nondeterministic` et `failed` : une règle interdit de créer son pipeline sur une carte (`LARP_AMD_WIDEN=all`), la variante n'est pas lancée. Son enregistrement `viper.run/1` a le statut `refused` et la raison « refused: ... » |
+
+| `viper.replay/1` | `differing_dwords`, facultatif | pour une `output-mismatch` rejouée à côté d'une base `ok` : les mots de 32 bits qui diffèrent de la sortie de la base, donc de la capture. Absent sinon |
+| `viper.run/1` | `conditions.output`, `conditions.differing_dwords` | `differs` et le compte, pour une variante chronométrée par `--time-differing`. `output` entre dans l'empreinte |
 
 Les variantes du rejeu se nomment `base`, `aa:base`, `dxil:<fichier>` et `translate:<texte>`. Les lignes de `--variants-file` sont des variantes `translate:`.
 
@@ -375,6 +421,8 @@ Le test WARP existant du rejeu chronométré passe maintenant `--aa` et vérifie
 - Le contrôle du digest suppose que les options du jeu égalent les réglages capturés changés par le texte ([options.md](options.md)). Un défaut qui dépend de l'hôte, retiré par un texte, les ferait différer ; autolab n'en retire jamais.
 - La ligne du journal est cherchée comme du texte. Un journal écrit avec des codes de couleur cacherait le champ `digest=` ; `play.log` est supposé en texte brut.
 - La capture écrit dans le paquet les options propres du programme quand il est listé (`3284823`). `verify` suppose que le côté A tourne sans `LARP_PROGRAM_OPTIONS`.
+- Les mots qui diffèrent sont comptés contre la sortie de la base, égale à la capture par son empreinte BLAKE3 seulement. Ils sont comptés par mots de 32 bits des octets relus : une texture à texels de 16 bits compte deux texels par mot. Le compte dit combien de mots changent, pas de combien.
+- Le B/A d'une correction mesure un dispatch isolé sur des entrées capturées sous l'ancienne traduction. Une sortie qui diffère peut changer le travail des dispatches suivants en jeu ; le rejeu ne le voit pas.
 
 ## Statut
 
@@ -387,3 +435,5 @@ Le test WARP existant du rejeu chronométré passe maintenant `--aa` et vérifie
 | Règle de sélection (`select.rs`) | oui | oui (enregistrements fabriqués) | oui | pas encore lancée | oui : le premier A/A réel |
 | `program-options.txt` écrit pour `LARP_PROGRAM_OPTIONS` | oui | oui | oui | pas encore lancé | oui : une partie qui le lit |
 | `autolab verify` | oui | oui (dossiers de passes fabriqués) | oui | pas encore lancé | oui : une série `Run-Bench.ps1` |
+| `viper-probe replay --time-differing`, `differing_dwords`, `output=differs` dans l'empreinte | oui | oui (tests portables) | oui | test WARP du rejeu chronométré étendu, pas encore lancé | oui : le coût de `fma-exact` sur la carte |
+| `autolab run --cost-of`, section « The cost of exactness » | oui | oui, avec une sonde substituée | oui | pas encore lancé | oui : `--cost-of LARP_FMA_FORM=exact` sur les paquets du propriétaire |
