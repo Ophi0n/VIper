@@ -16,6 +16,7 @@ mod report;
 mod results;
 mod rga;
 mod strategy;
+mod synth;
 #[cfg(test)]
 mod tests;
 mod translate;
@@ -183,6 +184,12 @@ enum Command {
     Autolab {
         #[command(subcommand)]
         command: autolab::Command,
+    },
+    /// Verified rewrites over DXIL-level primitives, found by synthesis: campaigns with a
+    /// budget, resumable, with a rule registry and a report.
+    Synth {
+        #[command(subcommand)]
+        command: synth::Command,
     },
     /// One strategy of `translate`, in this process's environment.
     #[command(hide = true)]
@@ -366,6 +373,7 @@ fn main() -> Result<()> {
         Command::Results { command } => results::run(command),
         Command::Tune { command } => tune::run_command(command),
         Command::Autolab { command } => autolab::run_command(command),
+        Command::Synth { command } => synth::run_command(command),
         Command::Worker {
             paths,
             out,

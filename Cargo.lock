@@ -1106,6 +1106,7 @@ dependencies = [
  "serde_json",
  "viper-capture",
  "viper-record",
+ "viper-synth",
 ]
 
 [[package]]

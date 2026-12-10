@@ -23,6 +23,7 @@ larp-game = { path = "crates/larp-game" }
 larp-tracy = { path = "crates/larp-tracy" }
 viper-record = { path = "crates/viper-record" }
 viper-capture = { path = "crates/viper-capture" }
+viper-synth = { path = "crates/viper-synth" }
 
 # External crates
 anyhow = "1.0.104"

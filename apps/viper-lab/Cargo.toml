@@ -16,6 +16,7 @@ serde.workspace = true
 serde_json.workspace = true
 viper-capture = { workspace = true, features = ["shader"] }
 viper-record.workspace = true
+viper-synth.workspace = true
 
 [lints]
 workspace = true
