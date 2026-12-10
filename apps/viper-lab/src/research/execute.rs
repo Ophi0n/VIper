@@ -616,6 +616,15 @@ pub(super) fn seeds_of(v: &serde_json::Value) -> Vec<String> {
         .collect()
 }
 
+/// The first seeds of a list, as the fuzzer prints them (the summary has them all).
+fn first_seeds(seeds: &[String]) -> String {
+    let shown = seeds.iter().take(12).cloned().collect::<Vec<_>>().join(" ");
+    match seeds.len() {
+        n if n > 12 => format!("{shown} …"),
+        _ => shown,
+    }
+}
+
 /// The command that judges one seed again, as the campaign did.
 fn reproduce(seed: &str, gate: Option<&str>) -> String {
     let gate = gate.map_or(String::new(), |g| format!(" LARP_FUZZ_GATE={g}"));
@@ -644,7 +653,7 @@ fn fuzz(ctx: &Ctx, action: &Action, gate: Option<&str>, ran: &mut Ran) {
         ran.found.push(format!(
             "{} programs disagree with the console under the default settings: {}; reproduce: {}",
             disagreed.len(),
-            disagreed.join(" "),
+            first_seeds(&disagreed),
             reproduce(first, None)
         ));
     }
@@ -661,7 +670,7 @@ fn fuzz(ctx: &Ctx, action: &Action, gate: Option<&str>, ran: &mut Ran) {
         ran.found.push(format!(
             "gate {gate} rejected: {} of {programs} programs disagree with it and not without ({}); reproduce: {}",
             added.len(),
-            added.join(" "),
+            first_seeds(&added),
             reproduce(first, Some(gate))
         ));
     } else if changed == 0 {
