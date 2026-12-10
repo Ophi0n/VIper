@@ -421,7 +421,7 @@ STEP 8. Autolab over campaign 17's packages (game closed; docs/viper/lab/autolab
   8a. The chain with this build, whose exact space now holds LARP_SYNTH_RULES,
       LARP_FMA_FORM=exact and LARP_HALF_ROUND=add (campaign 17, step 3b, with this campaign's
       folders and package):
-        & $lab autolab run $W\captures --probe $P --out $W\night\autolab --card-times $W\cardtimes-capture\cardtimes.json --processes 2 --seed 7 --package $W\pkg-night 2>&1 | Tee-Object "$W\night\logs\8a-autolab-run.txt"
+        & $lab autolab run $W\captures --probe $P --out $W\night\autolab --card-times $W\cardtimes-capture\cardtimes.json --processes 2 --seed 7 --package $W\pkg-night --cost-of LARP_FMA_FORM=exact --cost-of LARP_LEGACY_FMA=fused 2>&1 | Tee-Object "$W\night\logs\8a-autolab-run.txt"
         Select-String -Path $W\night\autolab\packages\*\*.log, $W\night\autolab\packages\*\p*\*.log -Pattern 'the device was removed|a command list did not end in' -ErrorAction SilentlyContinue
       The packages come from campaign 17's build: where this build translates the captured
       settings into another DXIL, the guard refuses the package ("this build translates the
