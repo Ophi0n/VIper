@@ -78,14 +78,13 @@ impl Cost {
     }
 }
 
-/// The items no other dominates, cheapest estimated ISA first; equal vectors once.
+/// The items no other dominates, cheapest estimated ISA first; items of equal vectors all
+/// stay (only the driver tells them apart).
 pub fn pareto<T>(items: Vec<(Cost, T)>) -> Vec<(Cost, T)> {
     let costs: Vec<Cost> = items.iter().map(|(c, _)| *c).collect();
     let mut kept: Vec<(Cost, T)> = Vec::new();
-    for (i, (c, t)) in items.into_iter().enumerate() {
-        let beaten = costs.iter().any(|o| o.dominates(&c));
-        let repeated = costs[..i].contains(&c);
-        if !beaten && !repeated {
+    for (c, t) in items {
+        if !costs.iter().any(|o| o.dominates(&c)) {
             kept.push((c, t));
         }
     }
@@ -405,6 +404,6 @@ mod tests {
             (c(4, 6), "same"),
         ]);
         let names: Vec<&str> = front.iter().map(|(_, n)| *n).collect();
-        assert_eq!(names, ["minabs", "or"]);
+        assert_eq!(names, ["minabs", "same", "or"]);
     }
 }
