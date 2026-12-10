@@ -6,6 +6,7 @@
 //! key (the entries' encoding).
 
 #[path = "../larp-shader/src_hash.rs"]
+#[allow(dead_code)]
 mod src_hash;
 
 fn head_file(dir: &std::path::Path) -> Option<std::path::PathBuf> {
