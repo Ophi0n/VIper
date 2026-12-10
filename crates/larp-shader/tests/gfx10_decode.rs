@@ -72,3 +72,49 @@ fn gws_values_are_read_from_the_addr_field() {
     };
     assert_eq!((addr, data), (None, vec![]));
 }
+
+/// Opcodes Mesa's GFX10 column lacks, named as AMD's RDNA 2 specification names them.
+#[test]
+fn rdna_2_opcodes_mesa_lacks_have_names() {
+    for (words, name) in [
+        (&[0xd600_0005, 0x0002_0481][..], "v_interp_p1_f32"),
+        (&[0xd601_0005, 0x0002_0481], "v_interp_p2_f32"),
+        (&[0xd602_0005, 0x0000_0481], "v_interp_mov_f32"),
+        (&[0xcc18_4005, 0x180e_0501], "v_dot8_i32_i4"),
+        (&[0xf108_0108, 0x0002_0400], "image_load_by2"),
+        (&[0xf1d8_0108, 0x0002_0400], "image_store_pck2"),
+        (&[0xf184_0108, 0x0082_0400], "image_gather4h"),
+        (&[0xf18c_0108, 0x0082_0400], "image_gather8h_pck"),
+        (&[0xf1a0_0109, 0x0082_0400], "image_sample_cd_g16"),
+        (&[0xf1bc_0109, 0x0082_0400], "image_sample_c_cd_cl_o_g16"),
+    ] {
+        assert_eq!(one(words).name(), Some(name));
+    }
+}
+
+/// The VOP3 forms of the f32 interpolations, laid out as LLVM's `VOP3Interp_gfx10` and
+/// AMD's specification have them: the attribute and channel in SRC0, the i/j VGPR or the
+/// parameter in SRC1.
+#[test]
+fn vop3_f32_interpolations_read_the_attribute_and_one_source() {
+    let attr = Operand::Attr { index: 1, chan: 2, high: false };
+    let p1 = one(&[0xd600_0005, 0x0002_0481]);
+    let Fields::Valu(v1) = p1.fields(false) else {
+        panic!("expected a VALU instruction");
+    };
+    assert_eq!((v1.dst, v1.src), (Some(v(5)), vec![attr, v(2)]));
+    let mov = one(&[0xd602_0005, 0x0000_0481]);
+    let Fields::Valu(m) = mov.fields(false) else {
+        panic!("expected a VALU instruction");
+    };
+    assert_eq!(m.src, [attr, Operand::Const(2)]);
+    assert_eq!(mov.text(false), "v_interp_mov_f32 v5, p0, attr1.z");
+}
+
+#[test]
+fn image_gather8h_pck_takes_a_sampler() {
+    let Fields::Image { sampler, .. } = one(&[0xf18c_0108, 0x0082_0400]).fields(false) else {
+        panic!("expected an image instruction");
+    };
+    assert_eq!(sampler, Some(Operand::Scalar { code: 16, dwords: 4 }));
+}

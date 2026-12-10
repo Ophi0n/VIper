@@ -178,8 +178,7 @@ fn the_forms_keep_extensions_apart_and_fold_literals() {
 }
 
 /// Where larp-shader's decoder and the specification part, and nowhere else: the names
-/// RDNA 1 gives three opcodes, the opcodes it has no name for, and the SDWA carry forms'
-/// SDST read as destination selects.
+/// RDNA 1 gives three opcodes, and the SDWA carry forms' SDST read as destination selects.
 #[test]
 fn the_decoder_agrees_with_the_specification_but_where_known() {
     let mut differ: Vec<(String, String)> = forms::forms(rdna2())
@@ -191,7 +190,7 @@ fn the_decoder_agrees_with_the_specification_but_where_known() {
         .collect();
     differ.sort();
     let count = |status: &str| differ.iter().filter(|d| d.1 == status).count();
-    assert_eq!(differ.len(), 37, "{differ:?}");
+    assert_eq!(differ.len(), 6, "{differ:?}");
     assert_eq!(
         (
             count("name_differs"),
@@ -199,28 +198,25 @@ fn the_decoder_agrees_with_the_specification_but_where_known() {
             count("phantom_fields"),
             count("fields_differ")
         ),
-        (3, 31, 3, 0)
+        (3, 0, 3, 0)
     );
     let named = |id: &str| differ.iter().find(|d| d.0 == id).map(|d| d.1.as_str());
     assert_eq!(named("v_fmac_legacy_f32/VOP2"), Some("name_differs"));
     assert_eq!(named("v_fma_legacy_f32/VOP3"), Some("name_differs"));
-    assert_eq!(named("v_interp_p1_f32/VOP3"), Some("no_name"));
+    assert_eq!(named("v_interp_p1_f32/VOP3"), None);
     assert_eq!(named("v_add_co_ci_u32/VOP2_SDWA"), Some("phantom_fields"));
     assert_eq!(named("ds_gws_init/DS"), None);
     let add = decoder::check(&form("v_add_f32", "VOP3"));
     assert!(add.agrees() && add.fields_checked >= 8, "{add:?}");
 }
 
-/// A decoder gap: the VOP3 encodings of the f32 interpolations (0x200 to 0x202) have no
-/// name, so a program holding one is not decoded.
+/// The VOP3 encodings of the f32 interpolations (0x200 to 0x202), named and read whole.
 #[test]
-#[ignore = "decoder gap: VOP3 0x200-0x202 (v_interp_p1_f32, v_interp_p2_f32, v_interp_mov_f32) unnamed"]
 fn the_decoder_names_the_vop3_f32_interpolations() {
     for name in ["v_interp_p1_f32", "v_interp_p2_f32", "v_interp_mov_f32"] {
-        assert_eq!(
-            decoder::check(&form(name, "VOP3")).decoder_name.as_deref(),
-            Some(name)
-        );
+        let d = decoder::check(&form(name, "VOP3"));
+        assert_eq!(d.decoder_name.as_deref(), Some(name));
+        assert!(d.agrees(), "{name}: {:?}", d.problems);
     }
 }
 
