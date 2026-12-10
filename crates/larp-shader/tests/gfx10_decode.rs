@@ -49,3 +49,26 @@ fn ds_wrap_rtn_b32_reads_two_data_operands() {
     };
     assert_eq!((dst, addr, data), (Some(v(255)), Some(v(1)), vec![v(2), v(3)]));
 }
+
+/// LLVM's `ds_gws_init v255 offset:65535 gds` and its two kin (`gfx10_asm_ds.s`): the
+/// value is in the ADDR field (bits 32-39), as AMD's RDNA 2 specification and LLVM's
+/// `has_gws_data0` have it; `ds_gws_sema_v` has no operand.
+#[test]
+fn gws_values_are_read_from_the_addr_field() {
+    for (w0, name) in [
+        (0xd866_ffff, "ds_gws_init"),
+        (0xd86e_ffff, "ds_gws_sema_br"),
+        (0xd876_ffff, "ds_gws_barrier"),
+    ] {
+        let i = one(&[w0, 0x0000_00ff]);
+        assert_eq!(i.name(), Some(name));
+        let Fields::Ds { dst, addr, data, gds, .. } = i.fields(false) else {
+            panic!("expected a DS instruction");
+        };
+        assert_eq!((dst, addr, data, gds), (None, Some(v(255)), vec![], true), "{name}");
+    }
+    let Fields::Ds { addr, data, .. } = one(&[0xd86a_0000, 0]).fields(false) else {
+        panic!("expected a DS instruction");
+    };
+    assert_eq!((addr, data), (None, vec![]));
+}
