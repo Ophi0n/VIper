@@ -212,6 +212,59 @@ fn the_decoder_agrees_with_the_specification_but_where_known() {
     assert!(add.agrees() && add.fields_checked >= 8, "{add:?}");
 }
 
+/// A decoder gap: the VOP3 encodings of the f32 interpolations (0x200 to 0x202) have no
+/// name, so a program holding one is not decoded.
+#[test]
+#[ignore = "decoder gap: VOP3 0x200-0x202 (v_interp_p1_f32, v_interp_p2_f32, v_interp_mov_f32) unnamed"]
+fn the_decoder_names_the_vop3_f32_interpolations() {
+    for name in ["v_interp_p1_f32", "v_interp_p2_f32", "v_interp_mov_f32"] {
+        assert_eq!(
+            decoder::check(&form(name, "VOP3")).decoder_name.as_deref(),
+            Some(name)
+        );
+    }
+}
+
+/// A decoder bug: in the SDWA forms of the carry operations the specification puts SDST
+/// and SD in bits 40 to 47 of the extension, which the decoder reads as `dst_sel`,
+/// `dst_unused`, `clamp` and `omod`: a well-formed word comes out with a clamp and a
+/// byte select (and the translator then refuses an integer output modifier).
+#[test]
+#[ignore = "decoder bug: VOP2 SDWA carry forms read SDST/SD as dst_sel, dst_unused, clamp, omod"]
+fn the_decoder_reads_the_sdst_of_the_sdwa_carry_forms() {
+    for name in ["v_add_co_ci_u32", "v_sub_co_ci_u32", "v_subrev_co_ci_u32"] {
+        let d = decoder::check(&form(name, "VOP2_SDWA"));
+        assert!(d.agrees(), "{name}: {:?}", d.problems);
+    }
+}
+
+/// A decoder bug: `ds_wrap_rtn_b32` reads DATA0 and DATA1; the decoder gives one data
+/// operand, so the IR misses the read of the second.
+#[test]
+#[ignore = "decoder bug: ds_wrap_rtn_b32 decodes one data operand of two"]
+fn the_decoder_reads_both_data_operands_of_ds_wrap_rtn_b32() {
+    let d = decoder::check(&form("ds_wrap_rtn_b32", "DS"));
+    assert!(d.fields_differ.is_empty(), "{:?}", d.fields_differ);
+}
+
+/// The names RDNA 2 (GFX10.3) gives VOP2 0x06 and VOP3 0x106 and 0x140: the fused legacy
+/// forms. The decoder has GFX10.1's; which the console runs is the open question of
+/// `vir/table.rs` (`v_mac_legacy_f32`), left to the hardware probes.
+#[test]
+#[ignore = "generation: the decoder names VOP2 0x06 and VOP3 0x140 as GFX10.1 does, RDNA 2 has the fused legacy forms"]
+fn the_decoder_names_the_fused_legacy_forms_as_rdna_2_does() {
+    for (name, id) in [
+        ("v_fmac_legacy_f32", "VOP2"),
+        ("v_fmac_legacy_f32", "VOP3"),
+        ("v_fma_legacy_f32", "VOP3"),
+    ] {
+        assert_eq!(
+            decoder::check(&form(name, id)).decoder_name.as_deref(),
+            Some(name)
+        );
+    }
+}
+
 #[test]
 fn the_probe_tells_lowered_refused_and_ignored() {
     let p = probe::probe(rdna2(), &form("v_add_f32", "VOP3"));
