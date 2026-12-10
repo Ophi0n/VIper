@@ -1151,6 +1151,32 @@ fn the_digests_of_the_seeds() {
 mod tests {
     use super::*;
 
+    /// A program of the spec generator (the first `LARP_FUZZ_SEEDS`, 300) translates
+    /// otherwise under MODE bits other than the title's only where it has what reads them:
+    /// an output modifier (IEEE set, FLOAT_MODE 0xF0 or 0x00) or a clamp (DX10_CLAMP clear).
+    /// Each but `flushed` (no f16 result with an output modifier here) changes some program.
+    #[test]
+    fn only_the_output_modifiers_read_the_mode_bits() {
+        use super::super::mode_named;
+        use super::super::r#gen::Op;
+        let variants: [(&str, fn(&Op) -> bool); 4] = [("ieee", |o| o.omod != 0), ("kept", |o| o.omod != 0), ("flushed", |o| o.omod != 0), ("dx10-clear", |o| o.clamp)];
+        let cases: Vec<Case> = (SPEC..SPEC + variable("LARP_FUZZ_SEEDS").unwrap_or(300)).map(generate).collect();
+        let title: Vec<String> = cases.iter().map(|c| emitted_digest(&native_of(assemble(c), c.wave64, c.threads))).collect();
+        for (name, reads) in variants {
+            let mode = mode_named(Some(name));
+            let (mut changed, mut with) = (0, 0);
+            for (case, before) in cases.iter().zip(&title) {
+                let native = crate::native::NativeProgram { mode, ..native_of(assemble(case), case.wave64, case.threads) };
+                let differs = emitted_digest(&native) != *before;
+                let has_it = has(&case.body, reads);
+                assert!(!differs || has_it, "{name}: seed {:#x} translates otherwise and has nothing that reads the bits", case.seed);
+                (changed, with) = (changed + usize::from(differs), with + usize::from(has_it));
+            }
+            println!("{name}: {changed} of the {with} programs that have one translate otherwise");
+            assert!(changed > 0 || name == "flushed", "{name} changed no translation");
+        }
+    }
+
     /// A program the translation must store the console's stores of, on
     /// each of the seed's dispatches.
     fn outcome(text: &str) -> Outcome {

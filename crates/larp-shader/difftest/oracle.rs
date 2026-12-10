@@ -225,9 +225,24 @@ fn one(w: &mut Wave, inst: &Instruction, buffers: &RefCell<Vec<Vec<u8>>>, host: 
         ran.no_first_lane |= exec(w) == 0;
     }
     let before = floats_read(w, inst);
-    let b = w.step_modified(inst, &|b, e| host.rewrite(b, e)).map_err(|why| format!("{name} is not supported by the table: {why}"))?;
+    let b = w.step_modified(inst, &|b, e| host.rewrite(b, under_mode(e))).map_err(|why| format!("{name} is not supported by the table: {why}"))?;
     ran.denormals |= before || floats_made(w, &b);
     Ok(Flow::Next)
+}
+
+/// `e` as the console runs it under the MODE the harness's programs start with
+/// (`fuzz_mode`): with DX10_CLAMP clear, the output clamp passes a NaN.
+fn under_mode(e: Expr) -> Expr {
+    if super::fuzz_mode().dx10_clamp != Some(false) {
+        return e;
+    }
+    e.map(&|e| match e {
+        Expr::Un(Un::Clamp, x) => {
+            let nan = Expr::Cmp(Cond::U, Num::F32, x.clone(), x.clone());
+            Some(Expr::Select(Box::new(nan), x.clone(), Box::new(Expr::Un(Un::Clamp, x))))
+        }
+        _ => None,
+    })
 }
 
 fn sopp(w: &Wave, inst: &Instruction, name: &str, imm: u16) -> Result<Flow, String> {
