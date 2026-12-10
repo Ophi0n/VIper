@@ -357,6 +357,29 @@ fn a_verdicts_file_reads_as_an_array_an_object_or_lines() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
+/// A record with settings is a variant's: kept out of the default translation's verdict,
+/// given by its settings.
+#[test]
+fn a_variants_records_are_kept_apart() {
+    let record = |verdict: &str, settings: Option<&str>| {
+        let settings = settings.map_or(String::new(), |s| format!(r#", "settings": "{s}""#));
+        serde_json::from_str::<tv::Record>(&format!(
+            r#"{{"schema": "viper.tv/1", "opcode": "v_fma_f32", "encoding": "VOP3", "form": "VOP3", "verdict": "{verdict}", "source": "t"{settings}}}"#
+        ))
+        .unwrap()
+    };
+    let all = [
+        record("host_freedom", None),
+        record("proved", Some("LARP_FMA_FORM=exact")),
+        record("refuted", Some("LARP_FMA_FORM=split")),
+    ];
+    let refs: Vec<&tv::Record> = all.iter().collect();
+    assert_eq!(tv::verdict(&refs).as_deref(), Some("host_freedom"));
+    let variants = tv::variants(&refs);
+    assert_eq!(variants["LARP_FMA_FORM=exact"], "proved");
+    assert_eq!(variants["LARP_FMA_FORM=split"], "refuted");
+}
+
 #[test]
 fn usage_splits_a_row_by_extension_and_shares_card_time() {
     let dir = std::env::temp_dir().join(format!("viper-lab-usage-{}", std::process::id()));

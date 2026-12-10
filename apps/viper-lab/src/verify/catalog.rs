@@ -162,6 +162,8 @@ pub struct Smt {
     /// `file` (viper.tv/1 given) or `derived` (from `vir/smt_tests.rs`).
     pub from: &'static str,
     pub records: Vec<Tv>,
+    /// The verdict of each variant of the translation, by its settings.
+    pub variants: BTreeMap<String, String>,
     /// Lines of `vir/smt_tests.rs` that name the decoder's opcode.
     pub mentions: Vec<usize>,
 }
@@ -463,10 +465,12 @@ fn smt(f: &FormDef, decoded: Option<&str>, tv_file: Option<&[Tv]>) -> Smt {
         ),
         None => ("derived", decoded.map_or(Vec::new(), |d| tv::derived(f, d))),
     };
-    let verdict = tv::verdict(&records.iter().collect::<Vec<_>>());
+    let all: Vec<&Tv> = records.iter().collect();
+    let (verdict, variants) = (tv::verdict(&all), tv::variants(&all));
     Smt {
         verdict,
         from,
+        variants,
         records,
         mentions,
     }
