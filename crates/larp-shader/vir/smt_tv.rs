@@ -30,7 +30,7 @@ use super::interp::inline;
 use super::smt::{Answer, Query, Solver, Verdict, hex};
 use super::smt_expr::{Mode, Words};
 use super::smt_fp::{Host, Profile};
-use super::spec::{Bound, EXEC, Expr, Role, VCC, Write, bind_modified};
+use super::spec::{Bound, EXEC, Expr, Role, VCC, Write, bind_modified, constant_halves};
 use super::types::Class;
 
 /// The input dword of `column` (`v1` to `v3`) of thread `lane`.
@@ -261,7 +261,7 @@ impl<'q> Lane<'q> {
                 Some((of, e)) if *of == name && k == 0 => e,
                 _ => &w.value,
             };
-            let held = self.write(&b, w, &m.apply(value)).unwrap_or_else(|why| Held::Opaque(format!("{name}: {why}")));
+            let held = self.write(&b, w, &constant_halves(&b, m.apply(value))).unwrap_or_else(|why| Held::Opaque(format!("{name}: {why}")));
             done.push((b.target(w), held));
         }
         for (targets, held) in done {

@@ -10,7 +10,7 @@
 use crate::gfx10::{Instruction, NULL, Operand};
 use crate::ir::Reg;
 
-use super::spec::{Bin, Bound, Cond, EXEC, Expr, Num, Role, Tri, Un, VCC, bind, bind_modified};
+use super::spec::{Bin, Bound, Cond, EXEC, Expr, Num, Role, Tri, Un, VCC, bind, bind_modified, constant_halves};
 
 /// One console wave.
 pub struct Wave<'a> {
@@ -319,7 +319,7 @@ impl<'a> Wave<'a> {
     /// Runs `inst`, or says why the table does not describe it.
     pub fn step(&mut self, inst: &Instruction) -> Result<(), &'static str> {
         let b = bind(inst, self.wave64)?;
-        let values: Vec<Expr> = b.entry.writes.iter().map(|w| w.value.clone()).collect();
+        let values: Vec<Expr> = b.entry.writes.iter().map(|w| constant_halves(&b, w.value.clone())).collect();
         self.commit(&b, &values);
         Ok(())
     }
@@ -330,7 +330,7 @@ impl<'a> Wave<'a> {
     /// binding.
     pub fn step_modified(&mut self, inst: &Instruction, host: &dyn Fn(Expr) -> Expr) -> Result<Bound, &'static str> {
         let (b, m) = bind_modified(inst, self.wave64)?;
-        let values: Vec<Expr> = b.entry.writes.iter().map(|w| host(m.apply(&w.value))).collect();
+        let values: Vec<Expr> = b.entry.writes.iter().map(|w| host(constant_halves(&b, m.apply(&w.value)))).collect();
         self.commit(&b, &values);
         Ok(b)
     }
