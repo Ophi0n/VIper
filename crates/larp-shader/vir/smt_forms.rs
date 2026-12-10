@@ -11,7 +11,8 @@
 //! (`Profile::strict`), which tells a counterexample made of the host's freedom from one
 //! that is not.
 //!
-//! The verdicts are written as JSON (`viper.tv/1`), one record a form:
+//! The verdicts are written as JSON (`{"schema": "viper.tv/1", "verdicts": [..]}`), a
+//! record for each form and MODE, as `viper-lab verify catalog --tv` reads them:
 //!
 //! ```sh
 //! cargo test -p larp-shader --release --lib vir::smt_forms::every_form -- --ignored --nocapture
@@ -278,7 +279,7 @@ pub struct Record {
     pub runs: Vec<Run>,
     pub verdict: &'static str,
     /// The verdict of each instantiation of [`AT`], by its name: `flushed` is the title's.
-    pub by_mode: Vec<(&'static str, &'static str)>,
+    pub by_mode: Vec<(&'static str, &'static str, Option<usize>)>,
     /// The run whose counterexample or reason the verdict shows.
     pub shown: Option<usize>,
     pub took: Duration,
@@ -316,9 +317,14 @@ fn writes_half(f: &Form) -> bool {
 /// Why a verdict that is not a proof is what it is: the host's freedom by the choices
 /// its counterexample shows, else the finding the documentation names.
 pub fn class(r: &Record) -> &'static str {
-    let shown = r.shown.map(|i| &r.runs[i].checked.verdict);
+    class_of(r, r.verdict, r.shown)
+}
+
+/// Why `verdict` of `r`, shown by run `shown`, is what it is.
+fn class_of(r: &Record, verdict: &str, shown: Option<usize>) -> &'static str {
+    let shown = shown.map(|i| &r.runs[i].checked.verdict);
     let chose = |stem: &str| shown.is_some_and(|v| matches!(v, Verdict::Refuted(values) if values.iter().any(|(n, _)| n.starts_with(stem) && n.contains('!'))));
-    match r.verdict {
+    match verdict {
         "proved" => "",
         "not_translated" => "the translator refuses the form",
         "out_of_domain" => "outside the one-lane model",
@@ -377,7 +383,7 @@ pub fn decide(z3: &Solver, form: &Form) -> Record {
             };
             runs.push(Run { at: s, checked: fixed });
         }
-        by_mode.push((at.name, found.0));
+        by_mode.push((at.name, found.0, (found.0 != "proved").then_some(found.1)));
         if rank(found.0) > rank(verdict) {
             (verdict, shown) = (found.0, Some(found.1));
         }
@@ -462,8 +468,16 @@ fn source(e: &Entry) -> (String, &'static str) {
     (format!("vir/table.rs `{}`: {}", e.name, places.join("; ")), status)
 }
 
-/// The record of a form as JSON (`viper.tv/1`).
-pub fn json(r: &Record, run: &str) -> String {
+/// The records of a form as the catalogue reads them (`viper.tv/1`,
+/// `apps/viper-lab/src/verify/tv.rs` of `viper/night`): one for each MODE of [`AT`], with
+/// that MODE's verdict, counterexample and runs (the runs reported beside the verdict go
+/// with `kept`); none for a form the translator refuses ([`refusal`]). `encoding` is the
+/// decoder's encoding class, `form` the catalogue's form (`VOP3B` for a carry out),
+/// `instruction` the text of the instruction under test.
+pub fn json(r: &Record) -> Vec<String> {
+    if r.refused.is_some() {
+        return Vec::new();
+    }
     let e = super::table::entry(r.form.opcode).expect("an entry");
     let (src, status) = source(e);
     let mut assumptions: Vec<String> = COMMON.iter().map(|a| a.to_string()).collect();
@@ -475,47 +489,57 @@ pub fn json(r: &Record, run: &str) -> String {
             assumptions.push(a.clone());
         }
     }
-    let shown = r.shown.and_then(|i| counterexample(&r.runs[i].checked)).map(|c| format!(", \"counterexample\": {c}")).unwrap_or_default();
-    let why = r.refused.clone().or_else(|| r.shown.and_then(|i| match &r.runs[i].checked.verdict {
-        Verdict::Unknown(why) | Verdict::OutOfDomain(why) => Some(why.clone()),
-        _ => None,
-    }));
-    let why = why.map(|w| format!(", \"why\": {}", quote(&w))).unwrap_or_default();
-    let instantiations: Vec<String> = r
-        .runs
-        .iter()
-        .map(|x| {
-            let c = counterexample(&x.checked).map(|c| format!(", \"counterexample\": {c}")).unwrap_or_default();
-            format!(
-                "{{\"name\": {}, \"console\": {}, \"host\": {}, \"verdict\": {}, \"seconds\": {:.3}{c}}}",
-                quote(x.at.name),
-                quote(&x.at.mode.name()),
-                quote(&x.at.profile.name()),
-                quote(kind(&x.checked.verdict)),
-                x.checked.took.as_secs_f64()
-            )
-        })
-        .collect();
+    let class = r.form.encoding.trim_end_matches('B');
     let program: Vec<String> = smt_tv::disassembly(&r.form.body).iter().map(|l| quote(l)).collect();
-    let class = match class(r) {
-        "" => String::new(),
-        c => format!(", \"class\": {}", quote(c)),
-    };
-    let by_mode: Vec<String> = r.by_mode.iter().map(|(at, v)| format!("{}: {}", quote(at), quote(v))).collect();
-    let class = format!("{class}, \"by_mode\": {{{}}}", by_mode.join(", "));
-    format!(
-        "{{\"schema\": \"viper.tv/1\", \"opcode\": {}, \"encoding\": {}, \"form\": {}, \"verdict\": {}{why}{class}, \"assumptions\": [{}]{shown}, \"source\": {}, \"spec_status\": {}, \"program\": [{}], \"instantiations\": [{}], \"seconds\": {:.3}, \"run\": {run}}}",
+    let common = format!(
+        "\"schema\": \"viper.tv/1\", \"opcode\": {}, \"encoding\": {}, \"form\": {}, \"instruction\": {}, \"source\": \"crates/larp-shader/vir/smt_forms.rs::every_form\", \"spec\": {}, \"spec_status\": {}, \"assumptions\": [{}], \"program\": [{}]",
         quote(r.form.opcode),
+        quote(class),
         quote(&r.form.encoding),
         quote(&r.form.form),
-        quote(r.verdict),
-        assumptions.iter().map(|a| quote(a)).collect::<Vec<_>>().join(", "),
         quote(&src),
         quote(status),
-        program.join(", "),
-        instantiations.join(", "),
-        r.took.as_secs_f64()
-    )
+        assumptions.iter().map(|a| quote(a)).collect::<Vec<_>>().join(", "),
+        program.join(", ")
+    );
+    let run = |x: &Run| {
+        let c = counterexample(&x.checked).map(|c| format!(", \"counterexample\": {c}")).unwrap_or_default();
+        format!("{{\"name\": {}, \"console\": {}, \"host\": {}, \"verdict\": {}, \"seconds\": {:.3}{c}}}", quote(x.at.name), quote(&x.at.mode.name()), quote(&x.at.profile.name()), quote(kind(&x.checked.verdict)), x.checked.took.as_secs_f64())
+    };
+    let matched = |name: &str| AT.iter().any(|a| a.name == name);
+    r.by_mode
+        .iter()
+        .map(|&(mode, verdict, shown)| {
+            let at = AT.iter().find(|a| a.name == mode).expect("an instantiation");
+            let mine: Vec<&Run> = r.runs.iter().filter(|x| x.at.name == mode || mode == "kept" && !matched(x.at.name)).collect();
+            let seconds: f64 = mine.iter().map(|x| x.checked.took.as_secs_f64()).sum();
+            let shown_verdict = shown.map(|i| &r.runs[i].checked.verdict);
+            let example = shown.and_then(|i| counterexample(&r.runs[i].checked)).map(|c| format!(", \"counterexample\": {c}")).unwrap_or_default();
+            let why = match shown_verdict {
+                Some(Verdict::Unknown(why) | Verdict::OutOfDomain(why)) => format!(", \"why\": {}", quote(why)),
+                _ => String::new(),
+            };
+            let class = match class_of(r, verdict, shown) {
+                "" => String::new(),
+                c => format!(", \"class\": {}", quote(c)),
+            };
+            let runs: Vec<String> = mine.iter().map(|x| run(x)).collect();
+            format!(
+                "{{{common}, \"mode\": {}, \"profile\": {}, \"verdict\": {}{class}{why}{example}, \"runs\": [{}], \"seconds\": {seconds:.3}}}",
+                quote(&at.mode.name()),
+                quote(&at.profile.name()),
+                quote(verdict),
+                runs.join(", ")
+            )
+        })
+        .collect()
+}
+
+/// A form the translator refuses, as JSON: not a verdict (the catalogue derives what is
+/// translated itself), kept beside the verdicts.
+pub fn refusal(r: &Record) -> Option<String> {
+    let why = r.refused.as_ref()?;
+    Some(format!("{{\"opcode\": {}, \"form\": {}, \"instruction\": {}, \"why\": {}}}", quote(r.form.opcode), quote(&r.form.encoding), quote(&r.form.form), quote(why)))
 }
 
 /// The counts of `records` by verdict, and the solver's time.
@@ -616,10 +640,11 @@ fn every_form() {
     println!("wall time {:.1?}", start.elapsed());
     let commit = std::process::Command::new("git").args(["rev-parse", "--short", "HEAD"]).output().map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string()).unwrap_or_default();
     let run = format!("{{\"commit\": {}, \"solver\": {}, \"limit_ms\": {}}}", quote(&commit), quote(&z3.version), z3.limit.as_millis());
-    let all: Vec<String> = records.iter().map(|r| json(r, &run)).collect();
+    let all: Vec<String> = records.iter().flat_map(json).collect();
+    let refused: Vec<String> = records.iter().filter_map(refusal).collect();
     let path = std::env::var("LARP_TV_JSON").map(std::path::PathBuf::from).unwrap_or_else(|_| std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../docs/viper/nuit/tv/verdicts.json"));
     std::fs::create_dir_all(path.parent().expect("a folder")).expect("the folder");
-    std::fs::write(&path, format!("[\n{}\n]\n", all.join(",\n"))).expect("the verdicts");
+    std::fs::write(&path, format!("{{\"schema\": \"viper.tv/1\", \"run\": {run}, \"not_translated\": [\n{}\n], \"verdicts\": [\n{}\n]}}\n", refused.join(",\n"), all.join(",\n"))).expect("the verdicts");
     println!("written to {}", path.display());
     let folder = std::env::var("LARP_TV_CORPUS").unwrap_or_else(|_| corpus_dir().display().to_string());
     if folder != "none" {
