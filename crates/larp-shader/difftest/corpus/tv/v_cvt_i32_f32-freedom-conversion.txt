@@ -1,0 +1,18 @@
+# allowed host freedom: a float out of an integer's range (D3D saturates)
+form v_cvt_i32_f32 v8, v1
+opcode v_cvt_i32_f32
+verdict host_freedom
+at kept
+column v8
+floats 0 0 0 0
+v1 0x7f800000
+v2 0x00000000
+v3 0x00000000
+s0 0x00000000
+s1 0x00000000
+s2 0x00000000
+s3 0x40000000
+console 0x7fffffff
+words 7e101101
+program
+v_cvt_i32_f32 v8, v1

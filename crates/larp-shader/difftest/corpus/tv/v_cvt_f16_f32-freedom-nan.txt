@@ -1,0 +1,19 @@
+# allowed host freedom: the sign and payload of a NaN
+form v_cvt_f16_f32 v8, -abs(v1)
+opcode v_cvt_f16_f32
+verdict host_freedom
+at kept strict
+column v8
+floats 0 0 0 0
+v1 0x7fffffff
+v2 0x00000000
+v3 0x00000000
+s0 0x00000000
+s1 0x00000000
+s2 0x00000000
+s3 0x00000000
+console 0x0000ffff
+words 7e100303 d58a0108 22010101
+program
+v_mov_b32 v8, v3
+v_cvt_f16_f32 v8, -abs(v1)

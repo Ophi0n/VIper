@@ -1,0 +1,19 @@
+# translator suspect T3/C4: GFX10.3's slot is the fused v_fmac_legacy_f32, the translation rounds twice
+form v_mac_legacy_f32 v8, v1, v2 [GFX10.3: v_fmac_legacy_f32, fused]
+opcode v_mac_legacy_f32
+verdict refuted
+at kept strict
+column v8
+floats 1 0 0 0
+v1 0x007fffff
+v2 0x3f000000
+v3 0x00000001
+s0 0x00000000
+s1 0x00000000
+s2 0x00000000
+s3 0x00000000
+console 0x00400000
+words 7e100303 0c100501
+program
+v_mov_b32 v8, v3
+v_mac_legacy_f32 v8, v1, v2

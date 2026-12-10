@@ -1,0 +1,18 @@
+# spec question F3: the ISA's text gives 1.0 for a tiny negative input, LLVM and the translator the float below 1 (probe P3)
+form v_fract_f32 v8, v1
+opcode v_fract_f32
+verdict refuted
+at kept strict
+column v8
+floats 1 0 0 0
+v1 0x80000001
+v2 0x00000020
+v3 0x00000020
+s0 0x00000020
+s1 0x00000020
+s2 0x00000020
+s3 0x00000020
+console 0x3f800000
+words 7e104101
+program
+v_fract_f32 v8, v1

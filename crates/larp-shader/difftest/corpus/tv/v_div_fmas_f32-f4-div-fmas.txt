@@ -1,0 +1,19 @@
+# spec question F4: the table scales by 2^32 (AMD, LLVM), the translator by 2^64 or 2^-64 by the exponent of S2; not in the title (probe P4)
+form v_div_fmas_f32 v8, v1, v2, v3
+opcode v_div_fmas_f32
+verdict refuted
+at kept strict
+column v8
+floats 1 0 0 0
+v1 0x007fffff
+v2 0x7f7fffff
+v3 0xbf800000
+s0 0x00000000
+s1 0x00000000
+s2 0x00000000
+s3 0x00000000
+console 0x503ffffd
+words 7d880303 d56f0008 040e0501
+program
+v_cmp_gt_u32 vcc_lo, v3, v1
+v_div_fmas_f32 v8, v1, v2, v3

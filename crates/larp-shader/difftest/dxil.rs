@@ -691,15 +691,21 @@ fn cast(op: Cast, from: &TypeDef, to: &TypeDef, x: u64) -> Option<u64> {
     })
 }
 
-fn unary(name: &str, opcode: i64, float: bool, a: u64) -> u64 {
+pub(crate) fn unary(name: &str, opcode: i64, float: bool, a: u64) -> u64 {
     let x = f32::from_bits(a as u32);
     let f = |r: f32| u64::from(nan_of(r, &[x]));
     let a32 = a as u32;
     match (opcode, float) {
         (6, true) => a & 0x7FFF_FFFF,
+        // Saturate: a NaN gives +0; a zero keeps its sign (the host's choice: D3D does not say).
+        (7, true) if x.is_nan() || x < 0.0 => 0,
+        (7, true) if x > 1.0 => u64::from(1f32.to_bits()),
+        (7, true) => a,
         (8, true) => u64::from(x.is_nan()),
         (9, true) => u64::from(x.is_infinite()),
         (10, true) => u64::from(x.is_finite()),
+        // Frc: `x - floor(x)`, rounded.
+        (22, true) => f(x - x.floor()),
         (24, true) => f(x.sqrt()),
         (26, true) => f(x.round_ties_even()),
         (27, true) => f(x.floor()),

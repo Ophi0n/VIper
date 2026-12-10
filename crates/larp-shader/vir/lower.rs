@@ -207,6 +207,7 @@ impl Emit<'_> {
                         self.int(f)
                     }
                     Un::ToI32 | Un::ToU32 => return Err("a float to integer conversion (out of range is the host's choice)"),
+                    _ => return Err("an operation the proof of concept does not lower"),
                 }
             }
             Expr::Bin(op, a, b) => {
@@ -253,6 +254,7 @@ impl Emit<'_> {
                         self.bin(B::Or, kept, new)
                     }
                     Bin::FMin | Bin::FMax => return Err("a float minimum or maximum (the host chooses between zeros)"),
+                    Bin::MulHiU | Bin::MulHiI | Bin::Omod => return Err("an operation the proof of concept does not lower"),
                 }
             }
             Expr::Tri(op, a, b, c) => {
@@ -261,6 +263,7 @@ impl Emit<'_> {
                     Tri::BfeU => self.bfe(a, b, c, false),
                     Tri::BfeI => self.bfe(a, b, c, true),
                     Tri::Fma => return Err("a fused multiply-add (FMad need not be fused)"),
+                    Tri::Perm | Tri::FMed3 => return Err("an operation the proof of concept does not lower"),
                 }
             }
             Expr::Cmp(cond, num, a, b) => {

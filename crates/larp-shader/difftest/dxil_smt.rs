@@ -33,20 +33,52 @@ struct Reader<'a, 'q> {
     host: &'a Host,
     lane: u32,
     input: usize,
-    word: &'a dyn Fn(usize) -> Option<String>,
+    word: &'a dyn Fn(usize, usize) -> Option<String>,
     h: &'a mut Fp<'q>,
     vals: Vec<Vec<Val>>,
     stored: Vec<(usize, usize, String)>,
+    assumed: Vec<String>,
 }
 
-/// What thread `lane` of a group stores, as `(buffer, dword, bits)`: `m` run against
-/// `host`, but for buffer `input`, dword `k` of which is the term `word(k)` (`None`: a
-/// dword the question does not leave free, which is refused).
-pub(crate) fn stores(m: &Module, host: &Host, lane: u32, input: usize, word: &dyn Fn(usize) -> Option<String>, h: &mut Fp) -> Result<Vec<(usize, usize, String)>, String> {
+/// What a thread stores, as `(buffer, dword, bits)`, and what of the host the reading
+/// assumed beyond the host model (a wave operation's lanes).
+pub(crate) struct Stored {
+    pub stored: Vec<(usize, usize, String)>,
+    pub assumed: Vec<String>,
+}
+
+/// What thread `lane` of a group stores: `m` run against `host`, but for the dwords
+/// `word(buffer, k)` gives a term of; every dword of buffer `input` must be one (`None`
+/// there: a dword the question does not leave free, which is refused).
+pub(crate) fn stores(m: &Module, host: &Host, lane: u32, input: usize, word: &dyn Fn(usize, usize) -> Option<String>, h: &mut Fp) -> Result<Stored, String> {
     let vals = m.insts.iter().map(|_| Vec::new()).collect();
-    let mut r = Reader { m, host, lane, input, word, h, vals, stored: Vec::new() };
+    let mut r = Reader { m, host, lane, input, word, h, vals, stored: Vec::new(), assumed: Vec::new() };
     r.run()?;
-    Ok(r.stored)
+    Ok(Stored { stored: r.stored, assumed: r.assumed })
+}
+
+/// What the reading assumes of a wave operation in thread 0: that it runs in the first
+/// lane of its host wave, every lane of which is active.
+pub(crate) const FIRST_LANE: &str = "host: thread 0 is lane 0 of its host wave and every lane of that wave is active";
+
+/// `dx.op` Bfrev (30), Countbits (31), FirstbitLo (32), FirstbitHi (33) and FirstbitSHi
+/// (34) of the word `x`, as `dxil.rs` `unary` runs them: the first two of their names,
+/// the three others the index of the bit found, from the bottom (32) or from the top,
+/// all ones where there is none.
+fn bits_op(opcode: i64, x: &str) -> String {
+    let first = |x: &str, from_top: bool| {
+        (0..32).rev().fold("#xffffffff".to_string(), |rest, n| {
+            let bit = if from_top { 31 - n } else { n };
+            format!("(ite (= ((_ extract {bit} {bit}) {x}) #b1) {} {rest})", hex(n))
+        })
+    };
+    match opcode {
+        30 => format!("(concat {})", (0..32).map(|k| format!("((_ extract {k} {k}) {x})")).collect::<Vec<_>>().join(" ")),
+        31 => format!("(bvadd {})", (0..32).map(|k| format!("((_ zero_extend 31) ((_ extract {k} {k}) {x}))")).collect::<Vec<_>>().join(" ")),
+        32 => first(x, false),
+        33 => first(x, true),
+        _ => first(&format!("(bvxor {x} (bvashr {x} #x0000001f))"), true),
+    }
 }
 
 impl Reader<'_, '_> {
@@ -197,8 +229,9 @@ impl Reader<'_, '_> {
         if !matches!(op, Bin::Shl | Bin::LShr | Bin::AShr) {
             return Ok(Val::Term(r));
         }
-        // (a shift by the width or more: the host's choice)
-        let any = self.h.choose("shift", &format!("(_ BitVec {n})"));
+        // (a shift by the width or more: the host's choice; the console masks the amount)
+        let masked = format!("({name} {p} (bvand {q} (_ bv{} {n})))", n - 1);
+        let any = self.h.choose_or("shift", &format!("(_ BitVec {n})"), &masked);
         Ok(Val::Term(format!("(ite (bvult {q} (_ bv{n} {n})) {r} {any})")))
     }
 
@@ -206,9 +239,14 @@ impl Reader<'_, '_> {
     /// fused (contracted) by the host.
     fn float_bin(&mut self, op: Bin, flags: u8, a: V, x: &Val, y: &Val) -> Result<Val, String> {
         let name = match op {
+            Bin::Sub if flags == 0 && matches!(x, Val::Known(0x8000_0000)) => return Ok(Val::Float(self.h.neg(&self.float(y)?), None)),
             Bin::Add => "fp.add",
             Bin::Sub => "fp.sub",
             Bin::Mul => "fp.mul",
+            Bin::SDiv => {
+                let (p, q) = (self.float(x)?, self.float(y)?);
+                return Ok(Val::Float(self.h.div(&p, &q), None));
+            }
             _ => return Err(format!("{op:?} of floats is not modelled")),
         };
         let (p, q) = (self.float(x)?, self.float(y)?);
@@ -263,7 +301,12 @@ impl Reader<'_, '_> {
                     Cast::FpToUi => ("fp.to_ubv", format!("(fp.gt {t} (f #xbf800000))"), format!("(fp.lt {t} (f {}))", hex(0x4F80_0000))),
                     _ => ("fp.to_sbv", format!("(fp.geq {t} (f #xcf000000))"), format!("(fp.lt {t} (f {}))", hex(0x4F00_0000))),
                 };
-                let free = self.h.choose("conversion", &format!("(_ BitVec {n})"));
+                let (low, high) = match op {
+                    Cast::FpToUi => (hex(0), hex(u32::MAX)),
+                    _ => (hex(0x8000_0000), hex(0x7FFF_FFFF)),
+                };
+                let saturated = format!("(ite (fp.isNaN {t}) #x00000000 (ite (fp.isNegative {t}) {low} {high}))");
+                let free = self.h.choose_or("conversion", &format!("(_ BitVec {n})"), &saturated);
                 Val::Term(format!("(ite (and {lo} {hi}) ((_ {name} {n}) RTZ {t}) {free})"))
             }
             Cast::FpTrunc => return Err("fptrunc is not modelled".into()),
@@ -325,7 +368,12 @@ impl Reader<'_, '_> {
         ids.iter().map(|&f| self.m.int_value(V::Const(f)).map(|x| x as u64 & 0xFFFF_FFFF).ok_or_else(|| "a field that is no integer".to_string())).collect()
     }
 
-    fn dword(&self, buffer: u64, at: usize) -> Val {
+    /// The dword at byte `at` of `buffer`: a term where the question leaves it free (a
+    /// float where `float`), else what the host holds.
+    fn dword(&self, buffer: u64, at: usize, float: bool) -> Val {
+        if let Some(w) = (self.word)(buffer as usize, at / 4) {
+            return if float { Val::Float(format!("(f {w})"), Some(w)) } else { Val::Term(w) };
+        }
         let bytes = &self.host.buffers[buffer as usize];
         bytes.get(at..at + 4).map_or(Val::Known(0), |d| Val::Known(u64::from(u32::from_le_bytes(d.try_into().expect("a dword")))))
     }
@@ -356,7 +404,7 @@ impl Reader<'_, '_> {
             ("annotateHandle", 216) => one(arg(self, 1)?),
             ("cbufferLoadLegacy", 59) => {
                 let (buffer, row) = (self.known(args[1])?, self.known(args[2])? as usize);
-                Ok((0..4).map(|k| self.dword(buffer, 16 * row + 4 * k)).collect())
+                Ok((0..4).map(|k| self.dword(buffer, 16 * row + 4 * k, float)).collect())
             }
             ("rawBufferLoad", 139) => {
                 let (buffer, offset, comps) = (self.known(args[1])?, self.known(args[2])? as usize, self.known(args[4])?);
@@ -365,11 +413,8 @@ impl Reader<'_, '_> {
                     let at = offset + 4 * k;
                     out.push(match comps >> k & 1 {
                         0 => Val::Undef,
-                        _ if buffer as usize == self.input => {
-                            let w = (self.word)(at / 4).ok_or_else(|| format!("dword {} of the free buffer is not this thread's", at / 4))?;
-                            if float { Val::Float(format!("(f {w})"), Some(w)) } else { Val::Term(w) }
-                        }
-                        _ => self.dword(buffer, at),
+                        _ if buffer as usize == self.input && (self.word)(self.input, at / 4).is_none() => return Err(format!("dword {} of the free buffer is not this thread's", at / 4)),
+                        _ => self.dword(buffer, at, float),
                     });
                 }
                 out.push(Val::Known(1));
@@ -385,10 +430,27 @@ impl Reader<'_, '_> {
                 Ok(Vec::new())
             }
             ("unary", 6) if float => one(Val::Float(self.h.abs(&self.float(&arg(self, 1)?)?), None)),
+            ("unary", 7) if float => one(Val::Float(self.h.saturate(&self.float(&arg(self, 1)?)?), None)),
+            ("unary", 22) if float => one(Val::Float(self.h.frc(&self.float(&arg(self, 1)?)?), None)),
             ("unary", 26..=29) if float => {
                 let rm = ["RNE", "RTN", "RTP", "RTZ"][opcode as usize - 26];
                 let x = self.float(&arg(self, 1)?)?;
-                one(Val::Float(self.h.bind(&format!("(fp.roundToIntegral {rm} {x})")), None))
+                one(Val::Float(self.h.round(rm, &x), None))
+            }
+            ("unary" | "unaryBits", 30..=34) if !float => {
+                let x = arg(self, 1)?;
+                if let Val::Known(k) = x {
+                    return one(Val::Known(super::unary(name, opcode, false, k)));
+                }
+                one(Val::Term(bits_op(opcode, &self.int(&x, 32)?)))
+            }
+            ("waveReadLaneFirst", 118) if self.lane == 0 => {
+                self.assumed.push(FIRST_LANE.into());
+                one(arg(self, 1)?)
+            }
+            ("waveReadLaneAt", 117) if self.lane == 0 && self.known(args[2]).is_ok_and(|l| l == 0) => {
+                self.assumed.push(FIRST_LANE.into());
+                one(arg(self, 1)?)
             }
             ("isSpecialFloat", 8..=10) => {
                 let x = self.float(&arg(self, 1)?)?;

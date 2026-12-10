@@ -1,0 +1,18 @@
+# allowed host freedom: which zero FMin and FMax give
+form v_min3_f32 v8, v1, v2, v3
+opcode v_min3_f32
+verdict host_freedom
+at flushed
+column v8
+floats 1 0 0 0
+v1 0x00000000
+v2 0x80000001
+v3 0x7f7fffff
+s0 0x00000020
+s1 0x00000020
+s2 0x00000020
+s3 0x00000020
+console 0x80000000
+words d5510008 040e0501
+program
+v_min3_f32 v8, v1, v2, v3
