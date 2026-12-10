@@ -253,13 +253,18 @@ pub struct Built {
 
 impl Built {
     pub fn new(body: &[u32], wave64: bool) -> Self {
+        Self::under(body, wave64, ModeBits::TITLE)
+    }
+
+    /// The program of `body` starting with MODE's bits `mode`.
+    pub fn under(body: &[u32], wave64: bool, mode: ModeBits) -> Self {
         let view = |table_offset_dwords| UsedResource { kind: ResourceType::Uav, root: RootType::Table, table_offset_dwords, lower_bound: 0, stride: 0, dwords: 4, user_data: 4, slot: 1 };
         let param = |root, sgprs, user_data, slot| RootParam { root, table_offset_dwords: 0, sgprs, base_register: 0, user_data, slot };
         let native = NativeProgram {
             stage: HwStage::Cs,
             wave64,
             vgprs: 16,
-            mode: ModeBits::TITLE,
+            mode,
             layout: vec![param(RootType::Constants, 4, 0, 0), param(RootType::Table, 1, 4, 1)],
             used: vec![view(0), view(8)],
             io: StageIo::Cs(ComputeIo { rsrc2: 5 << 1 | 1 << 7, threads: [THREADS, 1, 1] }),
