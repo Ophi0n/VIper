@@ -73,11 +73,26 @@ impl Record {
     }
 }
 
+/// The verdicts committed beside the catalogue, `docs/viper/nuit/tv/verdicts.json`.
+pub const COMMITTED: &str = "docs/viper/nuit/tv/verdicts.json";
+
+/// The records of the committed verdicts ([`COMMITTED`]).
+pub fn committed() -> Result<Vec<Record>> {
+    parse(
+        include_str!("../../../../docs/viper/nuit/tv/verdicts.json"),
+        Path::new(COMMITTED),
+    )
+}
+
 /// The records of the file at `path`.
 pub fn read(path: &Path) -> Result<Vec<Record>> {
     let text =
         std::fs::read_to_string(path).with_context(|| format!("reading {}", path.display()))?;
-    let records: Vec<Record> = match serde_json::from_str::<Value>(&text) {
+    parse(&text, path)
+}
+
+fn parse(text: &str, path: &Path) -> Result<Vec<Record>> {
+    let records: Vec<Record> = match serde_json::from_str::<Value>(text) {
         Ok(Value::Array(all)) => all
             .into_iter()
             .map(serde_json::from_value)
@@ -164,6 +179,9 @@ fn lane_entry(f: &FormDef, decoded: &str) -> Option<Record> {
         _ => false,
     };
     if !own || !sources::table_entry(decoded)?.lane {
+        return None;
+    }
+    if !SMT_TESTS.text.contains("const REFUTED") {
         return None;
     }
     let listed = |name| {

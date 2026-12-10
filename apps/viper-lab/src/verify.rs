@@ -84,7 +84,7 @@ pub fn run(command: Command) -> Result<()> {
             let usage = usage
                 .map(|u| usage::read(&u, cost.as_deref()))
                 .transpose()?;
-            let tv = tv.map(|t| tv::read(&t)).transpose()?;
+            let tv = Some(tv.map_or_else(tv::committed, |t| tv::read(&t))?);
             let inputs = catalog::Inputs {
                 spec: &spec,
                 rdna1: &rdna1,

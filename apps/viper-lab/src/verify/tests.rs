@@ -305,31 +305,28 @@ fn the_sources_are_read_for_names_families_and_templates() {
     );
     assert!(sources::CONSOLE.family("v_cmp_lt_f32").is_some());
     assert!(sources::CONSOLE.family("v_cmp_class_f32").is_none());
-    assert_eq!(
-        sources::const_names(&sources::SMT_TESTS, "REFUTED").len(),
-        4
-    );
 }
 
 #[test]
-fn verdicts_are_derived_from_the_smt_tests() {
-    let proved = tv::derived(&form("v_add_f32", "VOP2"), "v_add_f32");
+fn verdicts_come_from_the_committed_file_and_the_other_readings() {
+    let all = tv::committed().unwrap();
+    let of = |name: &str, encoding: &str| {
+        let f = form(name, encoding);
+        all.iter()
+            .filter(|r| r.of(&f, Some(name)))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(tv::verdict(&of("v_add_f32", "VOP2")).as_deref(), Some("proved"));
+    assert_eq!(tv::verdict(&of("v_fma_f32", "VOP3")).as_deref(), Some("refuted"));
+    let legacy = tv::derived(&form("v_fmac_legacy_f32", "VOP2"), "v_mac_legacy_f32");
     assert_eq!(
-        proved
-            .iter()
-            .map(|r| r.verdict.as_str())
-            .collect::<Vec<_>>(),
-        ["proved"]
+        tv::verdict(&legacy.iter().collect::<Vec<_>>()).as_deref(),
+        Some("refuted")
     );
     assert!(
-        tv::derived(&form("v_add_f32", "VOP3"), "v_add_f32").is_empty(),
-        "the tests validate the VOP2 form"
+        tv::derived(&form("v_add_f32", "VOP2"), "v_add_f32").is_empty(),
+        "the SMT tests no longer list their refutations: nothing is proved from their text"
     );
-    let fma = tv::derived(&form("v_fma_f32", "VOP3"), "v_fma_f32");
-    assert_eq!(fma[0].verdict, "host_freedom");
-    let legacy = tv::derived(&form("v_fmac_legacy_f32", "VOP2"), "v_mac_legacy_f32");
-    let records: Vec<&tv::Record> = legacy.iter().collect();
-    assert_eq!(tv::verdict(&records).as_deref(), Some("refuted"));
 }
 
 #[test]
@@ -389,11 +386,12 @@ fn usage_splits_a_row_by_extension_and_shares_card_time() {
 #[test]
 fn the_catalogue_holds_levels_with_their_evidence() {
     let rdna1 = Spec::rdna1().unwrap();
+    let committed = tv::committed().unwrap();
     let inputs = catalog::Inputs {
         spec: rdna2(),
         rdna1: &rdna1,
         usage: None,
-        tv: None,
+        tv: Some(&committed),
         probe: true,
         jobs: 4,
     };

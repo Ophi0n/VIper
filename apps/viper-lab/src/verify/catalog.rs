@@ -459,7 +459,11 @@ fn smt(f: &FormDef, decoded: Option<&str>, tv_file: Option<&[Tv]>) -> Smt {
     let (from, records): (&'static str, Vec<Tv>) = match tv_file {
         Some(all) => (
             "file",
-            all.iter().filter(|r| r.of(f, decoded)).cloned().collect(),
+            all.iter()
+                .filter(|r| r.of(f, decoded))
+                .cloned()
+                .chain(decoded.map_or(Vec::new(), |d| tv::derived(f, d)))
+                .collect(),
         ),
         None => ("derived", decoded.map_or(Vec::new(), |d| tv::derived(f, d))),
     };
