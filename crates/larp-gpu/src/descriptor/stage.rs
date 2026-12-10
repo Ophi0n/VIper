@@ -1765,6 +1765,8 @@ fn make_kept(view: View, key: u64) -> Result<Arc<Kept>, Got> {
             return Err(Got::Refused(view));
         }
     };
+    #[cfg(feature = "diagnostics")]
+    crate::passrec::package::note_held(at, resource.as_ref());
     let range = range(&view);
     let placed = matches!(view, View::Placed(..));
     let buffer = range.is_some() && !matches!(&view, View::Placed(false, resource, _) if resource[0] != BUFFER);
@@ -2002,6 +2004,7 @@ impl Mine {
         {
             use super::host::drawstat;
             drawstat::add(drawstat::FINDS + drawstat::FIND_KINDS - 1, 1);
+            crate::passrec::package::note_held(cpu(heap, slot), resource.as_ref());
         }
         // As for a kept view ([`make_kept`]).
         let resolved = super::host::buffer_copy_by(&view)

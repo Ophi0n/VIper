@@ -47,13 +47,18 @@ impl Frame {
     }
 }
 
-/// A watched program's since the start.
+/// A watched program's since the start: frames called in, calls by kind, those dropped
+/// before the hook (their bind refused), plans entered, packages started (copies recorded),
+/// written and lost after their start, and every reason a package was not made.
 #[derive(Default)]
 struct Totals {
     frames: u32,
     calls: [u32; 2],
+    dropped: u32,
+    planned: u32,
     started: u32,
     written: u32,
+    lost: u32,
     refused: BTreeMap<String, u32>,
 }
 
@@ -107,7 +112,21 @@ pub(crate) fn calls_in(program: &str, frame: u64) -> Option<u32> {
     })
 }
 
-/// Whether a package of `program` is still wanted (`most` a program); taken if so.
+/// A call of watched `program` that did not reach the hook, and why.
+pub(crate) fn dropped(program: &str, kind: Kind, why: &str) {
+    with(|p| {
+        let frame = this_frame(p, program);
+        frame.calls[kind as usize] += 1;
+        frame.refused = Some(format!("dropped, {why}"));
+        let totals = p.totals.entry(program.to_owned()).or_default();
+        totals.calls[kind as usize] += 1;
+        totals.dropped += 1;
+        *totals.refused.entry(format!("dropped, {why}")).or_default() += 1;
+    });
+}
+
+/// Whether a package of `program` is still wanted (`most` a program); taken, and its plan
+/// counted, if so.
 pub(crate) fn wanted(program: &str, most: u32) -> bool {
     with(|p| {
         let n = p.taken.entry(program.to_owned()).or_default();
@@ -116,6 +135,7 @@ pub(crate) fn wanted(program: &str, most: u32) -> bool {
             return false;
         }
         n.0 += 1;
+        p.totals.entry(program.to_owned()).or_default().planned += 1;
         true
     })
 }
@@ -142,13 +162,17 @@ pub(crate) fn refused(program: &str, why: &str) {
     });
 }
 
-/// A package of `program` written, or not after all.
+/// A package of `program` started and then written, or lost (its list never ran, its
+/// outputs not copied, its writing failed).
 pub(crate) fn written(program: &str, done: Result<(), &str>) {
     with(|p| {
         let totals = p.totals.entry(program.to_owned()).or_default();
         match done {
             Ok(()) => totals.written += 1,
-            Err(why) => *totals.refused.entry(format!("not written: {why}")).or_default() += 1,
+            Err(why) => {
+                totals.lost += 1;
+                *totals.refused.entry(format!("lost: {why}")).or_default() += 1;
+            }
         }
     });
 }
@@ -187,13 +211,17 @@ fn totals(p: &Programs, prefix: &str) -> String {
         .map(|(program, t)| {
             let refused: Vec<String> = t.refused.iter().map(|(why, n)| format!("{n} x {why}")).collect();
             format!(
-                "{program} in {} frames, {} dispatched directly, {} indirectly; {} packages started, {} written; \
-                 refused: {}",
+                "{program} in {} frames, {} dispatched directly, {} indirectly, {} of them dropped before the hook; \
+                 {} plans entered, {} packages started, {} written, {} lost, {} pending; not made: {}",
                 t.frames,
                 t.calls[0],
                 t.calls[1],
+                t.dropped,
+                t.planned,
                 t.started,
                 t.written,
+                t.lost,
+                t.started.saturating_sub(t.written + t.lost),
                 if refused.is_empty() { "never".to_owned() } else { refused.join(", ") }
             )
         })

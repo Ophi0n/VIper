@@ -62,6 +62,12 @@ pub(crate) fn noting() -> bool {
         if on {
             let _ = super::writer();
         }
+        if on && crate::host::dred_on() {
+            tracing::warn!(
+                "LARP_RECORD :p with LARP_D3D12_DRED on: every draw and dispatch is noted in full, most of the frame; \
+                 capture with it off"
+            );
+        }
         on
     })
 }
@@ -117,12 +123,14 @@ pub(crate) fn note_sampler(at: D3D12_CPU_DESCRIPTOR_HANDLE, desc: &D3D12_SAMPLER
     }
 }
 
-/// The resources slots of lists' own show (`HostHeap::make_held`), by descriptor: the heap
-/// keeps nothing there, the list holds them until it has run. Held here too until the slot
-/// is made again, while a program is watched for packages.
+/// The resources of the slots the view heap keeps nothing for, by descriptor: a list's own
+/// slots (`HostHeap::make_held`, the list holds them until it has run) and the staged views
+/// (`crate::descriptor::stage`: a kept view's `Staged`, a frame set's resources). Taken when
+/// the view is made, held here too until its slot is made again, while a program is
+/// watched for packages; a package holds its own until it is written.
 static HELD: Mutex<Option<HashMap<usize, ID3D12Resource>>> = Mutex::new(None);
 
-/// A slot of a list's own at `at` now shows `resource`.
+/// A slot the heap keeps nothing for, at `at`, now shows `resource` (none: nothing).
 pub(crate) fn note_held(at: D3D12_CPU_DESCRIPTOR_HANDLE, resource: Option<&ID3D12Resource>) {
     if !noting() {
         return;
@@ -660,7 +668,7 @@ fn record_copies(
     planned: &[Planned],
     m: &Manifest,
     copied: &[Option<&Copied>],
-    readback: &ID3D12Resource,
+    (readback, record): (&ID3D12Resource, Option<(&ID3D12Resource, u64, u64)>),
 ) -> Result<(), Refused> {
     crate::barriers::wait(list, crate::barriers::Wait::Dump);
     let l = &list.list;
@@ -679,6 +687,12 @@ fn record_copies(
             _ => {}
         }
     }
+    if let Some((from, offset, at)) = record {
+        // SAFETY: an open list; live buffers; the record and its place inside both.
+        unsafe { l.CopyBufferRegion(readback, at, from, offset, RECORD) };
+    }
+    // The copies' reads done before the dispatch may write the bytes.
+    crate::barriers::wait(list, crate::barriers::Wait::CopyAfter);
     Ok(())
 }
 
@@ -802,10 +816,7 @@ pub(crate) fn dropped(p: &HostPipeline, indirect: bool, why: &str) {
         return;
     };
     let kind = if indirect { outcomes::Kind::Indirect } else { outcomes::Kind::Dispatch };
-    outcomes::called(&stage.shader.hash, kind);
-    if outcomes::wanted(&stage.shader.hash, config().most) {
-        outcomes::refused(&stage.shader.hash, &format!("dropped, {why}"));
-    }
+    outcomes::dropped(&stage.shader.hash, kind, why);
 }
 
 fn start(list: &HostList, p: &HostPipeline, call: &Call, b: &Bound) -> Result<Token, Refused> {
@@ -826,12 +837,13 @@ fn start(list: &HostList, p: &HostPipeline, call: &Call, b: &Bound) -> Result<To
     let readback = super::buffer(D3D12_HEAP_TYPE_READBACK, bytes.max(ALIGN), D3D12_RESOURCE_STATE_COPY_DEST)
         .ok_or("no read-back buffer")?;
     let copies: Vec<Option<&Copied>> = before.iter().map(Some).collect();
-    record_copies(list, &planned, &manifest, &copies, &readback)?;
-    if let (Call::Indirect(record, offset), Some(at)) = (call, indirect) {
-        // SAFETY: an open list; live buffers; the record and its place inside both. The copy
-        // lies right before the execution that reads the record: what it reads is the record's.
-        unsafe { list.list.CopyBufferRegion(&readback, at, *record, *offset, RECORD) };
-    }
+    // The record is copied right before the execution that reads it, after every write
+    // before it (the copies' wait): what it holds is what the execution reads.
+    let record = match (call, indirect) {
+        (Call::Indirect(from, offset), Some(at)) => Some((*from, *offset, at)),
+        _ => None,
+    };
+    record_copies(list, &planned, &manifest, &copies, (&readback, record))?;
     let stage = p.stages.first().ok_or("no stage")?;
     let id = NEXT.fetch_add(1, Relaxed);
     let after = after.into_iter().collect();
@@ -859,8 +871,9 @@ pub(crate) fn after(list: &HostList, token: Option<Token>) {
     let mut pending = lock(&PENDING);
     let Some(p) = pending.iter_mut().find(|p| p.id == token.id) else { return };
     let copies: Vec<Option<&Copied>> = p.after.iter().map(Option::as_ref).collect();
-    if let Err(why) = record_copies(list, &p.planned, &p.manifest, &copies, &p.readback) {
+    if let Err(why) = record_copies(list, &p.planned, &p.manifest, &copies, (&p.readback, None)) {
         tracing::warn!(program = p.manifest.program.hash, "dispatch package: not written, its outputs not copied: {why}");
+        outcomes::written(&p.manifest.program.hash, Err("its outputs not copied"));
         pending.retain(|q| q.id != token.id);
         return;
     }
