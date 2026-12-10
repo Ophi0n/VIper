@@ -105,8 +105,9 @@ fn dwords(values: impl IntoIterator<Item = u32>) -> Vec<u8> {
     values.into_iter().flat_map(u32::to_le_bytes).collect()
 }
 
-/// Two inputs summed into an output through a table of raw views.
-fn table_package(dxil: &[u8]) -> Package {
+/// Two inputs summed into an output through a table of raw views; `indirect`: dispatched
+/// indirectly in the capture, its groups read from its record.
+fn table_package(dxil: &[u8], indirect: bool) -> Package {
     let a: Vec<u32> = (0..256).map(|i| i * 7 + 1).collect();
     let b: Vec<u32> = (0..256).map(|i| i ^ 0xff).collect();
     let n = 200;
@@ -118,21 +119,24 @@ fn table_package(dxil: &[u8]) -> Package {
         }
     });
     let dir = folder("table-replay");
-    synthetic::write(
-        &dir,
-        &Synthetic {
-            program: "sum",
-            dxil,
-            layout: Layout::Table,
-            constants: vec![n as u32, 0, 0, 0],
-            inputs: vec![dwords(a.iter().copied()), dwords(b.iter().copied())],
-            outputs: vec![Written {
-                initial: vec![0; 1024],
-                expected: dwords(expected),
-            }],
-            dispatch: [4, 1, 1],
-        },
-    )
+    let s = Synthetic {
+        program: "sum",
+        dxil,
+        layout: Layout::Table,
+        constants: vec![n as u32, 0, 0, 0],
+        inputs: vec![dwords(a.iter().copied()), dwords(b.iter().copied())],
+        outputs: vec![Written {
+            initial: vec![0; 1024],
+            expected: dwords(expected),
+        }],
+        dispatch: [4, 1, 1],
+    };
+    synthetic::write_with(&dir, &s, |_, m| {
+        if indirect {
+            m.capture.insert("indirect".to_owned(), "true".to_owned());
+        }
+        Ok(())
+    })
     .expect("written");
     Package::open(&dir).expect("read")
 }
@@ -303,12 +307,15 @@ fn synthetic_packages_replay_to_their_verdicts() {
             Verdict::IncompatibleBinding,
             "{adapter}"
         );
-        let table = table_package(&compile(dxc, &dir, "sum", SUM));
-        assert_eq!(
-            verdict(&mut bench, &adapter, &table, &base(&table, false).unwrap()),
-            Verdict::Ok,
-            "{adapter}, table"
-        );
+        let sum = compile(dxc, &dir, "sum", SUM);
+        for indirect in [false, true] {
+            let table = table_package(&sum, indirect);
+            assert_eq!(
+                verdict(&mut bench, &adapter, &table, &base(&table, false).unwrap()),
+                Verdict::Ok,
+                "{adapter}, table, indirect {indirect}"
+            );
+        }
         let textures = texture_package(&compile(dxc, &dir, "texels", TEXELS));
         assert_eq!(
             verdict(
@@ -323,6 +330,30 @@ fn synthetic_packages_replay_to_their_verdicts() {
     }
     let Some(dxc) = &dxc else { return };
     timed_smoke(dxc, &dir, &cases[0]);
+    indirect_smoke(&table_package(&compile(dxc, &dir, "sum", SUM), true));
+}
+
+/// `viper-probe replay --time --smoke` on WARP of a package captured from an indirect
+/// dispatch: the base and its twin timed through an indirect execution, marked so.
+fn indirect_smoke(p: &Package) {
+    if Bench::open(Choice::Warp).is_err() {
+        return;
+    }
+    let runs = timed_records(p, &[], &[]);
+    for name in ["base", "aa:base"] {
+        let r = (runs.iter())
+            .find(|r| r.variant.name == name)
+            .unwrap_or_else(|| panic!("no record of {name}"));
+        assert!(
+            matches!(r.status, Status::Ok | Status::Timeout),
+            "{name}: {:?} {:?}",
+            r.status,
+            r.reason
+        );
+        assert!(!r.samples.is_empty(), "{name}: no sample");
+        assert_eq!(r.conditions.get("call"), Some(&"indirect".into()), "{name}");
+    }
+    say(&format!("indirect replay on WARP: {} records", runs.len()));
 }
 
 /// `viper-probe replay --time --smoke` on WARP over `p` and `variants`, plus `extra`: the

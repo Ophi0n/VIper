@@ -182,6 +182,35 @@ pub struct Replayer {
     reads: Vec<(usize, Vec<Place>)>,
     arguments: Vec<Bound>,
     dispatch: [u32; 3],
+    /// An indirect dispatch's: its execution of one record of the groups.
+    indirect: Option<Indirect>,
+}
+
+struct Indirect {
+    signature: ID3D12CommandSignature,
+    record: ID3D12Resource,
+}
+
+/// A command signature of one dispatch, and a record of `groups` in an upload buffer.
+fn indirect(device: &ID3D12Device, groups: [u32; 3]) -> Result<Indirect, String> {
+    let argument = D3D12_INDIRECT_ARGUMENT_DESC {
+        Type: D3D12_INDIRECT_ARGUMENT_TYPE_DISPATCH,
+        ..Default::default()
+    };
+    let desc = D3D12_COMMAND_SIGNATURE_DESC {
+        ByteStride: size_of::<[u32; 3]>() as u32,
+        NumArgumentDescs: 1,
+        pArgumentDescs: &argument,
+        NodeMask: 0,
+    };
+    let mut signature: Option<ID3D12CommandSignature> = None;
+    // SAFETY: a description alive for the call; a dispatch alone needs no root signature.
+    unsafe { device.CreateCommandSignature(&desc, None, &mut signature) }
+        .map_err(err("the indirect dispatch's signature"))?;
+    Ok(Indirect {
+        signature: signature.ok_or("the indirect dispatch's signature: none was made")?,
+        record: crate::gpu::upload(device, &groups)?,
+    })
 }
 
 fn texture(device: &ID3D12Device, desc: &D3D12_RESOURCE_DESC) -> Result<ID3D12Resource, String> {
@@ -440,6 +469,10 @@ impl Replayer {
             .transpose()?;
         let views = heap(device, D3D12_DESCRIPTOR_HEAP_TYPE_CBV_SRV_UAV, m.heap.size)?;
         let samplers = heap(device, D3D12_DESCRIPTOR_HEAP_TYPE_SAMPLER, m.samplers.size)?;
+        let indirect = m
+            .indirect()
+            .then(|| indirect(device, dispatch))
+            .transpose()?;
         let replayer = Replayer {
             host,
             root,
@@ -451,6 +484,7 @@ impl Replayer {
             reads,
             arguments: Vec::new(),
             dispatch,
+            indirect,
         };
         replayer.describe(m)?;
         let arguments = replayer.bind(m)?;
@@ -682,10 +716,18 @@ impl Replayer {
         }
     }
 
+    /// The dispatch, executed indirectly from a record of its groups where the captured one
+    /// was indirect.
     pub fn record_dispatch(&self, list: &ID3D12GraphicsCommandList) {
         let [x, y, z] = self.dispatch;
-        // SAFETY: an open list, bound by `record_bind`.
-        unsafe { list.Dispatch(x, y, z) };
+        // SAFETY: an open list, bound by `record_bind`; the signature and the record, in an
+        // upload buffer the card reads as arguments, live as long as the replayer.
+        unsafe {
+            match &self.indirect {
+                Some(i) => list.ExecuteIndirect(&i.signature, 1, &i.record, 0, None, 0),
+                None => list.Dispatch(x, y, z),
+            }
+        }
     }
 
     /// Every resource back to `COPY_DEST`, the outputs read back first if `read`.

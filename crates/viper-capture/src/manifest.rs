@@ -47,6 +47,12 @@ impl Manifest {
         };
         self.capture.get(key)?.parse().ok()
     }
+
+    /// Whether the dispatch was an indirect one, its groups read from its record at the
+    /// dispatch: replayed through an indirect execution of a record of them.
+    pub fn indirect(&self) -> bool {
+        self.capture.get("indirect").is_some_and(|v| v == "true")
+    }
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]

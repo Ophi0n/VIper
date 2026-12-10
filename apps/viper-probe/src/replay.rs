@@ -157,6 +157,9 @@ pub fn outcome(p: &Package, v: &Variant, r: &Replayed, mode: Mode, differing: bo
         text("each sample, outside the timestamps"),
     );
     o.conditions.insert("cache".to_owned(), text("warm"));
+    if m.indirect() {
+        o.conditions.insert("call".to_owned(), text("indirect"));
+    }
     let why = || format!("{}: {}", r.verdict, r.reason.clone().unwrap_or_default());
     match (r.verdict, r.differing_dwords) {
         (Verdict::Ok, _) => {}
