@@ -1,0 +1,11 @@
+# v_med3_f32 of zeros of both signs: DXIL leaves the zero of FMin and FMax to the host, dxil.rs makes it undefined; the module stores the console's with them ordered as the console orders them.
+# Found by the spec generator while it was written (its seed makes another program since); the spec seed holds it to the table's console.
+seed 0x300000a02
+passes default
+verdict known: which zero FMin and FMax give (the host's)
+wave 32
+threads 1
+constants 0 0 0 0
+lane 0 0 0
+v_med3_f32.neg5.abs1 v1, 0, 0, 0
+store v1, 0

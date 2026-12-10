@@ -1,0 +1,12 @@
+# Finding H1 (docs/viper/nuit/fuzzing-verify.md): an inline float constant read as a half is the half of its value.
+# The table read 0.5 as the low half of its f32 (+0) and the translation stored 0.25 where the table's console stored 0; mended in vir (spec.rs constant_halves).
+seed 0x300000000
+passes default
+verdict agree
+wave 32
+threads 1
+constants 0 0 0 0
+lane 0 0 0
+v_cvt_f32_f16.e64 v3, 0x3f000000
+v_mul_f32 v1, v3, v3
+store v1, 0
