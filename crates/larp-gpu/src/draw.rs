@@ -441,9 +441,9 @@ pub(crate) struct State {
     /// ([`State::note_views`]).
     #[cfg(feature = "diagnostics")]
     views: Views,
-    /// Diagnostics, while a program is watched for packages: the words of every stage's
+    /// While a program is watched for packages: the words of every stage's
     /// table lists at the last bind (`crate::passrec::package`).
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     package_words: Vec<u32>,
     /// What the host list has: pipeline, root signature, heaps.
     host_pipeline: usize,
@@ -2318,7 +2318,7 @@ impl State {
             quad_unused,
             #[cfg(feature = "diagnostics")]
             views,
-            #[cfg(feature = "diagnostics")]
+            #[cfg(feature = "capture")]
             package_words,
             host_pipeline,
             host_roots,
@@ -2381,7 +2381,7 @@ impl State {
         }
         #[cfg(feature = "diagnostics")]
         views.reuse();
-        #[cfg(feature = "diagnostics")]
+        #[cfg(feature = "capture")]
         package_words.clear();
         *host_pipeline = 0;
         *host_roots = [0; 2];
@@ -3242,7 +3242,7 @@ impl State {
         CAST_USE.with_borrow_mut(CastUse::clear);
         #[cfg(feature = "diagnostics")]
         self.watch_picks(p, compute);
-        #[cfg(feature = "diagnostics")]
+        #[cfg(feature = "capture")]
         self.package_words.clear();
         // Heaps first: a root signature with directly indexed heaps must be
         // set after them.
@@ -3327,7 +3327,7 @@ impl State {
             let list_view = if plan.lists {
                 match self.table_lists(list, t, plan, compute, &mut made) {
                     Some(view) => {
-                        #[cfg(feature = "diagnostics")]
+                        #[cfg(feature = "capture")]
                         if crate::passrec::package::noting() {
                             let words = self.listed_words(compute);
                             self.package_words.extend(words);
@@ -4197,7 +4197,7 @@ impl State {
         }
         if !self.bind(list, p, true) {
             DROPPED.fetch_add(1, Ordering::Relaxed);
-            #[cfg(feature = "diagnostics")]
+            #[cfg(feature = "capture")]
             if crate::passrec::package::noting() {
                 crate::passrec::package::dropped(p, false, "its bind failed");
             }
@@ -4216,7 +4216,7 @@ impl State {
         list.note_program(|| self.program_text("dispatch"));
         #[cfg(feature = "diagnostics")]
         let recorded = self.record_before(list, true, || format!("dispatch {x}x{y}x{z}"));
-        #[cfg(feature = "diagnostics")]
+        #[cfg(feature = "capture")]
         let packaged = self.package_before(list, p, crate::passrec::package::Call::Groups([x, y, z]));
         match group_base(p) {
             Some((param, dword)) if x > crate::indirect::PART => {
@@ -4239,7 +4239,7 @@ impl State {
         }
         #[cfg(feature = "diagnostics")]
         crate::passrec::after(list, recorded);
-        #[cfg(feature = "diagnostics")]
+        #[cfg(feature = "capture")]
         crate::passrec::package::after(list, packaged);
         #[cfg(feature = "diagnostics")]
         self.note_views(list, true, None);
@@ -4263,7 +4263,7 @@ impl State {
 
     /// With a program watched for dispatch packages (`crate::passrec::package`), before a
     /// dispatch of `p` called as `call`: its package's plan and copies.
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     fn package_before(
         &self,
         list: &HostList,
@@ -4278,7 +4278,7 @@ impl State {
 
     /// What the compute bind just made of `p`: the root arguments the host list has, the
     /// words of the stage's table lists, the heaps, and the buffers its root views lie in.
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     fn package_bound(&self, p: &HostPipeline, draw: Option<viper_capture::Call>) -> crate::passrec::package::Bound<'_> {
         use crate::passrec::package::{Bound, Root as Had};
         let compute = draw.is_none();
@@ -4316,7 +4316,7 @@ impl State {
 
     /// The words of the lists the stage whose bind made them reads its tables through, as
     /// [`State::table_lists`] left them (`crate::passrec::package`).
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     fn listed_words(&self, compute: bool) -> Vec<u32> {
         let words = |placed: &Placed| match placed.source {
             Source::Table(at) => self.built_ref(compute, at).words.iter().take(placed.len).copied().collect::<Vec<_>>(),
@@ -4329,7 +4329,7 @@ impl State {
     /// call, the topology, the vertex and index buffers' host copies, the targets and the
     /// depth target as the host list has them, the viewports, scissors, blend factor and
     /// stencil reference.
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     fn draw_bound(&self, p: &HostPipeline, call: viper_capture::Call) -> crate::passrec::package::DrawBound {
         use crate::passrec::package::{Attached, DrawBound};
         let copy = |address: u64, size: u32| -> Option<(ID3D12Resource, u64)> {
@@ -4394,7 +4394,7 @@ impl State {
     /// With a program watched for packages (`crate::passrec::package`), before a draw of
     /// the bound pipeline called as `call`: its package's plan and copies. Rectangles and
     /// draws under a quad sample mask are refused: the layer draws them otherwise.
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     fn package_draw(&self, list: &HostList, call: viper_capture::Call) -> Option<crate::passrec::package::Token> {
         use crate::passrec::package::{self, Call, Kind};
         if !package::noting() {
@@ -6579,7 +6579,7 @@ impl State {
             #[cfg(feature = "diagnostics")]
             let recorded =
                 self.record_before(list, false, || format!("draw {count}x{instances} from {from} instance {first_instance}"));
-            #[cfg(feature = "diagnostics")]
+            #[cfg(feature = "capture")]
             let packaged = self.package_draw(
                 list,
                 viper_capture::Call { indexed: false, count, instances, first: from, base_vertex: 0, first_instance },
@@ -6591,7 +6591,7 @@ impl State {
             };
             #[cfg(feature = "diagnostics")]
             crate::passrec::after(list, recorded);
-            #[cfg(feature = "diagnostics")]
+            #[cfg(feature = "capture")]
             crate::passrec::package::after(list, packaged);
             #[cfg(feature = "diagnostics")]
             self.cells_after(list, cells);
@@ -6760,7 +6760,7 @@ impl State {
             let recorded = self.record_before(list, false, || {
                 format!("indexed {indices}x{instances} from {first} base {base} instance {first_instance}")
             });
-            #[cfg(feature = "diagnostics")]
+            #[cfg(feature = "capture")]
             let packaged = self.package_draw(
                 list,
                 viper_capture::Call { indexed: true, count: indices, instances, first, base_vertex: base, first_instance },
@@ -6772,7 +6772,7 @@ impl State {
             };
             #[cfg(feature = "diagnostics")]
             crate::passrec::after(list, recorded);
-            #[cfg(feature = "diagnostics")]
+            #[cfg(feature = "capture")]
             crate::passrec::package::after(list, packaged);
             #[cfg(feature = "diagnostics")]
             self.cells_after(list, cells);
@@ -6831,7 +6831,7 @@ impl State {
         };
         // An indirect dispatch of a program watched for packages that does not run is
         // counted with why (`crate::passrec::package`).
-        #[cfg(feature = "diagnostics")]
+        #[cfg(feature = "capture")]
         let why = |what: &str| {
             why(what);
             if kind == DISPATCH && crate::passrec::package::noting() {
@@ -6990,7 +6990,7 @@ impl State {
         let recorded = self.record_before(list, kind == DISPATCH, || {
             format!("indirect kind {kind} max {max} stride {stride} at {arguments:#x}{}", if parts.is_some() { " in parts" } else { "" })
         });
-        #[cfg(feature = "diagnostics")]
+        #[cfg(feature = "capture")]
         let packaged = {
             use crate::passrec::package::{Call, Kind};
             let call = match (kind, max, &counter, &parts) {
@@ -7032,7 +7032,7 @@ impl State {
         };
         #[cfg(feature = "diagnostics")]
         crate::passrec::after(list, recorded);
-        #[cfg(feature = "diagnostics")]
+        #[cfg(feature = "capture")]
         crate::passrec::package::after(list, packaged);
         #[cfg(feature = "diagnostics")]
         self.cells_after(list, cells);

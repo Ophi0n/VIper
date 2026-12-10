@@ -139,7 +139,7 @@ pub(crate) struct Translated {
 
 impl Shader {
     /// The console container it was made from.
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     pub(crate) fn container(&self) -> &[u8] {
         &self.container
     }

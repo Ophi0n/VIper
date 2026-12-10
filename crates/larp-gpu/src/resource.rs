@@ -2006,7 +2006,7 @@ impl HostTexture {
     /// Whether its contents come from title memory: the host GPU neither
     /// renders to it nor writes it (no target, depth or unordered access
     /// flag), as `crate::texture::title_written` asks the texture.
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     pub(crate) fn title_written(&self) -> bool {
         const TARGET_DEPTH_UNORDERED: u32 = 0x7;
         self.flags & TARGET_DEPTH_UNORDERED == 0

@@ -10929,7 +10929,7 @@ impl HostList {
 
     /// The list's last use of `copy` ([`HostList::uses`]), if it has one:
     /// for the diagnostics that read a texture inside the list.
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     pub(crate) fn last_use(&self, copy: &std::sync::Arc<crate::resource::HostTexture>) -> Option<u32> {
         let named = self.named.lock().unwrap_or_else(|e| e.into_inner());
         named.get(&(std::sync::Arc::as_ptr(copy) as usize)).map(|n| n.last).filter(|&last| last != 0)
@@ -12098,7 +12098,7 @@ impl HostList {
         }
         // Diagnostics: the pass recorder's executions on the list get their
         // submission (`crate::passrec`).
-        #[cfg(feature = "diagnostics")]
+        #[cfg(feature = "capture")]
         crate::passrec::submitted(self);
         self.card_declared.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.card_closed.lock().unwrap_or_else(|e| e.into_inner()).clear();

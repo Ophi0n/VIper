@@ -1,4 +1,5 @@
-//! Diagnostics: dispatch packages (`LARP_RECORD=<hash>:p`). The first dispatches of a
+//! The shader capture (the `capture` feature, part of `diagnostics`): dispatch packages
+//! (`LARP_RECORD=<hash>:p`). The first dispatches of a
 //! watched compute program are written as `viper.dispatch/1` packages (`viper-capture`)
 //! that `viper-probe replay` runs again outside the game: the host DXIL and root
 //! signature, the root arguments as the host list has them, every view-heap slot the
@@ -66,7 +67,7 @@ pub(crate) fn noting() -> bool {
         if on {
             let _ = super::writer();
         }
-        if on && crate::host::dred_on() {
+        if on && cfg!(feature = "diagnostics") && crate::host::dred_on() {
             tracing::warn!(
                 "LARP_RECORD :p with LARP_D3D12_DRED on: every draw and dispatch is noted in full, most of the frame; \
                  capture with it off"

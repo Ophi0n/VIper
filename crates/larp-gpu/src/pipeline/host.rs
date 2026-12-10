@@ -545,12 +545,12 @@ pub(crate) struct HostPipeline {
     /// first mark and kept for the run.
     pub(crate) card_name: std::sync::OnceLock<&'static str>,
     /// Its root signature as serialized (the pass recorder's dispatch packages).
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     pub(crate) root_blob: Vec<u8>,
     /// A graphics pipeline's fixed-function state as the host was given it (the pass
     /// recorder's draw packages); none for compute and mesh pipelines and for those made
     /// with a geometry stage or a depth bounds test of the layer's.
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     pub(crate) graphics: Option<viper_capture::GraphicsState>,
 }
 
@@ -817,9 +817,9 @@ impl HostPipeline {
                 sample_mask: u32::MAX,
                 quad_stage: false,
                 card_name: std::sync::OnceLock::new(),
-                #[cfg(feature = "diagnostics")]
+                #[cfg(feature = "capture")]
                 root_blob: root_blob.clone(),
-                #[cfg(feature = "diagnostics")]
+                #[cfg(feature = "capture")]
                 graphics: None,
             });
         }
@@ -883,9 +883,9 @@ impl HostPipeline {
                 sample_mask: g.sample_mask,
                 quad_stage: quad_stage.is_some(),
                 card_name: std::sync::OnceLock::new(),
-                #[cfg(feature = "diagnostics")]
+                #[cfg(feature = "capture")]
                 root_blob: root_blob.clone(),
-                #[cfg(feature = "diagnostics")]
+                #[cfg(feature = "capture")]
                 graphics: None,
             });
         }
@@ -1015,10 +1015,10 @@ impl HostPipeline {
             sample_mask: g.sample_mask,
             quad_stage: quad_stage.is_some(),
             card_name: std::sync::OnceLock::new(),
-            #[cfg(feature = "diagnostics")]
+            #[cfg(feature = "capture")]
             root_blob: root_blob.clone(),
             // SAFETY: the description's input layout points at `g`'s elements and names.
-            #[cfg(feature = "diagnostics")]
+            #[cfg(feature = "capture")]
             graphics: (!depth_bounds && rect_gs.is_none()).then(|| unsafe { viper_capture::d3d12::state(&desc) }),
             state: {
                 let (d, r, b) = (&g.depth, &g.rasterizer, &g.blend.RenderTarget[0]);

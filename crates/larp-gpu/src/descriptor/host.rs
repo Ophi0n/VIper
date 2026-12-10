@@ -1521,7 +1521,7 @@ impl HostHeap {
         if let Some(Some(resource)) = &kept {
             crate::host::shown_after_let_go(resource, index, "held by a list");
         }
-        #[cfg(feature = "diagnostics")]
+        #[cfg(feature = "capture")]
         crate::passrec::package::note_held(self.cpu(index), kept.as_ref().and_then(Option::as_ref));
         kept.flatten()
     }
@@ -1551,7 +1551,7 @@ impl HostHeap {
 
     /// The host resource slot `index` views and holds, if any (the pass
     /// recorder's dispatch packages, `crate::passrec`).
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     pub(crate) fn kept_at(&self, index: u32) -> Option<ID3D12Resource> {
         self.kept.get(index as usize)?.lock().unwrap_or_else(|e| e.into_inner()).clone()
     }
@@ -1642,7 +1642,7 @@ impl HostHeap {
             );
             crate::shows::wrote(self.cpu(index), Some(buffer), "as a root view's raw buffer view")
         };
-        #[cfg(feature = "diagnostics")]
+        #[cfg(feature = "capture")]
         crate::passrec::package::note_uav(self.cpu(index), Some(buffer), Some(&desc), 0);
         self.set_shift(index, 0);
         self.keep_shown(index, buffer);
@@ -1675,7 +1675,7 @@ impl HostHeap {
             )
         };
         crate::shows::wrote(self.cpu(index), None, "null");
-        #[cfg(feature = "diagnostics")]
+        #[cfg(feature = "capture")]
         crate::passrec::package::note_uav(self.cpu(index), None, Some(&desc), 0);
     }
 
@@ -3030,7 +3030,7 @@ fn buffer_uav(
             .CreateUnorderedAccessView(&shadow.buffer, None::<&ID3D12Resource>, Some(&desc), at)
     };
     crate::shows::wrote(at, Some(&shadow.buffer), "as an unordered buffer view");
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     crate::passrec::package::note_uav(at, Some(&shadow.buffer), Some(&desc), 0);
     #[cfg(feature = "diagnostics")]
     made_how(
@@ -3338,7 +3338,7 @@ pub(super) fn make(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<(Kept
             // SAFETY: a slot of our heap; the range lies in the host copy.
             unsafe { device.CreateConstantBufferView(Some(&desc), at) };
             crate::shows::wrote(at, Some(&shadow.buffer), "as a constant view");
-            #[cfg(feature = "diagnostics")]
+            #[cfg(feature = "capture")]
             crate::passrec::package::note_cbv(at, Some(&shadow.buffer), &desc);
             Some((Some(shadow.buffer.clone()), 0))
         }
@@ -3388,7 +3388,7 @@ pub(super) fn make(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<(Kept
                     )
                 };
                 crate::shows::wrote(at, Some(texture), "as a shader view of an object");
-                #[cfg(feature = "diagnostics")]
+                #[cfg(feature = "capture")]
                 crate::passrec::package::note_srv(at, Some(texture), desc.as_ref(), resource as usize);
                 Some((Some(texture.clone()), 0))
             } else if let (Some((data, len)), Some(desc)) =
@@ -3458,7 +3458,7 @@ pub(super) fn make(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<(Kept
                 )
             };
             crate::shows::wrote(at, Some(texture), "as an unordered view of an object");
-            #[cfg(feature = "diagnostics")]
+            #[cfg(feature = "capture")]
             crate::passrec::package::note_uav(at, Some(texture), desc.as_ref(), resource as usize);
             Some((Some(texture.clone()), 0))
         }
@@ -3471,7 +3471,7 @@ pub(super) fn make(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<(Kept
             };
             // SAFETY: a slot of our sampler heap.
             unsafe { device.CreateSampler(&desc, at) };
-            #[cfg(feature = "diagnostics")]
+            #[cfg(feature = "capture")]
             crate::passrec::package::note_sampler(at, &desc);
             Some((None, 0))
         }
@@ -3479,7 +3479,7 @@ pub(super) fn make(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<(Kept
             let desc = crate::sampler::console(words);
             // SAFETY: a slot of our sampler heap.
             unsafe { device.CreateSampler(&desc, at) };
-            #[cfg(feature = "diagnostics")]
+            #[cfg(feature = "capture")]
             crate::passrec::package::note_sampler(at, &desc);
             Some((None, 0))
         }
@@ -3576,7 +3576,7 @@ fn make_event_found(
     // SAFETY: a live texture and a slot of our heap.
     unsafe { host.device.CreateShaderResourceView(texture, Some(&desc), at) };
     crate::shows::wrote(at, Some(texture), "as a view of a placed texture");
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     crate::passrec::package::note_srv(at, Some(texture), Some(&desc), 0);
     Some((Some(texture.clone()), hosted))
 }
@@ -3802,7 +3802,7 @@ pub(super) fn null_for(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) {
             let desc = D3D12_CONSTANT_BUFFER_VIEW_DESC::default();
             // SAFETY: a slot of our heap; a zero location makes a null view.
             unsafe { host.device.CreateConstantBufferView(Some(&desc), at) };
-            #[cfg(feature = "diagnostics")]
+            #[cfg(feature = "capture")]
             crate::passrec::package::note_cbv(at, None, &desc);
             return crate::shows::wrote(at, None, "null");
         }
@@ -3823,7 +3823,7 @@ pub(super) fn null_for(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) {
         )
     };
     crate::shows::wrote(at, None, "null");
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     crate::passrec::package::note_uav(at, None, Some(&desc), 0);
 }
 
@@ -3976,7 +3976,7 @@ fn null_buffer_view(at: D3D12_CPU_DESCRIPTOR_HANDLE) {
             .CreateShaderResourceView(None::<&ID3D12Resource>, Some(&desc), at)
     };
     crate::shows::wrote(at, None, "null");
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     crate::passrec::package::note_srv(at, None, Some(&desc), 0);
 }
 
@@ -4009,7 +4009,7 @@ fn null_like(words: &[u32; 10], at: D3D12_CPU_DESCRIPTOR_HANDLE) {
             .CreateShaderResourceView(None::<&ID3D12Resource>, Some(&desc), at)
     };
     crate::shows::wrote(at, None, "null");
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     crate::passrec::package::note_srv(at, None, Some(&desc), 0);
 }
 
@@ -4049,7 +4049,7 @@ pub(super) fn null_view(at: D3D12_CPU_DESCRIPTOR_HANDLE) {
             .CreateShaderResourceView(None::<&ID3D12Resource>, Some(&desc), at)
     };
     crate::shows::wrote(at, None, "null");
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     crate::passrec::package::note_srv(at, None, Some(&desc), 0);
 }
 
