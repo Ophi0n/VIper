@@ -35,10 +35,10 @@ lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:39
 lecture = "MinusZeroToPlus"
 
 [[source]]
-nom = "Traduction de VIper depuis viper/verify-fixes : un zéro mis à l'échelle est rendu +0 (-0 × 2 restait -0 avant, et sous LARP_OMOD=always)"
+nom = "Traduction de VIper depuis viper/verify-fixes : un zéro mis à l'échelle est rendu +0 (-0 × 2 restait -0 avant, et sous LARP_OMOD=always) ; depuis viper/mode-bits, là où les bits MODE du programme appliquent OMOD, en f32 comme en f16"
 racine = "V"
 nature = "modele-de-compilateur"
-lieu = "crates/larp-shader/src/emit/lower.rs (omod)"
+lieu = "crates/larp-shader/src/emit/lower.rs (scaled, scaled_half, omod_applies)"
 lecture = "MinusZeroToPlus"
 
 [test_materiel]
@@ -48,7 +48,7 @@ d3d12 = "Non : OMOD n'est pas exprimable en HLSL."
 protocole = "MODE f32 vidés, IEEE = 0 : v_add_f32 -0, -0 avec mul:2, mul:4, div:2 ; attendu +0."
 
 [viper]
-choix = "MinusZeroToPlus depuis viper/verify-fixes pour un résultat f32 (mad1010-058, -069, -080, -135 désormais d'accord) ; SignKept sous LARP_OMOD=always. Avec IEEE = 1, OMOD est ignoré et -0 doit rester -0 (mad1010-064, -075, -085 sur gfx1010) : la traduction, qui prend IEEE clair, rend +0."
+choix = "MinusZeroToPlus partout où le MODE du programme applique OMOD (viper/mode-bits : un résultat f32 sous le MODE du titre, un résultat f16 sous un FLOAT_MODE qui vide les dénormaux f16 de sortie) ; SignKept sous LARP_OMOD=always. Avec IEEE donné posé, OMOD est ignoré et -0 reste -0 : rejoués sous leur MODE, mad1010-064, -075, -085 (gfx1010, IEEE = 1) sont désormais d'accord. mad1010-058, -069, -080, -135 restent d'accord sous le MODE qui vide les dénormaux f32 de sortie ; sous celui qui les garde, ils diffèrent par la porte de RDNA 1 (question omod). Aucun champ décodé ne donne IEEE pour les programmes du titre : la traduction le prend clair et y rend +0."
 lieu = "crates/larp-shader/src/emit/lower.rs"
 risque = "Faible : un -0 au lieu de +0 ne se voit que dans une division ou un test de signe en aval."
 correction_proposee = "Spec et traduction : un OMOD actif rend +0 pour un résultat nul (ajout de +0.0 après la mise à l'échelle), sur la foi de mad1010-058/-069/-080 (gfx1010) et du guide 6.2.2."

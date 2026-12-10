@@ -13,6 +13,7 @@ mod container;
 mod dump;
 mod isa;
 mod json;
+mod modes;
 mod report;
 mod results;
 mod rga;
@@ -58,6 +59,11 @@ enum Command {
         /// instead (`legacy_constants.json` with `--out`).
         #[arg(long, conflicts_with = "opcodes")]
         legacy_constants: bool,
+        /// Count the programs by the float MODE they start with instead, by stage
+        /// (`mode_bits.json` with `--out`): FLOAT_MODE, IEEE_MODE, DX10_CLAMP, where the
+        /// record may hold RSRC1, which programs write MODE.
+        #[arg(long, conflicts_with_all = ["opcodes", "legacy_constants"])]
+        mode_bits: bool,
         /// With `--opcodes`: only the opcodes the decoder gives these names,
         /// found or not.
         #[arg(
@@ -291,6 +297,12 @@ fn main() -> Result<()> {
             legacy_constants: true,
             ..
         } => console::legacy_constants(&paths, out.as_deref()),
+        Command::Console {
+            paths,
+            out,
+            mode_bits: true,
+            ..
+        } => modes::mode_bits(&paths, out.as_deref()),
         Command::Console { paths, out, .. } => console::run(&paths, out.as_deref()),
         Command::Translate {
             paths,

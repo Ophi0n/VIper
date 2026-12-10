@@ -9,7 +9,7 @@
 use super::scalar::{Classes, ScalarClass, classes, counts};
 use super::{lower, shader, sites};
 use crate::ir::{Program, Reg, Value};
-use crate::native::{ComputeIo, HwStage, NativeProgram, ResourceType, RootParam, RootType, StageIo, UsedResource};
+use crate::native::{ComputeIo, HwStage, ModeBits, NativeProgram, ResourceType, RootParam, RootType, StageIo, UsedResource};
 use crate::resource::Resources;
 use crate::structure::Structured;
 use crate::{io, ir, resource, structure};
@@ -103,6 +103,7 @@ fn native(body: &[u32], store: bool) -> NativeProgram {
         stage: HwStage::Cs,
         wave64: false,
         vgprs: 8,
+        mode: ModeBits::TITLE,
         layout: vec![param(RootType::Constants, 4, 0, 0), param(RootType::Table, 1, 4, 1)],
         used: vec![UsedResource {
             kind: ResourceType::Uav,

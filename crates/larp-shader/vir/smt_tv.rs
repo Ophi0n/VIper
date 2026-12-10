@@ -23,7 +23,7 @@ use crate::emit::bitcode::interp::smt::stores;
 use crate::emit::{HostShader, UserData};
 use crate::gfx10::Operand;
 use crate::ir::Reg;
-use crate::native::RootType;
+use crate::native::{ModeBits, RootType};
 
 use super::harness::{self, Built, INPUT, OUTPUT, THREADS, World};
 use super::interp::inline;
@@ -331,7 +331,12 @@ pub struct Program {
 impl Program {
     /// `body` translated as this thread's settings have it, its results floats.
     pub fn new(name: &str, body: Vec<u32>) -> Program {
-        let (module, shader, _) = Built::new(&body, false).translate();
+        Self::under(name, body, ModeBits::TITLE)
+    }
+
+    /// The same, as a program starting with MODE's bits `mode`.
+    pub fn under(name: &str, body: Vec<u32>, mode: ModeBits) -> Program {
+        let (module, shader, _) = Built::under(&body, false, mode).translate();
         Program { name: name.to_string(), body, module, shader, floats: [true; 4], reading: None }
     }
 

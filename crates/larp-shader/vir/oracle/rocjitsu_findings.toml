@@ -56,36 +56,18 @@
 "mad1010-054/mac" = { readings = ["derived", "translation"], cause = "mode-arrondi" }  # v_mac_legacy_f32 exp 0x80000000 got 0x00000000 0x00000000
 "mad1010-059" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_f32 exp 0x7f800001 got 0x7fc00001
 "mad1010-060" = { readings = ["translation"], cause = "mode-arrondi" }  # v_mad_f32 exp 0x7f7fffff got 0x7f800000
-"mad1010-061" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x00800000 got 0x01000000
-"mad1010-062" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x80800000 got 0x81000000
-"mad1010-063" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x7f7fffff got 0x7f800000
 "mad1010-070" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_f32 exp 0x7f800001 got 0x7fc00001
 "mad1010-071" = { readings = ["translation"], cause = "mode-arrondi" }  # v_mad_f32 exp 0x7f7fffff got 0x7f800000
-"mad1010-072" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x00800000 got 0x01800000
-"mad1010-073" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x80800000 got 0x81800000
-"mad1010-074" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x7f7fffff got 0x7f800000
 "mad1010-077" = { readings = ["translation"], cause = "denormaux-f32" }  # v_mad_f32 exp 0x00000000 got 0x00400000
 "mad1010-078" = { readings = ["translation"], cause = "denormaux-f32" }  # v_mad_f32 exp 0x80000000 got 0x80400000
 "mad1010-081" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_f32 exp 0x7f800001 got 0x7fc00001
-"mad1010-082" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x00800000 got 0x00400000
-"mad1010-083" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x80800000 got 0x80400000
-"mad1010-084" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x7f7fffff got 0x7effffff
 "mad1010-091" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_legacy_f32 exp 0x7f800001 got 0x7fc00001
 "mad1010-092" = { readings = ["translation"], cause = "mode-arrondi" }  # v_mad_legacy_f32 exp 0x7f7fffff got 0x7f800000
-"mad1010-093" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 exp 0x00800000 got 0x01000000
-"mad1010-094" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 exp 0x80800000 got 0x81000000
-"mad1010-095" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 exp 0x7f7fffff got 0x7f800000
 "mad1010-101" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_legacy_f32 exp 0x7f800001 got 0x7fc00001
 "mad1010-102" = { readings = ["translation"], cause = "mode-arrondi" }  # v_mad_legacy_f32 exp 0x7f7fffff got 0x7f800000
-"mad1010-103" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 exp 0x00800000 got 0x01800000
-"mad1010-104" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 exp 0x80800000 got 0x81800000
-"mad1010-105" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 exp 0x7f7fffff got 0x7f800000
 "mad1010-107" = { readings = ["translation"], cause = "denormaux-f32" }  # v_mad_legacy_f32 exp 0x00000000 got 0x00400000
 "mad1010-108" = { readings = ["translation"], cause = "denormaux-f32" }  # v_mad_legacy_f32 exp 0x80000000 got 0x80400000
 "mad1010-111" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_legacy_f32 exp 0x7f800001 got 0x7fc00001
-"mad1010-112" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 exp 0x00800000 got 0x00400000
-"mad1010-113" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 exp 0x80800000 got 0x80400000
-"mad1010-114" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 exp 0x7f7fffff got 0x7effffff
 "mad1010-116" = { readings = ["translation"], cause = "neg-nan" }  # v_mad_f32 exp 0x7fb983cb got 0xfff983cb
 "mad1010-117" = { readings = ["translation"], cause = "neg-nan" }  # v_mad_f32 exp 0x7ff983cb got 0xfff983cb
 "mad1010-118" = { readings = ["translation"], cause = "neg-nan" }  # v_mad_legacy_f32 exp 0x7fb983cb got 0xfff983cb
@@ -99,12 +81,10 @@
 "f16omod-010" = { readings = ["translation"], cause = "mode-denormaux-f16" }  # v_add_f16 exp 0xa5a58000 got 0xa5a58200
 "f16omod-011" = { readings = ["translation"], cause = "mode-denormaux-f16" }  # v_add_f16 exp 0xa5a58000 got 0xa5a58200
 "f16omod-012" = { readings = ["translation"], cause = "mode-denormaux-f16" }  # v_add_f16 exp 0xa5a58000 got 0xa5a58200
-"cvt1030-007" = { readings = ["translation"], cause = "mode-denormaux-f16" }  # v_cvt_f16_f32 mul:2, f16 flushed: the hardware flushes the tiny half and scales; the translation (title MODE, f16 kept) does neither: exp 0xa5a50000 got 0xa5a58400
+"cvt1030-007" = { readings = ["translation"], cause = "mode-denormaux-f16" }  # v_cvt_f16_f32 mul:2, f16 flushed, IEEE 0: both scale; the hardware flushes the tiny half first, the translation (no f16 flush) scales it: exp 0xa5a50000 got 0xa5a58800
 "cvt1030-008" = { readings = ["translation"], cause = "denormaux-f32" }  # v_cvt_f32_f64 mul:2, f32 flushed: tiny before rounding, flushed then scaled to +0 on the hardware; rounded to 0x80800000 then scaled in the translation: exp 0x00000000 got 0x81000000
-"cvt1030-010" = { readings = ["translation"], cause = "omod" }  # v_cvt_f32_f64 exp 0x80800000 got 0x81000000
 "cvt1030-011" = { readings = ["translation"], cause = "mode-denormaux-f16" }  # v_cvt_f16_f32 mul:2, IEEE 1, f16 flushed: OMOD ignored, the tiny half flushed: exp 0xa5a58000 got 0xa5a58400
-"cvt1030-012" = { readings = ["translation"], cause = "omod" }  # v_cvt_f32_f64 exp 0x80000000 got 0x81000000
-"cvt1030-014" = { readings = ["translation"], cause = "omod" }  # v_cvt_f32_f64 exp 0x80800000 got 0x81000000
+"cvt1030-012" = { readings = ["translation"], cause = "denormaux-f32" }  # v_cvt_f32_f64 mul:2, IEEE 1, f32 flushed: OMOD ignored on both sides; the hardware flushes the tiny result before rounding, the translation rounds it to the smallest normal: exp 0x80000000 got 0x80800000
 "med3-001" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f32 exp 0x80000000 got host
 "med3-002" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f32 exp 0x80000000 got host
 "med3-003" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f16 exp 0xdead8000 got host
@@ -125,13 +105,25 @@
 "med3-018" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f32 exp 0x80000000 got host
 "med3-019" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f16 exp 0xdead8000 got host
 "med3-020" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f16 exp 0xdead8000 got host
-"mad1010-123" = { readings = ["translation"], cause = "dx10-clamp" }  # v_mad_f32 clamp, DX10_CLAMP clear, IEEE 0: exp 0x7f800001 got 0x00000000
-"mad1010-124" = { readings = ["translation"], cause = "dx10-clamp" }  # v_mad_f32 clamp, DX10_CLAMP clear, IEEE 1: exp 0x7fc00001 got 0x00000000
-"mad1010-128" = { readings = ["translation"], cause = "dx10-clamp" }  # v_mad_legacy_f32 clamp, DX10_CLAMP clear, IEEE 0: exp 0x7f800001 got 0x00000000
-"mad1010-129" = { readings = ["translation"], cause = "dx10-clamp" }  # v_mad_legacy_f32 clamp, DX10_CLAMP clear, IEEE 1: exp 0x7fc00001 got 0x00000000
-"cvt1030-001" = { readings = ["translation"], cause = "dx10-clamp" }  # v_cvt_f16_f32 clamp, DX10_CLAMP clear: exp 0xa5a57e00 got 0xa5a50000
-"cvt1030-003" = { readings = ["translation"], cause = "dx10-clamp" }  # v_cvt_f32_f64 clamp, DX10_CLAMP clear: exp 0x7fe00000 got 0x00000000
-"mad1010-064" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 (-0) x 1 + (-0) mul:2, IEEE 1: OMOD ignored, -0 kept; the translation (IEEE clear assumed) makes +0: exp 0x80000000 got 0x00000000
-"mad1010-075" = { readings = ["translation"], cause = "omod" }  # same, mul:4: exp 0x80000000 got 0x00000000
-"mad1010-085" = { readings = ["translation"], cause = "omod" }  # same, div:2: exp 0x80000000 got 0x00000000
-"sdwa1030-004" = { readings = ["translation"], cause = "mode-denormaux-f16" }  # v_fract_f16 SDWA mul:2, MODE 0 (f16 flushed, IEEE 0): the hardware scales; the translation follows the title (f16 kept: unscaled): exp 0xa5a53fff got 0xa5a53bff
+"mad1010-123" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_f32 clamp, DX10_CLAMP clear, IEEE 0: the clamp passes the NaN as the hardware does; the sNaN is quieted on the way: exp 0x7f800001 got 0x7fc00001
+"mad1010-128" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_legacy_f32 clamp, DX10_CLAMP clear, IEEE 0: the clamp passes the NaN as the hardware does; the sNaN is quieted on the way: exp 0x7f800001 got 0x7fc00001
+"mad1010-055" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x01000000 got 0x00800000
+"mad1010-056" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x81000000 got 0x80800000
+"mad1010-057" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x7f800000 got 0x7f7fffff
+"mad1010-058" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x00000000 got 0x80000000
+"mad1010-066" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x01800000 got 0x00800000
+"mad1010-067" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x81800000 got 0x80800000
+"mad1010-068" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x7f800000 got 0x7f7fffff
+"mad1010-069" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x00000000 got 0x80000000
+"mad1010-079" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x7effffff got 0x7f7fffff
+"mad1010-080" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x00000000 got 0x80000000
+"mad1010-087" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x01000000 got 0x00800000
+"mad1010-088" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x81000000 got 0x80800000
+"mad1010-089" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x7f800000 got 0x7f7fffff
+"mad1010-097" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x01800000 got 0x00800000
+"mad1010-098" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x81800000 got 0x80800000
+"mad1010-099" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x7f800000 got 0x7f7fffff
+"mad1010-109" = { readings = ["translation"], cause = "omod" }  # v_mad_legacy_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x7effffff got 0x7f7fffff
+"mad1010-130" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x3f800000 got 0x3f000000
+"mad1010-134" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x01000000 got 0x00800000
+"mad1010-135" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 with OMOD, IEEE 0, f32 output denormals kept (as one of the MODEs the vector lists): RDNA 1 scales (IEEE alone gates it), the translation follows RDNA 2's rule and does not: exp 0x00000000 got 0x80000000

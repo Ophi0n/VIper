@@ -4,6 +4,8 @@
 
 use std::time::Duration;
 
+use crate::native::ModeBits;
+
 use super::enc::{self, k, v};
 use super::harness::{self, Built, next};
 use super::interp::pure;
@@ -558,13 +560,33 @@ fn scaled_f32() -> Vec<u32> {
     [enc::vop3("v_add_f32", 8, &[v(1), v(2)], m(1)), enc::vop3("v_mul_f32", 9, &[v(1), v(2)], m(3))].concat()
 }
 
-/// [`scaled_f32`] and `v_cvt_f16_f32 v10, v1 mul:2`, under `settings`.
-fn scaled(settings: &[(&str, &str)]) -> Program {
+/// [`scaled_f32`] and `v_cvt_f16_f32 v10, v1 mul:2`.
+fn scaled_body() -> Vec<u32> {
     let half = [enc::words("v_mov_b32", 10, &[k(0)], 0), enc::vop3("v_cvt_f16_f32", 10, &[v(1)], enc::Mods { omod: 1, ..enc::Mods::default() })];
-    let mut p = Program::translated("results with an output modifier", [scaled_f32(), half.concat()].concat(), settings);
+    [scaled_f32(), half.concat()].concat()
+}
+
+/// [`scaled_body`] under `settings`.
+fn scaled(settings: &[(&str, &str)]) -> Program {
+    let mut p = Program::translated("results with an output modifier", scaled_body(), settings);
     p.floats = [true, true, false, false];
     p
 }
+
+/// What `p` stores in `v8` to `v10`, a thread for each of `cases` (`v1`, `v2`).
+fn stored(p: &Program, cases: &[(u32, u32)]) -> Vec<[u32; 3]> {
+    let n = harness::THREADS as usize;
+    let mut columns = vec![0; 3 * n];
+    for (lane, (a, b)) in cases.iter().enumerate() {
+        (columns[lane], columns[n + lane]) = (*a, *b);
+    }
+    let world = harness::World { constants: [0; 4], input: enc::bytes(&columns), output: enc::bytes(&vec![0xDEAD_BEEF; (harness::OUTPUTS + 1) * n]) };
+    let out = harness::run_host(&p.module, &p.shader, &world, n);
+    (0..cases.len()).map(|lane| [0, 1, 2].map(|c| harness::dword(&out.output, c * n + lane))).collect()
+}
+
+/// -0 and -0, 1 and 1, 1 and -0.
+const SCALED_CASES: [(u32, u32); 3] = [(0x8000_0000, 0x8000_0000), (0x3F80_0000, 0x3F80_0000), (0x3F80_0000, 0x8000_0000)];
 
 /// OMOD as the RDNA 2 captures and the guide have it under the title's MODE: an f32
 /// result scaled, a zero made +0 (`-0 + -0 mul:2` is +0); an f16 result unscaled (the
@@ -572,21 +594,54 @@ fn scaled(settings: &[(&str, &str)]) -> Program {
 /// a zero.
 #[test]
 fn the_output_modifier_follows_the_titles_mode() {
-    let n = harness::THREADS as usize;
-    let cases = [(0x8000_0000u32, 0x8000_0000u32), (0x3F80_0000, 0x3F80_0000), (0x3F80_0000, 0x8000_0000)];
-    let run = |p: &Program| {
-        let mut columns = vec![0; 3 * n];
-        for (lane, (a, b)) in cases.iter().enumerate() {
-            (columns[lane], columns[n + lane]) = (*a, *b);
-        }
-        let world = harness::World { constants: [0; 4], input: enc::bytes(&columns), output: enc::bytes(&vec![0xDEAD_BEEF; (harness::OUTPUTS + 1) * n]) };
-        let out = harness::run_host(&p.module, &p.shader, &world, n);
-        (0..cases.len()).map(|lane| [0, 1, 2].map(|c| harness::dword(&out.output, c * n + lane))).collect::<Vec<_>>()
-    };
-    let guide = run(&scaled(&[]));
+    let guide = stored(&scaled(&[]), &SCALED_CASES);
     assert_eq!(guide, [[0, 0, 0x8000], [0x4080_0000, 0x3F00_0000, 0x3C00], [0x4000_0000, 0, 0x3C00]]);
-    let always = run(&scaled(&[("LARP_OMOD", "always")]));
+    let always = stored(&scaled(&[("LARP_OMOD", "always")]), &SCALED_CASES);
     assert_eq!(always, [[0x8000_0000, 0, 0x8000], [0x4080_0000, 0x3F00_0000, 0x4000], [0x4000_0000, 0x8000_0000, 0x4000]]);
+}
+
+/// OMOD under the program's own MODE bits: IEEE set, or the output denormals of the
+/// result's type kept, leave a result as it is; FLOAT_MODE flushing f16 output denormals
+/// scales an f16 result after its rounding, a zero made +0.
+#[test]
+fn the_output_modifier_follows_the_programs_mode() {
+    let under = |mode: ModeBits| stored(&Program::under("results with an output modifier", scaled_body(), mode), &SCALED_CASES);
+    let unscaled = [[0x8000_0000, 0, 0x8000], [0x4000_0000, 0x3F80_0000, 0x3C00], [0x3F80_0000, 0x8000_0000, 0x3C00]];
+    assert_eq!(under(ModeBits { ieee: Some(true), ..ModeBits::TITLE }), unscaled);
+    assert_eq!(under(ModeBits { ieee: Some(true), float: 0x00, ..ModeBits::TITLE }), unscaled);
+    assert_eq!(under(ModeBits { float: 0xF0, ..ModeBits::TITLE }), unscaled);
+    assert_eq!(under(ModeBits { ieee: Some(false), ..ModeBits::TITLE }), stored(&scaled(&[]), &SCALED_CASES));
+    assert_eq!(under(ModeBits { float: 0x00, ..ModeBits::TITLE }), [[0, 0, 0], [0x4080_0000, 0x3F00_0000, 0x4000], [0x4000_0000, 0, 0x4000]]);
+    assert_eq!(under(ModeBits { float: 0x20, ..ModeBits::TITLE }), [[0x8000_0000, 0, 0], [0x4000_0000, 0x3F80_0000, 0x4000], [0x3F80_0000, 0x8000_0000, 0x4000]]);
+}
+
+/// `v_add_f32 v8, v1, v2 clamp` and `v_mul_f32 v9, v1, v2 clamp`.
+fn clamped_f32() -> Vec<u32> {
+    let m = enc::Mods { clamp: true, ..enc::Mods::default() };
+    [enc::vop3("v_add_f32", 8, &[v(1), v(2)], m), enc::vop3("v_mul_f32", 9, &[v(1), v(2)], m)].concat()
+}
+
+/// [`clamped_f32`] and `v_cvt_f16_f32 v10, v1 clamp`, as a program starting with `mode`.
+fn clamped(mode: ModeBits) -> Program {
+    let half = [enc::words("v_mov_b32", 10, &[k(0)], 0), enc::vop3("v_cvt_f16_f32", 10, &[v(1)], enc::Mods { clamp: true, ..enc::Mods::default() })];
+    let mut p = Program::under("clamped results", [clamped_f32(), half.concat()].concat(), mode);
+    p.floats = [true, true, false, false];
+    p
+}
+
+/// The output clamp of a NaN, under the program's DX10_CLAMP: +0 where it is set (or not
+/// given), the NaN where it is clear, as rocjitsu's RX 6800 XT captures have it.
+#[test]
+fn the_clamp_passes_a_nan_where_dx10_clamp_is_clear() {
+    let cases = [(0x7FC0_0001, 0), (0x4000_0000, 0x3F80_0000), (0xBF80_0000, 0x3F80_0000)];
+    let saturated = [[0, 0, 0], [0x3F80_0000, 0x3F80_0000, 0x3C00], [0, 0, 0]];
+    for set in [ModeBits::TITLE, ModeBits { dx10_clamp: Some(true), ..ModeBits::TITLE }] {
+        assert_eq!(stored(&clamped(set), &cases), saturated);
+    }
+    let passed = stored(&clamped(ModeBits { dx10_clamp: Some(false), ..ModeBits::TITLE }), &cases);
+    assert!(passed[0][..2].iter().all(|&x| f32::from_bits(x).is_nan()), "{passed:x?}");
+    assert_eq!(passed[0][2], 0x7E00);
+    assert_eq!(passed[1..], saturated[1..]);
 }
 
 /// The f32 results with an output modifier are proved under the title's MODE, and refuted
@@ -598,6 +653,51 @@ fn the_output_modifier_is_exact_under_the_titles_mode() {
     let p = Program::new("f32 results with an output modifier", scaled_f32());
     assert_eq!(validated(z3, &p, FLUSHED), Verdict::Proved);
     assert!(matches!(validated(z3, &p, KEPT), Verdict::Refuted(_)));
+}
+
+/// The f32 results with an output modifier, translated as programs starting with IEEE set
+/// or with f32 denormals kept, proved against the table under that MODE: the module follows
+/// the program's bits, and IEEE set under the title's FLOAT_MODE is refuted by the title's
+/// MODE with IEEE clear (the bit is read).
+#[test]
+fn the_output_modifier_is_exact_under_the_programs_mode() {
+    let Some(z3) = solver("vir::smt_tests::the_output_modifier_is_exact_under_the_programs_mode") else { return };
+    let ieee = ModeBits { ieee: Some(true), ..ModeBits::TITLE };
+    let kept = ModeBits { float: 0xF0, ..ModeBits::TITLE };
+    let console_ieee = |m: Mode| Mode { ieee: true, ..m };
+    let cases = [
+        (ieee, (console_ieee(Mode::TITLE), Profile::d3d(Denormals::Flush))),
+        (ieee, (console_ieee(Mode::SPEC), Profile::d3d(Denormals::Preserve))),
+        (ModeBits { ieee: Some(false), ..ModeBits::TITLE }, FLUSHED),
+        (kept, KEPT),
+    ];
+    for (bits, at) in cases {
+        let p = Program::under(&format!("f32 results with an output modifier, {bits:?}"), scaled_f32(), bits);
+        assert_eq!(validated(z3, &p, at), Verdict::Proved);
+    }
+    let p = Program::under("f32 results with an output modifier, IEEE set", scaled_f32(), ieee);
+    assert!(matches!(validated(z3, &p, FLUSHED), Verdict::Refuted(_)));
+}
+
+/// The clamped f32 results, translated as programs starting with DX10_CLAMP set (Saturate)
+/// and clear (a NaN passed, else Saturate), proved against the table under that MODE, with
+/// f32 denormals kept and flushed, on hosts whose other choices are the console's: the sign
+/// of a zero Saturate gives is DXIL's to choose, a host freedom of every clamped form
+/// (`smt_forms.rs`). Each is refuted under the other bit.
+#[test]
+fn the_clamp_is_exact_under_either_dx10_clamp_bit() {
+    let Some(z3) = solver("vir::smt_tests::the_clamp_is_exact_under_either_dx10_clamp_bit") else { return };
+    let set = ModeBits { dx10_clamp: Some(true), ..ModeBits::TITLE };
+    let clear = ModeBits { dx10_clamp: Some(false), ..ModeBits::TITLE };
+    let strict = |(mode, profile): (Mode, Profile)| (mode, Profile::strict(profile.denormals));
+    let passes = |(mode, profile): (Mode, Profile)| (Mode { dx10_clamp: false, ..mode }, profile);
+    let (flushed, kept) = (strict(FLUSHED), strict(KEPT));
+    let program = |bits: ModeBits| Program::under(&format!("clamped f32 results, {bits:?}"), clamped_f32(), bits);
+    for (bits, at) in [(set, flushed), (set, kept), (clear, passes(flushed)), (clear, passes(kept))] {
+        assert_eq!(validated(z3, &program(bits), at), Verdict::Proved);
+    }
+    assert!(matches!(validated(z3, &program(set), passes(flushed)), Verdict::Refuted(_)));
+    assert!(matches!(validated(z3, &program(clear), flushed), Verdict::Refuted(_)));
 }
 
 /// `v_cvt_f16_f32` in both forms of `LARP_HALF_ROUND` (`bits`, the default, and `add`, one

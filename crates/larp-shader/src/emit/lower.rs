@@ -16,7 +16,7 @@ use crate::ShaderError;
 use crate::gfx10::{Dpp, Fields, NULL, Operand};
 use crate::io::{Barycentric, Export, Input, Interp, Io, Target};
 use crate::ir::{EXEC, Exit, Inst, Program, Reg, Value};
-use crate::native::{HwStage, NativeProgram, ResourceType, RootType, StageIo, Usage, UsedResource};
+use crate::native::{HwStage, ModeBits, NativeProgram, ResourceType, RootType, StageIo, Usage, UsedResource};
 use crate::resource::{Address, CODE, MEMORY, Resources, Role, Site, Source};
 use crate::structure::{Atom, Bool, LaneExit, Reordered, Structured};
 
@@ -2455,13 +2455,11 @@ fn a_legacy_product_form_is_named_exactly_or_not_at_all() {
 /// What the output modifier (`mul:2`, `mul:4`, `div:2`) does. AMD's RDNA 2 guide (6.2.2),
 /// LLVM (`SIFoldOperands`) and ACO: nothing where MODE keeps the output denormals of the
 /// result's type or sets IEEE, else the scaling, a zero made +0; rocjitsu's RX 6800 XT
-/// (gfx1030) captures agree (f16, conversions, SDWA). The title's FLOAT_MODE (0xC0) keeps
-/// f16 and f64 denormals and flushes f32 ones; its IEEE bit is taken clear, as LLVM sets it
-/// for graphics programs (`docs/viper/nuit/corrections-traducteur.md`).
+/// (gfx1030) captures agree (f16, conversions, SDWA). MODE is the program's own
+/// ([`ModeBits`]; `docs/viper/nuit/corrections-traducteur.md`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum OmodRule {
-    /// The guide's rule under the title's MODE: an f32 result scaled, a zero made +0; an
-    /// f16 result as it is.
+    /// The guide's rule under the program's MODE ([`omod_applies`]).
     Guide,
     /// Every result scaled, the sign of a zero kept (before the captures).
     Always,
@@ -2472,6 +2470,24 @@ pub(super) fn parse_omod(value: Option<&str>) -> OmodRule {
         Some("always") => OmodRule::Always,
         _ => OmodRule::Guide,
     }
+}
+
+/// IEEE_MODE and DX10_CLAMP where a program's record does not give them, which no record
+/// VIper reads does ([`ModeBits`]): LLVM's defaults for graphics programs.
+const ASSUMED_IEEE: bool = false;
+const ASSUMED_DX10_CLAMP: bool = true;
+
+/// Whether the output modifier scales a result under `mode` ([`OmodRule::Guide`]): IEEE
+/// clear and the output denormals of the result's type flushed, FLOAT_MODE's bit `kept`
+/// ([`ModeBits::F32_OUTPUT_DENORMALS`] or [`ModeBits::F16_OUTPUT_DENORMALS`]) clear.
+pub(super) fn omod_applies(mode: ModeBits, kept: u8) -> bool {
+    !mode.ieee.unwrap_or(ASSUMED_IEEE) && mode.float & kept == 0
+}
+
+/// Whether the output clamp passes a NaN under `mode`: DX10_CLAMP clear (the guide's MODE
+/// register; rocjitsu's RX 6800 XT captures of conversions), where DXIL's Saturate gives 0.
+fn clamp_passes_nan(mode: ModeBits) -> bool {
+    !mode.dx10_clamp.unwrap_or(ASSUMED_DX10_CLAMP)
 }
 
 /// `LARP_OMOD` ([`OmodRule`]); unset or unknown: `guide`.
@@ -7097,21 +7113,59 @@ impl<'a> Lower<'a> {
         self.s.m.bin(c, Bin::Or, old, field)
     }
 
-    /// An f32 result `f` under output modifier `omod` ([`omod_rule`]): times 2, 4 or ½, a
-    /// zero made +0; or, `LARP_OMOD=always`, the product alone.
-    fn scaled(&mut self, f: V, omod: u8) -> V {
-        if omod == 0 {
-            return f;
-        }
+    /// `f` times the factor of output modifier `omod`: 2, 4 or ½.
+    fn times(&mut self, f: V, omod: u8) -> V {
         let factor = [1.0f32, 2.0, 4.0, 0.5][usize::from(omod)];
         let k = self.s.m.f32(factor.to_bits());
-        let r = self.s.m.bin(self.cur, Bin::Mul, f, k);
-        if omod_rule() == OmodRule::Always {
+        self.s.m.bin(self.cur, Bin::Mul, f, k)
+    }
+
+    /// An f32 result `f` under output modifier `omod` ([`omod_rule`]): times 2, 4 or ½, a
+    /// zero made +0, where the program's MODE applies it ([`omod_applies`]); or,
+    /// `LARP_OMOD=always`, the product alone.
+    fn scaled(&mut self, f: V, omod: u8) -> V {
+        let always = omod_rule() == OmodRule::Always;
+        if omod == 0 || !always && !omod_applies(self.x.native.mode, ModeBits::F32_OUTPUT_DENORMALS) {
+            return f;
+        }
+        let r = self.times(f, omod);
+        if always {
             return r;
         }
         let zero = self.s.m.f32(0);
         let is_zero = self.s.m.cmp(self.cur, pred::OEQ, r, zero);
         self.s.m.select(self.cur, is_zero, zero, r)
+    }
+
+    /// An f16 result `f` (an f32 of halves) under an output modifier the program's MODE
+    /// applies ([`omod_applies`]), and its clamp: rounded to a half, scaled (exactly, in
+    /// f32), clamped, rounded again, a zero made +0; the order of rocjitsu's RX 6800 XT
+    /// captures (register `omod-ordre`). As a half in the low bits.
+    fn scaled_half(&mut self, f: V, omod: u8, clamp: bool) -> V {
+        let h = self.f16_narrow(f);
+        let f32t = self.s.t.f32;
+        let wide = self.s.op(self.cur, "legacyF16ToF32", Attr::ReadNone, f32t, 131, &[h]);
+        let mut g = self.times(wide, omod);
+        if clamp {
+            g = self.clamped(g, false);
+        }
+        let h = self.f16_narrow(g);
+        let magnitude = self.s.m.i32(0x7FFF);
+        let m = self.s.m.bin(self.cur, Bin::And, h, magnitude);
+        let zero = self.s.m.i32(0);
+        let is_zero = self.s.m.cmp(self.cur, pred::EQ, m, zero);
+        self.s.m.select(self.cur, is_zero, zero, h)
+    }
+
+    /// `f`, an f32 or (`half`) an f16, under the output clamp: Saturate, but a NaN as it is
+    /// where the program's MODE clears DX10_CLAMP ([`clamp_passes_nan`]).
+    fn clamped(&mut self, f: V, half: bool) -> V {
+        let saturated = if half { self.unary_f16(7, f) } else { self.unary(7, f) };
+        if !clamp_passes_nan(self.x.native.mode) {
+            return saturated;
+        }
+        let nan = self.s.m.cmp(self.cur, pred::UNO, f, f);
+        self.s.m.select(self.cur, nan, f, saturated)
     }
 
     fn write_f(&mut self, inst: &Inst, f: V, guard: Option<V>) -> Result<(), Why> {
@@ -7120,7 +7174,7 @@ impl<'a> Lower<'a> {
         };
         let mut f = self.scaled(f, v.omod);
         if v.clamp {
-            f = self.unary(7, f);
+            f = self.clamped(f, false);
         }
         let Some(Operand::Vector { reg, .. }) = v.dst else {
             return Err("a float result outside a VGPR");
@@ -11889,7 +11943,7 @@ impl<'a> Lower<'a> {
                     return float(self, r);
                 }
                 if v.clamp {
-                    r = self.unary(7, r);
+                    r = self.clamped(r, false);
                 }
                 // The f16 result goes to one half; the other half stays.
                 let Some(Operand::Vector { reg, .. }) = v.dst else {
@@ -12679,13 +12733,16 @@ impl<'a> Lower<'a> {
             return self.write_f(inst, f, guard);
         }
         let float_result = |l: &mut Self, mut f: V| -> Result<(), Why> {
-            if v.omod != 0 && omod_rule() == OmodRule::Always {
-                let factor = [1.0f32, 2.0, 4.0, 0.5][usize::from(v.omod)];
-                let k = l.s.m.f32(factor.to_bits());
-                f = l.s.m.bin(l.cur, Bin::Mul, f, k);
+            let always = omod_rule() == OmodRule::Always;
+            if v.omod != 0 && always {
+                f = l.times(f, v.omod);
+            }
+            if v.omod != 0 && !always && omod_applies(l.x.native.mode, ModeBits::F16_OUTPUT_DENORMALS) {
+                let h = l.scaled_half(f, v.omod, v.clamp);
+                return l.write_half(inst, h, guard);
             }
             if v.clamp {
-                f = l.unary(7, f);
+                f = l.clamped(f, false);
             }
             // Rounded as MODE says ([`Self::f16_narrow`]).
             let h = l.f16_narrow(f);
@@ -12712,7 +12769,7 @@ impl<'a> Lower<'a> {
                     _ => self.binary_f16(36, a, b),
                 };
                 if v.clamp {
-                    r = self.unary_f16(7, r);
+                    r = self.clamped(r, true);
                 }
                 let bits = self.from_half(r);
                 return self.write_half(inst, bits, guard);
@@ -12768,7 +12825,7 @@ impl<'a> Lower<'a> {
                     }
                 };
                 if v.clamp {
-                    r = self.unary_f16(7, r);
+                    r = self.clamped(r, true);
                 }
                 let bits = self.from_half(r);
                 return self.write_half(inst, bits, guard);
@@ -13096,7 +13153,7 @@ impl<'a> Lower<'a> {
                     _ => self.fmad_f16(xs[0], xs[1], xs[2]),
                 };
                 if v.clamp {
-                    h = self.unary_f16(7, h);
+                    h = self.clamped(h, true);
                 }
                 self.from_half(h)
             } else if float {
@@ -13109,7 +13166,7 @@ impl<'a> Lower<'a> {
                     _ => self.fmad(xs[0], xs[1], xs[2]),
                 };
                 if v.clamp {
-                    f = self.unary(7, f);
+                    f = self.clamped(f, false);
                 }
                 self.f16_narrow(f)
             } else {

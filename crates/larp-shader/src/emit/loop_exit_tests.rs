@@ -21,7 +21,7 @@ use windows::core::Interface;
 use super::buffer_tests::gpu::{ONE_AT_A_TIME, buffer, device, transition};
 use super::host::Host;
 use super::{HostShader, lower, validator};
-use crate::native::{ComputeIo, HwStage, NativeProgram, ResourceType, RootParam, RootType, StageIo, UsedResource};
+use crate::native::{ComputeIo, HwStage, ModeBits, NativeProgram, ResourceType, RootParam, RootType, StageIo, UsedResource};
 use crate::{io, ir, resource, structure};
 
 const THREADS: u32 = 64;
@@ -152,6 +152,7 @@ fn translate_words(words: &[u32]) -> HostShader {
         stage: HwStage::Cs,
         wave64: false,
         vgprs: 8,
+        mode: ModeBits::TITLE,
         layout: vec![
             RootParam {
                 root: RootType::Constants,

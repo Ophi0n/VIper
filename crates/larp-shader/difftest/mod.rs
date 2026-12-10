@@ -59,7 +59,7 @@ use std::collections::HashMap;
 use super::bitcode::interp::{Host, capture};
 use super::bitcode::{Module, opt};
 use super::{HostShader, UserData};
-use crate::native::{ComputeIo, HwStage, NativeProgram, ResourceType, RootParam, RootType, StageIo, UsedResource};
+use crate::native::{ComputeIo, HwStage, ModeBits, NativeProgram, ResourceType, RootParam, RootType, StageIo, UsedResource};
 use crate::{io, ir, resource, structure};
 use asm::*;
 
@@ -342,8 +342,30 @@ fn native(f: &Fixture) -> NativeProgram {
     native_of(program(f), f.wave64, THREADS)
 }
 
+/// MODE's bits the harness's programs start with: the title's, or, for a gate of
+/// the fuzzer (`LARP_FUZZ_MODE`), IEEE set (`ieee`), DX10_CLAMP clear
+/// (`dx10-clear`), every denormal kept (`kept`, FLOAT_MODE 0xF0) or flushed
+/// (`flushed`, 0x00).
+fn fuzz_mode() -> ModeBits {
+    static MODE: std::sync::OnceLock<ModeBits> = std::sync::OnceLock::new();
+    *MODE.get_or_init(|| mode_named(std::env::var("LARP_FUZZ_MODE").ok().as_deref()))
+}
+
+fn mode_named(name: Option<&str>) -> ModeBits {
+    let title = ModeBits::TITLE;
+    match name.map(str::trim) {
+        None | Some("title") => title,
+        Some("ieee") => ModeBits { ieee: Some(true), ..title },
+        Some("dx10-clear") => ModeBits { dx10_clamp: Some(false), ..title },
+        Some("kept") => ModeBits { float: 0xF0, ..title },
+        Some("flushed") => ModeBits { float: 0x00, ..title },
+        Some(other) => panic!("LARP_FUZZ_MODE={other}: title, ieee, dx10-clear, kept or flushed"),
+    }
+}
+
 /// Console `code` as a compute program of `threads` threads, with the
-/// harness's root constants and its two buffers.
+/// harness's root constants and its two buffers, starting with
+/// [`fuzz_mode`].
 fn native_of(code: Vec<u8>, wave64: bool, threads: u32) -> NativeProgram {
     let view = |table_offset_dwords| UsedResource {
         kind: ResourceType::Uav,
@@ -360,6 +382,7 @@ fn native_of(code: Vec<u8>, wave64: bool, threads: u32) -> NativeProgram {
         stage: HwStage::Cs,
         wave64,
         vgprs: 32,
+        mode: fuzz_mode(),
         layout: vec![param(RootType::Constants, 4, 0, 0), param(RootType::Table, 1, 4, 1)],
         used: vec![view(0), view(8)],
         // 5 user SGPRs (s0..s4), the group id in s5
@@ -801,6 +824,7 @@ fn lane_number_pixel(wave64: bool, vars: &[(&str, &str)]) -> (Module, HostShader
         stage: HwStage::Ps,
         wave64,
         vgprs: 4,
+        mode: ModeBits::TITLE,
         layout: vec![table],
         used: vec![view],
         io: StageIo::Ps { inputs: Vec::new(), input_addr: 0, db_shader_control: 0, patches: Vec::new() },
