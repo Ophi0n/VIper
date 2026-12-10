@@ -13,6 +13,7 @@ pub mod encode;
 pub mod enumerate;
 pub mod eval;
 pub mod expr;
+pub mod harvest;
 pub mod inputs;
 pub mod op;
 pub mod precond;
