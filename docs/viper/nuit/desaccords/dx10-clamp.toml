@@ -1,0 +1,69 @@
+id = "dx10-clamp"
+question = "Le modificateur clamp rend-il 0 pour un NaN (MODE.DX10_CLAMP posé) ou le laisse-t-il passer (DX10_CLAMP clair), et quel bit le titre pose-t-il ?"
+etat = "ouverte"
+vecteurs = ["mad1010-120", "mad1010-123", "mad1010-124", "mad1010-125", "mad1010-128", "mad1010-129", "cvt1030-001", "cvt1030-002", "cvt1030-003", "cvt1030-004", "interp1030-016"]
+independance = "Le champ DX10_CLAMP du guide (R1) et le modèle de rocjitsu (R3, RJ_ARITH_FP_DX10_CLAMP_OFF) disent la même chose ; les captures RX 6800 XT (H-gfx1030 : conversions avec clamp, interpolation) le confirment indépendamment, comme celles du MAD RX 5700 XT (H-gfx1010, preuve inférée). La sémantique ne fait pas débat ; ce qui reste ouvert est la valeur du bit dans les programmes du titre (SPI_SHADER_PGM_RSRC1, bit 21), que VIper ne lit pas."
+
+[[lecture]]
+nom = "Set"
+enonce = "DX10_CLAMP posé : clamp rend +0 pour un NaN (ce que fait Saturate en DXIL)."
+
+[[lecture]]
+nom = "Clear"
+enonce = "DX10_CLAMP clair : clamp laisse passer le NaN (rendu silencieux si IEEE = 1)."
+
+[[source]]
+nom = "Guide ISA RDNA 2, registre MODE, bit 8 DX10_CLAMP : posé, un NaN est rendu 0 ; clair, il passe. Décrit les deux, muet sur ce que pose le titre"
+racine = "R1"
+nature = "document"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, table du registre MODE (kuhar/amdgpu-isa-manuals rdna2/README.md, champ DX10_CLAMP)"
+lecture = "muet"
+
+[[source]]
+nom = "LLVM : .amdhsa_dx10_clamp vaut 1 par défaut (GFX6 à GFX11), ENABLE_DX10_CLAMP de RSRC1"
+racine = "R2"
+nature = "modele-de-compilateur"
+lieu = "llvm-project@5c0da789 llvm/docs/AMDGPUUsage.md:7655-7662, 17993-17996"
+lecture = "Set"
+
+[[source]]
+nom = "rocjitsu : RJ_ARITH_FP_DX10_CLAMP_OFF, CLAMP preserves NaNs instead of replacing them with +0"
+racine = "R3"
+nature = "emulateur"
+lieu = "emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:43-46"
+lecture = "muet"
+
+[[source]]
+nom = "Captures RX 6800 XT : v_cvt_f16_f32 / v_cvt_f32_f64 avec clamp sur un NaN, NaN gardé si DX10_CLAMP clair, 0 sinon ; v_interp_p1_f32 avec clamp et DX10_CLAMP clair, qNaN gardé"
+racine = "H-gfx1030"
+nature = "capture-materielle"
+appareil = "gfx1030, AMD Radeon RX 6800 XT"
+lieu = "emulation/rocjitsu/tests/valu_fp_mode_test.cpp:3455-3462 (cvt1030-001 à -004) ; lib/arith/tests/graphics/interp_gfx10_test.cpp:560 (interp1030-016)"
+lecture = "muet"
+
+[[source]]
+nom = "Vecteurs RX 5700 XT du MAD avec clamp (preuve inférée : bloc check_gfx1010)"
+racine = "H-gfx1010"
+nature = "capture-materielle"
+appareil = "gfx1010, AMD Radeon RX 5700 XT"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp (mad1010-120 à -129)"
+lecture = "muet"
+
+[[source]]
+nom = "VIper : la traduction rend clamp par Saturate, la table par Un::Clamp (NaN rendu +0)"
+racine = "V"
+nature = "modele-de-compilateur"
+lieu = "crates/larp-shader/vir/spec.rs:32 ; docs/viper/nuit/validation-traductions.md 8.4"
+lecture = "Set"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "D3D12"
+d3d12 = "Pour la carte : RGA montre le DX10_CLAMP que le pilote pose dans RSRC1 et saturate(NaN) lu en mémoire donne la réponse de l'hôte. Pour le titre, aucune sonde : il faut lire le bit dans les enregistrements de programme du titre (recensement)."
+protocole = "Recenser le bit 21 de SPI_SHADER_PGM_RSRC1 dans les enregistrements du titre ; sur la carte, asuint(saturate(asfloat(0x7fc00001))) et la liste RGA du shader."
+
+[viper]
+choix = "Set : la traduction suppose DX10_CLAMP posé (Saturate). Les vecteurs qui le posent s'accordent (mad1010-120, -125, cvt1030-002, -004) ; ceux qui le clairent diffèrent (mad1010-123, -124, -128, -129, cvt1030-001, -003)."
+lieu = "crates/larp-shader/src/emit/lower.rs (clamp) ; vir/spec.rs (Un::Clamp)"
+risque = "Faible si le titre pose DX10_CLAMP (défaut de LLVM et probablement du compilateur de la console) ; un NaN devient 0 au lieu de NaN partout où un programme qui le claire utilise clamp."
+correction_proposee = "Lire DX10_CLAMP (et IEEE) dans RSRC1 des enregistrements du titre ; tant qu'il n'est pas lu, garder les deux lectures dans les preuves (smt_forms.rs le fait déjà : DX10_CLAMP clear rapporté hors verdict)."

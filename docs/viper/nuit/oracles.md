@@ -6,10 +6,10 @@ Aucun binaire n'a été téléchargé ni exécuté sur le Mac. Les sources et do
 
 ## 1. Résumé
 
-1. **Vecteurs matériels rocjitsu.** 326 vecteurs déclarés capturés sur RX 6800 XT (gfx1030, 92) et RX 5700 XT (gfx1010, 234), pour les opcodes que VIper traduit, sont dans `vir/oracle/rocjitsu.toml` avec leur source, leur MODE et leurs modificateurs. Sur les vecteurs que la traduction sait exécuter, elle s'accorde 88 fois et diffère 140 fois. Sur gfx1030, **les 30 vecteurs exécutables diffèrent tous** : OMOD (porte et ordre), signe des zéros dans `v_med3`, deux réglages de MODE hors modèle. Chaque écart a une cause au registre.
+1. **Vecteurs matériels rocjitsu.** 326 vecteurs déclarés capturés sur RX 6800 XT (gfx1030, 92) et RX 5700 XT (gfx1010, 234), pour les opcodes que VIper traduit, sont dans `vir/oracle/rocjitsu.toml` avec leur source, leur MODE et leurs modificateurs. Sur les vecteurs que la traduction sait exécuter, elle s'accorde 99 fois et diffère 148 fois (état de `viper/night` après la fusion, 2.6). Sur gfx1030, **32 des 37 vecteurs exécutables diffèrent** : OMOD (porte et ordre), signe des zéros dans `v_med3`, clamp d'un NaN avec DX10_CLAMP clair, deux réglages de MODE hors modèle ; les 5 accords sont des clamps avec DX10_CLAMP posé et un FRACT dont OMOD s'applique. Chaque écart a une cause au registre ; celui d'OMOD sous le MODE du titre est gardé comme test connu.
 2. **Contre-décodage.** Le décodeur et le XML d'AMD ne se contredisent sur un nom qu'aux trois créneaux T3/C4 (VOP2 6, VOP3 0x106, 0x140). Sur les 31 843 vecteurs des tests du désassembleur LLVM pour GFX10, le décodeur s'accorde 31 637 fois après normalisation ; les 206 écarts restants sont expliqués et listés. Le corpus de 3 212 encodages pour `llvm-mc-18` est prêt, le job CI n'a pas encore tourné.
 3. **rj-arith.** L'analyse des sources dit que la bibliothèque se construit seule (rj_cpu, deux modules CMake, libm). Script, harnais C++ et échange par fichiers texte sont écrits ; la construction n'a pas pu être essayée (interdite sur le Mac), le premier passage CI tranchera.
-4. **Registre.** Treize questions ouvertes, un fichier TOML chacune sous `docs/viper/nuit/desaccords/`, plus `racines.toml`. Un test vérifie qu'elles se lisent et disent tout ce qu'elles doivent.
+4. **Registre.** Quatorze questions ouvertes, un fichier TOML chacune sous `docs/viper/nuit/desaccords/`, plus `racines.toml`. Un test vérifie qu'elles se lisent et disent tout ce qu'elles doivent.
 
 ## 2. Vecteurs matériels de rocjitsu
 
@@ -37,17 +37,18 @@ Le test épingle les écarts : `rocjitsu_findings.toml` liste chaque (vecteur, l
 
 | Lecture | Accord | Écart | Non exécuté |
 |---|---:|---:|---:|
-| Interpréteur dérivé | 28 | 23 | 326 |
+| Interpréteur dérivé | 54 | 34 | 289 |
 | Interpréteur console | 24 | 24 | 329 |
-| Traduction (interpréteur DXIL) | 88 | 140 | 149 |
+| Traduction (interpréteur DXIL) | 99 | 148 | 130 |
 
-L'interpréteur dérivé ne couvre aucun opcode des vecteurs sous sa forme capturée : il n'a que les formes MAC et refuse tout modificateur. La console couvre `v_mad_f32` et `v_mac_f32` sans modificateur. La traduction n'exécute pas l'interpolation (116 : elle devient l'interpolation d'attributs de l'hôte, `io.rs`), refuse `v_ldexp_f16` (6) et les comparaisons DPP (8), et l'interpréteur DXIL ne connaît pas `dx.op` Saturate et Frc (19).
+L'interpréteur dérivé couvre les formes MAC et, depuis la table étendue, `v_mad_legacy_f32` sans modificateur ; il refuse tout modificateur. La console couvre `v_mad_f32` et `v_mac_f32` sans modificateur. La traduction n'exécute pas l'interpolation (116 : elle devient l'interpolation d'attributs de l'hôte, `io.rs`) et refuse `v_ldexp_f16` (6) et les comparaisons DPP (8).
 
 Écarts par cause (vecteur et lecture comptés une fois par vecteur) :
 
 | Cause | gfx1030 | gfx1010 | Lecture |
 |---|---:|---:|---|
-| `omod` : OMOD appliqué alors que le matériel l'ignore (IEEE = 1 ou dénormaux de sortie gardés) | 11 | 23 | traduction |
+| `omod` : OMOD appliqué alors que le matériel l'ignore (IEEE = 1 ou dénormaux de sortie gardés) | 13 | 23 | traduction |
+| `dx10-clamp` : clamp rend 0 pour un NaN, le matériel le garde avec DX10_CLAMP clair | 2 | 4 | traduction |
 | `omod-ordre` : OMOD appliqué avant l'arrondi au format du résultat | 5 | 2 | traduction |
 | `med3-zeros` : minimum de zéros de signes opposés laissé à l'hôte | 10 | 10 | traduction (`host`) |
 | `snan-ieee0` : sNaN rendu silencieux avec IEEE = 0 | | 19 | les trois |
@@ -58,7 +59,7 @@ L'interpréteur dérivé ne couvre aucun opcode des vecteurs sous sa forme captu
 | `C2` : dénormal × sNaN, produit legacy | | 2 | dérivé, traduction |
 | `mode-arrondi`, `mode-fp16-ovfl`, `mode-denormaux-f16` : MODE hors modèle | 4 | 24 | |
 
-Lecture. Sur RDNA 2, tout ce que la traduction sait exécuter diffère, et la cause dominante est OMOD : la traduction l'applique toujours, avant l'arrondi au format du résultat, et garde -0 ; les captures gfx1030 montrent qu'il est ignoré dès que IEEE = 1 ou que les dénormaux de sortie du type sont gardés, et qu'il suit l'arrondi. Sous le MODE du titre (FLOAT_MODE 0xC0 : f32 vidés, f16 et f64 gardés), RDNA 2 ignorerait donc OMOD sur tout résultat f16 ou f64. Les vecteurs RDNA 1 confirment les écarts NaN déjà relevés par `references-isa.md` (NaN par défaut négatif, sNaN conservé avec IEEE = 0, signe d'un NaN sous NEG) et donnent un témoin du test du zéro après mise à zéro (`mad1010-017`), sur l'opcode voisin et avec une mise à zéro inconditionnelle. Les vecteurs `mad1010-001` et `-002` (produit arrondi puis somme) s'accordent avec la traduction de `v_mad_legacy_f32` : VIper suit bien la lecture GFX10.1 de ce créneau, celle que T3/C4 met en cause pour GFX10.3.
+Lecture. Sur RDNA 2, presque tout ce que la traduction sait exécuter diffère, et la cause dominante est OMOD : la traduction l'applique toujours, avant l'arrondi au format du résultat, et garde -0 ; les captures gfx1030 montrent qu'il est ignoré dès que IEEE = 1 ou que les dénormaux de sortie du type sont gardés, et qu'il suit l'arrondi. Sous le MODE du titre (FLOAT_MODE 0xC0 : f32 vidés, f16 et f64 gardés), RDNA 2 ignorerait donc OMOD sur tout résultat f16 ou f64. Les vecteurs RDNA 1 confirment les écarts NaN déjà relevés par `references-isa.md` (NaN par défaut négatif, sNaN conservé avec IEEE = 0, signe d'un NaN sous NEG) et donnent un témoin du test du zéro après mise à zéro (`mad1010-017`), sur l'opcode voisin et avec une mise à zéro inconditionnelle. Les vecteurs `mad1010-001` et `-002` (produit arrondi puis somme) s'accordent avec la traduction de `v_mad_legacy_f32` : VIper suit bien la lecture GFX10.1 de ce créneau, celle que T3/C4 met en cause pour GFX10.3.
 
 ### 2.4 Ce que l'oracle ne peut pas dire
 
@@ -67,6 +68,16 @@ Les vecteurs sont ceux que rocjitsu affirme, pas les captures ; 37 n'ont qu'une 
 ### 2.5 Captures déclarées sans données
 
 Relevées par l'extraction, inutilisables faute de valeurs : la règle « RDNA1-3 prend src0 quand les deux sources sont NaN » (`tests/legacy_minmax_test.cpp:681`, construite depuis la règle) ; les sondes qui n'ont enregistré que le statut (`rj_arith_bridge_test.cpp:22720-22782`) ; le témoin ABS de l'ADD DPP sur RX 6800 XT (`COVERAGE.md:265`) ; les corpus d'interpolation (2 621 440 mots par GPU), DOT2 (84 MODE), MAD SDWA et conversions (2 048 lanes par MODE), dont quelques lignes seulement sont publiées ; NEG_B sur gfx1030 annoncé sans ligne (`interp_gfx10_test.cpp:560`).
+
+### 2.6 Après la fusion dans `viper/night`
+
+La fusion avec la validation de traduction étendue (table `vir` de 107 à 210 entrées), les corrections du décodeur et les portages du traducteur a rendu exécutables des lectures qui ne l'étaient pas. Le test épinglé a montré 19 écarts nouveaux, aucun ne disparaissant. Tous sont expliqués et inscrits dans `rocjitsu_findings.toml` (branche `viper/verify-oracles-2`) :
+
+- `mad1010-004`, `-006`, `-030`, `-032` (`denormaux-f32`), `-017` (`C2`), `-020`, `-025` (`snan-ieee0`), `-045`, `-046`, `-053`, `-054` (`mode-arrondi`), lecture dérivée : la table décrit maintenant `v_mad_legacy_f32` (produit arrondi puis somme, la lecture GFX10.1, que ces captures RDNA 1 confirment) ; l'interpréteur dérivé lit donc la forme VOP3 et donne exactement ce qu'il donnait déjà pour la forme MAC, épinglée avec la même cause. Rien de propre à RDNA 1 contre RDNA 2 ici : les écarts tiennent au MODE que l'interpréteur ne modélise pas (mise à zéro inconditionnelle du MAD de gfx1010, arrondis dirigés, sNaN).
+- `mad1010-123`, `-124`, `-128`, `-129` et `cvt1030-001`, `-003` (`dx10-clamp`), traduction : l'interpréteur DXIL exécute maintenant Saturate. Avec DX10_CLAMP clair, le matériel laisse passer le NaN par clamp ; la traduction (Saturate) le rend 0. Les vecteurs qui posent DX10_CLAMP s'accordent (`mad1010-120`, `-125`, `cvt1030-002`, `-004`). Nouvelle question au registre : le titre pose-t-il ce bit (RSRC1, que VIper ne lit pas) ?
+- `sdwa1030-005` (IEEE = 1) et `sdwa1030-006` (dénormaux f16 de sortie gardés) (`omod`), traduction : l'interpréteur DXIL exécute maintenant Frc ; la traduction applique OMOD que le matériel ignore. `sdwa1030-004`, où OMOD s'applique, s'accorde.
+
+Défaut du traducteur confirmé : sous le FLOAT_MODE 0xC0 du titre, RDNA 2 ignore OMOD sur un résultat f16 quel que soit IEEE, et la traduction l'applique (avant l'arrondi). Gardé comme test connu, `#[ignore]` avec le contre-exemple selon la règle de `difftest/mod.rs` : `vir::oracle::hardware::omod_on_an_f16_result_under_the_titles_float_mode` (`f16omod-015`, `-017`, `-019`, `-021`, `sdwa1030-006`), qui échoue aujourd'hui.
 
 ## 3. Contre-décodage
 
@@ -133,6 +144,7 @@ Le corpus (`corpus()`, 3 212 encodages) couvre chaque opcode du décodeur et du 
 | `omod-zero` -0 rendu +0 | convergente | HIP |
 | `neg-nan` NEG retourne le signe d'un NaN | convergente | HIP |
 | `denormaux-f32` mise à zéro f32 du titre | convergente | D3D12 |
+| `dx10-clamp` clamp d'un NaN, bit DX10_CLAMP du titre | ouverte | D3D12 pour la carte ; recensement de RSRC1 pour le titre |
 
 Le test `every_question_of_the_register_says_what_it_must` vérifie chaque fichier (champs requis, racines connues, nature dans la liste, appareil présent si et seulement si capture, lecture nommée ou « muet », sonde sur la RX 6700 XT, voie parmi les quatre, vecteurs présents dans `rocjitsu.toml`) ; `every_finding_has_a_cause_the_register_knows` relie chaque écart des vecteurs à une question.
 
@@ -152,18 +164,18 @@ Pour l'agent qui tient `vir/table.rs` et `spec.rs` (aucune n'a été faite ici).
 
 | Élément | Conçu | Implémenté | Testé sur Mac | Vérifié mathématiquement | Validé en CI | Testé sur WARP | En attente de validation matérielle |
 |---|---|---|---|---|---|---|---|
-| Vecteurs rocjitsu contre les trois lectures | oui | oui | oui (377 exécutions, écarts épinglés) | non | non (job Linux de `ci.yml`, branche non poussée) | non (interpréteur DXIL, pas WARP) | oui : sondes RX 6700 XT du registre |
+| Vecteurs rocjitsu contre les trois lectures | oui | oui | oui (377 exécutions sur `viper/night`, écarts épinglés, défaut OMOD en test connu) | non | non (job Linux de `ci.yml`, branche non poussée) | non (interpréteur DXIL, pas WARP) | oui : sondes RX 6700 XT du registre |
 | Noms du décodeur contre le XML RDNA 2 | oui | oui | oui | sans objet | non (même job) | sans objet | non |
 | Décodeur contre les tests LLVM (calibration du juge) | oui | oui | oui (31 637 / 31 843) | sans objet | non (demande une copie des tests) | sans objet | non |
 | Décodeur contre `llvm-mc-18` | oui | oui | en partie (corpus et juge, pas `llvm-mc`) | sans objet | non (`oracles.yml`, pas encore lancé) | sans objet | non |
 | rj-arith contre l'interpréteur dérivé | oui | oui (script, harnais, échange) | en partie (fichiers d'échange seulement) | non | non (`oracles.yml`, construction non essayée) | sans objet | non |
-| Registre des désaccords et vérificateur | oui | oui (13 questions) | oui | sans objet | non (job Linux de `ci.yml`) | sans objet | oui, pour chaque question ouverte |
+| Registre des désaccords et vérificateur | oui | oui (14 questions) | oui | sans objet | non (job Linux de `ci.yml`) | sans objet | oui, pour chaque question ouverte |
 
 ## 8. Ce qui n'est pas fait
 
 - Aucun des deux jobs de `oracles.yml` n'a tourné ; la liste des écarts connus avec `llvm-mc` repose sur le XML et sur les tests de LLVM principal, pas sur LLVM 18.
 - rj-arith n'a pas été construit ; s'il se construit, les écarts du rapport restent à classer au registre.
 - Les vecteurs d'interpolation (116) ne sont exécutés par aucune lecture : il faudrait un harnais de pixel shader pour la traduction, et la table `vir` n'a pas l'interpolation.
-- L'interpréteur DXIL ne connaît pas Saturate ni Frc : 19 vecteurs (clamp, `v_fract_f16`) attendent.
+- La traduction applique OMOD aux résultats f16 sous le MODE du titre : défaut gardé comme test connu (2.6), non corrigé (le traducteur est hors de ce chantier).
 - Les écarts du décodeur trouvés par LLVM (GWS, `addtid`, `lds`, `image_atomic_cmpswap`, `lwe`, formes VOP3 de l'interpolation, `v_dot8_i32_i4`, images `_g16`) sont rangés, pas corrigés (le décodeur est dans `src`, hors de ce chantier).
 - Aucune sonde n'a tourné sur la RX 6700 XT.
