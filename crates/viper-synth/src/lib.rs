@@ -14,6 +14,7 @@ pub mod eval;
 pub mod expr;
 pub mod inputs;
 pub mod op;
+pub mod precond;
 pub mod registry;
 pub mod smt;
 pub mod synth;

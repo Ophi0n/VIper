@@ -598,6 +598,27 @@ impl<'a> Search<'a> {
         found.into_iter().take(limit).map(|(_, p)| p).collect()
     }
 
+    /// Terms of the goal's type right on most points but not all, the most right first.
+    pub fn near_misses(&self, n: usize) -> Vec<Prod> {
+        let all = self.points.len() as u32;
+        let mut scored: Vec<(u32, u8, u32)> = Vec::new();
+        for (id, c) in self.classes.iter().enumerate() {
+            if c.ty != self.goal || c.constant {
+                continue;
+            }
+            let right: u32 = self.cover(id as u32).iter().map(|w| w.count_ones()).sum();
+            if right < all && right * 4 >= all * 3 {
+                scored.push((right, c.size, id as u32));
+            }
+        }
+        scored.sort_by_key(|&(right, size, _)| (std::cmp::Reverse(right), size));
+        scored
+            .into_iter()
+            .take(n)
+            .map(|(_, _, id)| self.classes[id as usize].prods[0].0.clone())
+            .collect()
+    }
+
     /// Up to `k` forms of `prod` the class alternatives give, each with its cost, the
     /// Pareto set first.
     pub fn realise(&self, prod: &Prod) -> Vec<(Expr, Cost)> {

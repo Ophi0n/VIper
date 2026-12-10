@@ -83,6 +83,14 @@ pub struct Problem {
     /// The size of the best known solution, for the benchmarks.
     #[serde(default)]
     pub known: Option<usize>,
+    /// Targets to try beyond the search, unconditionally then under an inferred
+    /// precondition.
+    #[serde(default)]
+    pub hypotheses: Vec<String>,
+    /// The operands a precondition may speak of (every one if empty): a constant's, when
+    /// the translator knows only that one.
+    #[serde(default)]
+    pub fact_vars: Vec<String>,
 }
 
 impl Problem {
@@ -208,6 +216,10 @@ pub struct Outcome {
     pub unknown: Vec<(String, String)>,
     pub refuted: Vec<(String, Vec<(String, u64)>)>,
     pub levels: Vec<Level>,
+    /// Targets right only under a precondition, with the weakest one found.
+    pub conditional: Vec<crate::precond::Inferred>,
+    /// Hypotheses and near misses no precondition of the vocabulary saves.
+    pub unsaved: Vec<String>,
     pub stats: Stats,
     /// Against the best proved baseline: `cheaper`, `equal`, `none`; `found` or `none`
     /// without a baseline. A static estimate, never a speed.
@@ -216,7 +228,7 @@ pub struct Outcome {
 
 /// Whether `target` is the specification under `model`, through the cache.
 #[allow(clippy::too_many_arguments)]
-fn decide(
+pub(crate) fn decide(
     z3: &Solver,
     p: &Problem,
     v: &[Var],
@@ -401,6 +413,8 @@ pub fn synthesize(
         unknown: Vec::new(),
         refuted: Vec::new(),
         levels: Vec::new(),
+        conditional: Vec::new(),
+        unsaved: Vec::new(),
         stats: Stats::default(),
         verdict: "none".into(),
     };
@@ -415,6 +429,7 @@ pub fn synthesize(
     let mut seen: HashSet<String> = HashSet::new();
     let mut found: Vec<(Cost, Found)> = Vec::new();
     let mut first_found: Option<usize> = None;
+    let near: Vec<Expr>;
     'restart: loop {
         stats.inputs = inputs.len();
         let points = Points {
@@ -503,6 +518,12 @@ pub fn synthesize(
                 break;
             }
         }
+        near = search
+            .near_misses(3)
+            .iter()
+            .filter_map(|prod| search.realise(prod).into_iter().next())
+            .map(|(e, _)| e)
+            .collect();
         break;
     }
     outcome.found = pareto(found).into_iter().map(|(_, f)| f).collect();
@@ -534,10 +555,59 @@ pub fn synthesize(
             },
         ));
     }
+    conditional(z3, p, s, &mut outcome, &near, &inputs, cache, &mut stats);
     outcome.verdict = compare(&outcome);
     stats.elapsed_ms = start.elapsed().as_millis() as u64;
     outcome.stats = stats;
     outcome
+}
+
+/// The hypotheses, and the near misses cheaper than every form proved, under the weakest
+/// precondition of the vocabulary that makes them right.
+#[allow(clippy::too_many_arguments)]
+fn conditional(
+    z3: &Solver,
+    p: &Problem,
+    s: &Settings,
+    o: &mut Outcome,
+    near: &[Expr],
+    inputs: &[Vec<u64>],
+    cache: &mut HashMap<String, Check>,
+    stats: &mut Stats,
+) {
+    let v = p.vars();
+    let spec = p.spec();
+    let pre = p.pre();
+    let best = o
+        .found
+        .iter()
+        .map(|f| f.cost.isa())
+        .chain(o.baselines.iter().map(|(_, b)| b.cost.isa()))
+        .min()
+        .unwrap_or(u32::MAX);
+    let mut targets: Vec<Expr> = p.hypotheses.iter().map(|h| p.parse(h)).collect();
+    targets.extend(near.iter().filter(|e| cost(e, &v).isa() < best).cloned());
+    for t in targets {
+        let text = t.show(&v);
+        if o.found.iter().any(|f| f.expr == text) {
+            continue;
+        }
+        let (verdict, checks) = under_targets(z3, p, &v, &spec, pre.as_ref(), &t, cache, stats);
+        if verdict == Verdict::Proved {
+            o.found.push(Found {
+                expr: text,
+                size: t.size(),
+                cost: cost(&t, &v),
+                checks,
+            });
+            continue;
+        }
+        let inferred = crate::precond::infer(z3, p, &t, inputs, s.max_verify, cache, stats);
+        if inferred.is_empty() {
+            o.unsaved.push(text);
+        }
+        o.conditional.extend(inferred);
+    }
 }
 
 /// The best found form against the best baseline proved under the target environments.
@@ -607,6 +677,8 @@ mod tests {
             baselines: Vec::new(),
             assumptions: Vec::new(),
             known: None,
+            hypotheses: Vec::new(),
+            fact_vars: Vec::new(),
         }
     }
 
