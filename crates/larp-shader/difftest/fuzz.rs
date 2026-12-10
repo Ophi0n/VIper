@@ -595,8 +595,11 @@ fn widely(case: &Case, side: &Side, (module, shader, _): &Translated, (plain, pl
     }
     for (round, world) in side.worlds.iter().enumerate() {
         for (lanes, order) in [1, 7, 16, 32, 64].into_iter().flat_map(|n| [(n, &[][..]), (n, &shuffled[..])]) {
-            let run = |m: &Module, s: &HostShader| caught(|| host_run_in(m, s, world, lanes, case.threads, order));
-            if run(module, shader) != run(plain, plain_shader) {
+            // (the zeros of FMin and FMax the console's in both, as `stores` takes them; a form that
+            // runs where the other does not differs, two that do not run are not compared)
+            let run = |m: &Module, s: &HostShader| caught(|| ordered_zeros(|| host_run_in(m, s, world, lanes, case.threads, order))).ok();
+            let (wide, per_lane) = (run(module, shader), run(plain, plain_shader));
+            if (wide.is_some() || per_lane.is_some()) && wide != per_lane {
                 let places = if order.is_empty() { "" } else { ", threads shuffled" };
                 return Some(Disagree("stores", format!("the wave-wide form stores otherwise than the per-lane form (dispatch {round}, host waves of {lanes}{places})")));
             }
