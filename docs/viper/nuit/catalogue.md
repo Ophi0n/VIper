@@ -212,3 +212,103 @@ Les tests sont dans la suite que lance la CI du dépôt (`cargo test --locked --
 La sonde est un programme de calcul : les formes propres au graphique (EXP, VINTRP, interpolation), les formes d'image (sans descripteur d'image) et certaines formes de tampons typés en sortent non concluantes, et 102 formes ne tiennent aucun niveau. `lowered` dit seulement que le traducteur livré accepte la forme et que la valeur atteint un stockage ; la justesse du résultat n'est couverte, sur un sous-ensemble, que par l'interprète console et le SMT. Les couches de l'interprète console et du fuzzer sont lues dans le texte source, et une correspondance par famille y pèse moins qu'un nom.
 
 Le recensement de campagne est partiel (37 lignes, sans séparation SDWA/DPP ni comptes par programme) et la pondération par le coût n'a pas tourné ; le recensement complet et le coût attendent le PC du propriétaire. Aucune correction du décodeur n'a été faite et les niveaux matériels sont vides. Le format `viper.tv/1` est prêt, mais aucun fichier de `viper/verify-tv` n'a encore été lu.
+
+## 12. Corrections du décodeur
+
+Branche `viper/verify-decoder`, partie de `viper/night` (ef424aaa), le 2026-12-10. Elle traite les constats 2 à 5 de la section 9 ; le constat 1 (VOP2 0x06, VOP3 0x106 et 0x140) n'est pas touché, un autre agent l'analyse. Les changements restent dans `crates/larp-shader/src/gfx10/` (`fields.rs`, `opcodes.rs`, `sp3.rs`), ses tests (`crates/larp-shader/tests/gfx10_decode.rs`), les tests du catalogue et ses sorties commitées. Ils invalident une fois le cache de shaders du propriétaire.
+
+**Deux lectures.** Chaque correction s'appuie sur l'XML d'AMD (le JSON commité, `apps/viper-lab/data/amd-isa-rdna2.json`) et sur le TableGen de LLVM, lu sur GitHub (`llvm/llvm-project`, branche `main`, `llvm/lib/Target/AMDGPU/` : `DSInstructions.td`, `VOPInstructions.td`, `VOP2Instructions.td`, `VOP3Instructions.td`, `VOP3PInstructions.td`, `MIMGInstructions.td`), avec les encodages de ses tests llvm-mc (`llvm/test/MC/AMDGPU/gfx10_asm_ds.s`, `gfx10_asm_vop2.s`, `wave32.s`). Rien n'a été téléchargé. L'assembleur de Mesa ACO aurait donné une troisième lecture : gitlab.freedesktop.org répond aux lectures automatiques par une page anti-robots, qui n'a pas été contournée, et le miroir GitHub ne sert pas ce fichier. Il n'a pas été lu.
+
+### 12.1 `ds_wrap_rtn_b32` (constat 4) : corrigé
+
+L'XML donne à `DS_WRAP_RTN_B32` (ENC_DS, opcode 52) les opérandes VDST, ADDR, DATA0 et DATA1. LLVM le définit `defm DS_WRAP_RTN_B32 : DS_1A2D_RET_mc<"ds_wrap_rtn_b32", VGPROp_32>;`, une adresse et deux données (`$vdst, $addr, $data0, $data1`), encodé en GFX10 par `DS_Real_gfx7_gfx10_gfx11<0x034>`. Les deux lectures concordent. Le décodeur rend désormais deux opérandes de données, et l'IR lit DATA1. Le test `ds_wrap_rtn_b32_reads_two_data_operands` décode le mot de LLVM `ds_wrap_rtn_b32 v255, v1, v2, v3 offset:65535`, `[0xff,0xff,0xd0,0xd8,0x01,0x02,0x03,0xff]`. Le test du catalogue `the_decoder_reads_both_data_operands_of_ds_wrap_rtn_b32` n'est plus ignoré. Le traducteur refuse toujours l'opération (« an LDS operation »).
+
+### 12.2 GWS (constat 5) : tranché par LLVM, corrigé
+
+Selon l'XML, `DS_GWS_INIT` (25), `DS_GWS_SEMA_BR` (27) et `DS_GWS_BARRIER` (29) ont un seul opérande, ADDR (OPR_VGPR, en entrée, bits 32 à 39). `DS_GWS_SEMA_V`, `DS_GWS_SEMA_P` et `DS_GWS_SEMA_RELEASE_ALL` n'en ont aucun. Côté LLVM, `DS_GWS_1D` pose `has_gws_data0 = 1`, commenté « data0 is encoded as addr ». L'encodage commun écrit `let Inst{39-32} = !if(ps.has_addr, addr, !if(ps.has_gws_data0, data0{7-0}, 0));`, et `Inst{47-40}` reste nul. Les tests llvm-mc le montrent : `ds_gws_init v255 gds` s'encode `[0x00,0x00,0x66,0xd8,0xff,0x00,0x00,0x00]`. Les deux lectures s'accordent contre l'ancien décodeur, qui lisait DATA0 (bits 40 à 47). Le décodeur rend la valeur dans `addr`, le champ ADDR comme dans l'XML, sans donnée ; le commentaire de `Fields::Ds::addr` le précise. Test : `gws_values_are_read_from_the_addr_field`, sur les trois mots de LLVM et `ds_gws_sema_v`.
+
+Le job llvm-mc d'un autre agent encode à partir du même TableGen : il redonnera cette lecture, mais ne sera pas indépendant de LLVM. Seule une sonde matérielle le serait.
+
+### 12.3 Les 31 opcodes sans nom (constat 2) : nommés
+
+Les noms viennent de l'XML, qui en donne un seul par opcode. L'en-tête d'`opcodes.rs` dit cette provenance (MIT, AMD).
+
+| Classe | Opcodes | Noms | Lecture de LLVM |
+|---|---|---|---|
+| VOP3 | 0x200 à 0x202 | `v_interp_p1_f32`, `v_interp_p2_f32`, `v_interp_mov_f32` | mêmes noms : `VOP3Interp_Real_gfx10<0x200>`, `<0x201>`, `<0x202>` |
+| VOP3P | 0x18 | `v_dot8_i32_i4` | même nom : `VOP3P_Real_gfx10 <0x18>` |
+| MIMG | 0x61 | `image_gather4h` | même nom (`mimgopc`, colonne GFX10 : 0x61) |
+| MIMG | 0xe8 à 0xef | `image_sample_cd_g16`, `_cd_cl_g16`, `_c_cd_g16`, `_c_cd_cl_g16`, `_cd_o_g16`, `_cd_cl_o_g16`, `_c_cd_o_g16`, `_c_cd_cl_o_g16` | mêmes noms aux mêmes opcodes (`MIMG_Sampler`, bloc `HasG16`) |
+| MIMG | 0x42, 0x43, 0x4a, 0x4b, 0x52, 0x53, 0x5a, 0x5b | `image_load_by2`, `_by4`, `image_load_mip_by2`, `_by4`, `image_store_by2`, `_by4`, `image_store_mip_by2`, `_by4` | aucune instruction |
+| MIMG | 0x70, 0x71, 0x73, 0x74, 0x76, 0x77, 0x79, 0x7a | `image_load_pck2`, `_pck4`, `image_load_mip_pck2`, `_pck4`, `image_store_pck2`, `_pck4`, `image_store_mip_pck2`, `_pck4` | aucune instruction |
+| MIMG | 0x62, 0x63 | `image_gather4h_pck`, `image_gather8h_pck` | aucune instruction |
+
+Les 18 noms des trois dernières lignes ne reposent que sur l'XML. Deux formes demandaient plus qu'un nom.
+
+- Les interpolations VOP3 prennent deux sources : l'attribut et son canal dans SRC0, le VGPR i/j ou le paramètre dans SRC1. C'est la disposition de l'XML et celle de `VOP3Interp_gfx10` dans LLVM (`Inst{37-32} = attr`, `Inst{39-38} = attrchan`, `Inst{40}` high, `Inst{49-41} = src0`). Le paramètre de `v_interp_mov_f32` (p10, p20, p0) se décode en constante comme dans la forme VINTRP, et s'imprime pareil.
+- `image_gather8h_pck` lit un échantillonneur (SSAMP dans l'XML), comme toute collecte.
+
+Tests : `rdna_2_opcodes_mesa_lacks_have_names`, `vop3_f32_interpolations_read_the_attribute_and_one_source` et `image_gather8h_pck_takes_a_sampler`. Le test du catalogue `the_decoder_names_the_vop3_f32_interpolations` n'est plus ignoré ; il demande en plus que les trois formes concordent champ par champ.
+
+**Le traducteur les refuse toutes**, aucune n'est traduite :
+
+- au nom de l'opcode (`not_lowered`) : `v_dot8_i32_i4` et les huit chargements `*_by2`, `*_by4`, `*_pck2`, `*_pck4` ;
+- les huit stockages MIMG, par « an image store to a mip level » : `lower.rs` refuse tout stockage autre qu'`image_store`, et la raison est inexacte pour ces formes (la sonde range ce refus parmi les non concluants) ;
+- les échantillonnages et les collectes : la sonde n'aboutit pas (pas de descripteur d'image), mais dans un programme qui en a un, `lower.rs` les refuse par leur nom (`_ => return Err(name)`) ;
+- les interpolations VOP3 : refusées par `io.rs` (« an interpolation form ») et, hors programme de pixels, par `lower.rs` (« the first half of an interpolation »).
+
+### 12.4 Formes SDWA à retenue (constat 3) : contesté, non corrigé
+
+Les deux lectures se contredisent.
+
+- **XML.** `V_ADD_CO_CI_U32`, `V_SUB_CO_CI_U32` et `V_SUBREV_CO_CI_U32` ont la forme `VOP2_VOP_SDWA_SDST_ENC` (ordre 37) : SDST dans les bits 40 à 46, SD au bit 47, et ni DST_SEL, ni DST_UNUSED, ni CLAMP, ni OMOD. L'opérande SDST est de type OPR_VCC : il ne peut nommer que VCC.
+- **LLVM.** `defm V_ADD_CO_CI_U32 : VOP2be_Real_gfx10<0x028, "V_ADDC_U32", "v_add_co_ci_u32">;` comprend `VOP2be_Real_sdwa_gfx10`. Ses définitions `_sdwa_gfx10`, `_sdwa_w32_gfx10` et `_sdwa_w64_gfx10` prennent l'encodage `VOP2_SDWA9Ae` : `Inst{42-40}` dst_sel, `Inst{44-43}` dst_unused, `Inst{45}` clamp, `Inst{47-46}` omod, nul sans omod. Le profil `VOP2b_I32_I1_I32_I32_I1` s'écrit `$vdst, vcc, $src0_modifiers, $src1_modifiers, vcc$clamp $dst_sel $dst_unused $src0_sel $src1_sel`. LLVM a bien un encodage SDWA avec SDST et SD (`VOP_SDWA9Be` : `Inst{46-40}`, `Inst{47}`), mais il ne le donne pas à ces formes. Les tests llvm-mc (W64, `gfx10_asm_vop2.s`) donnent pour les bits 40 à 47 : 0x06 avec dst_sel:DWORD, 0x26 avec clamp, 0x00 avec dst_sel:BYTE_0, 0x05 avec WORD_1, 0x0e avec dst_unused:UNUSED_SEXT.
+
+Le décodeur suivait déjà LLVM. Les deux lectures s'accordent sur la retenue (VCC). Elles ne s'accordent sur le résultat que si ces bits valent 0x06, 0x0E, 0x16 ou 0x1E : dst_sel DWORD, sans clamp ni omod pour LLVM ; SD=0, donc VCC et le dword entier, pour l'XML. Corriger le décodeur d'après l'XML contredirait la seconde lecture : il n'est pas changé. Le test `sdwa_carry_forms_read_bits_40_to_47_as_llvm_does` fixe la lecture de LLVM sur ses cinq mots. Le test du catalogue `the_decoder_reads_the_sdst_of_the_sdwa_carry_forms` reste ignoré, avec la raison « contested ».
+
+**Ce que fait le traducteur.** Mesuré avec la sonde de `viper-lab`, les bits 40 à 47 forcés, sur les trois opcodes :
+
+| Bits 40 à 47 | Traducteur | Juste ? |
+|---|---|---|
+| 0x06, 0x0E, 0x16, 0x1E | accepté ; DXIL identique octet pour octet à celui de la forme VOP2 simple | oui sous les deux lectures |
+| un des bits 45 à 47 posé (dont 0xEA et 0x6A, VCC écrit selon l'XML, et 0x26, le clamp de LLVM) | refusé, « integer output modifiers » | refus net |
+| bits 45 à 47 nuls et dst_sel de 0 à 5 : 24 valeurs, 0x00 à 0x05, 0x08 à 0x0D, 0x10 à 0x15, 0x18 à 0x1D | traduit selon LLVM : écriture d'un octet ou d'un mot (mesuré sur 0x00 et 0x05) | faux si la console suit l'XML, qui écrit alors le dword entier |
+
+Un compilateur qui suit l'XML et écrit VCC avec SD=0 et SDST=0 produit 0x00, qui tombe dans la dernière ligne. Ce garde-fou ne peut pas vivre dans `gfx10/` sans mentir sur les champs. Le décodeur n'a pas de moyen de dire « inconnu », sauf faire échouer le décodage de tout le programme, et le recensement perdrait alors les comptes qui diraient si le titre emploie ces mots. Il revient à `emit/`, hors du périmètre de cette branche : refuser les formes SDWA à retenue dont dst_sel est inférieur à 6. Ce n'est pas fait.
+
+Le fuzzer ne reçoit pas ces formes : l'interprète console refuse SDWA (section 4.4), donc les deux interprètes ne les portent pas.
+
+### 12.5 Accord et fuzzer
+
+| Mesure | Avant | Après |
+|---|---|---|
+| Décodeur : formes en accord avec la spécification | 1846 sur 1887 | 1881 sur 1887 |
+| Écarts restants | `name_differs` 3, `no_name` 31, `phantom_fields` 3, `fields_differ` 4 | `name_differs` 3 (constat 1), `phantom_fields` 3 (constat 3) |
+| Sonde du traducteur | `lowered` 1228, `not_lowered` 299, `refused` 201, `inconclusive` 128, `not_decoded` 31 | `lowered` 1228, `not_lowered` 308, `refused` 204, `inconclusive` 147, `not_decoded` 0 |
+| IR | `modelled` 1813, `dropped` 31, `refused` 43 | `modelled` 1844, `dropped` 31, `refused` 12 |
+| Niveau « non implémenté » | 525 formes, 422 instructions | 506 formes, 403 instructions |
+| Formes sans niveau | 102 | 121 |
+
+Le catalogue a été relancé comme en section 8 (`viper-lab verify catalog --usage docs/viper/nuit/catalogue/usage-2026-12-09-rx6700xt.json`). Ses sorties commitées, `catalogue/catalogue.md` et `catalogue/gaps.json`, sont régénérées ; les empreintes des sources lues n'ont pas changé. Sur les 31 formes nommées, 9 sont refusées à leur nom ; les 22 autres sortent non concluantes de la sonde (11 échantillonnages et collectes sans descripteur d'image, 8 stockages MIMG, 3 interpolations VOP3) et n'ont pas de niveau. Les trois GWS à opérande passent de « non concluant » à refusées (« an LDS operation ») et prennent le niveau « non implémenté ». D'où 19 formes de plus sans niveau.
+
+Le fuzzer a tourné en build release, `LARP_FUZZ_SEEDS=20000` à partir de la graine 0x100000000, avec neuf jeux de passes (default, 0, 1, 2, 4, 8, 16, 32, 64), soit 180 000 programmes. La campagne a tourné sur ef424aaa, avant les corrections, puis sur e84704d0, après. Les tables sont identiques, ce qui est attendu : le générateur n'emploie aucune des formes touchées. Pour chaque jeu de passes :
+
+| Mesure | Avant et après |
+|---|---|
+| Programmes engendrés | 20 000 |
+| Comparés | 19 007 |
+| En désaccord | 0 |
+| En accord complet | 1 701 |
+| En accord sous un choix de l'hôte | 12 612 |
+| En accord partiel | 4 694 |
+| Refusés par le traducteur | 993 |
+| Dwords stockés comparés et égaux | 96,1 % |
+| Instructions engendrées et comparées | 161 sur 161 |
+
+### 12.6 Ce qui reste ouvert
+
+- **Constat 3.** Les 24 valeurs contestées des formes SDWA à retenue sont traduites selon LLVM. Il faut une sonde matérielle, ou un refus dans `emit/`. Le recensement complet, qui compte à part les mots SDWA, dira si le titre les emploie.
+- **Constat 1.** La génération de VOP2 0x06 et de VOP3 0x106 et 0x140 est laissée à l'agent qui l'analyse.
+- **Adresses `*_g16`.** `image_addr_dwords` compte les dérivées des formes `*_g16` (les `d_g16` déjà nommées et les `cd_g16` ajoutées) sur 32 bits, alors que G16 les range par deux. Le décodeur surestime donc le nombre de VGPR d'adresse de ces formes, et l'IR y voit des lectures en trop ; ces formes sont de toute façon refusées. Ce n'était pas un constat du catalogue, et ce n'est pas corrigé.
+- **Raison de refus inexacte.** Les huit nouveaux stockages MIMG sont refusés par « an image store to a mip level ». La correction revient à `emit/`.
+- **Noms tirés de l'XML seul.** Les 18 noms MIMG sans équivalent dans LLVM ne s'appuient que sur l'XML.
