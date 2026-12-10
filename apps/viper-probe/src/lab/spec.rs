@@ -13,6 +13,8 @@ pub enum Mode {
     /// UAV barrier, timestamp, dispatch, timestamp: one dispatch's latency, fixed cost
     /// included.
     Isolated,
+    /// N separately timed dispatches, each starting from restored inputs.
+    Restored { n: u32 },
     /// Timestamp, N dispatches, timestamp: throughput, overlap included; with `barrier`
     /// a UAV barrier between dispatches.
     Chained { n: u32, barrier: bool },
@@ -31,6 +33,13 @@ impl Mode {
         match text.split_once(':') {
             None if text == "isolated" => Ok(Mode::Isolated),
             None if text == "shader-clock" => Ok(Mode::ShaderClock),
+            Some(("restored", n)) => {
+                let n = count(n)?;
+                if !(2..=16).contains(&n) {
+                    return Err("restored:N requires 2 to 16 dispatches".to_owned());
+                }
+                Ok(Mode::Restored { n })
+            }
             Some(("chained", n)) => Ok(Mode::Chained {
                 n: count(n)?,
                 barrier: false,
@@ -40,7 +49,7 @@ impl Mode {
                 barrier: true,
             }),
             _ => Err(format!(
-                "`{text}` is no timing mode: isolated, chained:N, chained-barrier:N or shader-clock"
+                "`{text}` is no timing mode: isolated, restored:N, chained:N, chained-barrier:N or shader-clock"
             )),
         }
     }
@@ -48,16 +57,17 @@ impl Mode {
     pub fn name(self) -> String {
         match self {
             Mode::Isolated => "isolated".to_owned(),
+            Mode::Restored { n } => format!("restored:{n}"),
             Mode::Chained { n, barrier: false } => format!("chained:{n}"),
             Mode::Chained { n, barrier: true } => format!("chained-barrier:{n}"),
             Mode::ShaderClock => "shader-clock".to_owned(),
         }
     }
 
-    /// Dispatches between the two timestamps of a sample.
+    /// Dispatches grouped into one sample.
     pub fn dispatches(self) -> u32 {
         match self {
-            Mode::Chained { n, .. } => n,
+            Mode::Chained { n, .. } | Mode::Restored { n } => n,
             _ => 1,
         }
     }

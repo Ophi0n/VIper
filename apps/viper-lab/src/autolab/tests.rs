@@ -407,7 +407,7 @@ fn widening_every_program_is_asked_for_by_name_alone() {
     assert!(replay(true).verdicts().contains(&flag));
     assert!(
         replay(true)
-            .timed(1, Path::new("p1"), false, None)
+            .timed(1, Path::new("p1"), "isolated", false, None, None)
             .contains(&flag)
     );
     assert!(!run_args(&["c", "--probe", "p", "--out", "o"]).allow_widen_all);
@@ -691,6 +691,7 @@ fn a_run_times_the_ok_variants_in_two_processes_and_writes_the_winners() {
     };
     let verdicts = to(0, "winner").unwrap();
     assert!(!verdicts.contains(&"--time".to_owned()));
+    assert_eq!(after(&verdicts, "--mode"), None);
     assert!(
         after(&verdicts, "--variants-file")
             .unwrap()
@@ -698,6 +699,7 @@ fn a_run_times_the_ok_variants_in_two_processes_and_writes_the_winners() {
     );
     for (n, seed) in [(1, "1"), (2, "2")] {
         let timed = to(n, "winner").unwrap();
+        assert_eq!(after(&timed, "--mode"), Some("isolated"));
         assert_eq!(after(&timed, "--seed"), Some(seed));
         assert!(timed.contains(&"--aa".to_owned()) && timed.contains(&"--time".to_owned()));
         assert!(
@@ -739,6 +741,7 @@ fn a_run_times_the_ok_variants_in_two_processes_and_writes_the_winners() {
     let doc: Value =
         serde_json::from_str(&std::fs::read_to_string(out.join("autolab.json")).unwrap()).unwrap();
     assert_eq!(doc["kind"], "autolab");
+    assert_eq!(doc["mode"], "isolated");
     let status = |n: usize| doc["packages"][n]["status"].as_str().unwrap().to_owned();
     assert_eq!(
         (0..4).map(status).collect::<Vec<_>>(),
@@ -758,6 +761,7 @@ fn a_run_times_the_ok_variants_in_two_processes_and_writes_the_winners() {
         "2 ms a frame × (1 - 0.9): {gain}"
     );
     let page = std::fs::read_to_string(out.join("autolab.md")).unwrap();
+    assert!(page.contains("Timing mode `isolated`"));
     assert!(page.contains("-Sides B -Runs 1"), "{page}");
     assert!(page.contains("-Order random -Seed 1 -Runs 8"));
     assert!(page.contains("autolab verify"));
@@ -768,6 +772,69 @@ fn a_run_times_the_ok_variants_in_two_processes_and_writes_the_winners() {
             .lines()
             .all(|l| matches!(Record::parse(l), Ok(Record::Run(_))))
     );
+}
+
+#[test]
+fn restored_timing_mode_sets_only_the_timed_probe_and_reports_its_scope() {
+    let cli = ["run", "c", "--probe", "p", "--out", "o", "--mode"];
+    for mode in ["restored:2", "restored:16"] {
+        assert!(parse(&[&cli[..], &[mode]].concat()).is_ok(), "{mode}");
+    }
+    for mode in ["chained:8", "restored", "restored:1", "restored:17", "restored:+4"] {
+        assert!(parse(&[&cli[..], &[mode]].concat()).is_err(), "{mode}");
+    }
+    let captures = folder("restored-captures");
+    let hash = "1111111111111111";
+    console_package(&captures.join("winner"), hash, &crate::tests::words(8), &[]);
+    let cards = captures.join("cardtimes.json");
+    std::fs::write(
+        &cards,
+        r#"{"all":{"programs":{"1111111111111111.compute":{"median":2.0}}}}"#,
+    )
+    .unwrap();
+    let out = folder("restored-out");
+    let args = run_args(&[
+        captures.to_str().unwrap(),
+        "--probe",
+        "p",
+        "--out",
+        out.to_str().unwrap(),
+        "--mode",
+        "restored:8",
+        "--block-limit",
+        "4",
+        "--card-times",
+        cards.to_str().unwrap(),
+    ]);
+    let fake = Fake {
+        calls: RefCell::new(Vec::new()),
+    };
+    let done = run::run(&args, &fake).expect("a run");
+    assert!(done[0].outcome.as_ref().unwrap().aa_equivalent);
+    let calls = fake.calls.borrow();
+    assert_eq!(calls.len(), 3);
+    assert_eq!(after(&calls[0], "--mode"), None);
+    assert_eq!(after(&calls[0], "--block-limit"), None);
+    for call in &calls[1..] {
+        assert_eq!(after(call, "--mode"), Some("restored:8"));
+        assert_eq!(after(call, "--block-limit"), Some("4"));
+        assert_eq!(after(call, "--card-times"), None);
+    }
+    let doc: Value =
+        serde_json::from_str(&std::fs::read_to_string(out.join("autolab.json")).unwrap()).unwrap();
+    assert_eq!(doc["mode"], "restored:8");
+    assert_eq!(doc["block_limit"], 4);
+    assert!(
+        doc["timing_scope"]
+            .as_str()
+            .unwrap()
+            .contains("outside its timed interval")
+    );
+    assert_eq!(doc["winners"].as_array().unwrap().len(), 1);
+    assert!(doc["winners"][0]["estimated_gain_ms_per_frame"].is_null());
+    let page = std::fs::read_to_string(out.join("autolab.md")).unwrap();
+    assert!(page.contains("Timing mode `restored:8`"));
+    assert!(page.contains("outside its timed interval"));
 }
 
 #[test]

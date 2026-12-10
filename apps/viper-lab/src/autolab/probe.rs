@@ -104,11 +104,13 @@ impl Replay<'_> {
         &self,
         seed: u64,
         records: &Path,
+        mode: &str,
         smoke: bool,
         card_times: Option<&Path>,
+        block_limit: Option<u32>,
     ) -> Vec<String> {
         let mut args = self.verdicts();
-        args.extend(words(&["--aa", "--time", "--seed"]));
+        args.extend(words(&["--aa", "--time", "--mode", mode, "--seed"]));
         args.extend([seed.to_string(), "--records".into(), path(records)]);
         if smoke {
             args.push("--smoke".into());
@@ -118,6 +120,9 @@ impl Replay<'_> {
         }
         if let Some(file) = card_times {
             args.extend(["--card-times".into(), path(file)]);
+        }
+        if let Some(limit) = block_limit {
+            args.extend(["--block-limit".into(), limit.to_string()]);
         }
         args
     }

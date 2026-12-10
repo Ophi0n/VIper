@@ -18,7 +18,7 @@
 use std::collections::BTreeMap;
 use std::path::{Path, PathBuf};
 
-use clap::Args;
+use clap::{Args, ValueEnum};
 use larp_shader::emit::Options;
 use viper_capture::{
     Output, OutputRuns, Package, REPLAY_SCHEMA, Replayed, Verdict, bindings, shader,
@@ -36,6 +36,21 @@ mod d3d12;
 mod timed;
 #[cfg(windows)]
 pub use d3d12::run;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, ValueEnum)]
+pub enum RestoreSource {
+    Upload,
+    Vram,
+}
+
+impl RestoreSource {
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Upload => "upload",
+            Self::Vram => "vram",
+        }
+    }
+}
 
 #[derive(Debug, Args)]
 pub struct Replay {
@@ -72,9 +87,16 @@ pub struct Replay {
     /// fix costs, never an equivalent.
     #[arg(long, requires = "time")]
     pub time_differing: bool,
-    /// isolated, chained:N or chained-barrier:N.
+    /// isolated, restored:N, chained:N or chained-barrier:N.
     #[arg(long, default_value = "isolated", value_parser = timing_mode)]
     pub mode: Mode,
+    /// Where replay restores captured bytes from. `vram` stages the packed image
+    /// into a GPU default-heap buffer before measuring.
+    #[arg(long, value_enum, default_value_t = RestoreSource::Upload)]
+    pub restore_source: RestoreSource,
+    /// At most this many samples for each timed variant's command list.
+    #[arg(long, requires = "time", value_parser = clap::value_parser!(u32).range(1..=1024))]
+    pub block_limit: Option<u32>,
     /// The seed the rounds are shuffled by, kept in the records.
     #[arg(long, default_value_t = 1)]
     pub seed: u64,
@@ -154,7 +176,10 @@ pub fn outcome(p: &Package, v: &Variant, r: &Replayed, mode: Mode, differing: bo
         .insert(per_sample.to_owned(), num(mode.dispatches()));
     o.conditions.insert(
         "restore".to_owned(),
-        text("each sample, outside the timestamps"),
+        text(match mode {
+            Mode::Restored { .. } => "each dispatch, outside its own timestamp pair",
+            _ => "each sample, outside the timestamps",
+        }),
     );
     o.conditions.insert("cache".to_owned(), text("warm"));
     if m.indirect() {

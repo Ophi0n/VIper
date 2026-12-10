@@ -205,17 +205,32 @@ pub fn summary(args: &RunArgs, all: &[Done], chosen: &[Chosen], options: &str) -
         "kind": "autolab",
         "captures": args.captures.display().to_string(),
         "adapter": args.adapter,
+        "mode": args.mode,
+        "block_limit": args.block_limit,
+        "timing_scope": timing_scope(args),
         "smoke": args.smoke,
         "processes": args.processes,
         "seeds": seeds,
         "threshold_pct": args.threshold_pct,
         "cost_of": args.cost_of,
         "rule": "verdict ok; the A/A twin equivalent within delta in every process; in every process the 95 % interval of B/A, blocks paired by round, below 1 - delta, the record never marked output=differs; a variant asked for with --cost-of never wins, its B/A is in cost_of_exactness",
-        "estimates": "estimated_gain_ms_per_frame = the game's card ms a frame of the program x (1 - the highest B/A estimate of the processes): an estimate until autolab verify measures it",
+        "estimates": if args.isolated() {
+            "estimated_gain_ms_per_frame = the game's card ms a frame of the program x (1 - the highest B/A estimate of the processes): an estimate until autolab verify measures it"
+        } else {
+            "no in-game gain is estimated for grouped restored timings"
+        },
         "packages": packages,
         "winners": winners,
         "verification": commands(args, options),
     })
+}
+
+fn timing_scope(args: &RunArgs) -> &'static str {
+    if args.isolated() {
+        "One timed dispatch per sample."
+    } else {
+        "Each sample averages individually timed dispatches. Mutable inputs are restored before each dispatch, outside its timed interval."
+    }
 }
 
 fn interval(r: Option<&Interval>) -> String {
@@ -343,12 +358,11 @@ pub fn markdown(args: &RunArgs, all: &[Done], chosen: &[Chosen], options: &str) 
     let mut page = format!(
         "# autolab\n\n\
          Replays of {captures} on {adapter}{smoke}, {n} timed processes (seeds {seeds:?}), δ = {delta} %.\n\n\
+         Timing mode `{mode}`. {scope} {estimates}\n\n\
+         {block_limit}\
          A winner: its verdict is ok, the A/A twin (a second copy of the base timed in the same rounds) \
          is equivalent within δ in every process, and in every process the 95 % interval of B/A \
-         (the variant's block over the base's in each round, exp of the mean log-ratio) lies below 1 - δ. \
-         Measured on the card: B/A and the nanoseconds a dispatch. **Estimated**: the gain in the game, \
-         the program's card milliseconds a frame (`LARP_CARD_TIMES`) times 1 - B/A, until \
-         `autolab verify` measures it.\n\n",
+         (the variant's block over the base's in each round, exp of the mean log-ratio) lies below 1 - δ.\n\n",
         captures = args.captures.display(),
         adapter = args.adapter,
         smoke = if args.smoke {
@@ -358,6 +372,16 @@ pub fn markdown(args: &RunArgs, all: &[Done], chosen: &[Chosen], options: &str) 
         },
         n = args.processes,
         delta = args.threshold_pct,
+        mode = args.mode,
+        block_limit = args.block_limit.map_or_else(String::new, |limit| format!(
+            "Limit of {limit} timed samples per variant list.\n\n"
+        )),
+        scope = timing_scope(args),
+        estimates = if args.isolated() {
+            "B/A and nanoseconds per dispatch measure isolated dispatches. **Estimated** in-game gain uses the program's card milliseconds per frame (`LARP_CARD_TIMES`) times 1 - B/A, until `autolab verify` measures it."
+        } else {
+            "In-game gain is left unestimated."
+        },
     );
     for d in all {
         let _ = writeln!(page, "## {} (program {})\n", d.name, d.program);
@@ -384,14 +408,14 @@ pub fn markdown(args: &RunArgs, all: &[Done], chosen: &[Chosen], options: &str) 
         return page;
     }
     for c in chosen {
+        let estimate = c
+            .gain_ms
+            .map(|ms| format!(", estimated gain {ms:.3} ms a frame"))
+            .unwrap_or_default();
         let _ = writeln!(
             page,
-            "- `{} {}`: B/A at most {:.4} in every process, estimated gain {} ms a frame ({})",
-            c.program,
-            c.settings,
-            c.worst_high,
-            number(c.gain_ms, 3),
-            c.package
+            "- `{} {}`: B/A at most {:.4} in every process{estimate} ({})",
+            c.program, c.settings, c.worst_high, c.package
         );
     }
     let _ = write!(

@@ -23,7 +23,7 @@ use viper_capture::{
 };
 use windows::Win32::Graphics::Direct3D12::*;
 
-use super::{Replay, Variant, differs, hashes, line, record, variants, verdict};
+use super::{Replay, RestoreSource, Variant, differs, hashes, line, record, variants, verdict};
 use crate::RunError;
 use crate::bench::{Bench, Work};
 use crate::gpu::{buffer, transition};
@@ -47,8 +47,11 @@ pub fn run(args: &Replay) -> Result<(), RunError> {
             .stable_power()
             .map_err(|why| gpu_error(&mut bench, why))?;
     }
-    let replayer =
+    let mut replayer =
         Replayer::new(&bench.host, &package).map_err(|why| gpu_error(&mut bench, why))?;
+    if args.restore_source == RestoreSource::Vram {
+        replayer.stage_restore_source(&mut bench)?;
+    }
     let mut lines = String::new();
     let mut judged = Vec::new();
     let mut base: Option<Vec<Vec<u8>>> = None;
@@ -251,12 +254,35 @@ pub struct Replayer {
     views: Option<ID3D12DescriptorHeap>,
     samplers: Option<ID3D12DescriptorHeap>,
     made: Vec<Made>,
-    upload: Option<ID3D12Resource>,
+    restore_source: Option<ID3D12Resource>,
     readback: Option<ID3D12Resource>,
     /// Per output: the resource and where its bytes go.
     reads: Vec<(usize, Vec<Place>)>,
     arguments: Vec<Bound>,
     call: Call,
+}
+
+struct StageRestore<'a> {
+    upload: &'a ID3D12Resource,
+    local: &'a ID3D12Resource,
+    bytes: u64,
+}
+
+impl Work for StageRestore<'_> {
+    fn begin(&self, _list: &ID3D12GraphicsCommandList) {}
+
+    fn dispatch(&self, list: &ID3D12GraphicsCommandList) {
+        // SAFETY: both buffers cover `bytes` and live through the waited submission.
+        // The upload allows copy reads and the local buffer starts in COPY_DEST.
+        unsafe {
+            list.CopyBufferRegion(self.local, 0, self.upload, 0, self.bytes);
+            list.ResourceBarrier(&[transition(
+                self.local,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+                D3D12_RESOURCE_STATE_COPY_SOURCE,
+            )]);
+        }
+    }
 }
 
 /// What a sample runs between its timestamps.
@@ -573,7 +599,7 @@ impl Replayer {
             views,
             samplers,
             made,
-            upload,
+            restore_source: upload,
             readback,
             reads,
             arguments: Vec::new(),
@@ -585,6 +611,35 @@ impl Replayer {
             arguments,
             ..replayer
         })
+    }
+
+    fn stage_restore_source(&mut self, bench: &mut Bench) -> Result<(), RunError> {
+        let Some(upload) = &self.restore_source else {
+            return Ok(());
+        };
+        // SAFETY: an immutable description on the replay's live upload buffer.
+        let bytes = unsafe { upload.GetDesc() }.Width;
+        let local = buffer(
+            &bench.host.device,
+            bytes,
+            D3D12_HEAP_TYPE_DEFAULT,
+            D3D12_RESOURCE_STATE_COPY_DEST,
+        )
+        .map_err(|why| gpu_error(bench, why))?;
+        if let Err(why) = bench.once(&StageRestore {
+            upload,
+            local: &local,
+            bytes,
+        }) {
+            // A failed submission may still reference both buffers after this returns.
+            std::mem::forget((upload.clone(), local));
+            return Err(gpu_error(
+                bench,
+                format!("staging the restore source: {why}"),
+            ));
+        }
+        self.restore_source = Some(local);
+        Ok(())
     }
 
     fn address(&self, resource: Option<u32>, offset: u64) -> u64 {
@@ -728,15 +783,16 @@ impl Replayer {
     }
 
     pub fn record_restore(&self, list: &ID3D12GraphicsCommandList) {
-        let Some(upload) = &self.upload else { return };
+        let Some(source) = &self.restore_source else {
+            return;
+        };
         for m in &self.made {
             for place in &m.image {
-                // SAFETY: an open list; live resources in `COPY_DEST` and the upload buffer;
-                // each range inside both.
+                // SAFETY: an open list, live copy destination and source, ranges inside both.
                 unsafe {
                     match *place {
                         Place::Bytes { at, offset, bytes } => {
-                            list.CopyBufferRegion(&m.resource, offset, upload, at, bytes)
+                            list.CopyBufferRegion(&m.resource, offset, source, at, bytes)
                         }
                         Place::Texels {
                             index, footprint, ..
@@ -745,7 +801,7 @@ impl Replayer {
                             0,
                             0,
                             0,
-                            &location(upload, None, Some(footprint)),
+                            &location(source, None, Some(footprint)),
                             None,
                         ),
                     }

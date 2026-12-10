@@ -37,8 +37,24 @@ const PATIENCE: Duration = Duration::from_secs(30);
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Shape {
     Isolated,
+    Restored { n: u32 },
     Chained { n: u32, barrier: bool },
     Stamps,
+}
+
+impl Shape {
+    fn timestamp_pairs(self) -> u32 {
+        match self {
+            Shape::Restored { n } => n,
+            _ => 1,
+        }
+    }
+
+    pub fn samples_per_list(self) -> u32 {
+        (STAMPS / 2 - 1)
+            .checked_div(self.timestamp_pairs())
+            .unwrap_or(0)
+    }
 }
 
 /// What a block records, on its open list: `begin` once, then per sample `before`
@@ -302,6 +318,15 @@ impl Bench {
         };
     }
 
+    fn isolated(&self, w: &impl Work, at: u32) {
+        w.before(&self.list);
+        self.barrier();
+        self.stamp(at);
+        w.dispatch(&self.list);
+        self.stamp(at + 1);
+        w.after(&self.list);
+    }
+
     /// `runs` dispatches, timed by nothing: the pipeline, the caches and the clocks warm.
     pub fn warm(&mut self, w: &impl Work, runs: u32) -> Result<(), String> {
         self.begin()?;
@@ -333,19 +358,21 @@ impl Bench {
         shape: Shape,
         samples: u32,
     ) -> Result<Vec<f64>, String> {
-        let samples = samples.clamp(1, STAMPS / 2 - 1);
+        let pairs = shape.timestamp_pairs();
+        let capacity = shape.samples_per_list();
+        if capacity == 0 {
+            return Err("the timestamp heap cannot hold this sample".to_owned());
+        }
+        let samples = samples.clamp(1, capacity);
         self.begin()?;
         w.begin(&self.list);
         self.barrier();
         for s in 0..samples {
             match shape {
-                Shape::Isolated => {
-                    w.before(&self.list);
-                    self.barrier();
-                    self.stamp(2 * s);
-                    w.dispatch(&self.list);
-                    self.stamp(2 * s + 1);
-                    w.after(&self.list);
+                Shape::Isolated | Shape::Restored { .. } => {
+                    for pair in s * pairs..(s + 1) * pairs {
+                        self.isolated(w, 2 * pair);
+                    }
                 }
                 Shape::Stamps => {
                     self.barrier();
@@ -366,24 +393,30 @@ impl Bench {
                 }
             }
         }
-        // SAFETY: the heap's first 2 × samples queries were all ended above; the read-back
+        let queries = 2 * samples * pairs;
+        // SAFETY: the heap's first `queries` queries were all ended above; the read-back
         // buffer holds them at offset 0.
         unsafe {
             self.list.ResolveQueryData(
                 &self.stamps,
                 D3D12_QUERY_TYPE_TIMESTAMP,
                 0,
-                2 * samples,
+                queries,
                 &self.back,
                 0,
             )
         };
         self.submit()?;
-        let ticks = self.read(0, 2 * samples as usize)?;
+        let ticks = self.read(0, queries as usize)?;
         let ns = 1e9 / self.frequency as f64;
         Ok(ticks
-            .chunks_exact(2)
-            .map(|pair| pair[1].wrapping_sub(pair[0]) as f64 * ns)
+            .chunks_exact(2 * pairs as usize)
+            .map(|sample| {
+                sample
+                    .chunks_exact(2)
+                    .map(|pair| pair[1].wrapping_sub(pair[0]) as f64 * ns)
+                    .sum()
+            })
             .collect())
     }
 

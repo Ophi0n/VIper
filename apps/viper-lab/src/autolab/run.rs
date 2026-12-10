@@ -46,6 +46,13 @@ pub struct RunArgs {
     /// hardware, warp, or an adapter's number.
     #[arg(long, default_value = "hardware")]
     pub adapter: String,
+    /// Timing scope: isolated dispatches, or `restored:N` (2–16 dispatch times
+    /// averaged per sample with mutable inputs restored before each measurement).
+    #[arg(long, default_value = "isolated", value_parser = timing_mode)]
+    pub mode: String,
+    /// Upper bound on the timed samples recorded in each variant's command list.
+    #[arg(long, value_parser = clap::value_parser!(u32).range(1..=1024))]
+    pub block_limit: Option<u32>,
     /// Replays in smoke mode: the plumbing alone, no time means anything.
     #[arg(long)]
     pub smoke: bool,
@@ -70,6 +77,18 @@ fn change(text: &str) -> Result<String, String> {
     Ok(text.to_owned())
 }
 
+fn timing_mode(text: &str) -> Result<String, String> {
+    if text == "isolated" {
+        return Ok(text.to_owned());
+    }
+    text.strip_prefix("restored:")
+        .filter(|n| n.bytes().all(|b| b.is_ascii_digit()))
+        .and_then(|n| n.parse::<u32>().ok())
+        .filter(|n| (2..=16).contains(n))
+        .map(|n| format!("restored:{n}"))
+        .ok_or_else(|| "expected isolated or restored:N with N between 2 and 16".to_owned())
+}
+
 impl RunArgs {
     pub fn seeds(&self) -> Vec<u64> {
         (0..u64::from(self.processes))
@@ -79,6 +98,10 @@ impl RunArgs {
 
     pub fn delta(&self) -> f64 {
         self.threshold_pct / 100.0
+    }
+
+    pub fn isolated(&self) -> bool {
+        self.mode == "isolated"
     }
 }
 
@@ -253,7 +276,15 @@ fn replay(
     let ok_listed = work.join("timed.txt");
     std::fs::write(&ok_listed, timed_file(&verdicts, &args.cost_of))?;
     let differing = (verdicts.iter()).any(|v| differs(v) && to_time(v, &args.cost_of));
-    let card_times = calibration(args.card_times.as_deref(), cards, p, &mut done.notes);
+    let card_times = if args.isolated() {
+        calibration(args.card_times.as_deref(), cards, p, &mut done.notes)
+    } else {
+        if args.card_times.is_some() {
+            done.notes
+                .push("no calibration: restored timings group repeated dispatches".to_owned());
+        }
+        None
+    };
     let mut processes = Vec::new();
     for (n, seed) in args.seeds().into_iter().enumerate() {
         let records = work.join(format!("p{}", n + 1));
@@ -268,7 +299,14 @@ fn replay(
             translate: &[],
             differing,
         };
-        let words = timed.timed(seed, &records, args.smoke, card_times);
+        let words = timed.timed(
+            seed,
+            &records,
+            &args.mode,
+            args.smoke,
+            card_times,
+            args.block_limit,
+        );
         probe.run(&words, &work.join(format!("p{}.log", n + 1)))?;
         let runs = read_runs(&records.join("records.jsonl"))?;
         let imported: Vec<Record> = runs

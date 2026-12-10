@@ -8,6 +8,7 @@
 //! `rounds.txt` in the records folder.
 
 use std::collections::BTreeMap;
+use std::fmt::Write;
 use std::path::Path;
 use std::time::{Duration, Instant, SystemTime, UNIX_EPOCH};
 
@@ -106,6 +107,7 @@ fn reference(
 fn shape(mode: Mode) -> Shape {
     match mode {
         Mode::Chained { n, barrier } => Shape::Chained { n, barrier },
+        Mode::Restored { n } => Shape::Restored { n },
         Mode::Isolated | Mode::ShaderClock => Shape::Isolated,
     }
 }
@@ -125,7 +127,7 @@ fn block(bench: &mut Bench, w: &impl Work, shape: Shape, spec: &Spec) -> Result<
     Ok(plan::block(
         ns.max(wall),
         spec.rounds.block_ms,
-        spec.rounds.max_block,
+        spec.rounds.max_block.min(shape.samples_per_list()),
     ))
 }
 
@@ -178,14 +180,19 @@ fn rounds(
             .collect();
         *log += &format!("round {round}: {}\n", names.join(" "));
         for item in order {
+            let started_us = SystemTime::now()
+                .duration_since(UNIX_EPOCH)
+                .unwrap_or_default()
+                .as_micros();
             let Item::Variant(i) = item else {
-                sample(
+                let wall = sample(
                     bench,
                     reference.0,
                     (REFERENCE_SHAPE, reference.1, 1),
                     reference_outcome,
                     round,
                 )?;
+                let _ = writeln!(log, "block {round} reference {started_us} {wall:.6}");
                 continue;
             };
             let it = &items[i];
@@ -197,6 +204,11 @@ fn rounds(
                 &mut outcomes[it.n],
                 round,
             )?;
+            let _ = writeln!(
+                log,
+                "block {round} {} {started_us} {wall:.6}",
+                outcomes[it.n].name
+            );
             for &ns in &outcomes[it.n].samples[before..] {
                 stopping[i].push(ns);
             }
@@ -209,6 +221,7 @@ fn rounds(
         let o = &mut outcomes[it.n];
         o.counter("rounds", f64::from(round));
         o.counter("block", f64::from(it.block));
+        o.counter("dispatches_per_block", f64::from(it.block * dispatches));
         if stopping[i].progress() != Progress::Converged {
             let noise = stats::noise(&stopping[i].samples);
             o.refuse(
@@ -252,6 +265,10 @@ fn conditions(bench: &Bench, args: &Replay, p: &Package) -> Fields {
     let (gpu, cpu) = bench.calibration().unwrap_or_default();
     Fields::from([
         ("clocks".to_owned(), text(&args.clock)),
+        (
+            "restore_source".to_owned(),
+            text(args.restore_source.name()),
+        ),
         ("timestamp_hz".to_owned(), num(bench.frequency as f64)),
         ("qpc_hz".to_owned(), num(bench.qpc_frequency as f64)),
         (
@@ -318,6 +335,13 @@ pub fn time(
             Ok(block) => items.push(Timed { pass, n, block }),
             Err(why) if bench.stopped() => return Err(why),
             Err(why) => outcomes[n].refuse(Status::Refused, why),
+        }
+    }
+    // The positions within a native list must have the same weight for A and B.
+    if let Some(block) = items.iter().map(|it| it.block).min() {
+        let block = block.min(args.block_limit.unwrap_or(u32::MAX));
+        for it in &mut items {
+            it.block = block;
         }
     }
     let binding = reference.binding();

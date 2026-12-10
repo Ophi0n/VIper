@@ -15,8 +15,8 @@ use viper_capture::*;
 
 use super::super::tests::{fixture_package, folder};
 use super::super::{Variant, base};
-use super::{Replayer, replay};
-use crate::bench::Bench;
+use super::{Pass, Replayer, replay};
+use crate::bench::{Bench, Shape};
 use crate::cli::{self, Choice};
 use crate::dxc::Dxc;
 use crate::lab::record::{self, Status};
@@ -349,6 +349,85 @@ fn synthetic_packages_replay_to_their_verdicts() {
     timed_smoke(dxc, &dir, &cases[0]);
     indirect_smoke(&table_package(&compile(dxc, &dir, "sum", SUM), true));
     draws::timed(dxc, &dir);
+    restored_samples_reset_outputs(dxc, &dir);
+}
+
+/// A restored sample must run each dispatch on the original output bytes.
+fn restored_samples_reset_outputs(dxc: &Dxc, dir: &Path) {
+    let mut bench = match Bench::open(Choice::Warp) {
+        Ok(bench) => bench,
+        Err(why) => {
+            say(&format!("no WARP device ({why}); restored samples skipped"));
+            return;
+        }
+    };
+    const INITIAL: u32 = 23;
+    const STEP: u32 = 7;
+    const DISPATCHES: u32 = 3;
+    let bytes = |value| dwords([value, 11, 12, 13]);
+    let dxil = compile(
+        dxc,
+        dir,
+        "increment-output",
+        "RWByteAddressBuffer output : register(u0);
+         [numthreads(1,1,1)]
+         void main() { output.Store(0, output.Load(0) + 7); }",
+    );
+    let path = folder("restored-output");
+    synthetic::write(
+        &path,
+        &Synthetic {
+            program: "increment-output",
+            dxil: &dxil,
+            layout: Layout::RootViews { space: 0 },
+            constants: Vec::new(),
+            inputs: Vec::new(),
+            outputs: vec![Written {
+                initial: bytes(INITIAL),
+                expected: bytes(INITIAL + STEP),
+            }],
+            dispatch: [1, 1, 1],
+        },
+    )
+    .expect("write the increment package");
+    let package = Package::open(&path).expect("open the increment package");
+    let mut replayer = Replayer::new(&bench.host, &package).expect("bind the increment package");
+    let pipeline = replayer.pipeline(&dxil).expect("the increment pipeline");
+    for staged in [false, true] {
+        if staged {
+            replayer
+                .stage_restore_source(&mut bench)
+                .expect("stage the original bytes");
+        }
+        let pass = Pass {
+            replayer: &replayer,
+            pso: &pipeline,
+            read: true,
+        };
+        let restored = bench
+            .measure(&pass, Shape::Restored { n: DISPATCHES }, 2)
+            .expect("measure two restored samples");
+        assert_eq!(restored.len(), 2);
+        assert_eq!(
+            replayer.written().expect("read the restored output"),
+            vec![bytes(INITIAL + STEP)],
+        );
+
+        bench
+            .measure(
+                &pass,
+                Shape::Chained {
+                    n: DISPATCHES,
+                    barrier: true,
+                },
+                2,
+            )
+            .expect("measure two accumulating samples");
+        assert_eq!(
+            replayer.written().expect("read the chained output"),
+            vec![bytes(INITIAL + DISPATCHES * STEP)],
+        );
+    }
 }
 
 /// `viper-probe replay --time --smoke` on WARP of a package captured from an indirect
