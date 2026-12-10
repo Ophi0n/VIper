@@ -30,8 +30,15 @@ pub(crate) fn container(code: &[u32]) -> Vec<u8> {
 
 /// The same with `granules` of 512 bytes of LDS a group.
 pub(crate) fn container_with_lds(code: &[u32], granules: u32) -> Vec<u8> {
+    container_with_words(code, granules, &[])
+}
+
+const RECORD: usize = 0x68;
+
+/// The same with dwords of the record and of the stage data after it set: `(offset from
+/// the record's start, value)`.
+pub(crate) fn container_with_words(code: &[u32], granules: u32, words: &[(usize, u32)]) -> Vec<u8> {
     const ABSENT: u64 = 0xDEAD_BEEF_DEAD_BEEF;
-    const RECORD: usize = 0x68;
     const STAGE_DATA: usize = RECORD + 0x54;
     const LAYOUT: usize = STAGE_DATA + 0x34;
     const USED: usize = LAYOUT + 2 * 20;
@@ -74,6 +81,9 @@ pub(crate) fn container_with_lds(code: &[u32], granules: u32) -> Vec<u8> {
     // The table's first descriptor: a UAV of four dwords.
     payload[USED..USED + 2].copy_from_slice(&[3, 3]);
     payload[USED + 16..USED + 19].copy_from_slice(&[4, 4, 1]);
+    for &(at, value) in words {
+        put32(&mut payload, RECORD + at, value);
+    }
     payload.extend(&code);
 
     let mut fssm = b"FSSM".to_vec();

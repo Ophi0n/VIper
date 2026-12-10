@@ -444,6 +444,31 @@ pub struct UsedResource {
 /// The native programs in a `DXIL` part's data; empty for the PC layout.
 pub fn native_programs(part: &[u8]) -> Result<Vec<NativeProgram>, ShaderError> {
     let _zone = larp_tracy::zone!("shader: decode");
+    let mut out = Vec::new();
+    for fssm in fssm_blobs(part)? {
+        out.extend(programs(&fssm)?);
+    }
+    Ok(out)
+}
+
+/// Each native program's record and up to `stage_bytes` of the stage data after it, as
+/// stored, by stage, in [`native_programs`]'s order: for a census of the fields the decoder
+/// does not read (`viper-lab console --mode-bits`).
+pub fn raw_records(part: &[u8], stage_bytes: usize) -> Result<Vec<(HwStage, Vec<u8>)>, ShaderError> {
+    let mut out = Vec::new();
+    for fssm in fssm_blobs(part)? {
+        let (payload, records) = records(&fssm)?;
+        for (stage, start) in records {
+            let start = start as usize;
+            let end = payload.len().min(start + RECORD_SIZE as usize + stage_bytes);
+            out.push((stage, payload[start..end].to_vec()));
+        }
+    }
+    Ok(out)
+}
+
+/// The unpacked FSSM blobs a `DXIL` part's `XDAT` table lists; none for the PC layout.
+fn fssm_blobs(part: &[u8]) -> Result<Vec<Vec<u8>>, ShaderError> {
     if part.get(XDAT_OFFSET..XDAT_OFFSET + 4) != Some(b"XDAT") {
         return Ok(Vec::new());
     }
@@ -460,7 +485,7 @@ pub fn native_programs(part: &[u8]) -> Result<Vec<NativeProgram>, ShaderError> {
         let offset = u32_at(part, at + 4)?.into();
         let size = u32_at(part, at + 8)?.into();
         let blob = bytes(part, offset, size).ok_or(Malformed("XDAT entry out of bounds"))?;
-        out.extend(programs(&unpack(blob)?)?);
+        out.push(unpack(blob)?);
     }
     Ok(out)
 }
@@ -536,7 +561,8 @@ fn inflate_zlib_exact(source: &[u8], expected: usize) -> Option<Vec<u8>> {
     }
 }
 
-fn programs(fssm: &[u8]) -> Result<Vec<NativeProgram>, ShaderError> {
+/// An FSSM blob's payload, and where the record of each stage present starts in it.
+fn records(fssm: &[u8]) -> Result<(&[u8], Vec<(HwStage, u64)>), ShaderError> {
     if fssm.get(0..4) != Some(b"FSSM") {
         return Err(Malformed("native blob lacks FSSM magic"));
     }
@@ -556,6 +582,16 @@ fn programs(fssm: &[u8]) -> Result<Vec<NativeProgram>, ShaderError> {
         if start == ABSENT {
             continue;
         }
+        bytes(payload, start, RECORD_SIZE).ok_or(Malformed("FSSM record out of bounds"))?;
+        out.push((stage, start));
+    }
+    Ok((payload, out))
+}
+
+fn programs(fssm: &[u8]) -> Result<Vec<NativeProgram>, ShaderError> {
+    let (payload, records) = records(fssm)?;
+    let mut out = Vec::new();
+    for (stage, start) in records {
         let record =
             bytes(payload, start, RECORD_SIZE).ok_or(Malformed("FSSM record out of bounds"))?;
         let code = bytes(payload, u64_at(record, 0)?, u64_at(record, 8)?)
