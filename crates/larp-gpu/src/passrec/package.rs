@@ -1038,7 +1038,7 @@ fn depth_copy_barriers(resource: &ID3D12Resource, layouts: &[u32]) -> Result<[Ve
         }
         let access = match D3D12_BARRIER_LAYOUT(layout as i32) {
             D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_READ => D3D12_BARRIER_ACCESS_DEPTH_STENCIL_READ,
-            D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE => D3D12_BARRIER_ACCESS_DEPTH_STENCIL_READ | D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE,
+            D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE => D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE,
             _ => return Err(format!("a depth texture subresource in unsupported copy layout {layout}")),
         };
         let [mut read, mut restore] = around(resource, [subresource as u32, 0, 0, 0, 0, 0], layout, ACCESS_COPY_SOURCE);
