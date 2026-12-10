@@ -239,18 +239,19 @@ pub(crate) fn decide(
     cache: &mut HashMap<String, Check>,
     stats: &mut Stats,
 ) -> (Verdict, Check) {
+    let spec_model = Model::exact(&p.spec_env, false);
     let key = format!(
-        "{}|{}|{}",
+        "{}|console {}|host {}|{}",
         crate::registry::rule_id(
             &p.vars,
             &spec.show(v),
             &target.show(v),
             pre.map(|e| e.show(v)).as_deref()
         ),
+        spec_model.name(),
         model.name(),
         crate::registry::semantics()
     );
-    let spec_model = Model::exact(&p.spec_env, false);
     if let Some(c) = cache.get(&key) {
         let verdict = match c.verdict.as_str() {
             "proved" => Verdict::Proved,
@@ -709,6 +710,45 @@ mod tests {
         );
         assert!(!o.found.is_empty(), "{o:?}");
         assert_eq!(o.stats.complete_size, 4);
+    }
+
+    #[test]
+    fn a_verdict_is_not_reused_under_another_console_mode() {
+        let Some(z3) = solver("synth::tests::a_verdict_is_not_reused_under_another_console_mode")
+        else {
+            return;
+        };
+        let or = "(select (or (fcmp.oeq a 0.0:f32) (fcmp.oeq b 0.0:f32)) 0.0:f32 (fmul a b))";
+        let mut cache = HashMap::new();
+        let mut verdicts = Vec::new();
+        for before in [false, true] {
+            let p = Problem {
+                vars: "a:f32 b:f32".into(),
+                spec: "(legacy_mul a b)".into(),
+                spec_env: Env {
+                    zero_test_before_flush: before,
+                    ..Env::CONSOLE_TITLE
+                },
+                target_envs: vec![Env::HOST_FLUSHED],
+                ..problem("x", None, 0)
+            };
+            let (v, e) = (p.vars(), p.parse(or));
+            let model = Model::exact(&Env::HOST_FLUSHED, true);
+            let mut stats = Stats::default();
+            let (verdict, _) = decide(
+                z3,
+                &p,
+                &v,
+                &p.spec(),
+                None,
+                &e,
+                model,
+                &mut cache,
+                &mut stats,
+            );
+            verdicts.push(verdict.name());
+        }
+        assert_eq!(verdicts, ["proved", "refuted"]);
     }
 
     #[test]
