@@ -202,6 +202,10 @@ fn replay(
     cards: Option<&Value>,
     done: &mut Done,
 ) -> Result<Program> {
+    ensure!(
+        !p.manifest.outputs.is_empty(),
+        "the capture has no expected outputs to compare; Autolab cannot qualify variants"
+    );
     std::fs::create_dir_all(work).with_context(|| format!("creating {}", work.display()))?;
     let listed = work.join("variants.txt");
     let asked = match variants::of(p, args.allow_widen_all) {

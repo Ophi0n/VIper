@@ -563,6 +563,36 @@ impl Probe for Fake {
 }
 
 #[test]
+fn a_capture_without_expected_outputs_cannot_qualify_variants() {
+    let dir = folder("no-expected-outputs");
+    let mut package = console_package(&dir, "1111111111111111", &crate::tests::words(8), &[]);
+    package.manifest.outputs.clear();
+    std::fs::write(
+        dir.join(viper_capture::package::MANIFEST),
+        serde_json::to_vec(&package.manifest).unwrap(),
+    )
+    .unwrap();
+    Package::open(&dir).expect("still available for inspection");
+
+    let out = folder("no-expected-outputs-run");
+    let args = run_args(&[
+        dir.to_str().unwrap(),
+        "--probe",
+        "viper-probe.exe",
+        "--out",
+        out.to_str().unwrap(),
+    ]);
+    let fake = Fake {
+        calls: RefCell::new(Vec::new()),
+    };
+    let done = run::run(&args, &fake).expect("the run reports the ineligible package");
+    assert_eq!(done.len(), 1);
+    let why = done[0].outcome.as_ref().unwrap_err();
+    assert!(why.contains("no expected outputs to compare"), "{why}");
+    assert!(fake.calls.borrow().is_empty(), "the probe should not run");
+}
+
+#[test]
 fn a_run_times_the_ok_variants_in_two_processes_and_writes_the_winners() {
     let captures = folder("captures");
     let packages = [
