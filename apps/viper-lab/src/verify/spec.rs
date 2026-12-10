@@ -13,11 +13,28 @@ use super::xml::{self, Node};
 
 pub const SCHEMA: &str = "viper.amdisa/1";
 
+/// The derived specifications this build carries: RDNA 2 (GFX10.3, the console's
+/// generation) whole, RDNA 1 (GFX10.1) without operands, for the names it gives the
+/// same opcodes.
+const RDNA2: &str = include_str!("../../data/amd-isa-rdna2.json");
+const RDNA1: &str = include_str!("../../data/amd-isa-rdna1-names.json");
+
 /// Where the XML comes from, as `scripts/verify/fetch-amd-isa.sh` pins it.
 pub const URL: &str = "https://gpuopen.com/download/AMD_GPU_MR_ISA_XML_2026_08_06.zip";
 pub const ARCHIVE_SHA256: &str = "82404f1126761b7877595b622afa7e1f311f2f41e89a3abe9aaf8ad045c082e2";
-pub const FILE: &str = "amdgpu_isa_rdna2.xml";
-pub const FILE_SHA256: &str = "d671ecbc36543674ab59e9b2feffd56718fd2137e7ad913c314f2e2508b9f4f7";
+/// Each architecture read: its file in the archive and that file's SHA-256.
+pub const FILES: [(&str, &str, &str); 2] = [
+    (
+        "AMD RDNA 2",
+        "amdgpu_isa_rdna2.xml",
+        "d671ecbc36543674ab59e9b2feffd56718fd2137e7ad913c314f2e2508b9f4f7",
+    ),
+    (
+        "AMD RDNA 1",
+        "amdgpu_isa_rdna1.xml",
+        "f60248605e8c4cb9ae29130ce3114142467d953a3f1c57a1b0ca6d8de014e722",
+    ),
+];
 
 const MIT: &str = "Permission is hereby granted, free of charge, to any person obtaining a copy of this \
 software and associated documentation files (the \"Software\"), to deal in the Software without restriction, \
@@ -137,6 +154,40 @@ fn is_false(b: &bool) -> bool {
     !b
 }
 
+impl Spec {
+    /// The RDNA 2 specification this build carries.
+    pub fn embedded() -> Result<Spec> {
+        read(RDNA2)
+    }
+
+    /// RDNA 1's names and opcodes, as this build carries them.
+    pub fn rdna1() -> Result<Spec> {
+        read(RDNA1)
+    }
+
+    pub fn encoding(&self, name: &str) -> Option<&EncodingDef> {
+        self.encodings.iter().find(|e| e.name == name)
+    }
+
+    pub fn format(&self, name: &str) -> Option<&DataFormat> {
+        self.data_formats.iter().find(|f| f.name == name)
+    }
+}
+
+impl EncodingDef {
+    pub fn field(&self, name: &str) -> Option<&Field> {
+        self.fields.iter().find(|f| f.name == name)
+    }
+}
+
+pub fn read(text: &str) -> Result<Spec> {
+    let spec: Spec = serde_json::from_str(text).context("not a viper.amdisa/1 document")?;
+    if spec.schema != SCHEMA {
+        bail!("schema {} where {SCHEMA} is read", spec.schema);
+    }
+    Ok(spec)
+}
+
 /// The specification in AMD's XML `text`.
 pub fn import(text: &str) -> Result<Spec> {
     let root = xml::parse(text)?;
@@ -150,17 +201,23 @@ pub fn import(text: &str) -> Result<Spec> {
             .map(|n| n.children.as_slice())
             .unwrap_or_default()
     };
+    let architecture = isa
+        .at(&["Architecture", "ArchitectureName"])
+        .map_or("", |n| n.text.trim());
+    let Some(&(_, file, sha256)) = FILES.iter().find(|f| f.0 == architecture) else {
+        bail!(
+            "the specification is of {architecture}, not of {:?}",
+            FILES.map(|f| f.0)
+        );
+    };
     Ok(Spec {
         schema: SCHEMA.to_owned(),
         source: Source {
-            architecture: isa
-                .at(&["Architecture", "ArchitectureName"])
-                .map_or("", |n| n.text.trim())
-                .to_owned(),
+            architecture: architecture.to_owned(),
             url: URL.to_owned(),
             archive_sha256: ARCHIVE_SHA256.to_owned(),
-            file: FILE.to_owned(),
-            file_sha256: FILE_SHA256.to_owned(),
+            file: file.to_owned(),
+            file_sha256: sha256.to_owned(),
             file_blake3: blake3::hash(text.as_bytes()).to_hex().to_string(),
             copyright: doc.text_of("Copyright").to_owned(),
             license: doc.text_of("License").to_owned(),
@@ -398,17 +455,16 @@ pub fn write(spec: &Spec) -> Result<String> {
     ]))
 }
 
-/// `viper-lab verify import`: the XML at `xml` as `viper.amdisa/1` at `out`.
-pub fn run_import(xml: &Path, out: &Path) -> Result<()> {
+/// `viper-lab verify import`: the XML at `xml` as `viper.amdisa/1` at `out`; with
+/// `names_only`, without the operands (another generation's names for the opcodes).
+pub fn run_import(xml: &Path, out: &Path, names_only: bool) -> Result<()> {
     let text =
         std::fs::read_to_string(xml).with_context(|| format!("reading {}", xml.display()))?;
-    let spec = import(&text)?;
-    if spec.source.architecture != "AMD RDNA 2" {
-        bail!(
-            "{} describes {}, not AMD RDNA 2",
-            xml.display(),
-            spec.source.architecture
-        );
+    let mut spec = import(&text)?;
+    if names_only {
+        for e in spec.instructions.iter_mut().flat_map(|i| &mut i.encodings) {
+            e.operands.clear();
+        }
     }
     std::fs::write(out, write(&spec)?).with_context(|| format!("writing {}", out.display()))?;
     println!(

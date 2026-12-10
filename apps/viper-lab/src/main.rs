@@ -9,6 +9,7 @@ mod calibrate;
 mod cardtimes;
 mod classify;
 mod console;
+mod container;
 mod dump;
 mod isa;
 mod json;
