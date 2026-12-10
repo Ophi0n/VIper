@@ -237,6 +237,7 @@ fn title_forms() -> Vec<Form> {
         Form::new(e("v_fma_mix_f32"), &enc::vop3("v_fma_mix_f32", 8, &[v(1), v(2), v(3)], Mods { opsel_hi: 7, ..m }), &[], &[], float),
         Form::new(e("v_fma_mix_f32"), &enc::vop3("v_fma_mix_f32", 8, &[v(1), v(2), v(3)], Mods { opsel_hi: 2, opsel: 2, ..m }), &[], &[], float),
         Form::new(e("v_fma_mix_f32"), &enc::vop3("v_fma_mix_f32", 8, &[v(1), v(2), v(3)], Mods { opsel_hi: 5, opsel: 1, neg_hi: 1, neg: 4, ..m }), &[], &[], float),
+        Form::new(e("v_mov_b32"), &enc::vop3("v_mov_b32", 8, &[v(1)], Mods { neg: 1, abs: 1, ..m }), &[], &[], words),
         Form::new(e("v_readfirstlane_b32"), &w("v_readfirstlane_b32", 16, &[v(1)]), &[], &w("v_mov_b32", 8, &[16]), words),
         Form::new(e("s_and_saveexec_b32"), &w("s_and_saveexec_b32", 20, &[VCC]), &set_vcc(), &[w("v_mov_b32", 8, &[v(2)]), w("s_mov_b32", EXEC, &[20])].concat(), words),
         Form::new(e("v_div_fmas_f32"), &w("v_div_fmas_f32", 8, &[v(1), v(2), v(3)]), &set_vcc(), &[], float),

@@ -387,6 +387,51 @@ fn a_legacy_product_by_a_denormal_constant_is_exact_with_the_titles_mode() {
     as_written(z3, &p, 0, |h, x| smt_fp::legacy(h, Form::MinAbs, "(f #x00000001)", &x[1]));
 }
 
+/// `v_cndmask_b32 v8, -v1, abs(v2), s20` and `v_mov_b32 v9, -|v1|` (VOP3): moves whose
+/// modifiers the console applies to the sign bit (finding T5, where the lowering wrote
+/// `-0 - x`, which a flushing host makes -0 of a denormal and which leaves a NaN's sign to
+/// the host). The module stores the console's bits, compared bit for bit.
+fn moves_with_modifiers() -> Program {
+    let m = enc::Mods { neg: 1, abs: 2, ..enc::Mods::default() };
+    let moves = [
+        enc::vop3("v_cmp_gt_u32", 20, &[v(3), v(1)], enc::Mods::default()),
+        enc::vop3("v_cndmask_b32", 8, &[v(1), v(2), 20], m),
+        enc::vop3("v_mov_b32", 9, &[v(1)], enc::Mods { neg: 1, abs: 1, ..m }),
+    ];
+    let mut p = Program::new("moves with source modifiers", moves.concat());
+    p.floats = [false; 4];
+    p
+}
+
+/// T5, fixed, on numbers: a denormal keeps its bits, a NaN's sign is flipped.
+#[test]
+fn the_modifiers_of_a_move_move_the_sign_bit() {
+    let p = moves_with_modifiers();
+    let n = harness::THREADS as usize;
+    let cases = [(0x007F_FFFFu32, 0xFFFF_FFFFu32, 0u32), (0x7FFF_FFFF, 0x8000_0001, 0), (0xFFC0_0001, 0x807F_FFFF, u32::MAX), (0x0000_0001, 0xFF80_0000, u32::MAX)];
+    let mut columns = vec![0; 3 * n];
+    for (lane, (a, b, c)) in cases.iter().enumerate() {
+        (columns[lane], columns[n + lane], columns[2 * n + lane]) = (*a, *b, *c);
+    }
+    let world = harness::World { constants: [0; 4], input: enc::bytes(&columns), output: enc::bytes(&vec![0xDEAD_BEEF; (harness::OUTPUTS + 1) * n]) };
+    let out = harness::run_host(&p.module, &p.shader, &world, n);
+    for (lane, &(a, b, c)) in cases.iter().enumerate() {
+        let picked = if c > a { b & 0x7FFF_FFFF } else { a ^ 0x8000_0000 };
+        assert_eq!(harness::dword(&out.output, lane), picked, "v_cndmask_b32 of {a:#010x}, {b:#010x}");
+        assert_eq!(harness::dword(&out.output, n + lane), a | 0x8000_0000, "v_mov_b32 -|{a:#010x}|");
+    }
+}
+
+/// T5, fixed: the moves are proved bit for bit under both MODEs.
+#[test]
+fn the_modifiers_of_a_move_are_exact() {
+    let Some(z3) = solver("vir::smt_tests::the_modifiers_of_a_move_are_exact") else { return };
+    let p = moves_with_modifiers();
+    for at in [KEPT, FLUSHED] {
+        assert_eq!(validated(z3, &p, at), Verdict::Proved);
+    }
+}
+
 /// The fix of F1 without a solver: a denormal constant factor keeps the guard's minimum
 /// of magnitudes (`dx.op` FMin), a normal one is tested by a single compare of the other.
 #[test]

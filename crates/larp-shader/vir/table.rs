@@ -238,7 +238,13 @@ fn vector() -> Vec<Entry> {
         lane(name, 1, un(op, s(0))).mode().cites(&[cite(AMD, V, "section 12.9, VOP1", amd), cite(GEM5, C, "vop1.cc", gem5)])
     };
     let mut out = vec![
-        lane("v_mov_b32", 1, s(0)).cites(&[cite(AMD, V, "section 12.9", "D = S0"), cite(GEM5, V, "vop1.cc, Inst_VOP1__V_MOV_B32", "a copy in the lanes of EXEC")]),
+        lane("v_mov_b32", 1, s(0))
+            .cites(&[
+                cite(AMD, V, "section 12.9", "D = S0"),
+                cite(GEM5, V, "vop1.cc, Inst_VOP1__V_MOV_B32", "a copy in the lanes of EXEC"),
+                cite(ROCJITSU, D, "lib/arith/tests/fp/separately_rounded_mad_test.cpp; tests/dot/dot2_test.cpp", "NEG flips a source's sign bit before anything else, a NaN's included (RDNA 1 and RDNA 2 captures)"),
+            ])
+            .open("VOP3 `abs` and `neg` on a move: no source read says whether v_mov_b32 honours them. The entry takes them as on v_cndmask_b32 (whose `neg` LLVM folds from `fneg`, a sign-bit operation): the sign bit cleared, then flipped, nothing else read."),
         float2("v_add_f32", Bin::FAdd, "any_fadd, reads MODE", "host float addition per lane"),
         float2("v_sub_f32", Bin::FSub, "any_fsub, reads MODE", "host float subtraction per lane"),
         float2("v_mul_f32", Bin::FMul, "any_fmul, reads MODE", "a case table: with a zero or subnormal first factor the result is a signed zero (a denormal-flushing model)")

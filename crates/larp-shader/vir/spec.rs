@@ -484,7 +484,7 @@ impl Modifiers {
             _ => None,
         };
         let integer_source = value.is_some_and(|v| matches!(v, Expr::Un(Un::FromI32 | Un::FromU32, _)));
-        let float = (b.entry.mode && !integer_source) || b.entry.name == "v_cndmask_b32";
+        let float = (b.entry.mode && !integer_source) || matches!(b.entry.name, "v_cndmask_b32" | "v_mov_b32");
         let values = b.entry.roles.iter().enumerate().filter(|r| *r.1 == Role::Value).fold(0u8, |m, (k, _)| m | 1 << k);
         let output = self.clamp || self.omod != 0;
         let float_result = value.is_some_and(is_float) && b.entry.name != "v_cndmask_b32";
