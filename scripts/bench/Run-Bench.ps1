@@ -20,13 +20,16 @@ Each run leaves <OutDir>\<Label>\<A|B>-<n>\play.log and run.json, for Summarize-
 In a package this reads bin\larp.exe and logs\play.log and starts the launcher; it writes
 only under -OutDir and never opens the game's files.
 
--CaptureSmokeTarget opts a single run into a short capture check. Set LARP_RECORD to
-<target>:p (or <target>:pa for an audit on refusal) and LARP_RECORD_PACKAGES_DIR to a fresh absolute folder in the run's environment.
+-CaptureSmokeTarget opts a single run into a short capture check. Pass one hash or a
+comma-separated array of hashes. Set LARP_RECORD to the same hashes with :p or :pa per
+hash and LARP_RECORD_PACKAGES_DIR to a fresh absolute folder in the run's environment.
+For multiple hashes, -CaptureSmokeProbe must name viper-probe.exe with check-package support.
 The default menu wait is 480 seconds from launch (-CaptureSmokeMenuTimeoutSeconds).
 After the menu gets its input, the first in-world report has 120 seconds
 (-CaptureSmokeWorldTimeoutSeconds). The capture window is then 30 seconds. A confirmed written
-package for the target can end the run as soon as it is written. An exact
--CaptureSmokeStableRefusal counts once the menu accepts input, including during scene loading.
+package with observable outputs ends the run as soon as it is validated. With one target,
+an exact -CaptureSmokeStableRefusal can end it after the menu accepts input. With multiple
+targets, refusals are recorded and the remaining capture window stays open.
 The smoke child logs at info because its menu, frame and capture markers require that level.
 
 .EXAMPLE
@@ -55,8 +58,10 @@ param(
     [string]$Launcher = 'series-s.cmd',
     [int]$MinDraws = 2000,
     [string]$OutDir = 'bench',
+    [Alias('CaptureSmokeTargets')]
     [ValidatePattern('^[0-9a-fA-F]{16}$')]
-    [string]$CaptureSmokeTarget,
+    [string[]]$CaptureSmokeTarget = @(),
+    [string]$CaptureSmokeProbe,
     [string[]]$CaptureSmokeStableRefusal = @(),
     [ValidateRange(1, 2147483647)]
     [int]$CaptureSmokeMenuTimeoutSeconds = 480,
@@ -114,30 +119,54 @@ $chosen = @(
     ) | Where-Object { $Sides.Contains($_.Name) }
 )
 
-$smoke = [bool]$CaptureSmokeTarget
+$smoke = $CaptureSmokeTarget.Count -gt 0
 if (-not $smoke -and ($CaptureSmokeStableRefusal.Count -or
+    $PSBoundParameters.ContainsKey('CaptureSmokeProbe') -or
     $PSBoundParameters.ContainsKey('CaptureSmokeMenuTimeoutSeconds') -or
     $PSBoundParameters.ContainsKey('CaptureSmokeWorldTimeoutSeconds'))) {
     throw 'Capture smoke options require CaptureSmokeTarget.'
 }
 if ($smoke) {
+    . (Join-Path $PSScriptRoot 'Capture-Smoke.ps1')
     if ($Runs -ne 1 -or $chosen.Count -ne 1) { throw 'A capture smoke test needs -Runs 1 and one side.' }
     if (-not $PSBoundParameters.ContainsKey('Seconds')) { $Seconds = 30 }
     if ($Seconds -lt 1) { throw 'A capture smoke window must be positive.' }
     $pollSeconds = 1
     $smokeSide = $chosen[0].Env
-    $expectedRecord = '{0}:p' -f $CaptureSmokeTarget
-    if ($smokeSide['LARP_RECORD'] -notin $expectedRecord, "${expectedRecord}a") { throw "Set LARP_RECORD=$expectedRecord or ${expectedRecord}a for the selected side." }
+    if (-not (Test-CaptureSmokeWatch $CaptureSmokeTarget $smokeSide['LARP_RECORD'])) {
+        $expectedRecord = ($CaptureSmokeTarget | ForEach-Object { "${_}:p" }) -join ','
+        throw "Set LARP_RECORD to exactly the selected hashes, for example $expectedRecord. Each can use :pa."
+    }
+    $validatePackage = $null
+    if ($CaptureSmokeProbe) {
+        $probe = Get-Item -LiteralPath $CaptureSmokeProbe
+        if ($probe.PSIsContainer -or $probe.Extension -ne '.exe') {
+            throw 'CaptureSmokeProbe must point to a viper-probe.exe that supports check-package.'
+        }
+        $probePath = $probe.FullName
+        $validatePackage = {
+            param([string]$Directory)
+            try {
+                & $probePath check-package $Directory > $null 2> $null
+                return $LASTEXITCODE -eq 0
+            }
+            catch { return $false }
+        }.GetNewClosure()
+    }
+    elseif ($CaptureSmokeTarget.Count -gt 1) {
+        throw 'Multiple capture targets require -CaptureSmokeProbe with check-package support.'
+    }
     $packages = [string]$smokeSide['LARP_RECORD_PACKAGES_DIR']
     if (-not $packages -or -not [IO.Path]::IsPathRooted($packages)) {
         throw 'Set LARP_RECORD_PACKAGES_DIR to an absolute, fresh folder.'
     }
     $packages = [IO.Path]::GetFullPath($packages)
-    if ((Test-Path -LiteralPath $packages -PathType Leaf) -or
-        (Get-ChildItem -LiteralPath $packages -Force -ErrorAction SilentlyContinue | Select-Object -First 1)) {
+    $packageDir = Get-Item -LiteralPath $packages -Force -ErrorAction SilentlyContinue
+    if ($packageDir -and (-not $packageDir.PSIsContainer -or
+        ($packageDir.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
+        (Get-ChildItem -LiteralPath $packages -Force | Select-Object -First 1))) {
         throw 'A capture smoke test needs a fresh package output folder.'
     }
-    . (Join-Path $PSScriptRoot 'Capture-Smoke.ps1')
 }
 $root = Join-Path $OutDir $Label
 if (Test-Path -LiteralPath $root) { throw "$root exists already: give another -Label." }
@@ -162,7 +191,7 @@ for ($n = 1; $n -le $Runs; $n++) {
         $variables = @($side.Env.GetEnumerator() | ForEach-Object { "$($_.Key)=$($_.Value)" }) -join ' '
         $what = "start $launch with [$variables], measure $Seconds s of the world, copy $log"
         if ($smoke) {
-            $what = "start $launch, check capture $CaptureSmokeTarget with $CaptureSmokeMenuTimeoutSeconds s for the menu, $CaptureSmokeWorldTimeoutSeconds s to enter the world and $Seconds s in-world, copy $log"
+            $what = "start $launch, check capture $($CaptureSmokeTarget -join ', ') with $CaptureSmokeMenuTimeoutSeconds s for the menu, $CaptureSmokeWorldTimeoutSeconds s to enter the world and $Seconds s in-world, copy $log"
         }
         if (-not $PSCmdlet.ShouldProcess($dest, $what)) { continue }
         if (Get-Process -Name larp -ErrorAction SilentlyContinue) { throw 'larp.exe is running already: close it first.' }
@@ -199,7 +228,7 @@ for ($n = 1; $n -le $Runs; $n++) {
                     if ($captureGame) { $lines = @(Read-CaptureSmokeLog $log $start) }
                     $smokeResult = Get-CaptureSmokeDecision $lines $start (Get-Date) $CaptureSmokeTarget $packages `
                         $CaptureSmokeStableRefusal $frameLine $MinDraws $Seconds $CaptureSmokeMenuTimeoutSeconds `
-                        $CaptureSmokeWorldTimeoutSeconds $menuReady $world
+                        $CaptureSmokeWorldTimeoutSeconds $menuReady $world $validatePackage
                     if (-not $menuReady -and $smokeResult.MenuReady) {
                         Write-Host "  the menu is ready: waiting up to $CaptureSmokeWorldTimeoutSeconds s to enter the world"
                     }
@@ -275,18 +304,22 @@ for ($n = 1; $n -le $Runs; $n++) {
         if ($smoke) {
             $record['menuReady'] = if ($menuReady) { $menuReady.ToUniversalTime().ToString('o') }
             $record['captureSmoke'] = @{
-                target = $CaptureSmokeTarget
+                target = $(if ($CaptureSmokeTarget.Count -eq 1) { $CaptureSmokeTarget[0] })
+                targets = $CaptureSmokeTarget
                 menuTimeoutSeconds = $CaptureSmokeMenuTimeoutSeconds
                 worldTimeoutSeconds = $CaptureSmokeWorldTimeoutSeconds
                 launchToMenuSeconds = $(if ($menuReady) { [math]::Round(($menuReady - [datetimeoffset]$start).TotalSeconds, 3) })
                 menuToWorldSeconds = $(if ($world) { [math]::Round(($world - $menuReady).TotalSeconds, 3) })
                 checkEndedAt = $(if ($smokeEndedAt) { $smokeEndedAt.ToUniversalTime().ToString('o') })
                 manifest = $smokeResult.Manifest
+                program = $smokeResult.Program
+                outputs = $smokeResult.Outputs
                 refusal = $smokeResult.Refusal
+                refusals = $smokeResult.Refusals
             }
             Write-Host "  $ended"
         }
-        $record | ConvertTo-Json | Set-Content -LiteralPath (Join-Path $dest 'run.json') -Encoding UTF8
+        $record | ConvertTo-Json -Depth 4 | Set-Content -LiteralPath (Join-Path $dest 'run.json') -Encoding UTF8
     }
 }
 Write-Host "Done: $root. Next: .\Summarize-Bench.ps1 -Path $root"

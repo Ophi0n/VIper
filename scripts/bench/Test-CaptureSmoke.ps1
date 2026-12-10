@@ -18,6 +18,8 @@ $root = Join-Path $temp ('larp-smoke-test-' + [guid]::NewGuid().ToString('N'))
 $packages = Join-Path $root 'capture output'
 $dir = Join-Path $packages "$hash-1"
 $manifest = Join-Path $dir 'manifest.json'
+$otherDir = Join-Path $packages "$other-2"
+$otherManifest = Join-Path $otherDir 'manifest.json'
 $menuMessage = 'INFO larp_gpu::pipeline::make: pipelines: every queued one is made, the title gets its input made=95239 held_ms=15000'
 $menu = "2026-01-01T10:00:15Z $menuMessage"
 $world = "2026-01-01T10:00:20Z $frame"
@@ -26,11 +28,25 @@ $written = "2026-01-01T10:00:22Z  INFO larp_gpu::passrec::package: dispatch pack
 $refused = "2026-01-01T10:00:23Z  WARN larp_gpu::passrec::package: dispatch package: not written, $refusal program=" +
     ('"{0}"' -f $hash)
 
-function Decide([string[]]$Lines, [int]$Elapsed = 25, [int]$MenuTimeout = 480, [int]$WorldTimeout = 120) {
-    Get-CaptureSmokeDecision $Lines $start $start.AddSeconds($Elapsed) $hash $packages @($refusal) $frameLine 2000 30 $MenuTimeout $WorldTimeout $null $null
+function Decide(
+    [string[]]$Lines, [int]$Elapsed = 25, [int]$MenuTimeout = 480, [int]$WorldTimeout = 120,
+    [string[]]$Targets = @($hash), [scriptblock]$ValidatePackage
+) {
+    Get-CaptureSmokeDecision $Lines $start $start.AddSeconds($Elapsed) $Targets $packages @($refusal) $frameLine 2000 30 $MenuTimeout $WorldTimeout $null $null $ValidatePackage
 }
 
 try {
+    if (-not (Test-CaptureSmokeWatch @($hash) "${hash}:p") -or
+        -not (Test-CaptureSmokeWatch @($hash) "${hash}:pa") -or
+        -not (Test-CaptureSmokeWatch @($hash.ToUpperInvariant(), $other) "${other}:pa,${hash}:p") -or
+        (Test-CaptureSmokeWatch @($hash, $other) "${hash}:p") -or
+        (Test-CaptureSmokeWatch @($hash) "${hash}:p,${other}:p") -or
+        (Test-CaptureSmokeWatch @($hash) "${hash}:p,${hash}:pa") -or
+        (Test-CaptureSmokeWatch @($hash, $hash) "${hash}:p") -or
+        (Test-CaptureSmokeWatch @($hash) "${hash}:a")) {
+        throw 'The recorder must watch exactly the selected complete hashes in capture modes.'
+    }
+
     New-Item -ItemType Directory -Path $dir -Force | Out-Null
     Assert-Ended (Decide @($refused, $written) 99) ''
     Assert-Ended (Decide @("2026-01-01T09:59:59Z $frame", $refused) 99) ''
@@ -38,7 +54,8 @@ try {
 
     Set-Content -LiteralPath $manifest -NoNewline -Value '{"schema":"viper.draw/1","program":'
     Assert-Ended (Decide @($menu, $world, $written)) ''
-    $valid = '{"schema":"viper.draw/1","program":{"hash":"' + $hash + '","stage":"pixel"},"draw":{"call":{}}}'
+    $valid = '{"schema":"viper.draw/1","program":{"hash":"' + $hash + '","stage":"pixel"},"draw":{"call":{}}' +
+        ',"resources":[{"kind":"buffer"}],"outputs":[{"resource":0,"hash":"' + ('e' * 64) + '"}]}'
     Set-Content -LiteralPath $manifest -NoNewline -Value $valid
     Assert-Ended (Decide @($menu, $world, $written)) ''
     Set-Content -LiteralPath $manifest -Value ($valid.Replace($hash, $other))
@@ -48,11 +65,50 @@ try {
     Assert-Ended (Decide @($menu, $world, $written)) ''
     (Get-Item -LiteralPath $manifest).LastWriteTimeUtc = $start.UtcDateTime.AddSeconds(22)
 
+    Assert-Ended (Decide @($menu, $world, $written.Replace('outputs=1', 'outputs=0'))) ''
+    Assert-Ended (Decide @($menu, $world, $written.Replace('outputs=1', 'outputs=2'))) ''
+    Assert-Ended (Decide @($menu, $world, $written.Replace('larp_gpu::passrec::package:', 'launcher:'))) ''
+    Set-Content -LiteralPath $manifest -Value ($valid.Replace('"resource":0', '"resource":1'))
+    Assert-Ended (Decide @($menu, $world, $written)) ''
+    Set-Content -LiteralPath $manifest -Value ($valid.Replace(('e' * 64), 'invalid'))
+    Assert-Ended (Decide @($menu, $world, $written)) ''
+    Set-Content -LiteralPath $manifest -Value $valid
+
     $done = Decide @($menu, $world, $written)
     Assert-Ended $done 'capture smoke written'
     if ($done.Manifest -ne $manifest -or $done.MenuReady -ne $start.AddSeconds(15) -or $done.World -ne $start.AddSeconds(20)) {
         throw 'Wrong manifest or world time.'
     }
+
+    New-Item -ItemType Directory -Path $otherDir | Out-Null
+    $dispatch = $valid.Replace($hash, $other).Replace('viper.draw/1', 'viper.dispatch/1').
+        Replace('"stage":"pixel"', '"stage":"compute"').Replace('"draw":{"call":{}}', '"dispatch":[1,2,3]')
+    $otherWritten = $written.Replace($hash, $other).Replace("$other-1", "$other-2").
+        Replace('10:00:22Z', '10:00:24Z')
+    Set-Content -LiteralPath $otherManifest -Value ($dispatch.Replace('[1,2,3]', '[0,2,3]'))
+    Assert-Ended (Decide @($menu, $world, $otherWritten) -Targets @($hash, $other)) ''
+    Set-Content -LiteralPath $otherManifest -Value $dispatch
+    $checked = [Collections.Generic.List[string]]::new()
+    $validator = {
+        param($directory)
+        $checked.Add($directory)
+        return $directory -eq $otherDir
+    }.GetNewClosure()
+    $multi = Decide @($menu, $world, $written, $refused, $otherWritten) -Targets @($hash, $other) -ValidatePackage $validator
+    Assert-Ended $multi 'capture smoke written'
+    if ($multi.Program -ne $other -or $multi.Manifest -ne $otherManifest -or $multi.Outputs -ne 1 -or
+        $multi.Refusals[$hash] -ne $refusal -or $multi.Refusal -or
+        $checked.Count -ne 2 -or $checked[0] -ne $dir -or $checked[1] -ne $otherDir) {
+        throw 'A rejected validation or a stable refusal must not prevent the next shader from winning.'
+    }
+    Assert-Ended (Decide @($menu, $world, $refused, $refused.Replace($hash, $other)) 50 -Targets @($hash, $other)) 'capture smoke window elapsed'
+    $beforeWorldMulti = $otherWritten.Replace('10:00:24Z', '10:00:10Z')
+    $multi = Decide @($beforeWorldMulti, $menu, $world, $written) -Targets @($hash, $other)
+    if ($multi.Program -ne $other -or $multi.MenuReady -or $multi.World) {
+        throw 'The first accepted package can end a multi-target capture before the world.'
+    }
+    $multi = Decide @($menu, $world, $written, $otherWritten) -Targets @($hash.ToUpperInvariant(), $other)
+    if ($multi.Program -ne $hash -or $multi.Manifest -ne $manifest) { throw 'The first accepted package must win.' }
     $early = $written.Replace('10:00:22Z', '10:00:12Z')
     $beforeWorld = Decide @($early, $menu, $world) 25
     Assert-Ended $beforeWorld 'capture smoke written'
@@ -129,6 +185,36 @@ try {
     [IO.File]::WriteAllText($log, $world + [char]10 + $written)
     $snapshot = @(Read-CaptureSmokeLog $log $start)
     if ($snapshot.Count -ne 1 -or $snapshot[0] -ne $world) { throw 'Partial log lines must not be consumed.' }
+
+    $fakePackage = Join-Path $root 'pilot package'
+    $bin = Join-Path $fakePackage 'bin'
+    New-Item -ItemType Directory -Path $bin -Force | Out-Null
+    New-Item -ItemType File -Path (Join-Path $bin 'larp.exe'), (Join-Path $fakePackage 'series-s.cmd') | Out-Null
+    $bench = Join-Path $PSScriptRoot 'Run-Bench.ps1'
+    $launchOptions = @{
+        Package = $fakePackage
+        Sides = 'A'
+        Runs = 1
+        Label = 'cli-smoke'
+        OutDir = $root
+        WhatIf = $true
+        EnvA = @{
+            LARP_RECORD = "${hash}:p"
+            LARP_RECORD_PACKAGES_DIR = Join-Path $root 'fresh captures'
+        }
+    }
+    & $bench @launchOptions -CaptureSmokeTarget $hash
+    $launchOptions.EnvA.LARP_RECORD = "${other}:pa,${hash}:p"
+    try {
+        & $bench @launchOptions -CaptureSmokeTarget $hash, $other
+        throw 'Multiple targets were accepted without a validator.'
+    }
+    catch {
+        if ($_.Exception.Message -notlike 'Multiple capture targets require *') { throw }
+    }
+    $testExecutable = [Diagnostics.Process]::GetCurrentProcess().Path
+    & $bench @launchOptions -CaptureSmokeTargets $hash, $other -CaptureSmokeProbe $testExecutable
+    if (Test-Path -LiteralPath (Join-Path $root 'cli-smoke')) { throw 'WhatIf must never launch a pilot.' }
 
     & {
         $launcher = [Diagnostics.Process]::GetCurrentProcess()

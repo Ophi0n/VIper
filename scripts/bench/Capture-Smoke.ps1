@@ -15,8 +15,11 @@ function Find-CaptureSmokeManifest(
     [string]$LogPath,
     [string]$Packages,
     [string]$Target,
-    [datetimeoffset]$Started
+    [datetimeoffset]$Started,
+    [int]$OutputCount,
+    [scriptblock]$ValidatePackage
 ) {
+    if ($OutputCount -lt 1) { return }
     $root = [IO.Path]::GetFullPath($Packages)
     try { $directory = [IO.Path]::GetFullPath($LogPath) }
     catch [System.ArgumentException] { return }
@@ -24,7 +27,7 @@ function Find-CaptureSmokeManifest(
     $leaf = Split-Path -Leaf $directory
     if ($leaf -notmatch "^$Target-\d+$" -or $directory -ne (Join-Path $root $leaf)) { return }
     $item = Get-Item -LiteralPath $directory -ErrorAction SilentlyContinue
-    if (-not $item -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
+    if (-not $item -or -not $item.PSIsContainer -or ($item.Attributes -band [IO.FileAttributes]::ReparsePoint)) { return }
     $file = Get-Item -LiteralPath (Join-Path $directory 'manifest.json') -ErrorAction SilentlyContinue
     if (-not $file -or $file.PSIsContainer -or ($file.Attributes -band [IO.FileAttributes]::ReparsePoint) -or
         $file.LastWriteTimeUtc -lt $Started.UtcDateTime) { return }
@@ -34,18 +37,48 @@ function Find-CaptureSmokeManifest(
         $manifest = ConvertFrom-Json -InputObject $json -ErrorAction Stop
     }
     catch { return }
-    if ($manifest.program.hash -ne $Target) { return }
-    if ($manifest.schema -eq 'viper.dispatch/1' -and $manifest.program.stage -eq 'compute' -and
-        @($manifest.dispatch).Count -eq 3) { return $file.FullName }
-    if ($manifest.schema -eq 'viper.draw/1' -and $manifest.program.stage -in 'vertex', 'pixel' -and
-        $null -ne $manifest.draw) { return $file.FullName }
+    if ($manifest.program.hash -cne $Target -or $manifest.outputs -isnot [array] -or
+        $manifest.outputs.Count -ne $OutputCount -or $manifest.resources -isnot [array]) { return }
+    if ($manifest.schema -ceq 'viper.dispatch/1') {
+        if ($manifest.program.stage -cne 'compute' -or $null -ne $manifest.draw -or
+            $manifest.dispatch -isnot [array] -or $manifest.dispatch.Count -ne 3) { return }
+        foreach ($group in $manifest.dispatch) {
+            if (($group -isnot [int] -and $group -isnot [long]) -or $group -lt 1 -or $group -gt 65535) { return }
+        }
+    }
+    elseif ($manifest.schema -ceq 'viper.draw/1') {
+        if ($manifest.program.stage -cnotin 'vertex', 'pixel' -or $null -ne $manifest.dispatch -or
+            $null -eq $manifest.draw.call) { return }
+    }
+    else { return }
+    $seen = [Collections.Generic.HashSet[long]]::new()
+    foreach ($output in $manifest.outputs) {
+        $resource = $output.resource
+        if (($resource -isnot [int] -and $resource -isnot [long]) -or
+            $resource -lt 0 -or $resource -ge $manifest.resources.Count -or
+            $output.hash -cnotmatch '^[0-9a-f]{64}$' -or -not $seen.Add($resource)) { return }
+    }
+    if ($ValidatePackage -and -not (& $ValidatePackage $directory)) { return }
+    return $file.FullName
+}
+
+# Keep the supervisor and the recorder on the same set of complete program hashes.
+function Test-CaptureSmokeWatch([string[]]$Targets, [string]$Record) {
+    $expected = [Collections.Generic.HashSet[string]]::new([StringComparer]::OrdinalIgnoreCase)
+    foreach ($target in $Targets) {
+        if ($target -notmatch '^[0-9a-f]{16}$' -or -not $expected.Add($target)) { return $false }
+    }
+    foreach ($entry in $Record.Split(',')) {
+        if ($entry -cnotmatch '^([0-9a-fA-F]{16}):pa?$' -or -not $expected.Remove($Matches[1])) { return $false }
+    }
+    return $expected.Count -eq 0
 }
 
 function Get-CaptureSmokeDecision(
     [string[]]$Lines,
     [datetimeoffset]$Started,
     [datetimeoffset]$Now,
-    [string]$Target,
+    [string[]]$Targets,
     [string]$Packages,
     [string[]]$Refusals,
     [string]$FrameLine,
@@ -54,14 +87,18 @@ function Get-CaptureSmokeDecision(
     [int]$MenuTimeoutSeconds,
     [int]$WorldTimeoutSeconds,
     [Nullable[datetimeoffset]]$MenuReady,
-    [Nullable[datetimeoffset]]$World
+    [Nullable[datetimeoffset]]$World,
+    [scriptblock]$ValidatePackage
 ) {
     $result = @{
         MenuReady = $MenuReady
         World = $World
         Ended = $null
         Manifest = $null
+        Program = $null
+        Outputs = $null
         Refusal = $null
+        Refusals = @{}
     }
     $menuLimit = $Started.AddSeconds($MenuTimeoutSeconds)
     $menuLine = '^\S+\s+INFO\s+larp_gpu::pipeline::make:\s+pipelines: (?:every queued one is made, the title gets its input|those drawn and dispatched before are made, the title gets its input \(LARP_PIPELINE_HOLD=drawn\))(?=\s+\w+=|\s*$)'
@@ -76,6 +113,8 @@ function Get-CaptureSmokeDecision(
         if ($line -match 'device removal:|the submission at the removal|host GPU device removed') {
             $result.Ended = 'capture smoke device removal'
             $result.Manifest = $null
+            $result.Program = $null
+            $result.Outputs = $null
             $result.Refusal = $null
             return $result
         }
@@ -95,17 +134,23 @@ function Get-CaptureSmokeDecision(
         $inWorld = $result.World -and $instant -ge $result.World
         if ($inWorld) { $limit = $result.World.AddSeconds($Seconds) }
         if ($instant -gt $limit) { continue }
-        if ($line -notmatch '\sprogram="?([a-f0-9]{16})"?(?=\s|$)' -or $Matches[1] -ne $Target) { continue }
-        if ($line -match 'dispatch package: written\s+program=\S+\s+dir=(.+)\s+outputs=\d+\s*$') {
-            $manifestPath = Find-CaptureSmokeManifest $Matches[1] $Packages $Target $Started
+        if ($line -notmatch '\sprogram="?([a-f0-9]{16})"?(?=\s|$)' -or $Targets -notcontains $Matches[1]) { continue }
+        $program = $Matches[1].ToLowerInvariant()
+        if ($line -match '^\S+\s+INFO\s+larp_gpu::passrec::package:\s+dispatch package: written\s+program=\S+\s+dir=(.+)\s+outputs=(\d{1,9})\s*$') {
+            $outputs = [int]$Matches[2]
+            $manifestPath = Find-CaptureSmokeManifest $Matches[1] $Packages $program $Started $outputs $ValidatePackage
             if ($manifestPath) {
                 $result.Ended = 'capture smoke written'
                 $result.Manifest = $manifestPath
+                $result.Program = $program
+                $result.Outputs = $outputs
             }
         }
         elseif ($afterMenu -and $line -match 'dispatch package: not written, (.+?)\s+program=\S+(?:\s+dir=.*)?\s*$') {
             $reason = $Matches[1]
-            if ($Refusals -ccontains $reason -or $Refusals -ccontains ($reason -creplace '^slot \d+: ', '')) {
+            $result.Refusals[$program] = $reason
+            if ($Targets.Count -eq 1 -and ($Refusals -ccontains $reason -or
+                $Refusals -ccontains ($reason -creplace '^slot \d+: ', ''))) {
                 $result.Ended = 'capture smoke refused'
                 $result.Refusal = $reason
             }
