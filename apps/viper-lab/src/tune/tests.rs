@@ -133,11 +133,11 @@ fn every_switch_the_translator_reads_has_a_domain_it_reads() {
 #[test]
 fn the_space_is_generated_with_its_dependencies() {
     let exact = Space::new(false, true);
-    assert_eq!(exact.points.len(), 144);
+    assert_eq!(exact.points.len(), 288);
     assert_eq!(exact.points[0], vec![0; exact.dims.len()]);
     assert!(exact.points.iter().all(|p| exact.exact(p)));
     let all = Space::new(true, true);
-    assert_eq!(all.points.len(), 2160, "15 legacy forms × 144");
+    assert_eq!(all.points.len(), 2880, "15 legacy forms × 4 multiply-add forms × 48");
     for p in &all.points {
         let at = |name: &str| all.value(p, name);
         if at("LARP_FAST_LEGACY_MUL") == "1" {
@@ -153,7 +153,7 @@ fn the_space_is_generated_with_its_dependencies() {
     }
     assert!(all.points.iter().any(|p| !all.exact(p)));
     let other = Space::new(false, false);
-    assert_eq!(other.points.len(), 48);
+    assert_eq!(other.points.len(), 96);
     assert!(other.kept.iter().any(|(name, _)| *name == "LARP_AMD_WIDEN"));
     let (space, _, digests) = space_of(&SpaceArgs { inexact: false });
     let distinct: std::collections::BTreeSet<&String> = digests.iter().collect();
@@ -197,18 +197,18 @@ fn strategies_begin_at_base_find_what_acts_and_stop_when_told() {
     assert_eq!(pruned[0].0, 0);
     assert_eq!(
         pruned.len(),
-        1 + 8 + 2,
-        "base, the eight single moves, the two pairs of the switches that act"
+        1 + 9 + 2,
+        "base, the nine single moves, the two pairs of the switches that act"
     );
     assert_eq!(classes(&pruned), 6);
     let full = search(usize::MAX, false, 1).run(Strategy::Exhaustive, &mut |n| Some(outcome(n)));
-    assert_eq!(full.len(), 144);
+    assert_eq!(full.len(), 288);
     for strategy in [Strategy::Random, Strategy::Bandit] {
         let trail = search(usize::MAX, true, 7).run(strategy, &mut |n| Some(outcome(n)));
         let points: std::collections::BTreeSet<usize> = trail.iter().map(|(n, _)| *n).collect();
         assert_eq!(
             (trail[0].0, points.len(), trail.len()),
-            (0, 144, 144),
+            (0, 288, 288),
             "{strategy:?}"
         );
         let again = search(20, true, 7).run(strategy, &mut |n| Some(outcome(n)));
@@ -736,7 +736,7 @@ fn replay_compares_the_strategies_on_the_complete_table() {
         "--seeds",
         "3",
         "--budgets",
-        "1,144",
+        "1,288",
     ]);
     let doc = crate::json::Json::parse(&std::fs::read_to_string(out.join("replay.json")).unwrap())
         .unwrap();
@@ -752,7 +752,7 @@ fn replay_compares_the_strategies_on_the_complete_table() {
             .unwrap()
     };
     for strategy in ["exhaustive", "random", "bandit"] {
-        assert_eq!(found(strategy, 144.0), 1.0, "{strategy}");
+        assert_eq!(found(strategy, 288.0), 1.0, "{strategy}");
         assert!(
             found(strategy, 1.0) < 1.0,
             "{strategy}: base alone is one output of several"

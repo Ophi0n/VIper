@@ -32,6 +32,7 @@ mod probes;
 mod rules;
 pub(crate) mod smt;
 mod smt_expr;
+mod smt_fma;
 pub(crate) mod smt_fp;
 mod smt_forms;
 mod smt_tests;

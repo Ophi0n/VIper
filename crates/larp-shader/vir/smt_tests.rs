@@ -463,6 +463,7 @@ fn the_translated_multiply_adds_are_validated() {
             Lowered::FMad => FmaForm::FMad,
             Lowered::Split => FmaForm::Split,
             Lowered::Fast => FmaForm::Fast,
+            Lowered::Exact => FmaForm::Exact,
         };
         for column in [0, 1] {
             as_written(z3, &p, column, |h, x| smt_fp::fma(h, written, &x[0], &x[1], &x[2]));

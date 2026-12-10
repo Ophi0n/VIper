@@ -28,7 +28,9 @@
 //! operand, quieted, or the positive quiet NaN when it has none
 //! ([`nan_of`]). Where a host may differ and the interpreter does not say:
 //! a host may flush f32 denormals to zero; `fdiv` marked `arcp` may
-//! multiply by a reciprocal; `FMad` may be fused (here it is not).
+//! multiply by a reciprocal; `FMad` may be fused (here it is not). Doubles
+//! are IEEE binary64 with the same rules; `fpext` and `fptrunc` keep a
+//! NaN's sign and the top of its payload.
 
 use std::cell::{Cell, RefCell};
 use std::collections::HashMap;
@@ -267,6 +269,10 @@ impl Module {
         self.types[ty.0 as usize] == TypeDef::Float
     }
 
+    fn is_f64(&self, ty: Ty) -> bool {
+        self.types[ty.0 as usize] == TypeDef::Double
+    }
+
     /// Runs `main` for the thread group `host` describes, wave by wave.
     pub(crate) fn run(&self, host: &mut Host) {
         let succs: Vec<Vec<usize>> = self.blocks.iter().map(|b| successors(b.term).to_vec()).collect();
@@ -279,6 +285,19 @@ impl Module {
             run.wave(&layout);
             vals = run.vals;
         }
+    }
+
+    /// Of the instructions of the reached blocks, those that make a double or read one:
+    /// arithmetic and compares, and conversions (`fpext`, `fptrunc`, bit casts).
+    pub(crate) fn double_operations(&self) -> (usize, usize) {
+        let reached = self.reached();
+        let double = |v: V| self.types[self.type_of(v).0 as usize] == TypeDef::Double;
+        let insts = self.blocks.iter().enumerate().filter(|(b, _)| reached[*b]).flat_map(|(_, blk)| blk.body.iter().map(|&i| &self.insts[i as usize]));
+        insts.fold((0, 0), |(arith, casts), inst| match inst.op {
+            Op::Bin(_, a, _) | Op::Cmp(_, a, _) if double(a) => (arith + 1, casts),
+            Op::Cast(_, a) if double(a) || self.types[inst.ty.0 as usize] == TypeDef::Double => (arith, casts + 1),
+            _ => (arith, casts),
+        })
     }
 
     /// The instructions of the reached blocks.
@@ -422,8 +441,10 @@ impl Run<'_> {
         }
         for &l in set {
             let r = match &inst.op {
-                Op::Bin(op, a, b) => self.get(*a, l).zip(self.get(*b, l)).and_then(|(a, b)| {
-                    if m.is_f32(ty) { Some(float_bin(*op, a, b)) } else { int_bin(*op, m.bits(ty), a, b) }
+                Op::Bin(op, a, b) => self.get(*a, l).zip(self.get(*b, l)).and_then(|(a, b)| match () {
+                    _ if m.is_f32(ty) => Some(float_bin(*op, a, b)),
+                    _ if m.is_f64(ty) => Some(double_bin(*op, a, b)),
+                    _ => int_bin(*op, m.bits(ty), a, b),
                 }),
                 Op::Cast(op, a) => self.get(*a, l).and_then(|x| cast(*op, &m.types[m.type_of(*a).0 as usize], &m.types[ty.0 as usize], x)),
                 Op::Cmp(p, a, b) => {
@@ -634,7 +655,45 @@ fn float_bin(op: Bin, a: u64, b: u64) -> u64 {
     u64::from(nan_of(r, &[x, y]))
 }
 
+/// A double operation, with the NaN rule of [`nan_of`].
+fn double_bin(op: Bin, a: u64, b: u64) -> u64 {
+    let (x, y) = (f64::from_bits(a), f64::from_bits(b));
+    let r = match op {
+        Bin::Add => x + y,
+        Bin::Sub => x - y,
+        Bin::Mul => x * y,
+        _ => panic!("{op:?} of doubles is not supported"),
+    };
+    if !r.is_nan() {
+        return r.to_bits();
+    }
+    [x, y].iter().find(|v| v.is_nan()).map_or(0x7FF8_0000_0000_0000, |v| v.to_bits() | 1 << 51)
+}
+
+/// An f32 as a double: exact; a NaN keeps its sign and the top of its payload, quieted.
+fn widened(x: u32) -> u64 {
+    let f = f32::from_bits(x);
+    if !f.is_nan() {
+        return f64::from(f).to_bits();
+    }
+    u64::from(x >> 31) << 63 | 0x7FF8_0000_0000_0000 | u64::from(x & 0x007F_FFFF) << 29
+}
+
+/// A double rounded to nearest even as an f32; a NaN keeps its sign and the top of its
+/// payload, quieted.
+fn narrowed(x: u64) -> u32 {
+    let f = f64::from_bits(x);
+    if !f.is_nan() {
+        return (f as f32).to_bits();
+    }
+    ((x >> 63) as u32) << 31 | 0x7FC0_0000 | (x >> 29) as u32 & 0x007F_FFFF
+}
+
 fn compare(p: u8, bits: u32, a: u64, b: u64) -> bool {
+    if p <= pred::TRUE && bits == 64 {
+        let (x, y) = (f64::from_bits(a), f64::from_bits(b));
+        return if x.is_nan() || y.is_nan() { p & 8 != 0 } else { (p & 1 != 0 && x == y) || (p & 2 != 0 && x > y) || (p & 4 != 0 && x < y) };
+    }
     if p <= pred::TRUE {
         let (x, y) = (f32::from_bits(a as u32), f32::from_bits(b as u32));
         // Bits 0-2 of a float predicate: equal, greater, less; bit 3: or unordered.
@@ -687,7 +746,9 @@ fn cast(op: Cast, from: &TypeDef, to: &TypeDef, x: u64) -> Option<u64> {
             let limit = (1u64 << (bits - 1)) as f64;
             (f >= -limit && f < limit).then(|| f as i64 as u64 & mask(bits))?
         }
-        Cast::FpTrunc => panic!("fptrunc is not supported"),
+        Cast::FpExt if *from == TypeDef::Float && *to == TypeDef::Double => widened(x as u32),
+        Cast::FpTrunc if *from == TypeDef::Double && *to == TypeDef::Float => u64::from(narrowed(x)),
+        Cast::FpExt | Cast::FpTrunc => panic!("{op:?} between {from:?} and {to:?} is not supported"),
     })
 }
 

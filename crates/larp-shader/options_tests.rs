@@ -667,7 +667,7 @@ fn the_settings_of_no_switch_and_no_host_read_as_they_did() {
     let edges = if super::on_wine() { "0" } else { "1" };
     let want = format!(
         "LARP_AMD_WIDEN=39f0e9aeb156a61c\nLARP_BVH_FENCES=0\nLARP_DEFER_DISCARDS=0\nLARP_FAST_LEGACY_MUL=0\n\
-         LARP_FMA_FORM=fmad\nLARP_HEAP_FIRST_LANE=0\nLARP_HEAP_NONUNIFORM=none\nLARP_JOIN_EDGES={edges}\n\
+         LARP_FMA_FORM=fmad\nLARP_HEAP_FIRST_LANE=0\nLARP_HEAP_NONUNIFORM=none\nLARP_JOIN_EDGES={edges}\nLARP_LEGACY_FMA=unfused\n\
          LARP_LEGACY_MUL_FORM=default\nLARP_LEGACY_MUL_PROOFS=0\nLARP_LOOP_EXIT={edges}\nLARP_LOOP_REPORT=0\n\
          LARP_MESH_COUNTS=default\nLARP_MESH_EDGE_FLAGS=0\nLARP_NATIVE_HALF_OPS=0\nLARP_NO_LIVE_QUADS=none\nLARP_OMOD=guide\n\
          LARP_SCALAR_MEMORY=0\nLARP_SHADER_LOOP_LIMIT=1048576\nLARP_SHADER_OPT=127\nLARP_WAVE_FLOW=off\n\

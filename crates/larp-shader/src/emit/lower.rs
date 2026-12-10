@@ -2335,14 +2335,36 @@ pub(super) enum FmaForm {
     /// `fmul` then `fadd` without a flag: never fused, two roundings. Not exact (the
     /// last bit may differ from the console's); the reference for an unfused result.
     Split,
+    /// The product exact in f64, the sum rounded to odd there, then to nearest f32
+    /// ([`Lower::exact_fma`]): one rounding, as the console's. Exact; costs f64 work.
+    Exact,
 }
 
 pub(super) fn parse_fma_form(value: Option<&str>) -> FmaForm {
     match value.map(str::trim) {
         Some("fast") => FmaForm::Fast,
         Some("split") => FmaForm::Split,
+        Some("exact") => FmaForm::Exact,
         _ => FmaForm::FMad,
     }
+}
+
+/// How the slots GFX10.1 names `v_mac_legacy_f32` (VOP2 0x06, VOP3 0x106) and
+/// `v_mad_legacy_f32` (VOP3 0x140) are read: GFX10.1's product rounded then summed
+/// (`unfused`, the default), or GFX10.3's `v_fmac_legacy_f32` / `v_fma_legacy_f32`
+/// (`fused`: `+0 + c` where a factor is zero, else the fused product and sum, made
+/// exact by [`Lower::exact_fma`]). `LARP_LEGACY_FMA`.
+pub(super) fn parse_legacy_fma(value: Option<&str>) -> bool {
+    value.is_some_and(|v| v.trim() == "fused")
+}
+
+/// `LARP_LEGACY_FMA` ([`parse_legacy_fma`]).
+pub(super) fn legacy_fma_fused() -> bool {
+    if let Some(on) = super::options::scoped(|o| o.legacy_fma_fused) {
+        return on;
+    }
+    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ON.get_or_init(|| parse_legacy_fma(std::env::var("LARP_LEGACY_FMA").ok().as_deref()))
 }
 
 #[cfg(test)]
@@ -2368,7 +2390,7 @@ pub(super) fn fma_form() -> FmaForm {
 #[test]
 fn a_multiply_add_form_is_named_exactly_or_is_fmad() {
     use FmaForm::*;
-    for (name, form) in [("fmad", FMad), ("fast", Fast), ("split", Split)] {
+    for (name, form) in [("fmad", FMad), ("fast", Fast), ("split", Split), ("exact", Exact)] {
         assert_eq!(parse_fma_form(Some(name)), form);
         assert_eq!(parse_fma_form(Some(&format!(" {name}\n"))), form);
     }
@@ -5771,11 +5793,54 @@ impl<'a> Lower<'a> {
     fn fmad(&mut self, a: V, b: V, c: V) -> V {
         let flags = match fma_form() {
             FmaForm::FMad => return self.s.op(self.cur, "tertiary.f32", Attr::ReadNone, self.s.t.f32, 46, &[a, b, c]),
+            FmaForm::Exact => return self.exact_fma(a, b, c),
             FmaForm::Fast => FMF_FAST,
             FmaForm::Split => 0,
         };
         let product = self.s.m.bin_flags(self.cur, Bin::Mul, a, b, flags);
         self.s.m.bin_flags(self.cur, Bin::Add, product, c, flags)
+    }
+
+    /// `a × b + c` rounded once to f32, as the console's fused multiply-add: in f64 the
+    /// product is exact (24 + 24 bits, exponents within range) and the sum and its error
+    /// exact together (TwoSum); the sum rounded to odd (its last bit set where the error
+    /// is not zero, from the neighbour on the error's side) then to nearest f32 is the
+    /// exact result rounded once (Boldo and Melquiond, 53 ≥ 24 + 2). No f64 value is
+    /// ever a denormal; f32 denormals are read and written as the host's other f32
+    /// operations do (`fpext`, `fptrunc`). A NaN or an infinity makes the sum one, with
+    /// a NaN error, which the unordered compare keeps from the rounding to odd.
+    fn exact_fma(&mut self, a: V, b: V, c: V) -> V {
+        self.s.flags |= flags::DOUBLES | flags::INT64;
+        let (cur, f64t, i64t) = (self.cur, self.s.m.double(), self.s.m.int(64));
+        let wide = |l: &mut Self, x: V| l.s.m.cast(cur, Cast::FpExt, x, f64t);
+        let (a, b, c) = (wide(self, a), wide(self, b), wide(self, c));
+        let p = self.s.m.bin(cur, Bin::Mul, a, b);
+        let (s, e) = self.two_sum(p, c);
+        let zero = self.s.m.f64_zero();
+        let exact = self.s.m.cmp(cur, pred::UEQ, e, zero);
+        let s_bits = self.s.m.cast(cur, Cast::Bitcast, s, i64t);
+        let e_bits = self.s.m.cast(cur, Cast::Bitcast, e, i64t);
+        let signs = self.s.m.bin(cur, Bin::Xor, s_bits, e_bits);
+        let k63 = self.s.m.int_const(i64t, 63);
+        let toward_zero = self.s.m.bin(cur, Bin::LShr, signs, k63);
+        let neighbour = self.s.m.bin(cur, Bin::Sub, s_bits, toward_zero);
+        let one = self.s.m.int_const(i64t, 1);
+        let odd = self.s.m.bin(cur, Bin::Or, neighbour, one);
+        let rounded = self.s.m.select(cur, exact, s_bits, odd);
+        let rounded = self.s.m.cast(cur, Cast::Bitcast, rounded, f64t);
+        self.s.m.cast(cur, Cast::FpTrunc, rounded, self.s.t.f32)
+    }
+
+    /// Knuth's TwoSum of two doubles: their sum rounded and the error, which together
+    /// are the exact sum.
+    fn two_sum(&mut self, x: V, y: V) -> (V, V) {
+        let cur = self.cur;
+        let s = self.s.m.bin(cur, Bin::Add, x, y);
+        let y_part = self.s.m.bin(cur, Bin::Sub, s, x);
+        let x_part = self.s.m.bin(cur, Bin::Sub, s, y_part);
+        let x_error = self.s.m.bin(cur, Bin::Sub, x, x_part);
+        let y_error = self.s.m.bin(cur, Bin::Sub, y, y_part);
+        (s, self.s.m.bin(cur, Bin::Add, x_error, y_error))
     }
 
     /// `f` narrowed to an f16 in the low bits as the console's 16-bit float results are:
@@ -6023,15 +6088,35 @@ impl<'a> Lower<'a> {
             return self.s.m.bin(c, Bin::Mul, a, b);
         }
         let m = self.s.m.bin(c, Bin::Mul, a, b);
-        // A denormal constant (an inline integer 1 to 64 read as a float is one) is a
-        // zero to a console that flushes its inputs before the zero test (LLVM, NIR,
-        // rocjitsu; docs/viper/nuit/validation-traductions.md, C2): it keeps its test.
-        let normal = |v: V| self.s.m.float_value(v).is_some_and(f32::is_normal);
-        let a_const = normal(a);
-        let b_const = normal(b);
-        if a_const && b_const {
+        let (a_const, b_const) = (self.normal_constant(a), self.normal_constant(b));
+        let Some(z) = self.legacy_zero(a, b, a_const, b_const) else {
             return m;
+        };
+        let zero = self.s.m.f32(0);
+        let r = self.s.m.select(c, z, zero, m);
+        let plain = guarded_legacy_mul() && !self.s.m.from_inf_source(a) && !self.s.m.from_inf_source(b);
+        if plain || legacy_mul_proofs() {
+            self.s.m.legacy_product(a, b, m, r, (!a_const, !b_const), plain);
         }
+        r
+    }
+
+    /// A denormal constant (an inline integer 1 to 64 read as a float is one) is a
+    /// zero to a console that flushes its inputs before the zero test (LLVM, NIR,
+    /// rocjitsu; docs/viper/nuit/validation-traductions.md, C2): only a normal one
+    /// spares its factor's test.
+    fn normal_constant(&self, v: V) -> bool {
+        self.s.m.float_value(v).is_some_and(f32::is_normal)
+    }
+
+    /// Whether a factor of the legacy product of `a` and `b` is zero, `a_const` and
+    /// `b_const` saying which are normal constants; none where both are.
+    fn legacy_zero(&mut self, a: V, b: V, a_const: bool, b_const: bool) -> Option<V> {
+        if a_const && b_const {
+            return None;
+        }
+        let c = self.cur;
+        let form = legacy_mul_form();
         let zero = self.s.m.f32(0);
         // Single-compare exact guard:
         // - If one operand is a normal constant, checking only the other operand
@@ -6039,7 +6124,7 @@ impl<'a> Lower<'a> {
         // - Otherwise `min(|a|, |b|) == 0` catches either operand being `±0`
         //   (DXIL `FMin` returns the non-NaN operand when one input is NaN, and
         //   `|-0| == +0`), avoiding a second compare + `or` and reducing SGPR spills.
-        let z = if a_const {
+        Some(if a_const {
             self.s.m.cmp(c, pred::OEQ, b, zero)
         } else if b_const {
             self.s.m.cmp(c, pred::OEQ, a, zero)
@@ -6055,13 +6140,20 @@ impl<'a> Lower<'a> {
             let abs_b = self.unary(6, b);
             let min_ab = self.binary(36, abs_a, abs_b);
             self.s.m.cmp(c, pred::OEQ, min_ab, zero)
+        })
+    }
+
+    /// GFX10.3's `v_fma_legacy_f32` (and `v_fmac_legacy_f32`): `+0 + c` where a factor
+    /// is zero, else `a × b + c` rounded once ([`Self::exact_fma`]).
+    fn fused_legacy(&mut self, a: V, b: V, c: V) -> V {
+        let fused = self.exact_fma(a, b, c);
+        let (a_const, b_const) = (self.normal_constant(a), self.normal_constant(b));
+        let Some(z) = self.legacy_zero(a, b, a_const, b_const) else {
+            return fused;
         };
-        let r = self.s.m.select(c, z, zero, m);
-        let plain = guarded_legacy_mul() && !self.s.m.from_inf_source(a) && !self.s.m.from_inf_source(b);
-        if plain || legacy_mul_proofs() {
-            self.s.m.legacy_product(a, b, m, r, (!a_const, !b_const), plain);
-        }
-        r
+        let zero = self.s.m.f32(0);
+        let plus = self.s.m.bin(self.cur, Bin::Add, zero, c);
+        self.s.m.select(self.cur, z, plus, fused)
     }
 
     // ---- lane booleans ----
@@ -11499,6 +11591,7 @@ impl<'a> Lower<'a> {
                         let m = self.s.m.bin(c, Bin::Mul, a, bb);
                         self.s.m.bin(c, Bin::Add, m, acc)
                     }
+                    _ if legacy_fma_fused() => self.fused_legacy(a, bb, acc),
                     _ if fast_legacy_mul() => self.fmad(a, bb, acc),
                     _ => {
                         let m = self.legacy_mul(inst, a, bb);
@@ -11509,7 +11602,9 @@ impl<'a> Lower<'a> {
             }
             "v_mad_f32" | "v_madak_f32" | "v_madmk_f32" | "v_mad_legacy_f32" => {
                 let (a, bb, cc) = (f(self, 0)?, f(self, 1)?, f(self, 2)?);
-                let r = if name == "v_mad_legacy_f32" && fast_legacy_mul() {
+                let r = if name == "v_mad_legacy_f32" && legacy_fma_fused() {
+                    self.fused_legacy(a, bb, cc)
+                } else if name == "v_mad_legacy_f32" && fast_legacy_mul() {
                     self.fmad(a, bb, cc)
                 } else {
                     let m = if name == "v_mad_legacy_f32" {

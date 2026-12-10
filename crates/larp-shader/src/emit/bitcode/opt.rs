@@ -81,6 +81,8 @@ pub(crate) struct Usage {
     pub wave_ops: bool,
     /// A 64-bit integer, as a result or an operand.
     pub int64: bool,
+    /// A double, as a result or an operand.
+    pub doubles: bool,
     /// A typed load of several components from a UAV.
     pub typed_uav_loads: bool,
     /// A handle from the view heap.
@@ -1258,6 +1260,7 @@ impl Module {
         let mut u = Usage::default();
         let reached = self.reached();
         let wide = |ty: Ty| self.types[ty.0 as usize] == TypeDef::Int(64);
+        let double = |ty: Ty| self.types[ty.0 as usize] == TypeDef::Double;
         let narrow = |ty: Ty| matches!(self.types[ty.0 as usize], TypeDef::Half | TypeDef::Int(16));
         // The first field of a handle's annotation: its kind, with the UAV
         // bit; the second: the component type and count.
@@ -1288,10 +1291,12 @@ impl Module {
                 let inst = &self.insts[i as usize];
                 u.native_half |= narrow(inst.ty);
                 u.int64 |= wide(inst.ty);
+                u.doubles |= double(inst.ty);
                 for_each_operand(&inst.op, |v| {
                     let ty = self.type_of(v);
                     u.native_half |= narrow(ty);
                     u.int64 |= wide(ty);
+                    u.doubles |= double(ty);
                 });
                 let Op::Call(f, args) = &inst.op else {
                     continue;

@@ -80,7 +80,7 @@ const fn lever(name: &'static str, values: &'static [Value], why: &'static str) 
 const EXACT_FORMS: &[&str] = &["default", "or", "minabs"];
 
 /// Every switch of `larp_shader::SWITCHES`, in its order.
-pub const SWITCHES: [Switch; 21] = [
+pub const SWITCHES: [Switch; 22] = [
     Switch {
         name: "LARP_AMD_WIDEN",
         role: Role::Lever,
@@ -129,6 +129,7 @@ pub const SWITCHES: [Switch; 21] = [
             ),
             inexact("fast", "fast-math flags: the driver may contract"),
             inexact("split", "two roundings"),
+            exact("exact", "one rounding, through f64"),
         ],
         "the form of a console fused multiply-add",
     ),
@@ -146,6 +147,11 @@ pub const SWITCHES: [Switch; 21] = [
         "LARP_JOIN_EDGES",
         &[exact("1", ""), exact("0", "")],
         "empty edge blocks left out of the module",
+    ),
+    kept(
+        "LARP_LEGACY_FMA",
+        Role::Workaround,
+        "GFX10.1's or GFX10.3's reading of the legacy multiply-adds: semantics, no lever",
     ),
     lever(
         "LARP_LEGACY_MUL_FORM",

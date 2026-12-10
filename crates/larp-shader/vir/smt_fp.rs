@@ -38,6 +38,13 @@ pub const NSZ: u8 = 1 << 3;
 pub const FAST: u8 = 0x1F;
 /// `fcmp oeq`.
 pub const OEQ: u8 = 1;
+/// `fcmp ueq`.
+pub const UEQ: u8 = 9;
+/// Nearest even, by its long name in double operations: [`Query::uninterpreted`] reads
+/// `RNE` as an f32 operation's.
+///
+/// [`Query::uninterpreted`]: super::smt::Query::uninterpreted
+const RN64: &str = "roundNearestTiesToEven";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Denormals {
@@ -306,6 +313,41 @@ impl<'a> Host<'a> {
         self.bind(&format!("(ite (or (fp.isNaN {x}) (fp.lt {x} pz)) pz (ite (fp.gt {x} (f #x3f800000)) (f #x3f800000) (ite (fp.isZero {x}) {zero} {x})))"))
     }
 
+    /// `fpext` of an f32 to a double: exact, a denormal read as the host's f32 operations
+    /// read one.
+    pub fn widen(&mut self, a: &str) -> String {
+        let x = self.flushed(a, Reading::Input);
+        self.q.bind("d", "Float64", &format!("((_ to_fp 11 53) {RN64} {x})"))
+    }
+
+    /// `fptrunc` of a double to an f32: rounded to nearest even, a denormal result written
+    /// as the host's f32 operations write one.
+    pub fn narrow(&mut self, a: &str) -> String {
+        let r = self.flushed(&format!("((_ to_fp 8 24) {RN64} {a})"), Reading::Output);
+        self.bind(&r)
+    }
+
+    /// `op` (`fp.add`, `fp.sub`, `fp.mul`) of two doubles, IEEE binary64 to nearest even.
+    /// (No double the exact multiply-add makes is a denormal, so the host's treatment of
+    /// double denormals does not enter: `smt_fma.rs`.)
+    pub fn arith64(&mut self, op: &str, x: &str, y: &str) -> String {
+        self.q.bind("d", "Float64", &format!("({op} {RN64} {x} {y})"))
+    }
+
+    /// `fcmp` of two doubles with LLVM predicate `pred`.
+    pub fn cmp64(&mut self, pred: u8, x: &str, y: &str) -> String {
+        let parts = [(1, format!("(fp.eq {x} {y})")), (2, format!("(fp.gt {x} {y})")), (4, format!("(fp.lt {x} {y})")), (8, format!("(or (fp.isNaN {x}) (fp.isNaN {y}))"))];
+        let held: Vec<String> = parts.into_iter().filter(|(bit, _)| pred & bit != 0).map(|(_, t)| t).collect();
+        self.q.bind("c", "Bool", &format!("(or false {})", held.join(" ")))
+    }
+
+    /// The bits of a double: any whose double it is (a NaN's are the host's).
+    pub fn bits64(&mut self, a: &str) -> String {
+        let w = self.q.fresh("bits", "(_ BitVec 64)");
+        self.q.assert(&format!("(= ((_ to_fp 11 53) {w}) {a})"));
+        w
+    }
+
     /// `fdiv`: the quotient rounded to nearest even, then up to two floats away where it is
     /// finite and not zero (D3D's 2.5 ULP for a division; not re-read for this work).
     pub fn div(&mut self, a: &str, b: &str) -> String {
@@ -364,7 +406,7 @@ pub fn legacy(h: &mut Host, form: Form, a: &str, b: &str) -> String {
     }
 }
 
-fn zero_test(h: &mut Host, form: Form, a: &str, b: &str) -> String {
+pub fn zero_test(h: &mut Host, form: Form, a: &str, b: &str) -> String {
     match form {
         Form::Or => {
             let (za, zb) = (h.cmp(OEQ, a, "pz"), h.cmp(OEQ, b, "pz"));
@@ -388,11 +430,15 @@ pub enum FmaForm {
     Fast,
     /// `fmul` then `fadd` (lower.rs:5671, 5673-5674).
     Split,
+    /// The product exact in f64, the sum rounded to odd, then to nearest f32
+    /// (`lower.rs` `exact_fma`).
+    Exact,
 }
 
 pub fn fma(h: &mut Host, form: FmaForm, a: &str, b: &str, c: &str) -> String {
     match form {
         FmaForm::FMad => h.fmad(a, b, c),
+        FmaForm::Exact => exact_fma(h, a, b, c),
         FmaForm::Split => {
             let m = h.arith("fp.mul", &[a, b], 0);
             h.arith("fp.add", &[&m, c], 0)
@@ -405,6 +451,45 @@ pub fn fma(h: &mut Host, form: FmaForm, a: &str, b: &str, c: &str) -> String {
             h.bind(&format!("(ite {contract} {one} {two})"))
         }
     }
+}
+
+/// `lower.rs` `exact_fma`: the f32s widened, their product, then [`odd_sum`] of it and
+/// the third.
+pub fn exact_fma(h: &mut Host, a: &str, b: &str, c: &str) -> String {
+    let (a, b, c) = (h.widen(a), h.widen(b), h.widen(c));
+    let p = h.arith64("fp.mul", &a, &b);
+    odd_sum(h, &p, &c)
+}
+
+/// `lower.rs` `exact_fma` past the product: the TwoSum of the doubles `p` and `c`, the
+/// sum rounded to odd by the error, then narrowed to an f32.
+pub fn odd_sum(h: &mut Host, p: &str, c: &str) -> String {
+    let [s, .., e] = two_sum(h, p, c);
+    let exact = h.cmp64(UEQ, &e, "(_ +zero 11 53)");
+    let (sb, eb) = (h.bits64(&s), h.bits64(&e));
+    let odd = format!("(bvor (bvsub {sb} (bvlshr (bvxor {sb} {eb}) #x000000000000003f)) #x0000000000000001)");
+    h.narrow(&format!("((_ to_fp 11 53) (ite {exact} {sb} {odd}))"))
+}
+
+/// `lower.rs` `two_sum` of the doubles `x` and `y`: the sum, its two parts, their errors,
+/// and the error of the sum.
+pub fn two_sum(h: &mut Host, x: &str, y: &str) -> [String; 6] {
+    let s = h.arith64("fp.add", x, y);
+    let y_part = h.arith64("fp.sub", &s, x);
+    let x_part = h.arith64("fp.sub", &s, &y_part);
+    let x_error = h.arith64("fp.sub", x, &x_part);
+    let y_error = h.arith64("fp.sub", y, &y_part);
+    let e = h.arith64("fp.add", &x_error, &y_error);
+    [s, y_part, x_part, x_error, y_error, e]
+}
+
+/// `lower.rs` `fused_legacy`: `+0 + c` where the guard `form` finds a factor zero, else
+/// [`exact_fma`].
+pub fn fused_legacy_exact(h: &mut Host, form: Form, a: &str, b: &str, c: &str) -> String {
+    let fused = exact_fma(h, a, b, c);
+    let z = zero_test(h, form, a, b);
+    let plus = h.arith("fp.add", &["pz", c], 0);
+    format!("(ite {z} {plus} {fused})")
 }
 
 /// The console's value of table entry `name` in one lane, the old destination operand

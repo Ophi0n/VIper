@@ -73,6 +73,7 @@ pub struct Options {
     pub(super) legacy_mul_form: Option<LegacyMul>,
     pub(super) legacy_mul_proofs: bool,
     pub(super) fma_form: FmaForm,
+    pub(super) legacy_fma_fused: bool,
     pub(super) amd_widen: Option<Vec<u64>>,
     pub(super) bvh_fences: Option<bool>,
     pub(super) heap_first_lane: Option<bool>,
@@ -126,6 +127,7 @@ impl Options {
             legacy_mul_form: lower::parse_legacy_mul_form(var("LARP_LEGACY_MUL_FORM").as_deref()),
             legacy_mul_proofs: is("LARP_LEGACY_MUL_PROOFS", "1"),
             fma_form: lower::parse_fma_form(var("LARP_FMA_FORM").as_deref()),
+            legacy_fma_fused: lower::parse_legacy_fma(var("LARP_LEGACY_FMA").as_deref()),
             amd_widen: lower::parse_amd_widen(&var("LARP_AMD_WIDEN").unwrap_or_default()),
             bvh_fences: switch(var("LARP_BVH_FENCES").as_deref()),
             heap_first_lane: switch(var("LARP_HEAP_FIRST_LANE").as_deref()),
@@ -209,6 +211,7 @@ impl Options {
             FmaForm::FMad => "fmad",
             FmaForm::Fast => "fast",
             FmaForm::Split => "split",
+            FmaForm::Exact => "exact",
         };
         let every_or =
             |list: Option<Vec<u64>>| list.map_or_else(|| "all".to_owned(), |l| hashes(&l));
@@ -225,6 +228,10 @@ impl Options {
                 hashes(&self.heap_nonuniform_programs()),
             ),
             ("LARP_JOIN_EDGES", on(self.join_edges())),
+            (
+                "LARP_LEGACY_FMA",
+                String::from(if self.legacy_fma_fused { "fused" } else { "unfused" }),
+            ),
             ("LARP_LEGACY_MUL_FORM", legacy_form.to_owned()),
             ("LARP_LEGACY_MUL_PROOFS", on(self.legacy_mul_proofs)),
             ("LARP_LOOP_EXIT", on(self.loop_exit())),
