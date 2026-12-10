@@ -49,8 +49,17 @@ pub const HOST_FIELDS: [&str; 9] = [
 ];
 
 /// The keys of a run's `conditions` that enter its fingerprint; the others
-/// (temperatures, background load, notes) are kept but do not split.
-pub const FINGERPRINTED: [&str; 5] = ["cache", "pipelines", "power", "clocks", "settings"];
+/// (temperatures, background load, notes) are kept but do not split. `output`
+/// marks a run whose output differs from what it is compared with (a replay's
+/// `output=differs`): never in a series with the runs that keep it.
+pub const FINGERPRINTED: [&str; 6] = [
+    "cache",
+    "pipelines",
+    "power",
+    "clocks",
+    "settings",
+    "output",
+];
 
 impl Host {
     pub fn detect() -> Host {
@@ -287,6 +296,9 @@ mod tests {
             warm,
             fingerprint(&host, &toolchain, &conditions("cold", "a"))
         );
+        let mut differs = conditions("warm", "a");
+        differs.insert("output".to_owned(), Value::from("differs"));
+        assert_ne!(warm, fingerprint(&host, &toolchain, &differs));
         let other_driver = Host {
             driver: Some("32.0.21045.29003".to_owned()),
             ..host.clone()
