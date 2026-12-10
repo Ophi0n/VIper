@@ -81,6 +81,8 @@ Quand la liste a tourné, le thread d'écriture de l'enregistreur relit les copi
 viper-probe replay <dossier du paquet> [--adapter hardware|warp|<n>]
     [--dxil <fichier>]...                  autre DXIL, même signature racine
     [--translate <NOM=VALEUR,...|as-captured>]...   programme console retraduit
+    [--variants-file <fichier>]            un texte de --translate par ligne
+    [--aa]                                 jumeau A/A de la base, aa:base
     [--out <fichier.jsonl>]                verdicts, viper.replay/1
     [--time [--mode isolated|chained:N|chained-barrier:N] [--seed N] [--smoke]
             [--clock normal|dev-stable] [--records <dossier>] [--card-times <cardtimes.json>]]
@@ -100,6 +102,8 @@ Les variantes sont, dans l'ordre :
 - chaque `--dxil` : par exemple un conteneur écrit par `viper-lab translate --emit` sous une stratégie ;
 - chaque `--translate` : le programme console retraduit par `with_options` sous les réglages du paquet, modifiés par ceux donnés. `NOM=` retire un réglage.
 
+Avec `--aa`, un jumeau `aa:base` suit `base` : le même DXIL avec son propre pipeline, jugé comme les autres variantes puis chronométré dans les mêmes manches, il donne à chaque rejeu chronométré son propre plancher de bruit ; `--variants-file` ajoute en dernier un texte de `--translate` par ligne de son fichier (lignes vides et lignes commençant par `#` ignorées). Tous ces textes sont maintenant lus par `Options::changed`, qui refuse un nom inconnu (« is no setting of the translator »), et chaque enregistrement, `viper.replay/1` comme `viper.run/1`, porte le texte des réglages de sa variante : `as-captured` pour `base` et son jumeau, aucun pour un `--dxil` ([autolab.md](autolab.md)).
+
 Une variante dont le `PSV0` lie un registre absent de la signature racine du paquet, ou dont l'interface hôte diffère de celle capturée, n'est pas lancée.
 
 
@@ -111,7 +115,7 @@ Une variante dont le `PSV0` lie un registre absent de la signature racine du paq
 | `nondeterministic` | deux exécutions de la même traduction diffèrent (atomiques, courses). Ne comparer qu'avec tolérance |
 | `failed` | pipeline refusé, périphérique retiré, paquet abîmé |
 
-Chaque variante donne une ligne à l'écran et, avec `--out`, un enregistrement JSON `viper.replay/1` : paquet, programme, variante, empreinte du DXIL, empreinte des réglages, adaptateur, verdict, raison, et pour chaque sortie l'empreinte attendue et celles des deux exécutions.
+Chaque variante donne une ligne à l'écran et, avec `--out`, un enregistrement JSON `viper.replay/1` : paquet, programme, variante, empreinte du DXIL, empreinte des réglages, texte des réglages (`settings`), adaptateur, verdict, raison, et pour chaque sortie l'empreinte attendue et celles des deux exécutions.
 
 ## Le rejeu chronométré (`--time`)
 
@@ -145,7 +149,7 @@ Les variantes `ok` passent sur la session de mesure comme les expériences du la
 **Sorties.** `records.jsonl` (`viper.run/1` via `crates/viper-record` et `lab::record`) et `rounds.txt` (l'ordre de chaque manche) dans `--records`, par défaut `viper-lab-out/replay-<hachage>`. Ces fichiers ne contiennent que des nombres et des empreintes :
 
 - paramètres `program` et `dispatch` ;
-- réglages `dxil` (empreinte) et `settings_digest` ;
+- réglages `dxil` (empreinte), `settings_digest` et `settings` (le texte des changements) ;
 - conditions `mode`, `dispatches_per_sample`, `restore`, adaptateur, horloges.
 
 **Étalonnage contre `LARP_CARD_TIMES`.** Avec `--card-times <cardtimes.json>`, le rejeu compare le temps `base` au temps en jeu du même programme :

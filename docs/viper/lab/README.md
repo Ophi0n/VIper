@@ -20,6 +20,7 @@ Carte du laboratoire construit sur la branche `viper/autolab` (tête `d8f01c4` �
 | [capture-niveau-a.md](capture-niveau-a.md) | Capture d'un dispatch en jeu et son rejeu sous d'autres traductions |
 | [capture-niveau-c.md](capture-niveau-c.md) | Preuve de concept du niveau C, mesure à blanc, protocole du niveau B |
 | [autotuning.md](autotuning.md) | `viper-lab tune` : espace, fidélités L0 à L3, stratégies, plan de mesure en jeu |
+| [autolab.md](autolab.md) | `viper-lab autolab` : variantes exactes d'un dispatch capturé, rejeu chronométré avec jumeau A/A, gagnants choisis sur les seuls temps mesurés, `LARP_PROGRAM_OPTIONS`, vérification en jeu |
 | [recherche-mesure.md](recherche-mesure.md), [recherche-gpu.md](recherche-gpu.md), [recherche-compilateurs.md](recherche-compilateurs.md), [recherche-autotuning.md](recherche-autotuning.md), [recherche-capture-rejeu.md](recherche-capture-rejeu.md) | Les cinq recherches sourcées (synthèse en fin de document) |
 
 ## La boucle
@@ -210,6 +211,12 @@ Repris du tableau de statut de chaque document. CI : le job `portable` (Ubuntu) 
 | Scripts du niveau B (PIX, RenderDoc) | écrits | non | sans objet | non | oui |
 | Enregistreur et rejoueur réels du niveau C | non | non | non | non | — |
 | Autoréglage (`viper-lab tune`) | oui | oui (13 tests, substitut de RGA, six programmes synthétiques) | oui | vert (`2750705`) | oui : L1 et L2 sur le dump, L3 en jeu |
+| Autolab : `viper-probe replay --aa`, `--variants-file`, texte des réglages | oui | oui (tests portables) | oui | test WARP du rejeu chronométré étendu à `--aa`, pas encore lancé | oui |
+| Autolab : `autolab variants` | oui | oui (programmes console synthétiques) | oui | tests de `viper-lab` des jobs `portable` et `windows`, pas encore lancés | oui : les paquets du propriétaire |
+| Autolab : `autolab run` (orchestration, trait `Probe`) | oui | oui, avec une sonde substituée | oui | étape « Autolab on WARP » écrite, pas encore lancée | oui |
+| Autolab : règle de sélection (`select.rs`) | oui | oui (enregistrements fabriqués) | oui | pas encore lancée | oui : le premier A/A réel |
+| Autolab : `program-options.txt` pour `LARP_PROGRAM_OPTIONS` | oui | oui | oui | pas encore lancé | oui : une partie qui le lit |
+| Autolab : `autolab verify` | oui | oui (dossiers de passes fabriqués) | oui | pas encore lancé | oui : une série `Run-Bench.ps1` |
 | `cargo tfast`, job `diag` parallèle | oui | oui (mesuré sur le Mac) | sans objet | job `diag` : oui : `a1be5eb`, vert | sans objet |
 
 ## Limitations restantes

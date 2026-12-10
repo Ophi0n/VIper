@@ -127,7 +127,7 @@ Branche `viper/autolab-program-options`, sur `viper/autolab`. La chaîne du labo
 
 Deux compléments. `Options::changes_from(&base)` donne les réglages où une valeur diffère de `base`, chacun `nom=valeur` comme dans `canonical()`, séparés par des espaces, vide pour deux valeurs qui traduisent pareil (`LARP_SHADER_OPT=0x7f` ne change rien). `larp_shader::emit::program_hash(conteneur)` donne le hachage sous lequel le traducteur connaît un programme : les seize premiers chiffres hexadécimaux du BLAKE3 du conteneur, ceux des journaux, des listes de `LARP_AMD_WIDEN` et des règles par hachage.
 
-Le rejeu garde pour l'instant sa propre lecture (`apps/viper-probe` est tenu par un autre travail). Les tests fixent que `changed` donne, sur les réglages d'un paquet, exactement les options qu'il construit aujourd'hui.
+Le rejeu lit maintenant ses changements par `changed` (branche `viper/autolab-chain`, [autolab.md](autolab.md)). Les tests fixent que `changed` donne, sur les réglages d'un paquet, exactement les options que le rejeu construisait avant.
 
 ### Le fichier
 
