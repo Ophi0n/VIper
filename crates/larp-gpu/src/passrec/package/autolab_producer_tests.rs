@@ -281,6 +281,7 @@ fn autolab_round_trip_captures_the_canonical_dispatch_on_rx_6700_xt() {
             dxil,
             console,
             partner: None,
+            deferred_depth: Vec::new(),
             indirect: None,
         };
         let written = finish_package(&folder.path, pending).expect("write the real capture package");

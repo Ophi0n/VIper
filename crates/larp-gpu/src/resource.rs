@@ -1131,6 +1131,9 @@ pub(crate) struct HostTexture {
     /// declaration leaves the subresource inaccessible to an inserted copy.
     #[cfg(feature = "capture")]
     enqueued_layouts: std::sync::Mutex<Layouts<Option<EnqueuedTextureLayout>>>,
+    /// A committed depth texture without a title unordered-access twin.
+    #[cfg(feature = "capture")]
+    capture_isolated_depth: bool,
     /// Its mips, array slices (one for a volume) and planes.
     shape: [u32; 3],
     /// The bytes the host gives it.
@@ -1610,7 +1613,7 @@ fn hosted(this: This, make: bool) -> Option<Made> {
             Backing::Address(at) if !r.host.placed.load(Relaxed) => at as usize,
             _ => 0,
         };
-        let Some((texture, casts)) = host_texture(&r.desc, layout, clear, Some(&r.host.casts), at) else {
+        let Some((texture, casts, committed)) = host_texture(&r.desc, layout, clear, Some(&r.host.casts), at) else {
             r.host.refused.store(true, Relaxed);
             return None;
         };
@@ -1639,6 +1642,10 @@ fn hosted(this: This, make: bool) -> Option<Made> {
             );
         }
         let mut host = HostTexture::new(texture, layout);
+        #[cfg(feature = "capture")]
+        { host.capture_isolated_depth = committed && r.desc.flags & 6 == 2 && twin.is_none(); }
+        #[cfg(not(feature = "capture"))]
+        let _ = committed;
         host.filled = fills(&r.desc);
         if !casts.is_empty() {
             use crate::formatviews::{N, add};
@@ -1933,6 +1940,8 @@ impl HostTexture {
             layouts: std::sync::Mutex::new(Layouts { all: layout, each: Vec::new() }),
             #[cfg(feature = "capture")]
             enqueued_layouts: std::sync::Mutex::new(Layouts { all: None, each: Vec::new() }),
+            #[cfg(feature = "capture")]
+            capture_isolated_depth: false,
             shape: shape_of(&texture, &desc),
             texture,
             bytes,
@@ -1980,7 +1989,16 @@ impl HostTexture {
         texture: windows::Win32::Graphics::Direct3D12::ID3D12Resource,
         layout: u32,
     ) -> std::sync::Arc<Self> {
-        std::sync::Arc::new(Self::new(texture, layout))
+        use windows::Win32::Graphics::Direct3D12::{D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS};
+        let mut host = Self::new(texture, layout);
+        let relevant = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL.0 as u32 | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.0 as u32;
+        host.capture_isolated_depth = host.flags & relevant == D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL.0 as u32;
+        std::sync::Arc::new(host)
+    }
+
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_isolated_depth(&self) -> bool {
+        self.capture_isolated_depth
     }
 
     /// The state it rests in, if it is a texture of the layer's own
@@ -2286,14 +2304,15 @@ fn host_desc(desc: &ResourceDesc) -> ResourceDesc {
 /// memory is the layer's own, placed in a heap in legacy state `state`.
 /// `at`: the address of a title's object at an address (0: none): one in
 /// the alias pool is placed in the pool's heap where its host copies share
-/// memory (`crate::poolheap`), else and otherwise committed.
+/// memory (`crate::poolheap`), else and otherwise committed. The result
+/// records whether creation actually used a dedicated allocation.
 fn host_texture(
     desc: &ResourceDesc,
     state: u32,
     clear: *const c_void,
     title: Option<&[u32]>,
     at: usize,
-) -> Option<(windows::Win32::Graphics::Direct3D12::ID3D12Resource, Box<[u32]>)> {
+) -> Option<(windows::Win32::Graphics::Direct3D12::ID3D12Resource, Box<[u32]>, bool)> {
     // (The description it is made with: [`host_desc`].)
     use windows::Win32::Graphics::Direct3D12::*;
     if desc.dimension == BUFFER {
@@ -2346,7 +2365,7 @@ fn host_texture(
         let texture = crate::texheap::texture(host, (&raw const d).cast(), state)?;
         name(&texture, false);
         crate::host::note_texture(what, &texture);
-        return Some((texture, Box::default()));
+        return Some((texture, Box::default(), false));
     };
     let device = host.device10()?;
     let mut casts = crate::formatviews::casts_for(d.format, d.flags, d.sample_count, title);
@@ -2453,7 +2472,7 @@ fn host_texture(
             }
             name(&t, !casts.is_empty());
             crate::host::note_texture(what, &t);
-            Some((t, casts.into_boxed_slice()))
+            Some((t, casts.into_boxed_slice(), !pooled.get()))
         }
         made => {
             tracing::warn!(error = ?made.err(), desc = ?d, layout = state, "no host texture");
@@ -3121,7 +3140,7 @@ pub(crate) fn placed_host_texture(desc: &[u32; 14]) -> Option<windows::Win32::Gr
     const COPY_DEST: u32 = 0x400;
     // SAFETY: 56 bytes in the description's layout.
     let d = unsafe { desc.as_ptr().cast::<ResourceDesc>().read_unaligned() };
-    host_texture(&d, COPY_DEST, std::ptr::null(), None, 0).map(|(t, _)| t)
+    host_texture(&d, COPY_DEST, std::ptr::null(), None, 0).map(|(t, _, _)| t)
 }
 
 /// Textures the title placed in its own memory and views without a

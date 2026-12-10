@@ -56,9 +56,11 @@ mod depth_read_tests;
 #[cfg(test)]
 mod texture_output_tests;
 mod outcomes;
+mod prelude;
 
 pub(crate) use draws::{Attached, DrawBound};
 pub(crate) use outcomes::Kind;
+pub(crate) use prelude::prepare_prelude;
 
 // ----------------------------------------------------------------------------
 // The notes of host descriptors
@@ -743,6 +745,7 @@ struct Pending {
     /// Per resource: whether it is copied after the dispatch, and where.
     after: Vec<Option<Copied>>,
     planned: Arc<Vec<Planned>>,
+    deferred_depth: Vec<usize>,
     dxil: Vec<u8>,
     console: Vec<u8>,
     /// A draw's other stage: its DXIL and console program.
@@ -900,19 +903,12 @@ fn record_prepared_copies(
             }
             (Resource::Texture { .. }, Some(Copied::Texture { .. })) => {
                 let prepared = prepared.expect("a prepared texture copy");
-                crate::barriers::record_textures(l, &prepared.barriers[0]);
-                if let Some(rest) = prepared.legacy {
-                    let barrier = crate::host::transition(&p.resource, rest, D3D12_RESOURCE_STATE_COPY_SOURCE);
-                    // SAFETY: preflight verified this owned resource is in its resting state.
-                    unsafe { l.ResourceBarrier(&[barrier]) };
+                if (!prepared.barriers[0].is_empty() || prepared.legacy.is_some())
+                    && let Some(TextureSource::Title(texture)) = &p.texture
+                {
+                    list.note_capture_bracket(texture);
                 }
-                copy_texture_subresources(l, &p.resource, readback, &prepared.footprints);
-                if let Some(rest) = prepared.legacy {
-                    let barrier = crate::host::transition(&p.resource, D3D12_RESOURCE_STATE_COPY_SOURCE, rest);
-                    // SAFETY: returned to the state in which the caller bound the resource.
-                    unsafe { l.ResourceBarrier(&[barrier]) };
-                }
-                crate::barriers::record_textures(l, &prepared.barriers[1]);
+                record_texture_copy(l, &p.resource, readback, &prepared);
             }
             _ => {}
         }
@@ -923,6 +919,27 @@ fn record_prepared_copies(
     }
     // The copies' reads done before the dispatch may write the bytes.
     crate::barriers::wait(list, crate::barriers::Wait::CopyAfter);
+}
+
+fn record_texture_copy(
+    list: &ID3D12GraphicsCommandList,
+    source: &ID3D12Resource,
+    readback: &ID3D12Resource,
+    prepared: &TextureCopy,
+) {
+    crate::barriers::record_textures(list, &prepared.barriers[0]);
+    if let Some(rest) = prepared.legacy {
+        let barrier = crate::host::transition(source, rest, D3D12_RESOURCE_STATE_COPY_SOURCE);
+        // SAFETY: preflight verified this owned resource is in its resting state.
+        unsafe { list.ResourceBarrier(&[barrier]) };
+    }
+    copy_texture_subresources(list, source, readback, &prepared.footprints);
+    if let Some(rest) = prepared.legacy {
+        let barrier = crate::host::transition(source, D3D12_RESOURCE_STATE_COPY_SOURCE, rest);
+        // SAFETY: returned to the state in which the caller bound the resource.
+        unsafe { list.ResourceBarrier(&[barrier]) };
+    }
+    crate::barriers::record_textures(list, &prepared.barriers[1]);
 }
 
 fn copy_fits(offset: u64, size: u64, width: u64) -> bool {
@@ -1005,7 +1022,17 @@ fn prepare_texture(
             Default::default()
         }
     };
-    let (layouts, _) = footprints(device, &d, 0)?;
+    let footprints = fit_texture_footprints(device, &d, rows, bytes)?;
+    Ok(TextureCopy { barriers, legacy, footprints })
+}
+
+fn fit_texture_footprints(
+    device: &ID3D12Device,
+    d: &D3D12_RESOURCE_DESC,
+    rows: &[Rows],
+    bytes: u64,
+) -> Result<Vec<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>, Refused> {
+    let (layouts, _) = footprints(device, d, 0)?;
     if layouts.len() != rows.len() || layouts.is_empty() {
         return Err("a texture's read-back layout has the wrong subresource count".into());
     }
@@ -1027,7 +1054,7 @@ fn prepare_texture(
         layout.Offset = r.at;
         placed.push(layout);
     }
-    Ok(TextureCopy { barriers, legacy, footprints: placed })
+    Ok(placed)
 }
 
 /// Bracket each proven depth/stencil subresource in its own layout. A plane
@@ -1219,7 +1246,12 @@ fn start(
         return Err(format!("{} MiB to copy, past LARP_RECORD_PACKAGE_MB", bytes >> 20));
     }
     let bytes = bytes.max(ALIGN);
-    let copies: Vec<Option<&Copied>> = before.iter().map(Some).collect();
+    let deferred_depth = prelude::recording_candidates(list, &planned, &before, call)?;
+    let copies: Vec<Option<&Copied>> = before
+        .iter()
+        .enumerate()
+        .map(|(i, copied)| (!deferred_depth.contains(&i)).then_some(copied))
+        .collect();
     // The record is copied right before the execution that reads it, after every write
     // before it (the copies' wait): what it holds is what the execution reads.
     let record = match (call, indirect) {
@@ -1250,6 +1282,7 @@ fn start(
         copied: before,
         after,
         planned,
+        deferred_depth,
         indirect,
     });
     let _ = super::writer();
@@ -1306,6 +1339,10 @@ pub(crate) fn write_ready() {
         if p.ordinal.is_none_or(|o| o > finished) {
             outcomes::written(&p.manifest.program.hash, Err("its list never ran"));
             tracing::warn!(program = p.manifest.program.hash, "dispatch package: its list never ran, not written");
+            continue;
+        }
+        if !p.deferred_depth.is_empty() {
+            outcomes::retry(&p.manifest.program.hash, "its prelude never recorded the depth copies");
             continue;
         }
         write(p);

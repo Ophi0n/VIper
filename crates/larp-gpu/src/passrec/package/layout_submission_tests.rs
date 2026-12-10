@@ -5,7 +5,9 @@ use std::sync::Arc;
 use windows::Win32::Foundation::HANDLE;
 use windows::Win32::Graphics::Direct3D::D3D_FEATURE_LEVEL_12_0;
 use windows::Win32::Graphics::Direct3D12::*;
-use windows::Win32::Graphics::Dxgi::Common::{DXGI_FORMAT_R32_UINT, DXGI_SAMPLE_DESC};
+use windows::Win32::Graphics::Dxgi::Common::{
+    DXGI_FORMAT_D32_FLOAT, DXGI_FORMAT_R32_UINT, DXGI_SAMPLE_DESC,
+};
 use windows::Win32::Graphics::Dxgi::IDXGIAdapter;
 use windows::core::Interface;
 
@@ -71,6 +73,15 @@ fn reversed_order(adapter: &IDXGIAdapter) {
         vec![(crate::barriers::WHOLE, None)]
     );
     assert_eq!(b.capture_layouts_declared(&fixture.owner, 2), Ok(None));
+    let queue = crate::queues::GRAPHICS;
+    assert_eq!(
+        b.capture_layouts_before(&fixture.owner, 2, queue, &[&a]),
+        Ok(vec![LAYOUT_COPY_DEST, GENERIC_READ])
+    );
+    assert!(
+        b.capture_layouts_before(&fixture.owner, 2, queue, &[])
+            .is_err()
+    );
 
     let a_stamp = fixture.submit(&a, 1);
     let a_first = Some(layout(LAYOUT_COPY_DEST, a_stamp));
@@ -84,6 +95,14 @@ fn reversed_order(adapter: &IDXGIAdapter) {
     let b_first = Some(layout(LAYOUT_COPY_SOURCE, b_stamp));
     let expected = vec![(MIP0, b_first), (MIP1, a_second)];
     assert_eq!(fixture.owner.enqueued_layouts(), expected);
+    assert_eq!(
+        b.capture_layouts_before(&fixture.owner, 2, queue, &[]),
+        Ok(vec![LAYOUT_COPY_SOURCE, GENERIC_READ])
+    );
+    assert!(
+        b.capture_layouts_before(&fixture.owner, 2, crate::queues::other(queue), &[])
+            .is_err()
+    );
     fixture.verify_readback(&readback, footprint);
 
     // Stale recording data on a released list cannot publish another change.
@@ -154,6 +173,10 @@ fn enqueued_split_and_inactive_planes_retain_their_own_provenance() {
             .contains("inaccessible subresource")
     );
 
+    let refused = end
+        .capture_layouts_before(&fixture.owner, 2, crate::queues::GRAPHICS, &[])
+        .expect_err("an enqueued split still forbids a prelude");
+    assert!(refused.contains("pending split barrier"));
     let ended = fixture.submit(&end, 2);
     assert_eq!(
         fixture.owner.enqueued_layouts(),
@@ -161,6 +184,57 @@ fn enqueued_split_and_inactive_planes_retain_their_own_provenance() {
             (MIP0, Some(layout(LAYOUT_COPY_DEST, ended))),
             (MIP1, Some(layout(LAYOUT_COPY_SOURCE, ended))),
         ]
+    );
+}
+
+#[test]
+fn a_depth_prelude_requires_an_unchanged_prefix() {
+    let fixture = Fixture::new(&warp());
+    let depth = committed(
+        &fixture.device,
+        D3D12_HEAP_TYPE_DEFAULT,
+        &D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+            Width: 1,
+            Height: 1,
+            DepthOrArraySize: 1,
+            MipLevels: 1,
+            Format: DXGI_FORMAT_D32_FLOAT,
+            SampleDesc: DXGI_SAMPLE_DESC {
+                Count: 1,
+                Quality: 0,
+            },
+            Flags: D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL,
+            ..Default::default()
+        },
+        D3D12_RESOURCE_STATE_COMMON,
+    );
+    let depth = HostTexture::capture_title_fixture(depth, LAYOUT_COMMON);
+    let (_read_allocator, read) = fixture.list();
+    let (_write_allocator, write) = fixture.list();
+    let read_state = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0 as u32;
+    let write_state = D3D12_RESOURCE_STATE_DEPTH_WRITE.0 as u32;
+    assert!(read.capture_prefix_unchanged(&depth).is_err());
+    read.uses(std::ptr::null(), &depth, read_state);
+    assert_eq!(read.capture_prefix_unchanged(&depth), Ok(()));
+    read.note_capture_bracket(&depth);
+    assert_eq!(read.capture_prefix_unchanged(&depth), Ok(()));
+
+    let [barrier, _] = around(&depth.texture, MIP0, LAYOUT_COMMON, ACCESS_COPY_SOURCE);
+    read.stated(&depth, &barrier, false);
+    assert!(
+        read.capture_prefix_unchanged(&depth)
+            .unwrap_err()
+            .contains("has a barrier")
+    );
+
+    write.uses(std::ptr::null(), &depth, write_state);
+    write.uses(std::ptr::null(), &depth, read_state);
+    assert!(
+        write
+            .capture_prefix_unchanged(&depth)
+            .unwrap_err()
+            .contains("was written")
     );
 }
 

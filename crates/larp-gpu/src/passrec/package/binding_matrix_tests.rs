@@ -500,6 +500,7 @@ fn buffer_bindings_keep_their_rebased_extents_and_gpu_output() {
             dxil: shader,
             console: Vec::new(),
             partner: None,
+            deferred_depth: Vec::new(),
             indirect: None,
         };
         let written = finish_package(&folder.path, pending).expect("write the production capture");

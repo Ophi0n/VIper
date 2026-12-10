@@ -1060,6 +1060,11 @@ pub(crate) fn wait(list: &HostList, wait: Wait) {
     record(&list.list7, &[wait.global()], &[]);
 }
 
+#[cfg(feature = "capture")]
+pub(crate) fn wait_capture_prelude(list: &ID3D12GraphicsCommandList7, wait: Wait) {
+    record(list, &[wait.global()], &[]);
+}
+
 /// One `Barrier` call of the global barriers `globals` and the texture
 /// barriers `textures` (not both empty), a group of each kind there is.
 fn record(list7: &ID3D12GraphicsCommandList7, globals: &[Global], textures: &[Texture]) {

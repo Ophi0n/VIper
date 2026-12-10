@@ -792,6 +792,7 @@ fn assert_event_texture_readback(
             dxil: shader,
             console: Vec::new(),
             partner: None,
+            deferred_depth: Vec::new(),
             indirect: indirect_at,
         };
         let written = super::finish_package(&folder.path, pending)

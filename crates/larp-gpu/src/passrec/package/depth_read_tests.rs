@@ -391,6 +391,7 @@ fn assert_depth_read(adapter: &IDXGIAdapter, stencil: bool) {
                 dxil: shader,
                 console: Vec::new(),
                 partner: None,
+                deferred_depth: Vec::new(),
                 indirect: None,
             },
         )

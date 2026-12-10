@@ -136,6 +136,7 @@ fn a_draw_captures_the_rtv_before_and_after_rasterization() {
             dxil: pixel,
             console: Vec::new(),
             partner: Some((vertex, Vec::new())),
+            deferred_depth: Vec::new(),
             indirect: None,
         }).expect("write the draw package");
         let opened = viper_capture::Package::open(&folder.path).expect("reopen the draw package");

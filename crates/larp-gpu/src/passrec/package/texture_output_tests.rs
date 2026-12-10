@@ -17,7 +17,7 @@ use crate::barriers::{
     LAYOUT_COMMON, LAYOUT_UNORDERED_ACCESS, around, record_textures,
 };
 use crate::host::{HostList, root_signature_from_params, transition};
-use crate::resource::HostTexture;
+use crate::resource::{HostTexture, TextureSubmission};
 
 use super::event_copy_tests::{
     PackageFolder, committed, compile_fixture_shader, rx_6700_xt, submit_and_wait,
@@ -69,6 +69,7 @@ enum Source {
     Color,
     LegacyColor,
     Depth,
+    DeferredDepth,
 }
 
 #[test]
@@ -84,6 +85,11 @@ fn a_legacy_title_srv_is_copied_and_restored_on_the_same_queue() {
 #[test]
 fn a_depth_srv_captures_texels_read_by_compute() {
     assert_title_texture_capture(&warp(), Source::Depth, None);
+}
+
+#[test]
+fn a_depth_prelude_captures_texels_from_the_enqueued_producer() {
+    assert_title_texture_capture(&warp(), Source::DeferredDepth, None);
 }
 
 #[test]
@@ -104,6 +110,7 @@ fn title_textures_capture_on_rx_6700_xt() {
     assert_title_texture_capture(&adapter, Source::Color, export);
     assert_title_texture_capture(&adapter, Source::LegacyColor, export);
     assert_title_texture_capture(&adapter, Source::Depth, export);
+    assert_title_texture_capture(&adapter, Source::DeferredDepth, export);
 }
 
 fn assert_title_texture_capture(
@@ -112,7 +119,8 @@ fn assert_title_texture_capture(
     export: Option<(&Path, &OsStr)>,
 ) {
     let legacy_source = matches!(source_kind, Source::LegacyColor);
-    let depth_source = matches!(source_kind, Source::Depth);
+    let deferred_source = matches!(source_kind, Source::DeferredDepth);
+    let depth_source = matches!(source_kind, Source::Depth | Source::DeferredDepth);
     // SAFETY: all interfaces and descriptors remain live for their calls, and all
     // resources, descriptor heaps and the allocator remain live through the fence.
     unsafe {
@@ -348,14 +356,42 @@ fn assert_title_texture_capture(
                 host_list.capture_layouts_declared(&source, 1),
                 Ok(Some(vec![GENERIC_READ]))
             );
+        } else if deferred_source {
+            let refused = record(&before).expect_err("the inline copy lacks a depth declaration");
+            assert!(refused.contains("depth read without in-list layouts"));
+            assert_eq!(host_list.capture_layouts_declared(&source, 1), Ok(None));
         } else {
             assert_partial_layout_refusal(&device, &host_list, texture_desc);
         }
+        let deferred_depth = super::prelude::recording_candidates(
+            &host_list,
+            &planned,
+            &copied,
+            &super::Call::Groups([1, 1, 1]),
+        )
+        .expect("classify the source under the real capture guard");
+        if deferred_source {
+            assert_eq!(deferred_depth, [1]);
+        } else {
+            assert!(deferred_depth.is_empty());
+        }
+        let before = before
+            .into_iter()
+            .enumerate()
+            .map(|(i, copied)| {
+                if deferred_depth.contains(&i) {
+                    None
+                } else {
+                    copied
+                }
+            })
+            .collect::<Vec<_>>();
         record(&before).expect("copy the input texels and restore both layouts");
         let mode = match source_kind {
             Source::Color => "title-uav",
             Source::LegacyColor => "title-legacy-srv",
             Source::Depth => "title-depth-srv",
+            Source::DeferredDepth => "title-depth-prelude",
         };
         let temporary = PackageFolder::new(mode, None);
         let hlsl = if depth_source { DEPTH_SHADER } else { SHADER };
@@ -376,18 +412,12 @@ fn assert_title_texture_capture(
         record(&after.iter().map(Option::as_ref).collect::<Vec<_>>())
             .expect("copy the written UAV texels");
         super::mark_outputs(&mut copied, &after);
-        submit_and_wait(&queue, &list, &fence, 1);
-        device
-            .GetDeviceRemovedReason()
-            .expect("the D3D12 device remains available");
-        drop((upload, source_upload));
-
         let exported = export.map(|(dir, _)| PackageFolder::new(mode, Some(dir)));
         let folder = exported.as_ref().unwrap_or(&temporary);
         let pending = Pending {
-            id: 1,
+            id: super::NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed),
             list: host_list.id(),
-            ordinal: Some(1),
+            ordinal: (!deferred_source).then_some(1),
             frame: 0,
             readback,
             manifest,
@@ -397,8 +427,22 @@ fn assert_title_texture_capture(
             dxil: shader,
             console: Vec::new(),
             partner: None,
+            deferred_depth,
             indirect: None,
         };
+        let pending = if deferred_source {
+            submit_deferred_depth(
+                &device, &queue, &fence, &host_list, &source, &source_upload, pending,
+            )
+        } else {
+            submit_and_wait(&queue, &list, &fence, 1);
+            pending
+        };
+        device
+            .GetDeviceRemovedReason()
+            .expect("the D3D12 device remains available");
+        drop((upload, source_upload));
+
         let written = super::finish_package(&folder.path, pending).expect("write the UAV package");
         let package = viper_capture::Package::open(&folder.path).expect("open the UAV package");
         assert_eq!(package.manifest, written);
@@ -406,6 +450,111 @@ fn assert_title_texture_capture(
         if exported.is_some() {
             eprintln!("synthetic package: {}", folder.path.display());
         }
+    }
+}
+
+fn submit_deferred_depth(
+    device: &ID3D12Device,
+    queue: &ID3D12CommandQueue,
+    fence: &ID3D12Fence,
+    consumer: &HostList,
+    source: &Arc<HostTexture>,
+    upload: &ID3D12Resource,
+    pending: Pending,
+) -> Pending {
+    use crate::queues::{COMPUTE, GRAPHICS};
+
+    assert!(matches!(consumer.capture_layouts_before(source, 1, GRAPHICS, &[]),
+        Err(why) if why.contains("no enqueued layout")));
+
+    // SAFETY: the two side lists' allocators, the upload, and the pending capture's
+    // resources stay live through the final fence. There is just one direct queue.
+    unsafe {
+        consumer
+            .list
+            .Close()
+            .expect("close the consumer recorded first");
+        let open = || {
+            let allocator: ID3D12CommandAllocator = device
+                .CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)
+                .expect("a direct allocator");
+            let list: ID3D12GraphicsCommandList = device
+                .CreateCommandList(
+                    0,
+                    D3D12_COMMAND_LIST_TYPE_DIRECT,
+                    &allocator,
+                    None::<&ID3D12PipelineState>,
+                )
+                .expect("a direct list");
+            (allocator, list)
+        };
+
+        let (_producer_allocator, producer_list) = open();
+        let producer =
+            HostList::from_d3d12(producer_list.clone(), None).expect("the producer list");
+        let desc = source.texture.GetDesc();
+        let (footprints, _) = super::footprints(device, &desc, 0).expect("the depth footprint");
+        let [(footprint, _, _)] = footprints.as_slice() else {
+            panic!("a single depth subresource");
+        };
+        let to_read = upload_enhanced(
+            &producer_list,
+            &source.texture,
+            (upload, *footprint),
+            (GENERIC_READ, ACCESS_SHADER_RESOURCE | ACCESS_COPY_SOURCE),
+        );
+        producer.stated(source, &to_read, false);
+        producer_list
+            .Close()
+            .expect("close the producer recorded second");
+        queue.ExecuteCommandLists(&[Some(producer_list.cast().expect("a base producer list"))]);
+        queue.Signal(fence, 1).expect("signal the enqueued producer");
+        producer.publish_capture_layouts(TextureSubmission {
+            submission: 1,
+            list_index: 0,
+            queue: GRAPHICS,
+            fence: 1,
+        });
+        assert!(matches!(consumer.capture_layouts_before(source, 1, COMPUTE, &[]),
+            Err(why) if why.contains("another host queue")));
+
+        // Only this test's package enters the queue. No writer is started, and the
+        // guard removes it even when an assertion fails before it can be reclaimed.
+        let pending_id = PendingGuard(pending.id);
+        super::lock(&super::PENDING).push(pending);
+        let prepared = super::prelude::prepare_prelude(consumer, device, GRAPHICS, &[])
+            .expect("prepare a capture from the enqueued depth declaration");
+        let (_prelude_allocator, prelude) = open();
+        prepared
+            .record(&prelude)
+            .expect("record the real deferred depth readback");
+        prelude.Close().expect("close the capture prelude");
+        prepared.finish(Ok(()));
+        queue.ExecuteCommandLists(&[
+            Some(prelude.cast().expect("a base prelude list")),
+            Some(consumer.list.cast().expect("a base consumer list")),
+        ]);
+        queue.Signal(fence, 2).expect("signal the prelude and dispatch");
+        fence
+            .SetEventOnCompletion(2, windows::Win32::Foundation::HANDLE::default())
+            .expect("wait for the captured dispatch");
+        let mut pending = super::lock(&super::PENDING);
+        let position = pending
+            .iter()
+            .position(|p| p.id == pending_id.0)
+            .expect("find our pending capture after the fence");
+        let mut captured = pending.remove(position);
+        assert!(captured.deferred_depth.is_empty());
+        captured.ordinal = Some(2);
+        captured
+    }
+}
+
+struct PendingGuard(u64);
+
+impl Drop for PendingGuard {
+    fn drop(&mut self) {
+        super::lock(&super::PENDING).retain(|p| p.id != self.0);
     }
 }
 
@@ -420,7 +569,7 @@ fn source_texture(
     Option<crate::barriers::Texture>,
 ) {
     let legacy = matches!(kind, Source::LegacyColor);
-    let depth = matches!(kind, Source::Depth);
+    let depth = matches!(kind, Source::Depth | Source::DeferredDepth);
     desc.Flags = D3D12_RESOURCE_FLAG_NONE;
     if depth {
         desc.Format = DXGI_FORMAT_R32_TYPELESS;
@@ -434,6 +583,13 @@ fn source_texture(
     let texture = committed(device, D3D12_HEAP_TYPE_DEFAULT, &desc, initial);
     let input = if depth { &DEPTH_INPUT } else { &INPUT };
     let (upload, footprint) = texture_upload(device, &desc, input);
+    if matches!(kind, Source::DeferredDepth) {
+        return (
+            HostTexture::capture_title_fixture(texture, LAYOUT_COMMON),
+            upload,
+            None,
+        );
+    }
     let (owner, depth_layout) = if legacy {
         let rest = D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE;
         upload_subresource(&list.list, &texture, &upload, footprint, 0);
