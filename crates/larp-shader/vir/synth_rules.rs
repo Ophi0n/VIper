@@ -192,6 +192,7 @@ fn the_edges_are_those_the_rules_need() {
 #[cfg(windows)]
 mod gpu {
     use super::super::interp::pure;
+    use super::super::spec::Expr;
     use super::*;
     use crate::emit::buffer_tests::gpu::{build_valu_cs, run_cases};
 
@@ -212,13 +213,17 @@ mod gpu {
             for &opcode in rule.opcodes {
                 let entry = table::entry(opcode).expect("an entry");
                 let n = entry.roles.len();
+                let value = match &entry.writes[0].value {
+                    Expr::Masked(lanes) => lanes.as_ref(),
+                    other => other,
+                };
                 let off = with_options(&under("off", true), || build_valu_cs(&body(opcode, n)));
                 let on = with_options(&under(rule.family, true), || build_valu_cs(&body(opcode, n)));
                 assert_ne!(on.dxil, off.dxil, "{} does not change {opcode}", rule.id);
                 let cases = tuples(&EDGES, n);
                 let mut wrong = Vec::new();
                 run_cases(&on, &cases, |backend, case, got| {
-                    let want = pure(&entry.writes[0].value, &case[..n]);
+                    let want = pure(value, &case[..n]);
                     if got != want {
                         wrong.push(format!("{backend}: {opcode} {:x?} = {got:#x}, the table {want:#x}", &case[..n]));
                     }
