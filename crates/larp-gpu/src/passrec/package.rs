@@ -414,7 +414,9 @@ fn plan(p: &HostPipeline, b: &Bound, dispatch: [u32; 3]) -> Result<(Manifest, Ve
     });
     let stage = p.stages.first().ok_or("no stage")?;
     let translated = stage.translated();
-    let options = larp_shader::emit::Options::from_env();
+    let options = crate::program_options::of(stage.shader.container())
+        .cloned()
+        .unwrap_or_else(larp_shader::emit::Options::from_env);
     let mut manifest = Manifest {
         schema: SCHEMA.to_owned(),
         program: Program { hash: stage.shader.hash.clone(), stage: "compute".to_owned() },

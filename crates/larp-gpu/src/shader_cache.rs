@@ -25,7 +25,7 @@ use std::sync::{Mutex, OnceLock};
 
 use larp_pipeline::{Cache, Converter};
 use larp_shader::emit::key::Manifest;
-use larp_shader::emit::{HostShader, StaticSampler, UserData};
+use larp_shader::emit::{HostShader, Options, StaticSampler, UserData};
 use larp_shader::resource::RootIndexedView;
 use larp_shader::{HwStage, RootType};
 
@@ -199,6 +199,9 @@ fn stale_mark(key: &[u8; 32]) -> Option<PathBuf> {
 
 /// The key by revisions ([`build`]), for the stale mark.
 static REVISIONS_KEY: OnceLock<[u8; 32]> = OnceLock::new();
+/// The key by sources ([`build`]), for the programs translated under options of their own
+/// ([`translator_key`]).
+static SOURCES_KEY: OnceLock<[u8; 32]> = OnceLock::new();
 
 /// What identifies this translator: the translation settings it runs with
 /// ([`host_values`]) and either its epoch and revisions, verified by the
@@ -237,6 +240,7 @@ fn build() -> &'static [u8; 32] {
             *hash.finalize().as_bytes()
         };
         let _ = REVISIONS_KEY.set(by_revisions);
+        let _ = SOURCES_KEY.set(by_sources);
         let stale = stale_mark(&by_revisions).is_some_and(|p| p.exists());
         let keyed = keyed_by(
             larp_shader::emit::key::manifest(),
@@ -347,10 +351,10 @@ fn spot_check(id: &'static str, container: &[u8], kept: &[u8]) {
             }
             let [mut checked, mut differing] = [0u64; 2];
             for job in receive {
-                let made = match job.id {
+                let made = crate::program_options::translating(&job.container, || match job.id {
                     "shader-quad-mask.dxil" => larp_shader::emit::translate_quad_masked(&job.container),
                     _ => larp_shader::emit::translate(&job.container),
-                };
+                });
                 checked += 1;
                 if made.map(|s| encode(&s)).ok().as_deref() != Some(&job.kept[..]) {
                     differing += 1;
@@ -398,24 +402,45 @@ pub(crate) fn host_shader_quad_masked(container: &[u8]) -> Result<HostShader, St
     translation(container, "shader-quad-mask.dxil", translate)
 }
 
+/// The translation of `container` by `translate`, from the cache when there is one. A program
+/// `LARP_PROGRAM_OPTIONS` lists is translated, and its entry keyed, under its own options;
+/// [`build`] is made outside them, as the process's.
 fn translation(
     container: &[u8],
     id: &'static str,
     translate: impl Fn(&[u8]) -> Result<HostShader, String> + Send + Sync,
 ) -> Result<HostShader, String> {
-    match CACHE.get() {
-        Some(cache) => cached(
+    let options = crate::program_options::of(container);
+    let Some(cache) = CACHE.get() else {
+        return crate::program_options::under(options, || translate(container));
+    };
+    let build = build();
+    let translator = translator_key(build, SOURCES_KEY.get().unwrap_or(build), options);
+    crate::program_options::under(options, || {
+        cached(
             cache,
             id,
-            build(),
+            &translator,
             larp_shader::emit::host_uses_wave32(),
             larp_shader::emit::differs_by_diagnostics(container),
             &larp_shader::emit::rules_for(container),
             container,
             translate,
-        ),
-        None => translate(container),
-    }
+        )
+    })
+}
+
+/// The translator part of a program's key: `build`, or for a program translated under options
+/// of its own the key by the sources with the digest of those options. Its entries are then
+/// those options' alone, and no revisions the check tool verified for this host's settings
+/// stand for them.
+fn translator_key(build: &[u8; 32], by_sources: &[u8; 32], options: Option<&Options>) -> [u8; 32] {
+    let Some(options) = options else { return *build };
+    let mut hash = blake3::Hasher::new();
+    hash.update(b"translator by sources, under a program's options\0");
+    hash.update(by_sources);
+    hash.update(options.digest().as_bytes());
+    *hash.finalize().as_bytes()
 }
 
 /// The cache entry's converter: the build, host wave mode, diagnostics mark,
@@ -759,6 +784,23 @@ mod tests {
         }
         // An empty manifest verifies nothing.
         assert!(matches!(keyed_by(&Manifest::default(), "", "", "sig", "rev", false), Keyed::Sources { .. }));
+    }
+
+    #[test]
+    fn only_the_programs_the_file_lists_change_their_key() {
+        let (build, by_sources) = ([1; 32], [2; 32]);
+        let base = Options::from_vars(|_| None, larp_shader::emit::HostModel::default());
+        let file = "39f0e9aeb156a61c LARP_SHADER_OPT=0\n3e28ebd6128bd351 LARP_FMA_FORM=fast\nc1eee35dbc50a9ef LARP_SHADER_OPT=0x0";
+        let (listed, refused) = crate::program_options::parse(file, &base);
+        assert!(refused.is_empty());
+        let key = |program: u64| translator_key(&build, &by_sources, listed.get(&program));
+        assert_eq!(key(0xa53a_7977_fe76_2268), build);
+        assert_eq!(translator_key(&build, &by_sources, None), build);
+        let [opt, fma, again] = [0x39f0_e9ae_b156_a61c, 0x3e28_ebd6_128b_d351, 0xc1ee_e35d_bc50_a9ef].map(key);
+        assert!(opt != build && fma != build && opt != fma);
+        assert_eq!(opt, again);
+        assert_ne!(translator_key(&build, &[3; 32], listed.get(&0x39f0_e9ae_b156_a61c)), opt);
+        assert_eq!(translator_key(&[4; 32], &by_sources, listed.get(&0x39f0_e9ae_b156_a61c)), opt);
     }
 
     #[test]

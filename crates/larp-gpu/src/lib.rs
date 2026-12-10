@@ -89,6 +89,7 @@ pub mod object;
 pub mod overlay;
 pub mod pipeline;
 mod primitive;
+pub mod program_options;
 pub mod query;
 pub mod queue;
 mod queues;
