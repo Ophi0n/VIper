@@ -15,11 +15,12 @@
 //!    definition of the operation, and the theory's), is `P + c` rounded once;
 //! 3. for every double `P` of that class and every f32 `c`, `smt_fp::odd_sum(P, c)` is
 //!    `P + c` rounded once to f32, and no double on the way is a denormal: in two halves,
-//!    TwoSum exact ([`two_sum_is_exact`]: Knuth's theorem, which z3 did not decide in
-//!    20 minutes, ignored; the whole of 3 neither, [`the_sum_rounded_to_odd_is_the_sum_rounded_once`])
-//!    and, of an exact sum and error, the rounding to odd then to nearest f32 is one
-//!    rounding ([`rounding_to_odd_then_to_nearest_is_once`]: Boldo and Melquiond's
-//!    theorem, decided);
+//!    TwoSum exact (Knuth's theorem: decided where the exponents are more than 60 apart,
+//!    [`two_sum_is_exact_far_apart`], not where they are closer, [`two_sum_is_exact_near`],
+//!    both ignored for their time; the whole of 3 not either,
+//!    [`the_sum_rounded_to_odd_is_the_sum_rounded_once`]) and, of an exact sum and error,
+//!    the rounding to odd then to nearest f32 is one rounding
+//!    ([`rounding_to_odd_then_to_nearest_is_once`]: Boldo and Melquiond's theorem, decided);
 //! 4. where an input is a NaN or an infinity, the written form is the console's fused
 //!    result under both MODEs ([`special_inputs_give_the_fused_result`]);
 //! 5. the legacy guard around a fused product is the console's GFX10.3 reading
@@ -170,21 +171,73 @@ fn the_sum_rounded_to_odd_is_the_sum_rounded_once() {
     assert_eq!(v, Verdict::Proved);
 }
 
-/// Part 3, first half: TwoSum of `P` and `c` is exact (the sum and its error add up to
-/// `P + c`), and none of its doubles is a denormal.
+/// Part 3, first half's question: TwoSum of `P` (product class) and `c` (any finite f32),
+/// where `guard` holds of the exponent fields `ep` and `ec` of `P` and of `c` widened;
+/// `claim` of the sum, of `P` and of `c` widened, with what TwoSum must give the second
+/// half: no double a denormal, the error zero or of exponent at least -298, the sum zero
+/// (then the error too) or of exponent in [-298, 257].
+fn two_sum_question(guard: &str, claim: impl Fn(&[String; 6], &str, &str) -> String) -> (Query, String) {
+    let mut q = Query::new();
+    for (x, sort) in [("p", "(_ BitVec 64)"), ("c", "(_ BitVec 32)"), ("cb", "(_ BitVec 64)"), ("sb", "(_ BitVec 64)"), ("eb", "(_ BitVec 64)")] {
+        q.declare(x, sort);
+    }
+    q.ask("c");
+    q.assert(&product_class("p"));
+    q.assert(&finite("c"));
+    let (big_p, big_c) = ("((_ to_fp 11 53) p)", "((_ to_fp 11 53) RNE (f c))");
+    q.assert(&format!("(= ((_ to_fp 11 53) cb) {big_c})"));
+    let sum = smt_fp::two_sum(&mut Host::new(&mut q, Profile::fixed(Denormals::Preserve)), big_p, big_c);
+    q.assert(&format!("(= ((_ to_fp 11 53) sb) {})", sum[0]));
+    q.assert(&format!("(= ((_ to_fp 11 53) eb) {})", sum[5]));
+    q.define("ep", "(_ BitVec 11)", "((_ extract 62 52) p)");
+    q.define("ec", "(_ BitVec 11)", "((_ extract 62 52) cb)");
+    q.assert(guard);
+    let exponent = |x: &str| format!("((_ extract 62 52) {x})");
+    let normal = sum.iter().map(|d| format!("(not (fp.isSubnormal {d}))")).collect::<Vec<_>>().join(" ");
+    let ranges = format!(
+        "(or (fp.isZero {e}) (bvuge {ee} (_ bv725 11))) (or (fp.isZero {s}) (and (bvuge {es} (_ bv725 11)) (bvule {es} (_ bv1280 11)))) (=> (fp.isZero {s}) (fp.isZero {e}))",
+        e = sum[5],
+        s = sum[0],
+        ee = exponent("eb"),
+        es = exponent("sb")
+    );
+    let claim = format!("(and {} {normal} {ranges})", claim(&sum, big_p, big_c));
+    (q, claim)
+}
+
+/// Part 3, first half, exponents more than 60 apart: the sum is the larger, the error the
+/// smaller (so `S + E = P + c`), and the rest of what the second half needs.
 #[test]
-#[ignore = "z3 5.5.0 did not decide it in 20 minutes, whole or split four ways (docs/viper/nuit/corrections-traducteur.md)"]
-fn two_sum_is_exact() {
-    let Some(z3) = solver("vir::smt_fma::two_sum_is_exact") else { return };
-    let (q, claim) = odd_sum_question(|_, sum| {
-        let wide = |t: &str| format!("((_ to_fp 11 600) RNE {t})");
-        let exact = format!("(fp.eq (fp.add RNE {} {}) (fp.add RNE {} {}))", wide(&sum[0]), wide(&sum[5]), wide("((_ to_fp 11 53) p)"), wide("((_ to_fp 11 53) RNE (f c))"));
-        let normal = sum.iter().map(|d| format!("(not (fp.isSubnormal {d}))")).collect::<Vec<_>>().join(" ");
-        format!("(and {exact} {normal})")
-    });
-    let (v, took) = z3.with_limit(Duration::from_secs(1800)).prove("TwoSum is exact", q, &claim);
-    decided("TwoSum is exact", &v, took);
-    assert_eq!(v, Verdict::Proved);
+#[ignore = "about a minute each on an idle Mac, a quarter of an hour under load"]
+fn two_sum_is_exact_far_apart() {
+    let Some(z3) = solver("vir::smt_fma::two_sum_is_exact_far_apart") else { return };
+    let cases = [("(and (bvuge ep ec) (bvugt (bvsub ep ec) (_ bv60 11)))", true), ("(and (bvult ep ec) (bvugt (bvsub ec ep) (_ bv60 11)))", false)];
+    for (guard, p_larger) in cases {
+        let (q, claim) = two_sum_question(guard, |sum, p, c| {
+            let (big, small) = if p_larger { (p, c) } else { (c, p) };
+            format!("(= {} {big}) (fp.eq {} {small})", sum[0], sum[5])
+        });
+        let (v, took) = z3.with_limit(Duration::from_secs(1800)).prove("TwoSum far apart", q, &claim);
+        decided(&format!("TwoSum, exponents more than 60 apart, P {}", if p_larger { "larger" } else { "smaller" }), &v, took);
+        assert_eq!(v, Verdict::Proved);
+    }
+}
+
+/// Part 3, first half, exponents at most 60 apart: the sum and the error add up to
+/// `P + c` in a format of 128 bits, which holds both sums exactly. Not decided.
+#[test]
+#[ignore = "z3 5.5.0 did not decide it in 30 minutes, nor split by sign and distance (docs/viper/nuit/corrections-traducteur.md)"]
+fn two_sum_is_exact_near() {
+    let Some(z3) = solver("vir::smt_fma::two_sum_is_exact_near") else { return };
+    for guard in ["(and (bvuge ep ec) (bvule (bvsub ep ec) (_ bv60 11)))", "(and (bvult ep ec) (bvule (bvsub ec ep) (_ bv60 11)))"] {
+        let (q, claim) = two_sum_question(guard, |sum, p, c| {
+            let wide = |t: &str| format!("((_ to_fp 11 128) RNE {t})");
+            format!("(fp.eq (fp.add RNE {} {}) (fp.add RNE {} {}))", wide(&sum[0]), wide(&sum[5]), wide(p), wide(c))
+        });
+        let (v, took) = z3.with_limit(Duration::from_secs(3600)).prove("TwoSum near", q, &claim);
+        decided("TwoSum, exponents at most 60 apart", &v, took);
+        assert_eq!(v, Verdict::Proved);
+    }
 }
 
 /// Part 3, second half: of a double sum `S` and its exact error `E` (`S` the exact sum
