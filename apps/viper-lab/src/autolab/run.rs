@@ -2,12 +2,15 @@
 //! untimed verdict pass, then the variants judged `ok` timed with the base's A/A twin in
 //! two processes or more, each with its own seed; the records imported, the winners
 //! chosen (`select.rs`), and `program-options.txt`, `autolab.md` and `autolab.json`
-//! written with the commands that verify the winners in the game.
+//! written with the commands that verify the winners in the game. The changes asked for
+//! their cost (`--cost-of`) are timed even where their output differs from the capture,
+//! and never win: their B/A is the cost of exactness.
 
 use std::path::{Path, PathBuf};
 
 use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
+use larp_shader::emit::{HostModel, Options};
 use serde_json::Value;
 use viper_capture::{Package, Replayed, Verdict};
 use viper_record::store::append_new;
@@ -50,9 +53,21 @@ pub struct RunArgs {
     /// of on the card: for a deliberate study only (`--allow-widen-all` of the replay).
     #[arg(long)]
     pub allow_widen_all: bool,
+    /// A change asked for its cost, such as an exactness fix whose output differs from
+    /// the capture (`LARP_FMA_FORM=exact`): timed even then, never a winner, its B/A in
+    /// the cost of exactness; again for another.
+    #[arg(long = "cost-of", value_name = "CHANGES", value_parser = change)]
+    pub cost_of: Vec<String>,
     /// The release package `Run-Bench.ps1` starts, for the commands.
     #[arg(long, default_value = "C:\\larp-dev")]
     pub package: String,
+}
+
+/// A `--cost-of` text, each change a setting of the translator.
+fn change(text: &str) -> Result<String, String> {
+    let text = text.trim();
+    Options::from_vars(|_| None, HostModel::default()).changed(text)?;
+    Ok(text.to_owned())
 }
 
 impl RunArgs {
@@ -127,17 +142,34 @@ fn read_runs(path: &Path) -> Result<Vec<Run>> {
     lines(path)?.into_iter().enumerate().map(parse).collect()
 }
 
-/// The changes the untimed pass judged `ok`, as a variants file.
-fn timed_file(verdicts: &[Replayed]) -> String {
-    let mut text = "# the variants the untimed pass judged ok\n".to_owned();
-    let ok = verdicts
-        .iter()
-        .filter(|v| v.variant.starts_with("translate:") && v.verdict == Verdict::Ok);
-    for changes in ok.filter_map(|v| v.settings.as_deref()) {
+/// Whether the timed processes replay `v`: judged `ok`, or asked for its cost and judged
+/// `output-mismatch` with its differing dwords counted.
+fn to_time(v: &Replayed, cost_of: &[String]) -> bool {
+    let cost = differs(v) && select::asked_for_cost(v, cost_of);
+    v.variant.starts_with("translate:") && (v.verdict == Verdict::Ok || cost)
+}
+
+fn differs(v: &Replayed) -> bool {
+    v.verdict == Verdict::OutputMismatch && v.differing_dwords.is_some()
+}
+
+/// The changes the timed processes replay, as a variants file.
+fn timed_file(verdicts: &[Replayed], cost_of: &[String]) -> String {
+    let mut text = "# the variants the untimed pass judged ok, and those asked for their cost \
+                    whose output differs\n"
+        .to_owned();
+    let kept = verdicts.iter().filter(|v| to_time(v, cost_of));
+    for changes in kept.filter_map(|v| v.settings.as_deref()) {
         text += changes;
         text.push('\n');
     }
     text
+}
+
+/// The changes asked for their cost that the variants file does not list already.
+fn beside(cost_of: &[String], found: &[variants::Found]) -> Vec<String> {
+    let listed = |changes: &str| found.iter().any(|f| f.settings == changes);
+    cost_of.iter().filter(|c| !listed(c)).cloned().collect()
 }
 
 /// `--card-times` for the probe where the game's times name the program and the package
@@ -173,7 +205,7 @@ fn replay(
 ) -> Result<Program> {
     std::fs::create_dir_all(work).with_context(|| format!("creating {}", work.display()))?;
     let listed = work.join("variants.txt");
-    match variants::of(p, args.allow_widen_all) {
+    let asked = match variants::of(p, args.allow_widen_all) {
         Ok(v) => {
             variants::write(&v, p, work)?;
             done.variants = v.found.len();
@@ -184,12 +216,14 @@ fn replay(
                 ));
                 done.program = v.program;
             }
+            beside(&args.cost_of, &v.found)
         }
         Err(why) => {
             std::fs::write(&listed, format!("# no variants: {why:#}\n"))?;
             done.notes.push(format!("no variants: {why:#}"));
+            Vec::new()
         }
-    }
+    };
     let verdicts_path = work.join("verdicts.jsonl");
     let untimed = Replay {
         package: &p.dir,
@@ -197,6 +231,8 @@ fn replay(
         variants: &listed,
         out: &verdicts_path,
         widen_all: args.allow_widen_all,
+        translate: &asked,
+        differing: false,
     };
     probe.run(&untimed.verdicts(), &work.join("verdicts.log"))?;
     let verdicts = read_verdicts(&verdicts_path)?;
@@ -212,7 +248,8 @@ fn replay(
         }
     }
     let ok_listed = work.join("timed.txt");
-    std::fs::write(&ok_listed, timed_file(&verdicts))?;
+    std::fs::write(&ok_listed, timed_file(&verdicts, &args.cost_of))?;
+    let differing = (verdicts.iter()).any(|v| differs(v) && to_time(v, &args.cost_of));
     let card_times = calibration(args.card_times.as_deref(), cards, p, &mut done.notes);
     let mut processes = Vec::new();
     for (n, seed) in args.seeds().into_iter().enumerate() {
@@ -225,6 +262,8 @@ fn replay(
             variants: &ok_listed,
             out: &out,
             widen_all: args.allow_widen_all,
+            translate: &[],
+            differing,
         };
         let words = timed.timed(seed, &records, args.smoke, card_times);
         probe.run(&words, &work.join(format!("p{}.log", n + 1)))?;
@@ -236,7 +275,12 @@ fn replay(
         append_new(&args.out.join("runs.jsonl"), &imported)?;
         processes.push(Process { seed, runs });
     }
-    Ok(select::judge(&verdicts, &processes, args.delta()))
+    Ok(select::judge(
+        &verdicts,
+        &processes,
+        args.delta(),
+        &args.cost_of,
+    ))
 }
 
 fn package(args: &RunArgs, probe: &dyn Probe, dir: &Path, cards: Option<&Value>) -> Done {

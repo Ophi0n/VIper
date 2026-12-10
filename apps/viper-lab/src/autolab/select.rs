@@ -5,8 +5,11 @@
 //! ten (`viper-record`). The A/A twin, a second copy of the base timed in the same
 //! rounds, must come out equivalent within δ in every process, or nothing of the program
 //! is judged. A winner's verdict is `ok` and, in every process, its interval of B/A lies
-//! wholly below 1 − δ.
+//! wholly below 1 − δ, its records never marked `output=differs`. A variant asked for its
+//! cost (`--cost-of`) is set against the base alike and never wins: its B/A is the cost
+//! of exactness.
 
+use serde_json::Value;
 use viper_capture::{Replayed, Verdict};
 use viper_record::compare::STUDENT_BELOW;
 use viper_record::ratio::{self, Interval, RESAMPLES, bootstrap_log_ratio, student_log_ratio};
@@ -47,6 +50,8 @@ pub struct Timed {
     /// B/A against the base, and the rounds it pairs.
     pub ratio: Option<Interval>,
     pub pairs: usize,
+    /// Its record is marked `output=differs`: timed for its cost, never an equivalent.
+    pub differs: bool,
 }
 
 #[derive(Debug, Clone, PartialEq)]
@@ -57,6 +62,8 @@ pub struct Judged {
     pub settings_digest: Option<String>,
     pub dxil: String,
     pub verdict: Verdict,
+    /// The dwords its output differs by from the capture's, for an `output-mismatch`.
+    pub differing_dwords: Option<u64>,
     /// In each process; none where it has no record.
     pub processes: Vec<Option<Timed>>,
     pub winner: bool,
@@ -96,6 +103,8 @@ pub struct Program {
     /// The base's calibration counters, from the first process that has them.
     pub calibration: Vec<(String, f64)>,
     pub variants: Vec<Judged>,
+    /// The variants asked for their cost (`--cost-of`): never winners.
+    pub costs: Vec<Judged>,
 }
 
 impl Program {
@@ -169,6 +178,7 @@ fn timed(run: &Run, base: Option<&[f64]>, seed: u64) -> Timed {
             .filter(|_| measured(run)),
         pairs: own.map_or(0, |b| b.len().min(base.map_or(0, <[f64]>::len))),
         ratio,
+        differs: run.conditions.get("output").and_then(Value::as_str) == Some("differs"),
     }
 }
 
@@ -182,6 +192,7 @@ fn untimed(status: Status) -> Timed {
         ns: None,
         ratio: None,
         pairs: 0,
+        differs: false,
     }
 }
 
@@ -216,6 +227,11 @@ fn short_of(processes: &[Option<Timed>], delta: f64) -> Option<String> {
         let Some(t) = t else {
             return Some(format!("process {process}: no record"));
         };
+        if t.differs {
+            return Some(format!(
+                "process {process}: its output differs from the capture's"
+            ));
+        }
         let Some(r) = &t.ratio else {
             let status = crate::tune::eval::status_name(t.status);
             return Some(format!("process {process}: {status}, no interval"));
@@ -230,13 +246,32 @@ fn short_of(processes: &[Option<Timed>], delta: f64) -> Option<String> {
     None
 }
 
-fn judge_variant(v: &Replayed, processes: &[Process], aa_equivalent: bool, delta: f64) -> Judged {
-    let timed_in = |p: &Process| {
+/// `v` in each process, set against the base; none where it has no record.
+fn timed_in(v: &Replayed, processes: &[Process]) -> Vec<Option<Timed>> {
+    let one = |p: &Process| {
         let base = base_blocks(p);
         p.run(&v.variant)
             .map(|run| timed(run, base.as_deref(), p.seed))
     };
-    let processes: Vec<Option<Timed>> = processes.iter().map(timed_in).collect();
+    processes.iter().map(one).collect()
+}
+
+fn judged(v: &Replayed, processes: Vec<Option<Timed>>, winner: bool, why: String) -> Judged {
+    Judged {
+        name: v.variant.clone(),
+        settings: v.settings.clone(),
+        settings_digest: v.settings_digest.clone(),
+        dxil: v.dxil.clone(),
+        verdict: v.verdict,
+        differing_dwords: v.differing_dwords,
+        processes,
+        winner,
+        why,
+    }
+}
+
+fn judge_variant(v: &Replayed, processes: &[Process], aa_equivalent: bool, delta: f64) -> Judged {
+    let processes = timed_in(v, processes);
     let why = match (v.verdict, aa_equivalent) {
         (Verdict::Ok, false) => {
             Some("the A/A twin is not equivalent within δ in every process".to_owned())
@@ -244,20 +279,36 @@ fn judge_variant(v: &Replayed, processes: &[Process], aa_equivalent: bool, delta
         (Verdict::Ok, true) => short_of(&processes, delta),
         (verdict, _) => Some(format!("verdict {verdict}: never timed")),
     };
-    Judged {
-        name: v.variant.clone(),
-        settings: v.settings.clone(),
-        settings_digest: v.settings_digest.clone(),
-        dxil: v.dxil.clone(),
-        verdict: v.verdict,
-        winner: why.is_none() && !processes.is_empty(),
-        why: why.unwrap_or_else(|| "below 1 - δ in every process".to_owned()),
-        processes,
-    }
+    let winner = why.is_none() && !processes.is_empty();
+    let why = why.unwrap_or_else(|| "below 1 - δ in every process".to_owned());
+    judged(v, processes, winner, why)
 }
 
-/// A program judged from the verdicts of its untimed pass and its timed processes.
-pub fn judge(verdicts: &[Replayed], processes: &[Process], delta: f64) -> Program {
+/// A variant asked for its cost, set against the base: never a winner.
+fn judge_cost(v: &Replayed, processes: &[Process]) -> Judged {
+    let why = match (v.verdict, v.differing_dwords) {
+        (Verdict::OutputMismatch, Some(dwords)) => format!(
+            "its output differs from the capture's by {dwords} dwords: its cost, never a winner"
+        ),
+        (Verdict::Ok, _) => "asked for its cost: never a winner".to_owned(),
+        (verdict, _) => format!("verdict {verdict}: never timed"),
+    };
+    judged(v, timed_in(v, processes), false, why)
+}
+
+/// Whether `v` was asked for its cost (`--cost-of`).
+pub fn asked_for_cost(v: &Replayed, cost_of: &[String]) -> bool {
+    v.settings.as_ref().is_some_and(|s| cost_of.contains(s))
+}
+
+/// A program judged from the verdicts of its untimed pass and its timed processes; the
+/// variants asked for their cost (`cost_of`) apart.
+pub fn judge(
+    verdicts: &[Replayed],
+    processes: &[Process],
+    delta: f64,
+    cost_of: &[String],
+) -> Program {
     let aa = twins(processes);
     let aa_equivalent = !aa.is_empty() && aa.iter().all(|t| equivalent(t, delta));
     let calibration = (processes.iter())
@@ -269,10 +320,9 @@ pub fn judge(verdicts: &[Replayed], processes: &[Process], delta: f64) -> Progra
         })
         .find(|found| !found.is_empty())
         .unwrap_or_default();
-    let variants = (verdicts.iter())
+    let (costs, variants): (Vec<&Replayed>, Vec<&Replayed>) = (verdicts.iter())
         .filter(|v| v.variant != BASE && v.variant != TWIN)
-        .map(|v| judge_variant(v, processes, aa_equivalent, delta))
-        .collect();
+        .partition(|v| asked_for_cost(v, cost_of));
     Program {
         base_ns: (processes.iter())
             .map(|p| {
@@ -284,6 +334,11 @@ pub fn judge(verdicts: &[Replayed], processes: &[Process], delta: f64) -> Progra
         aa,
         aa_equivalent,
         calibration,
-        variants,
+        variants: (variants.into_iter())
+            .map(|v| judge_variant(v, processes, aa_equivalent, delta))
+            .collect(),
+        costs: (costs.into_iter())
+            .map(|v| judge_cost(v, processes))
+            .collect(),
     }
 }

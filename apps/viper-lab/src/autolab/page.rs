@@ -1,7 +1,7 @@
 //! What `autolab run` writes: `program-options.txt` (the winners, the file
 //! `LARP_PROGRAM_OPTIONS` reads), `autolab.md` and `autolab.json` (every program's
-//! replay, the A/A twin, each variant by process, the estimated gains, the commands that
-//! verify the winners in the game).
+//! replay, the A/A twin, each variant by process, the estimated gains, the cost of
+//! exactness, the commands that verify the winners in the game).
 
 use std::fmt::Write as _;
 use std::path::{Path, PathBuf};
@@ -145,6 +145,7 @@ fn judged_json(j: &Judged, p: &Program, seeds: &[u64]) -> Value {
         "settings_digest": j.settings_digest,
         "dxil": j.dxil,
         "verdict": j.verdict.to_string(),
+        "differing_dwords": j.differing_dwords,
         "processes": processes,
         "winner": j.winner,
         "why": j.why,
@@ -166,6 +167,7 @@ fn program_json(p: &Program, seeds: &[u64], delta: f64) -> Value {
         "delta": delta,
         "calibration": calibration,
         "variants": p.variants.iter().map(|j| judged_json(j, p, seeds)).collect::<Vec<_>>(),
+        "cost_of_exactness": p.costs.iter().map(|j| judged_json(j, p, seeds)).collect::<Vec<_>>(),
     })
 }
 
@@ -207,7 +209,8 @@ pub fn summary(args: &RunArgs, all: &[Done], chosen: &[Chosen], options: &str) -
         "processes": args.processes,
         "seeds": seeds,
         "threshold_pct": args.threshold_pct,
-        "rule": "verdict ok; the A/A twin equivalent within delta in every process; in every process the 95 % interval of B/A, blocks paired by round, below 1 - delta",
+        "cost_of": args.cost_of,
+        "rule": "verdict ok; the A/A twin equivalent within delta in every process; in every process the 95 % interval of B/A, blocks paired by round, below 1 - delta, the record never marked output=differs; a variant asked for with --cost-of never wins, its B/A is in cost_of_exactness",
         "estimates": "estimated_gain_ms_per_frame = the game's card ms a frame of the program x (1 - the highest B/A estimate of the processes): an estimate until autolab verify measures it",
         "packages": packages,
         "winners": winners,
@@ -223,6 +226,24 @@ fn interval(r: Option<&Interval>) -> String {
 
 fn number(n: Option<f64>, digits: usize) -> String {
     n.map_or("-".to_owned(), |n| format!("{n:.digits$}"))
+}
+
+/// The columns of a variant in each process, B/A and nanoseconds, and their rule.
+fn process_heads(processes: usize) -> (String, String) {
+    let heads: Vec<String> = (1..=processes)
+        .map(|n| format!("p{n} B/A [95 %] | p{n} ns"))
+        .collect();
+    (heads.join(" | "), "---|---|".repeat(processes))
+}
+
+fn process_cells(j: &Judged) -> String {
+    let cells: Vec<String> = (j.processes.iter())
+        .map(|t| match t {
+            Some(t) => format!("{} | {}", interval(t.ratio.as_ref()), number(t.ns, 1)),
+            None => "- | -".to_owned(),
+        })
+        .collect();
+    cells.join(" | ")
 }
 
 fn program_page(page: &mut String, p: &Program, seeds: &[u64]) {
@@ -253,33 +274,67 @@ fn program_page(page: &mut String, p: &Program, seeds: &[u64]) {
         page.push_str("No variant.\n\n");
         return;
     }
-    let heads: Vec<String> = (1..=seeds.len())
-        .map(|n| format!("p{n} B/A [95 %] | p{n} ns"))
-        .collect();
+    let (heads, rule) = process_heads(seeds.len());
     let _ = writeln!(
         page,
-        "| settings | verdict | {} | estimated gain ms a frame | winner | why |\n|---|---|{}---|---|---|",
-        heads.join(" | "),
-        "---|---|".repeat(seeds.len())
+        "| settings | verdict | {heads} | estimated gain ms a frame | winner | why |\n|---|---|{rule}---|---|---|"
     );
     for j in &p.variants {
-        let cells: Vec<String> = (j.processes.iter())
-            .map(|t| match t {
-                Some(t) => format!("{} | {}", interval(t.ratio.as_ref()), number(t.ns, 1)),
-                None => "- | -".to_owned(),
-            })
-            .collect();
         let _ = writeln!(
             page,
             "| `{}` | {} | {} | {} | {} | {} |",
             j.settings.as_deref().unwrap_or(&j.name),
             j.verdict,
-            cells.join(" | "),
+            process_cells(j),
             number(p.gain_ms(j), 3),
             if j.winner { "yes" } else { "no" },
             j.why
         );
     }
+    page.push('\n');
+}
+
+/// What the changes asked for with `--cost-of` cost against the base, package by package.
+fn costs_page(page: &mut String, all: &[Done], seeds: &[u64]) {
+    page.push_str(
+        "## The cost of exactness\n\n\
+         The changes asked for with `--cost-of`, such as an exactness fix whose output differs \
+         from the capture's by design. Each is timed in the same rounds as the base and set \
+         against it as a candidate is: B/A over the base with its 95 % interval, measured on \
+         the card, is what it costs. None is ever a winner; the record of one whose output \
+         differs is marked `output=differs`.\n\n",
+    );
+    let (heads, rule) = process_heads(seeds.len());
+    let mut rows = String::new();
+    for d in all {
+        let Ok(p) = &d.outcome else { continue };
+        let aa = if p.aa_equivalent {
+            "equivalent"
+        } else {
+            "NOT equivalent"
+        };
+        for j in &p.costs {
+            let dwords = j.differing_dwords.map_or("-".to_owned(), |n| n.to_string());
+            let _ = writeln!(
+                rows,
+                "| {} | `{}` | {} | {dwords} | {} | {aa} | {} |",
+                d.name,
+                j.settings.as_deref().unwrap_or(&j.name),
+                j.verdict,
+                process_cells(j),
+                j.why
+            );
+        }
+    }
+    if rows.is_empty() {
+        page.push_str("Nothing asked for was replayed.\n\n");
+        return;
+    }
+    let _ = writeln!(
+        page,
+        "| package | settings | verdict | differing dwords | {heads} | A/A | why |\n|---|---|---|---|{rule}---|---|"
+    );
+    page.push_str(&rows);
     page.push('\n');
 }
 
@@ -317,6 +372,9 @@ pub fn markdown(args: &RunArgs, all: &[Done], chosen: &[Chosen], options: &str) 
                 let _ = writeln!(page, "Not judged: {why}\n");
             }
         }
+    }
+    if !args.cost_of.is_empty() {
+        costs_page(&mut page, all, &seeds);
     }
     page.push_str("## Program options\n\n");
     if chosen.is_empty() {

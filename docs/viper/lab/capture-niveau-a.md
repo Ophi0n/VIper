@@ -86,7 +86,8 @@ viper-probe replay <dossier du paquet> [--adapter hardware|warp|<n>]
     [--allow-widen-all]                    lance aussi LARP_AMD_WIDEN=all, étude délibérée seulement
     [--out <fichier.jsonl>]                verdicts, viper.replay/1
     [--time [--mode isolated|chained:N|chained-barrier:N] [--seed N] [--smoke]
-            [--clock normal|dev-stable] [--records <dossier>] [--card-times <cardtimes.json>]]
+            [--clock normal|dev-stable] [--records <dossier>] [--card-times <cardtimes.json>]
+            [--time-differing]]                    aussi les output-mismatch, marquées
 ```
 
 Le rejoueur (`apps/viper-probe/src/replay.rs`, partie D3D12 dans `replay/d3d12.rs`) fonctionne ainsi :
@@ -125,6 +126,8 @@ Le verdict sert de porte. Une variante qui n'est pas `ok` n'est jamais chronomé
 
 - `refused` avec le verdict (`output-mismatch`, `nondeterministic`, `incompatible-binding`, `refused`) ;
 - `failed` pour un échec.
+
+Une seule exception, demandée : avec `--time-differing`, une variante `output-mismatch` est chronométrée quand la base est `ok`. Son enregistrement porte les conditions `output=differs` et `differing_dwords`, les mots de 32 bits qui diffèrent de la sortie de la base, donc de la capture ; `output` entre dans l'empreinte, si bien qu'il n'est jamais comparé à une variante exacte. C'est le coût d'une correction d'exactitude, jamais un équivalent ([autolab.md](autolab.md), « Le coût de l'exactitude »).
 
 Les variantes `ok` passent sur la session de mesure comme les expériences du laboratoire ([laboratoire-gpu.md](laboratoire-gpu.md)), dans `apps/viper-probe/src/replay/timed.rs`.
 

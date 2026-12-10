@@ -12,7 +12,7 @@ Tout ce qui suit est prouvé ou réfuté **dans un modèle** : la console est la
 4. **T5 corrigé par défaut** : `abs` et `neg` sur `v_cndmask_b32` et `v_mov_b32` (VOP3) deviennent des opérations de bits ; prouvé bit pour bit, NaN compris, sous les deux MODE.
 5. **OMOD corrigé par défaut** (règle `guide`) : sous le MODE du titre, un résultat f32 est multiplié puis un zéro rendu +0, un résultat f16 n'est pas multiplié. `LARP_OMOD=always` rend l'ancien comportement. Prouvé sous le MODE du titre, réfuté dénormaux gardés, comme voulu (O1). Rejoués à travers la traduction, 16 des 39 vecteurs gfx1030 de rocjitsu que la traduction exécute sont en accord, contre 5 avec l'ancienne règle.
 6. **Catalogue et fuzzer** : les verdicts d'une variante (champ `settings`) sont tenus à part de ceux de la traduction par défaut. Le portail `LARP_FMA_FORM=exact` passe 20 000 programmes sans constat ajouté ni désaccord. Les portails `LARP_LEGACY_FMA=fused` et `LARP_OMOD=always` sont rejetés, rien à tester : le générateur ne fait ni ces opcodes ni OMOD. `verdicts.json` régénéré : 476 formes, 349 prouvées (343 avant), 53 réfutées (54) ; sous le MODE du titre, 383 prouvées (347) et 9 réfutées (50).
-7. **Rien n'a tourné sur la carte, en CI ni sur WARP** : le test WARP de la FMA exacte est écrit, pas exécuté. Autolab doit mesurer le coût de `fma-exact` et vérifier que le pilote AMD garde l'IEEE des opérations f64.
+7. **Rien n'a tourné sur la carte, en CI ni sur WARP** : le test WARP de la FMA exacte est écrit, pas exécuté. Autolab doit mesurer le coût de `fma-exact` (`autolab run --cost-of LARP_FMA_FORM=exact`, même quand la sortie diffère de la capture) et vérifier que le pilote AMD garde l'IEEE des opérations f64.
 
 ## 1. FMA exacte : `LARP_FMA_FORM=exact`
 
@@ -104,6 +104,8 @@ Défaut : `fmad`, inchangé ; `exact` s'ajoute à `split` et `fast`, qui restent
 
 Le coût de `fma-exact` sur les programmes réels : temps GPU, VGPR, occupation. 14,5 % des instructions du titre passent de 1 à environ 20 instructions, dont 8 opérations f64.
 
+Une capture faite avec `fmad` attend les sorties à deux arrondis : partout où l'arrondi unique change un bit, le rejeu juge `LARP_FMA_FORM=exact` `output-mismatch`, et une variante qui n'est pas `ok` n'est jamais candidate. `viper-lab autolab run <captures> --probe <viper-probe> --out DIR --cost-of LARP_FMA_FORM=exact` la chronomètre quand même ([autolab.md](../lab/autolab.md), « Le coût de l'exactitude ») : le rejeu compte les mots de 32 bits qui diffèrent de la capture, chronomètre la variante avec la base dans les mêmes manches (`viper-probe replay --time --time-differing`), et marque ses enregistrements `output=differs`. Le rapport donne B/A et son intervalle à 95 % dans chaque processus, dans la section « The cost of exactness » d'`autolab.md` ; la variante n'est jamais gagnante et n'entre jamais dans `program-options.txt`. Le rejeu mesure le temps seulement : VGPR et occupation restent ceux de RGA.
+
 Que le pilote AMD garde l'IEEE de `fpext`, `fptrunc` et des opérations f64. Aucun drapeau fast-math n'est émis, donc aucune contraction n'est permise ; il faut encore que le pilote s'y tienne. Le test WARP le vérifie pour WARP, pas pour le pilote AMD ; le même programme lancé sur la carte le vérifierait.
 
 Le test WARP est `emit::buffer_tests::gpu::the_exact_multiply_add_rounds_once_on_the_gpu` (Windows seulement, matériel puis WARP) : `v_fma_f32` en forme exacte sur environ 6 000 triplets durs et de bords, bits comparés à `f32::mul_add` dénormaux gardés ou dénormaux vidés, le même choix valant pour tous les cas. Le module passe aussi par le validateur DXIL là où `dxil.dll` est présent. Non exécuté : il ne tourne pas sur le Mac, et la CI Windows ne l'a pas vu, la branche n'étant pas poussée ; il tournera à son prochain passage.
@@ -120,7 +122,7 @@ Le test WARP est `emit::buffer_tests::gpu::the_exact_multiply_add_rounds_once_on
 
 **Interrupteur et défaut.** Défaut `unfused` (lecture GFX10.1, inchangée) ; valeurs `fused` et `unfused`. L'interrupteur est hors de l'espace d'autotuning : c'est un choix de sémantique (`Role::Workaround`), pas une optimisation. Stratégie Autolab : `legacy-fma-fused`. Portail du fuzzer : rejeté faute de rien à tester, le générateur ne faisant pas ces opcodes (section 6).
 
-**Ce qu'Autolab doit mesurer.** `LARP_LEGACY_FMA` n'est pas un levier de l'espace d'autotuning : la variante se rejoue à la main (`viper-probe replay --translate LARP_LEGACY_FMA=fused`). Une variante qui corrige l'arrondi change la sortie par rapport à la capture (faite avec la lecture non fusionnée) : le rejeu la juge `output-mismatch` et ne la chronomètre pas ; mesurer son coût demande un rejeu qui chronomètre une variante non identique, à construire (voir [README.md](README.md)). Le coût de `legacy-fma-fused` : 22 823 instructions VOP3 0x140, 0,06 % du titre. La question de la lecture ne se tranche pas sur la carte : la sonde P6 de [validation-traductions.md](validation-traductions.md) dirait ce que fait gfx1031, rien de la console.
+**Ce qu'Autolab doit mesurer.** `LARP_LEGACY_FMA` n'est pas un levier de l'espace d'autotuning : Autolab ne le fait varier que sur demande, par `autolab run --cost-of LARP_LEGACY_FMA=fused`. Une variante qui corrige l'arrondi change la sortie par rapport à la capture (faite avec la lecture non fusionnée) : le rejeu la juge `output-mismatch`. Avec `--cost-of`, elle est chronométrée quand même, ses enregistrements marqués `output=differs` avec le compte des mots qui diffèrent, et son B/A contre la base, intervalle à 95 % compris, va à la section « The cost of exactness » du rapport, jamais aux gagnants ([autolab.md](../lab/autolab.md), « Le coût de l'exactitude »). À la main : `viper-probe replay <paquet> --translate LARP_LEGACY_FMA=fused --time --time-differing`. Le coût de `legacy-fma-fused` : 22 823 instructions VOP3 0x140, 0,06 % du titre. La question de la lecture ne se tranche pas sur la carte : la sonde P6 de [validation-traductions.md](validation-traductions.md) dirait ce que fait gfx1031, rien de la console.
 
 ## 3. T5 : modificateurs des déplacements
 
@@ -235,8 +237,8 @@ Rappel des sections 1 à 4, pour Autolab. Rien de ceci n'a tourné.
 
 | Mesure | Stratégie ou programme | Pourquoi |
 |---|---|---|
-| temps GPU, VGPR, occupation | `fma-exact` | 14,5 % des instructions du titre passent de 1 à environ 20 instructions, dont 8 opérations f64, à débit réduit sur RDNA 2 |
-| même mesure | `legacy-fma-fused` | 22 823 instructions VOP3 0x140 (0,06 %) |
+| temps GPU (`autolab run --cost-of LARP_FMA_FORM=exact`), VGPR, occupation | `fma-exact` | 14,5 % des instructions du titre passent de 1 à environ 20 instructions, dont 8 opérations f64, à débit réduit sur RDNA 2 |
+| même mesure (`--cost-of LARP_LEGACY_FMA=fused`) | `legacy-fma-fused` | 22 823 instructions VOP3 0x140 (0,06 %) |
 | IEEE de `fpext`, `fptrunc` et des opérations f64 dans le pilote AMD | le programme du test WARP, lancé sur la carte | le test ne couvre que WARP ; aucun drapeau fast-math n'est émis, le pilote doit s'y tenir |
 | coût d'OMOD et de T5 | traduction par défaut | négligeable attendu : 2 instructions par OMOD f32, 2 opérations entières par source modifiée |
 

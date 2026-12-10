@@ -265,7 +265,7 @@ fn a_translation_that_widens_every_program_is_refused_unless_asked_for() {
         &[],
     );
     assert_eq!(line(&r).split(" (").next(), Some("base: refused"));
-    let o = outcome(&p, &refused, &r, Mode::Isolated);
+    let o = outcome(&p, &refused, &r, Mode::Isolated, true);
     assert_eq!(o.status, Status::Refused);
     assert!(
         o.reason
@@ -315,6 +315,34 @@ fn runs_are_judged_and_recorded() {
     assert_eq!(line(&r), "base: ok");
     assert_eq!(r.settings.as_deref(), Some("as-captured"));
     assert_eq!(r.dxil, viper_capture::hash(&v.dxil));
+}
+
+#[test]
+fn a_mismatch_counts_the_dwords_it_differs_by_from_an_ok_base() {
+    let cases = text::cases(fixtures::CASES).expect("the cases");
+    let p = fixture_package("differs", &cases[3], fixtures::WAVE_FAITHFUL);
+    let expected = bytes(&cases[3].expect);
+    assert_eq!(
+        hashes(&p, std::slice::from_ref(&expected)),
+        p.manifest.outputs,
+        "the outputs' bytes hash as the capture's"
+    );
+    let mut other = expected.clone();
+    other[0] ^= 1;
+    other[9] ^= 0x80;
+    other[10] ^= 0x80;
+    let (captured, wrote) = (vec![expected.clone()], vec![other]);
+    assert_eq!(differing_dwords(&captured, &wrote), 2);
+    assert_eq!(differing_dwords(&captured, &captured), 0);
+    assert_eq!(differing_dwords(&[vec![0; 8]], &[vec![0; 14]]), 2);
+    let v = base(&p, false).unwrap();
+    let judged = |verdict| record(&p, &v, "WARP", verdict, None, &[]);
+    let mismatch = judged(Verdict::OutputMismatch);
+    assert_eq!(differs(&mismatch, Some(&captured), &wrote), Some(2));
+    assert_eq!(differs(&mismatch, None, &wrote), None, "no ok base");
+    for other in [Verdict::Ok, Verdict::Nondeterministic, Verdict::Failed] {
+        assert_eq!(differs(&judged(other), Some(&captured), &wrote), None);
+    }
 }
 
 #[test]
@@ -373,7 +401,7 @@ fn only_an_ok_verdict_is_timed() {
     let judged = |verdict, reason: Option<&str>| {
         record(&p, &v, "WARP", verdict, reason.map(str::to_owned), &[])
     };
-    let ok = outcome(&p, &v, &judged(Verdict::Ok, None), Mode::Isolated);
+    let ok = outcome(&p, &v, &judged(Verdict::Ok, None), Mode::Isolated, false);
     assert_eq!(ok.status, Status::Ok);
     assert_eq!(
         ok.params.get("program"),
@@ -385,7 +413,7 @@ fn only_an_ok_verdict_is_timed() {
         Some(&Json::Str("as-captured".into()))
     );
     let mismatch = judged(Verdict::OutputMismatch, Some("resources [1]"));
-    let wrong = outcome(&p, &v, &mismatch, Mode::Isolated);
+    let wrong = outcome(&p, &v, &mismatch, Mode::Isolated, false);
     assert_eq!(wrong.status, Status::Refused);
     assert!(
         wrong
@@ -397,6 +425,7 @@ fn only_an_ok_verdict_is_timed() {
         &v,
         &judged(Verdict::Failed, Some("removed")),
         Mode::Isolated,
+        false,
     );
     assert_eq!(failed.status, Status::Failed);
     let unstable = outcome(
@@ -404,8 +433,53 @@ fn only_an_ok_verdict_is_timed() {
         &v,
         &judged(Verdict::Nondeterministic, None),
         Mode::Isolated,
+        false,
     );
     assert_eq!(unstable.status, Status::Refused);
+}
+
+#[test]
+fn a_differing_output_is_timed_when_asked_for_and_marked() {
+    assert!(!args("viper-probe replay pkg --time").time_differing);
+    assert!(args("viper-probe replay pkg --time --time-differing").time_differing);
+    let alone = cli::Cli::try_parse_from(["viper-probe", "replay", "pkg", "--time-differing"]);
+    assert!(alone.is_err_and(|e| e.to_string().contains("--time")));
+    let cases = text::cases(fixtures::CASES).expect("the cases");
+    let p = fixture_package("differing", &cases[4], fixtures::WAVE_FAITHFUL);
+    let v = base(&p, false).unwrap();
+    let judged = |verdict, dwords| Replayed {
+        differing_dwords: dwords,
+        ..record(&p, &v, "WARP", verdict, Some("fabricated".to_owned()), &[])
+    };
+    let mismatch = judged(Verdict::OutputMismatch, Some(5));
+    let timed = outcome(&p, &v, &mismatch, Mode::Isolated, true);
+    assert_eq!((timed.status, timed.reason), (Status::Ok, None));
+    assert_eq!(
+        timed.conditions.get("output"),
+        Some(&Json::Str("differs".into()))
+    );
+    assert_eq!(
+        timed.conditions.get("differing_dwords"),
+        Some(&Json::Num(5.0))
+    );
+    let unasked = outcome(&p, &v, &mismatch, Mode::Isolated, false);
+    assert_eq!(unasked.status, Status::Refused);
+    assert!(!unasked.conditions.contains_key("output"));
+    let uncounted = judged(Verdict::OutputMismatch, None);
+    let without_base = outcome(&p, &v, &uncounted, Mode::Isolated, true);
+    assert_eq!(without_base.status, Status::Refused, "no ok base");
+    for (verdict, status) in [
+        (Verdict::IncompatibleBinding, Status::Refused),
+        (Verdict::Nondeterministic, Status::Refused),
+        (Verdict::Refused, Status::Refused),
+        (Verdict::Failed, Status::Failed),
+    ] {
+        let o = outcome(&p, &v, &judged(verdict, Some(5)), Mode::Isolated, true);
+        assert_eq!(o.status, status, "{verdict}");
+        assert!(!o.conditions.contains_key("output"), "{verdict}");
+    }
+    let ok = outcome(&p, &v, &judged(Verdict::Ok, None), Mode::Isolated, true);
+    assert!(!ok.conditions.contains_key("output"));
 }
 
 #[test]

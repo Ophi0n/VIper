@@ -35,14 +35,18 @@ fn folder(test: &str) -> PathBuf {
     dir
 }
 
+#[derive(Parser)]
+struct Cli {
+    #[command(subcommand)]
+    command: Command,
+}
+
+fn parse(words: &[&str]) -> Result<Command, clap::Error> {
+    Cli::try_parse_from([&["autolab"], words].concat()).map(|c| c.command)
+}
+
 fn command(words: &[&str]) -> Command {
-    #[derive(Parser)]
-    struct Cli {
-        #[command(subcommand)]
-        command: Command,
-    }
-    let words = [&["autolab"], words].concat();
-    Cli::try_parse_from(words).expect("parsed").command
+    parse(words).expect("parsed")
 }
 
 fn run_args(words: &[&str]) -> RunArgs {
@@ -112,6 +116,7 @@ fn verdict(name: &str, settings: &str, verdict: Verdict) -> Replayed {
         verdict,
         reason: (verdict != Verdict::Ok).then(|| "fabricated".to_owned()),
         outputs: Vec::new(),
+        differing_dwords: None,
     }
 }
 
@@ -166,7 +171,7 @@ fn find<'a>(p: &'a select::Program, settings: &str) -> &'a select::Judged {
 #[test]
 fn a_winner_beats_the_base_in_every_process_beyond_delta() {
     let processes = [process(1, 1.0, 0.90), process(2, 1.0, 1.00)];
-    let p = judge(&verdicts(), &processes, 0.02);
+    let p = judge(&verdicts(), &processes, 0.02, &[]);
     assert!(p.aa_equivalent, "{:?}", p.aa);
     assert_eq!(p.variants.len(), 4, "the base is no variant");
     let winner = find(&p, WINNER);
@@ -209,7 +214,7 @@ fn a_winner_beats_the_base_in_every_process_beyond_delta() {
 #[test]
 fn an_aa_twin_outside_delta_judges_nothing() {
     let processes = [process(1, 1.0, 0.90), process(2, 1.08, 0.90)];
-    let p = judge(&verdicts(), &processes, 0.02);
+    let p = judge(&verdicts(), &processes, 0.02, &[]);
     assert!(!p.aa_equivalent);
     assert!(p.variants.iter().all(|j| !j.winner));
     assert!(find(&p, WINNER).why.contains("A/A twin"));
@@ -394,6 +399,8 @@ fn widening_every_program_is_asked_for_by_name_alone() {
         variants: Path::new("variants.txt"),
         out: Path::new("verdicts.jsonl"),
         widen_all,
+        translate: &[],
+        differing: false,
     };
     let flag = "--allow-widen-all".to_owned();
     assert!(!replay(false).verdicts().contains(&flag));
@@ -456,14 +463,27 @@ fn a_package_the_lab_cannot_translate_alike_gives_no_variants() {
 
 /// Answers as `viper-probe replay` would, by the package's folder name: `winner`, every
 /// variant 10 % faster; `mismatch`, every variant writes otherwise; `unfaithful`, the
-/// base itself writes otherwise; anything else, every variant as fast as the base.
+/// base itself writes otherwise; anything else, every variant as fast as the base. The
+/// exactness fixes ([`FIXES`]) write otherwise by 7 dwords and run 20 % faster: timed
+/// only with `--time-differing`, marked `output=differs`.
 struct Fake {
     calls: RefCell<Vec<Vec<String>>>,
 }
 
+const FIXES: [&str; 2] = ["LARP_FMA_FORM=exact", "LARP_LEGACY_FMA=fused"];
+
 fn after<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
     let at = args.iter().position(|a| a == flag)?;
     args.get(at + 1).map(String::as_str)
+}
+
+fn each_after<'a>(args: &'a [String], flag: &str) -> Vec<&'a str> {
+    let named = args.windows(2).filter(|w| w[0] == flag);
+    named.map(|w| w[1].as_str()).collect()
+}
+
+fn fixes(name: &str) -> bool {
+    FIXES.iter().any(|f| name == format!("translate:{f}"))
 }
 
 impl Probe for Fake {
@@ -480,14 +500,16 @@ impl Probe for Fake {
         if args.iter().any(|a| a == "--aa") {
             all.push((TWIN.to_owned(), "as-captured".to_owned()));
         }
-        for changes in listed.lines().filter(|l| !l.starts_with('#')) {
+        let file = listed.lines().filter(|l| !l.starts_with('#'));
+        for changes in each_after(args, "--translate").into_iter().chain(file) {
             all.push((format!("translate:{changes}"), changes.to_owned()));
         }
         let wrong = |name: &str| match kind.as_str() {
             "unfaithful" => true,
             "mismatch" => name.starts_with("translate:"),
-            _ => false,
+            _ => fixes(name),
         };
+        let counted = |name: &str| kind != "unfaithful" && fixes(name);
         let judged: Vec<Replayed> = (all.iter())
             .map(|(name, s)| {
                 let v = if wrong(name) {
@@ -495,7 +517,10 @@ impl Probe for Fake {
                 } else {
                     Verdict::Ok
                 };
-                verdict(name, s, v)
+                Replayed {
+                    differing_dwords: counted(name).then_some(7),
+                    ..verdict(name, s, v)
+                }
             })
             .collect();
         let lines: String = judged.iter().map(|r| r.json() + "\n").collect();
@@ -503,16 +528,26 @@ impl Probe for Fake {
         let Some(records) = after(args, "--records") else {
             return Ok(());
         };
+        let differing = args.iter().any(|a| a == "--time-differing");
         let factor = if kind == "winner" { 0.9 } else { 1.0 };
         let mut runs: Vec<Run> = (all.iter())
-            .filter(|(name, _)| !wrong(name))
+            .filter(|(name, _)| !wrong(name) || (differing && counted(name)))
             .map(|(name, s)| {
-                let f = if name.starts_with("translate:") {
+                let f = if fixes(name) {
+                    0.8
+                } else if name.starts_with("translate:") {
                     factor
                 } else {
                     1.0
                 };
-                timed(name, s, &rounds(12, f, 0.002))
+                let mut run = timed(name, s, &rounds(12, f, 0.002));
+                if wrong(name) {
+                    run.conditions
+                        .insert("output".to_owned(), Value::from("differs"));
+                    run.conditions
+                        .insert("differing_dwords".to_owned(), Value::from(7));
+                }
+                run.sealed()
             })
             .collect();
         if after(args, "--card-times").is_some() {
@@ -654,6 +689,196 @@ fn a_run_times_the_ok_variants_in_two_processes_and_writes_the_winners() {
         stored
             .lines()
             .all(|l| matches!(Record::parse(l), Ok(Record::Run(_))))
+    );
+}
+
+#[test]
+fn the_cost_of_exactness_is_timed_apart_and_never_wins() {
+    let captures = folder("cost-captures");
+    for (name, hash, code) in [
+        ("winner", "1111111111111111", crate::tests::words(8)),
+        ("flat", "4444444444444444", program("lane_loop")),
+    ] {
+        console_package(&captures.join(name), hash, &code, &[]);
+    }
+    let out = folder("cost-out");
+    let (captures_text, out_text) = (captures.display().to_string(), out.display().to_string());
+    let listed = "LARP_LOOP_EXIT=0";
+    let args = run_args(&[
+        &captures_text,
+        "--probe",
+        "viper-probe.exe",
+        "--out",
+        &out_text,
+        "--cost-of",
+        FIXES[0],
+        "--cost-of",
+        &format!(" {} ", FIXES[1]),
+        "--cost-of",
+        listed,
+    ]);
+    assert_eq!(args.cost_of, [FIXES[0], FIXES[1], listed]);
+    let unknown = parse(&[
+        "run",
+        "c",
+        "--probe",
+        "p",
+        "--out",
+        "o",
+        "--cost-of",
+        "NO_SUCH=1",
+    ]);
+    assert!(unknown.is_err_and(|e| e.to_string().contains("no setting")));
+    let fake = Fake {
+        calls: RefCell::new(Vec::new()),
+    };
+    let done = run::run(&args, &fake).expect("a run");
+    let calls = fake.calls.borrow();
+    let of = |name: &str| -> Vec<Vec<String>> {
+        (calls.iter())
+            .filter(|c| c[1].ends_with(name))
+            .cloned()
+            .collect()
+    };
+    let (winner, flat) = (of("winner"), of("flat"));
+    assert_eq!(
+        each_after(&winner[0], "--translate"),
+        [FIXES[0], FIXES[1], listed]
+    );
+    assert_eq!(
+        each_after(&flat[0], "--translate"),
+        FIXES,
+        "a change the variants file lists is not asked twice"
+    );
+    for untimed in [&winner[0], &flat[0]] {
+        assert!(!untimed.contains(&"--time-differing".to_owned()));
+    }
+    for timed in winner[1..].iter().chain(&flat[1..]) {
+        assert!(timed.contains(&"--time-differing".to_owned()), "{timed:?}");
+        assert!(each_after(timed, "--translate").is_empty());
+    }
+    let timed_list = std::fs::read_to_string(out.join("packages/flat/timed.txt")).unwrap();
+    let timed_list: Vec<&str> = timed_list.lines().filter(|l| !l.starts_with('#')).collect();
+    assert_eq!(timed_list, [FIXES[0], FIXES[1], listed]);
+
+    let judged = |n: usize| done[n].outcome.as_ref().expect("judged");
+    let (flat, winner) = (judged(0), judged(1));
+    assert!(
+        flat.variants.is_empty(),
+        "its one variant asked for its cost"
+    );
+    for p in [flat, winner] {
+        let costs: Vec<&str> = (p.costs.iter())
+            .filter_map(|j| j.settings.as_deref())
+            .collect();
+        assert_eq!(costs.len(), 3, "{costs:?}");
+        assert!(p.costs.iter().all(|j| !j.winner));
+        for j in p
+            .costs
+            .iter()
+            .filter(|j| j.settings.as_deref() != Some(listed))
+        {
+            assert_eq!(
+                (j.verdict, j.differing_dwords),
+                (Verdict::OutputMismatch, Some(7))
+            );
+            assert!(
+                j.why.contains("differs from the capture's by 7 dwords"),
+                "{}",
+                j.why
+            );
+            for t in &j.processes {
+                let t = t.as_ref().expect("timed in each process");
+                assert!(t.differs);
+                let r = t.ratio.as_ref().expect("B/A");
+                assert!((r.estimate - 0.8).abs() < 0.01, "{r:?}");
+            }
+        }
+    }
+    let best = winner.best().expect("the exact variant wins");
+    assert!(
+        best.settings
+            .as_deref()
+            .is_some_and(|s| !FIXES.contains(&s))
+    );
+    let options =
+        read_options(&std::fs::read_to_string(out.join("program-options.txt")).unwrap()).unwrap();
+    assert_eq!(options.len(), 1);
+    assert!(!FIXES.contains(&options[0].changes.as_str()));
+
+    let doc: Value =
+        serde_json::from_str(&std::fs::read_to_string(out.join("autolab.json")).unwrap()).unwrap();
+    assert_eq!(
+        doc["cost_of"],
+        serde_json::json!([FIXES[0], FIXES[1], listed])
+    );
+    let costs = doc["packages"][1]["replay"]["cost_of_exactness"]
+        .as_array()
+        .unwrap();
+    assert_eq!(costs.len(), 3);
+    assert_eq!(costs[0]["differing_dwords"], 7);
+    assert_eq!(costs[0]["winner"], false);
+    assert!(costs[0]["processes"][1]["ratio"]["high"].as_f64().is_some());
+    let page = std::fs::read_to_string(out.join("autolab.md")).unwrap();
+    let section = page
+        .split("## The cost of exactness")
+        .nth(1)
+        .expect("the section");
+    let section = section.split("## Program options").next().unwrap();
+    assert!(section.contains(&format!(
+        "| winner | `{}` | output-mismatch | 7 |",
+        FIXES[0]
+    )));
+    assert!(section.contains(&format!("| flat | `{listed}` | ok | - |")));
+    let stored = runs_of(&out.join("runs.jsonl"));
+    let (fixed, kept): (Vec<&Run>, Vec<&Run>) =
+        stored.iter().partition(|run| fixes(&run.variant.name));
+    let differs = Some(Value::from("differs"));
+    assert!(!fixed.is_empty());
+    assert!(
+        fixed
+            .iter()
+            .all(|run| run.conditions.get("output") == differs.as_ref())
+    );
+    assert!(
+        kept.iter()
+            .all(|run| !run.conditions.contains_key("output"))
+    );
+}
+
+#[test]
+fn a_record_marked_differs_never_wins() {
+    let mut processes = [process(1, 1.0, 0.90), process(2, 1.0, 0.90)];
+    let winner = &mut processes[1].runs[2];
+    winner
+        .conditions
+        .insert("output".to_owned(), Value::from("differs"));
+    let p = judge(&verdicts(), &processes, 0.02, &[]);
+    let marked = find(&p, WINNER);
+    assert!(!marked.winner);
+    assert!(
+        marked.why.starts_with("process 2: its output differs"),
+        "{}",
+        marked.why
+    );
+    assert!(find(&p, ONCE).winner, "the next best wins");
+    let asked = judge(
+        &verdicts(),
+        &[process(1, 1.0, 0.90)],
+        0.02,
+        &[ONCE.to_owned()],
+    );
+    assert!(
+        asked
+            .variants
+            .iter()
+            .all(|j| j.settings.as_deref() != Some(ONCE))
+    );
+    let cost = &asked.costs[0];
+    assert!(
+        !cost.winner && cost.why.contains("asked for its cost"),
+        "{}",
+        cost.why
     );
 }
 
