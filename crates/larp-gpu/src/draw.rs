@@ -25,6 +25,9 @@ use crate::object::This;
 use crate::pipeline::host::HostPipeline;
 use crate::tablefill::Described;
 
+#[cfg(feature = "lab")]
+pub mod lab;
+
 /// A root argument as the title set it.
 #[derive(Debug, Clone, Default)]
 enum Root {
