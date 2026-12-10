@@ -25,3 +25,7 @@ Campagne 17 lancée le 10 décembre 2026 au commit 97ade3e et arrêtée après l
 ## Estimé
 
 Aucun gain de variante n’a été estimé.
+
+## Analyse post-campagne
+
+Le [diagnostic technique de l’échec de capture](analyse-echec-capture.md) documente la résolution des descripteurs temporaires, la couverture des dispatchs indirects, la visibilité des cinq programmes et la surcharge du build diagnostic. Il repose sur les données locales et des vérifications hors jeu. Le classement de l’étape 1 reste le résultat de la campagne.
