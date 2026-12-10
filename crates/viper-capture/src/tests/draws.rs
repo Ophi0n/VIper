@@ -250,6 +250,70 @@ fn a_damaged_partner_is_found_at_the_opening() {
     assert!(Package::open(&dir).is_err_and(|e| e.contains("hash otherwise")));
 }
 
+#[test]
+fn a_captured_draw_becomes_a_package_with_its_other_stage() {
+    let mut planned = draw::write(&folder("draw-planned"), &synthetic()).unwrap();
+    planned.outputs.clear();
+    planned
+        .draw
+        .as_mut()
+        .unwrap()
+        .partner
+        .as_mut()
+        .unwrap()
+        .dxil = String::new();
+    let mut readback = Vec::new();
+    let mut copied = Vec::new();
+    let mut at = |len: usize, fill: u8| {
+        let here = readback.len() as u64;
+        readback.extend(std::iter::repeat_n(fill, len));
+        here
+    };
+    let rows = |at: u64| capture::Rows {
+        at,
+        pitch: 16,
+        rows: SIDE,
+        slices: 1,
+    };
+    for (i, r) in planned.resources.iter_mut().enumerate() {
+        let fill = i as u8 + 1;
+        match r {
+            Resource::Buffer { ranges, .. } => {
+                let before = ranges.iter().map(|s| at(s.bytes as usize, fill)).collect();
+                copied.push(capture::Copied::Buffer {
+                    before,
+                    after: None,
+                });
+            }
+            Resource::Texture { subresources, .. } => {
+                subresources.iter_mut().for_each(|s| s.blob = None);
+                let before = vec![rows(at(64, fill))];
+                let after = (i >= 3).then(|| vec![rows(at(64, fill + 10))]);
+                copied.push(capture::Copied::Texture { before, after });
+            }
+        }
+    }
+    let dir = folder("draw-captured");
+    let programs = capture::Programs {
+        dxil: b"DXBC a pixel stage",
+        console: Some(b"a console pixel program"),
+        partner: Some((b"DXBC a vertex stage", None)),
+    };
+    let m = capture::write(&dir, planned, &copied, programs, &readback).expect("written");
+    let p = Package::open(&dir).expect("read");
+    assert_eq!(p.manifest, m);
+    let partner = m.draw.as_ref().unwrap().partner.as_ref().unwrap();
+    assert_eq!(p.blob(&partner.dxil).unwrap(), b"DXBC a vertex stage");
+    assert_eq!(
+        m.outputs,
+        [3u8, 4, 5].map(|i| Output {
+            resource: u32::from(i),
+            hash: output_hash([&[i + 11; 64][..]]),
+        }),
+        "both targets and the depth target, as copied after the draw"
+    );
+}
+
 /// A DXBC container of `parts`.
 pub fn container(parts: &[(&[u8; 4], Vec<u8>)]) -> Vec<u8> {
     let mut at = 32 + 4 * parts.len() as u32;

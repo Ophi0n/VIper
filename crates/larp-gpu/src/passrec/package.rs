@@ -23,8 +23,8 @@ use std::sync::{Arc, Mutex, OnceLock};
 
 use viper_capture::capture::{Copied, Rows};
 use viper_capture::{
-    Argument, HeapSampler, HeapView, Manifest, Parameter, Program, Resource, SCHEMA, SamplerHeap, Span, Subresource,
-    Translation, View, ViewDimension, ViewHeap,
+    Argument, DRAW_SCHEMA, HeapSampler, HeapView, Manifest, Parameter, Program, Resource, SCHEMA, SamplerHeap, Span,
+    Subresource, Translation, View, ViewDimension, ViewHeap,
 };
 use windows::Win32::Graphics::Direct3D12::*;
 use windows::core::Interface;
@@ -32,10 +32,14 @@ use windows::core::Interface;
 use super::{ALIGN, GIVE_UP, lock};
 use crate::descriptor::host::HostHeap;
 use crate::host::HostList;
-use crate::pipeline::host::HostPipeline;
+use crate::pipeline::host::{HostPipeline, Stage};
 use crate::resource::HostTexture;
 
+mod draws;
 mod outcomes;
+
+pub(crate) use draws::{Attached, DrawBound};
+pub(crate) use outcomes::Kind;
 
 // ----------------------------------------------------------------------------
 // The notes of host descriptors
@@ -156,16 +160,18 @@ pub(crate) enum Root {
     Table(u64),
 }
 
-/// What `crate::draw` knows of a dispatch at its bind.
+/// What `crate::draw` knows of a dispatch or a draw at its bind.
 pub(crate) struct Bound<'a> {
     pub(crate) roots: Vec<Root>,
-    /// The words of the stage's table lists (`larp_shader::emit::SLOT_TABLES`).
+    /// The words of the stages' table lists (`larp_shader::emit::SLOT_TABLES`).
     pub(crate) words: Vec<u32>,
     pub(crate) views: Option<&'a HostHeap>,
     pub(crate) samplers: Option<&'a HostHeap>,
     /// The buffers its root views may lie in, each with the host address of a title root
     /// view in it and the bytes that view has (0: not said).
     pub(crate) buffers: Vec<(ID3D12Resource, u64, u64)>,
+    /// A draw's own.
+    pub(crate) draw: Option<DrawBound>,
 }
 
 /// The bytes a constant or buffer view the shader reads in place in the title's heap
@@ -177,6 +183,8 @@ struct Planned {
     resource: ID3D12Resource,
     texture: Option<Arc<HostTexture>>,
     uav: bool,
+    /// Written by the draw as a target: copied after it, as an unordered view is.
+    written: bool,
     /// A buffer's byte ranges read, and the bytes of its views' elements.
     extents: Vec<(u64, u64)>,
     elements: Vec<u64>,
@@ -199,6 +207,7 @@ impl Plan {
             resource: resource.clone(),
             texture: None,
             uav: false,
+            written: false,
             extents: Vec::new(),
             elements: Vec::new(),
             base: 0,
@@ -324,11 +333,18 @@ fn whole_view(resource: &ID3D12Resource, index: u32, uav: bool) -> Option<View> 
 
 /// Why the program's translation cannot be packaged, if it cannot.
 fn unpackaged(p: &HostPipeline) -> Option<&'static str> {
-    use larp_shader::RootType;
-    if !p.compute {
-        return Some("not a compute pipeline");
+    if p.mesh {
+        return Some("a mesh pipeline");
     }
-    let stage = p.stages.first()?;
+    if p.quad_stage || p.stages.iter().any(|s| s.quad) {
+        return Some("a quad mask variant of its pipeline");
+    }
+    p.stages.iter().find_map(unpackaged_stage)
+}
+
+/// Why a stage's translation cannot be packaged, if it cannot.
+fn unpackaged_stage(stage: &Stage) -> Option<&'static str> {
+    use larp_shader::RootType;
     let host = &stage.translated().host;
     if stage.plan.memory || stage.plan.structures {
         return Some("it reads title memory by address or traces structures");
@@ -425,7 +441,7 @@ fn listed(words: &[u32], heap_view: u32) -> (Vec<u32>, Vec<(u64, u64)>) {
 
 /// The package of a dispatch of `p` bound as `b`, planned: the manifest with no blob,
 /// and its resources. `Err`: why it cannot be packaged.
-fn plan(p: &HostPipeline, b: &Bound, dispatch: Option<[u32; 3]>) -> Result<(Manifest, Vec<Planned>), Refused> {
+fn plan(p: &HostPipeline, tested: &Stage, b: &Bound, dispatch: Option<[u32; 3]>) -> Result<(Manifest, Vec<Planned>), Refused> {
     if let Some(why) = unpackaged(p) {
         return Err(why.to_owned());
     }
@@ -433,6 +449,7 @@ fn plan(p: &HostPipeline, b: &Bound, dispatch: Option<[u32; 3]>) -> Result<(Mani
     let views_heap = b.views.ok_or("no view heap bound")?;
     let heap_view = larp_shader::emit::heap_view_slot();
     let mut plan = Plan::default();
+    let draw = b.draw.as_ref().map(|d| draws::draw(&mut plan, p, tested, d)).transpose()?;
     let (arguments, mut slots) = arguments(&mut plan, &root.parameters, b)?;
     let (listed, in_place) = listed(&b.words, heap_view);
     slots.extend(listed);
@@ -470,14 +487,13 @@ fn plan(p: &HostPipeline, b: &Bound, dispatch: Option<[u32; 3]>) -> Result<(Mani
             .collect();
         SamplerHeap { size, samplers }
     });
-    let stage = p.stages.first().ok_or("no stage")?;
-    let translated = stage.translated();
-    let options = crate::program_options::of(stage.shader.container())
+    let translated = tested.translated();
+    let options = crate::program_options::of(tested.shader.container())
         .cloned()
         .unwrap_or_else(larp_shader::emit::Options::from_env);
     let mut manifest = Manifest {
-        schema: SCHEMA.to_owned(),
-        program: Program { hash: stage.shader.hash.clone(), stage: "compute".to_owned() },
+        schema: if draw.is_some() { DRAW_SCHEMA } else { SCHEMA }.to_owned(),
+        program: Program { hash: tested.shader.hash.clone(), stage: tested.shader.stage.to_owned() },
         translation: Translation {
             settings: viper_capture::shader::settings(&options),
             settings_digest: options.digest(),
@@ -493,7 +509,7 @@ fn plan(p: &HostPipeline, b: &Bound, dispatch: Option<[u32; 3]>) -> Result<(Mani
         samplers,
         arguments,
         dispatch,
-        draw: None,
+        draw,
         outputs: Vec::new(),
         capture: Default::default(),
     };
@@ -530,6 +546,10 @@ fn rebase(m: &mut Manifest, planned: &mut [Planned]) -> Result<(), Refused> {
             {
                 *offset -= base;
             }
+        }
+        if let Some(d) = &mut m.draw {
+            d.vertex_buffers.iter_mut().filter(|v| v.resource == i).for_each(|v| v.offset -= base);
+            d.index_buffer.iter_mut().filter(|v| v.resource == i).for_each(|v| v.offset -= base);
         }
     }
     Ok(())
@@ -603,6 +623,8 @@ struct Pending {
     planned: Vec<Planned>,
     dxil: Vec<u8>,
     console: Vec<u8>,
+    /// A draw's other stage: its DXIL and console program.
+    partner: Option<(Vec<u8>, Vec<u8>)>,
     /// An indirect dispatch's: where its record's groups lie in the read-back.
     indirect: Option<u64>,
 }
@@ -656,7 +678,7 @@ fn layout(planned: &[Planned], m: &Manifest) -> Result<(Vec<Copied>, Vec<Option<
         .resources
         .iter()
         .zip(planned)
-        .map(|(r, p)| p.uav.then(|| place(r)).transpose())
+        .map(|(r, p)| (p.uav || p.written).then(|| place(r)).transpose())
         .collect::<Result<Vec<_>, _>>()?;
     Ok((before, after, at))
 }
@@ -756,15 +778,19 @@ pub(crate) enum Call<'a> {
     /// An indirect dispatch of the one record at this byte of this buffer: its groups are
     /// read back at the dispatch.
     Indirect(&'a ID3D12Resource, u64),
-    /// An indirect dispatch that is not packaged, and why.
-    Unpackaged(&'static str),
+    /// A draw, its call in its [`Bound::draw`].
+    Draw,
+    /// A call of this kind that is not packaged, and why.
+    Unpackaged(Kind, &'static str),
 }
 
 impl Call<'_> {
-    fn kind(&self) -> outcomes::Kind {
+    fn kind(&self) -> Kind {
         match self {
-            Call::Groups(_) => outcomes::Kind::Dispatch,
-            Call::Indirect(..) | Call::Unpackaged(_) => outcomes::Kind::Indirect,
+            Call::Groups(_) => Kind::Dispatch,
+            Call::Indirect(..) => Kind::Indirect,
+            Call::Draw => Kind::Draw,
+            Call::Unpackaged(kind, _) => *kind,
         }
     }
 }
@@ -784,20 +810,30 @@ fn watched(hash: &str) -> bool {
         .any(|w| hash.len() >= w.len() && hash[..w.len()].eq_ignore_ascii_case(w.as_bytes()))
 }
 
-/// Before a dispatch of `p` called as `call` and bound as `bound` on `list`: if its program
-/// is watched for packages, its call counted and, while one is wanted, its plan and the
-/// copies of what it reads. `bound` is asked for only then.
+/// The stage of `p` watched for packages, if one is: the program under test.
+fn tested(p: &HostPipeline) -> Option<&Stage> {
+    p.stages.iter().find(|s| watched(&s.shader.hash))
+}
+
+/// Before a dispatch or a draw of `p` called as `call` and bound as `bound` on `list`: if
+/// one of its programs is watched for packages, its call counted and, while a package is
+/// wanted, its plan and the copies of what it reads. `bound` is asked for only then.
 pub(crate) fn before<'a>(list: &HostList, p: &HostPipeline, call: Call, bound: impl FnOnce() -> Bound<'a>) -> Option<Token> {
-    let stage = p.stages.first()?;
+    let stage = tested(p)?;
     let program = &stage.shader.hash;
-    if !watched(program) {
-        return None;
-    }
     outcomes::called(program, call.kind());
     if !outcomes::wanted(program, config().most) {
         return None;
     }
-    match start(list, p, &call, &bound()) {
+    let groups = match call {
+        Call::Groups(groups) => Some(groups),
+        Call::Indirect(..) | Call::Draw => None,
+        Call::Unpackaged(_, why) => {
+            outcomes::refused(program, why);
+            return None;
+        }
+    };
+    match start(list, p, stage, (groups, &call), &bound()) {
         Ok(token) => {
             outcomes::started(program);
             Some(token)
@@ -812,20 +848,21 @@ pub(crate) fn before<'a>(list: &HostList, p: &HostPipeline, call: Call, bound: i
 /// A dispatch of watched `p` (`indirect` or not) that did not run, and why: counted with
 /// its frame's outcome.
 pub(crate) fn dropped(p: &HostPipeline, indirect: bool, why: &str) {
-    let Some(stage) = p.stages.first().filter(|s| watched(&s.shader.hash)) else {
+    let Some(stage) = tested(p) else {
         return;
     };
-    let kind = if indirect { outcomes::Kind::Indirect } else { outcomes::Kind::Dispatch };
+    let kind = if indirect { Kind::Indirect } else { Kind::Dispatch };
     outcomes::dropped(&stage.shader.hash, kind, why);
 }
 
-fn start(list: &HostList, p: &HostPipeline, call: &Call, b: &Bound) -> Result<Token, Refused> {
-    let groups = match *call {
-        Call::Groups(groups) => Some(groups),
-        Call::Indirect(..) => None,
-        Call::Unpackaged(why) => return Err(why.to_owned()),
-    };
-    let (manifest, planned) = plan(p, b, groups)?;
+fn start(
+    list: &HostList,
+    p: &HostPipeline,
+    tested: &Stage,
+    (groups, call): (Option<[u32; 3]>, &Call),
+    b: &Bound,
+) -> Result<Token, Refused> {
+    let (manifest, planned) = plan(p, tested, b, groups)?;
     let (before, after, copied) = layout(&planned, &manifest)?;
     let (indirect, bytes) = match call {
         Call::Indirect(..) => (Some(copied), copied + RECORD),
@@ -844,7 +881,9 @@ fn start(list: &HostList, p: &HostPipeline, call: &Call, b: &Bound) -> Result<To
         _ => None,
     };
     record_copies(list, &planned, &manifest, &copies, (&readback, record))?;
-    let stage = p.stages.first().ok_or("no stage")?;
+    let partner = (manifest.draw.as_ref())
+        .and_then(|_| p.stages.iter().find(|s| !std::ptr::eq(*s, tested)))
+        .map(|s| (s.translated().host.dxil.clone(), s.shader.container().to_vec()));
     let id = NEXT.fetch_add(1, Relaxed);
     let after = after.into_iter().collect();
     lock(&PENDING).push(Pending {
@@ -853,8 +892,9 @@ fn start(list: &HostList, p: &HostPipeline, call: &Call, b: &Bound) -> Result<To
         ordinal: None,
         frame: crate::queue::presented(),
         readback,
-        dxil: stage.translated().host.dxil.clone(),
-        console: stage.shader.container().to_vec(),
+        dxil: tested.translated().host.dxil.clone(),
+        console: tested.shader.container().to_vec(),
+        partner,
         manifest,
         copied: before,
         after,
@@ -935,12 +975,19 @@ fn write(p: Pending) {
         manifest.dispatch = record(bytes, at);
         manifest.capture.insert("indirect".to_owned(), "true".to_owned());
     }
-    if let Some(n) = outcomes::calls_in(&program, p.frame) {
-        manifest.capture.insert("dispatches_in_frame".to_owned(), n.to_string());
+    let draws = manifest.draw.is_some();
+    if let Some(n) = outcomes::calls_in(&program, p.frame, draws) {
+        let key = if draws { "draws_in_frame" } else { "dispatches_in_frame" };
+        manifest.capture.insert(key.to_owned(), n.to_string());
         let complete = crate::queue::presented() > p.frame;
         manifest.capture.insert("frame_complete".to_owned(), complete.to_string());
     }
-    let written = viper_capture::capture::write(&dir, manifest, &p.copied, &p.dxil, Some(&p.console), bytes);
+    let programs = viper_capture::capture::Programs {
+        dxil: &p.dxil,
+        console: Some(&p.console),
+        partner: p.partner.as_ref().map(|(dxil, console)| (&dxil[..], Some(&console[..]))),
+    };
+    let written = viper_capture::capture::write(&dir, manifest, &p.copied, programs, bytes);
     // SAFETY: mapped above; nothing written.
     unsafe { p.readback.Unmap(0, Some(&D3D12_RANGE { Begin: 0, End: 0 })) };
     match written {

@@ -16,15 +16,16 @@ use super::super::lock;
 pub(crate) enum Kind {
     Dispatch,
     Indirect,
+    Draw,
 }
 
-const KINDS: [&str; 2] = ["dispatched directly", "dispatched indirectly"];
+const KINDS: [&str; 3] = ["dispatched directly", "dispatched indirectly", "drawn"];
 
 /// A watched program's calls in a frame, and what became of them.
 #[derive(Default)]
 struct Frame {
     frame: u64,
-    calls: [u32; 2],
+    calls: [u32; 3],
     started: u32,
     /// Its packages were all taken already.
     enough: bool,
@@ -53,7 +54,7 @@ impl Frame {
 #[derive(Default)]
 struct Totals {
     frames: u32,
-    calls: [u32; 2],
+    calls: [u32; 3],
     dropped: u32,
     planned: u32,
     started: u32,
@@ -104,11 +105,11 @@ pub(crate) fn called(program: &str, kind: Kind) {
     });
 }
 
-/// The dispatches of `program` in `frame`, direct and indirect.
-pub(crate) fn calls_in(program: &str, frame: u64) -> Option<u32> {
+/// The dispatches of `program` in `frame`, direct and indirect, or its draws.
+pub(crate) fn calls_in(program: &str, frame: u64, draws: bool) -> Option<u32> {
     with(|p| {
         let f = p.frames.get(program)?.iter().find(|f| f.frame == frame)?;
-        Some(f.calls.iter().sum())
+        Some(if draws { f.calls[2] } else { f.calls[0] + f.calls[1] })
     })
 }
 
@@ -199,7 +200,7 @@ fn outcome(p: &Programs, prefix: &str, frame: u64) -> String {
         })
         .collect();
     if found.is_empty() {
-        return "not dispatched".to_owned();
+        return "neither dispatched nor drawn".to_owned();
     }
     found.sort();
     found.join("; ")
@@ -211,11 +212,12 @@ fn totals(p: &Programs, prefix: &str) -> String {
         .map(|(program, t)| {
             let refused: Vec<String> = t.refused.iter().map(|(why, n)| format!("{n} x {why}")).collect();
             format!(
-                "{program} in {} frames, {} dispatched directly, {} indirectly, {} of them dropped before the hook; \
+                "{program} in {} frames, {} dispatched directly, {} indirectly, {} drawn, {} of them dropped before the hook; \
                  {} plans entered, {} packages started, {} written, {} lost, {} pending; not made: {}",
                 t.frames,
                 t.calls[0],
                 t.calls[1],
+                t.calls[2],
                 t.dropped,
                 t.planned,
                 t.started,
@@ -227,7 +229,7 @@ fn totals(p: &Programs, prefix: &str) -> String {
         })
         .collect();
     if found.is_empty() {
-        return format!("{prefix} never dispatched");
+        return format!("{prefix} never dispatched nor drawn");
     }
     found.sort();
     found.join("; ")

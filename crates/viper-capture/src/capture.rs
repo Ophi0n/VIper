@@ -96,15 +96,22 @@ fn parts_of(
     }
 }
 
-/// Writes the package `planned` describes at `dir`: `dxil` and `console` as blobs, each
-/// resource's contents before the dispatch as its blobs (none where all zeros), and the
-/// hash of each output's contents after it.
+/// The programs a package holds: the DXIL it runs and its console program; for a draw,
+/// its other stage's DXIL and console program too.
+pub struct Programs<'a> {
+    pub dxil: &'a [u8],
+    pub console: Option<&'a [u8]>,
+    pub partner: Option<(&'a [u8], Option<&'a [u8]>)>,
+}
+
+/// Writes the package `planned` describes at `dir`: its `programs` as blobs, each
+/// resource's contents before the dispatch or draw as its blobs (none where all zeros),
+/// and the hash of each output's contents after it.
 pub fn write(
     dir: &Path,
     mut planned: Manifest,
     copied: &[Copied],
-    dxil: &[u8],
-    console: Option<&[u8]>,
+    programs: Programs,
     readback: &[u8],
 ) -> Result<Manifest, String> {
     if copied.len() != planned.resources.len() {
@@ -115,8 +122,13 @@ pub fn write(
         ));
     }
     let mut w = Writer::create(dir)?;
-    planned.translation.dxil = w.blob(dxil)?;
-    planned.translation.console = console.map(|c| w.blob(c)).transpose()?;
+    planned.translation.dxil = w.blob(programs.dxil)?;
+    planned.translation.console = programs.console.map(|c| w.blob(c)).transpose()?;
+    let partner = planned.draw.as_mut().and_then(|d| d.partner.as_mut());
+    if let (Some(p), Some((dxil, console))) = (partner, programs.partner) {
+        p.dxil = w.blob(dxil)?;
+        p.console = console.map(|c| w.blob(c)).transpose()?;
+    }
     let mut outputs = Vec::new();
     for (i, (r, c)) in planned.resources.iter_mut().zip(copied).enumerate() {
         let (before, after) = match c {

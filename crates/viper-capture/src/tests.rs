@@ -417,12 +417,16 @@ fn a_capture_becomes_a_package_from_its_read_back() {
         },
     ];
     let dir = folder("captured");
+    let programs = |console: Option<&'static [u8]>| capture::Programs {
+        dxil: b"dxil",
+        console,
+        partner: None,
+    };
     let m = capture::write(
         &dir,
         planned(),
         &copied,
-        b"dxil",
-        Some(b"console"),
+        programs(Some(b"console")),
         &readback,
     )
     .expect("written");
@@ -457,8 +461,7 @@ fn a_capture_becomes_a_package_from_its_read_back() {
         &folder("short"),
         planned(),
         &copied,
-        b"dxil",
-        None,
+        programs(None),
         &readback[..2060],
     );
     assert!(short.is_err_and(|e| e.contains("past the read-back")));
