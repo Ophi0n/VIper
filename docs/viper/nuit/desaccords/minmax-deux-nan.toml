@@ -1,0 +1,46 @@
+id = "minmax-deux-nan"
+question = "v_min_f32 / v_max_f32 avec deux NaN (IEEE = 0) : le résultat est-il src0 ou src1 ?"
+etat = "ouverte"
+vecteurs = []
+independance = "Le pseudo-code du guide (R1) donne src1 ; rocjitsu déclare src0 « sur le matériel RDNA 1 à 3 » sans publier les captures : une affirmation [D] dont la racine matérielle n'est pas vérifiable, mais indépendante de R1. La sonde N2 de VIper (0x7f800001 observé) est compatible avec les deux selon le placement des registres."
+
+[[lecture]]
+nom = "Src0"
+enonce = "Deux NaN : le résultat est src0 (rendu silencieux seulement si IEEE = 1)."
+
+[[lecture]]
+nom = "Src1"
+enonce = "Deux NaN : le résultat est src1, comme le pseudo-code du guide."
+
+[[source]]
+nom = "Guide ISA RDNA 2, 12.7, pseudo-code de V_MIN_F32 / V_MAX_F32"
+racine = "R1"
+nature = "document"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, 12.7"
+lecture = "Src1"
+
+[[source]]
+nom = "rocjitsu : « RDNA1-3 hardware prefers src0 when both sources are NaN » (captures non publiées)"
+racine = "R3"
+nature = "emulateur"
+lieu = "emulation/rocjitsu/tests/legacy_minmax_test.cpp:681 ; lib/arith/src/fp/minmax_impl.h:43-44"
+lecture = "Src0"
+
+[[source]]
+nom = "VIper : Bin::FMin/FMax rendent b quand a est un NaN"
+racine = "V"
+nature = "modele-de-compilateur"
+lieu = "crates/larp-shader/vir/interp.rs:100-101 ; difftest/console.rs (min_max : nan_of des deux)"
+lecture = "Src1"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "D3D12"
+d3d12 = "Partiel : min(a, b) en HLSL devient v_min_f32 si RGA le montre, mais le compilateur choisit l'ordre des registres et IEEE ; lire la liste RGA pour savoir lequel est src0. HIP le tranche sans ambiguïté."
+protocole = "a = 0x7f800001, b = 0x7fc00002 lus en mémoire, puis inversés ; écrire asuint(min(a, b)) et asuint(max(a, b)) ; noter src0/src1 depuis RGA."
+
+[viper]
+choix = "Pas de règle écrite : à la lecture du code, vir/interp.rs rend src1 brut (Bin::FMin/FMax, premier test sur src0), difftest/console.rs rend le premier NaN rendu silencieux (min_max puis nan_of). L'entrée de la table est marquée dépendante de MODE."
+lieu = "crates/larp-shader/vir/interp.rs:100-101 ; vir/table.rs (minmax)"
+risque = "Faible : deux NaN en entrée de min/max sont rares dans un shader graphique ; l'écart touche le signe et la charge du NaN rendu."
+correction_proposee = "Hypothèse TwoNan::{Src0, Src1} dans spec.rs, Src0 proposé sur la foi de rocjitsu (déclaré, non publié) ; aucune correction avant une capture gfx103x."

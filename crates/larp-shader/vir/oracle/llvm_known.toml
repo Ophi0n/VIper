@@ -1,0 +1,68 @@
+# Differences between the decoder and llvm-mc -mcpu=gfx1030 that are understood, for llvm.rs.
+# `keys` are corpus keys or their `<encoding>:<opcode>` prefix (opcode in hex); `verdict` is
+# the difference expected there (name, operands, viper-cannot, llvm-cannot, neither); `why`
+# says what it is. The decoder's names are also held against AMD's RDNA 2 XML on the Mac
+# (the_decoder_names_what_the_xml_names_but_the_known_differences): every difference found
+# there is listed here, since LLVM's gfx1030 tables cut GFX10.1 from GFX10.3 where the XML
+# does. A difference llvm-mc shows and this file does not list fails the CI job
+# (.github/workflows/oracles.yml); add it here with its explanation, or fix its cause.
+
+[[known]]
+keys = ["VOP2:006", "VOP3:106", "VOP3:140"]
+verdict = "name"
+why = "T3/C4: the decoder's table (Mesa 22.3, one gfx10 column) names these slots v_mac_legacy_f32 / v_mad_legacy_f32, their GFX10.1 meaning; on GFX10.3 the XML, the guide and LLVM have v_fmac_legacy_f32 / v_fma_legacy_f32 (fused). docs/viper/nuit/desaccords/T3-C4.toml."
+
+[[known]]
+keys = ["VOP2:01f", "VOP2:020", "VOP2:021", "VOP3:11f", "VOP3:120", "VOP3:121", "VOP3:141", "SOPP:022", "SMEM:005", "SMEM:006", "SMEM:007", "SMEM:015", "SMEM:016", "SMEM:017", "SMEM:026", "SMEM:027", "SMEM:02a"]
+verdict = "llvm-cannot"
+why = "GFX10.1 only (RDNA 1 XML, LLVM FeatureMadMacF32Insts and gfx1010 tests): v_mac_f32, v_madmk_f32, v_madak_f32, v_mad_f32, s_wait_idle, s_scratch_load/store_*, s_atc_probe(_buffer), s_get_waveid_in_workgroup. The decoder keeps the GFX10.1 names; GFX10.3 has no such opcodes."
+
+[[known]]
+keys = ["SMEM:026", "SMEM:027"]
+verdict = "operands"
+why = "s_atc_probe(_buffer), where LLVM decodes it: the decoder reads the probe field as an SGPR (s7) where LLVM prints an immediate (7), and gives s_atc_probe_buffer a 64-bit base where LLVM gives 128 bits. GFX10.1 only; not in the RDNA 2 XML."
+
+[[known]]
+keys = ["VOP3:102", "VOP3:10d", "VOP3:12c", "VOP3:12d", "VOP3:137", "VOP3:138", "VOP3:13c", "VOP3:1e5", "VOP3:1e8"]
+verdict = "llvm-cannot"
+why = "VOP3 forms of opcodes that exist only in VOP2 or VOP1 (v_dot2c_f32_f16, v_dot4c_i32_i8, v_fmamk/fmaak_f32/f16, v_pk_fmac_f16, v_swap_b32, v_swaprel_b32): the decoder maps every VOP3 opcode 0x100-0x13F and 0x180-0x1FF to the VOP2/VOP1 name without checking that a VOP3 form exists. Permissive, harmless for compiled code."
+
+[[known]]
+keys = ["SMEM:010", "SMEM:011", "SMEM:012", "SMEM:018", "SMEM:019", "SMEM:01a", "SMEM:021", "SMEM:028", "SMEM:029", "SMEM:040", "SMEM:041", "SMEM:042", "SMEM:043", "SMEM:044", "SMEM:045", "SMEM:046", "SMEM:047", "SMEM:048", "SMEM:049", "SMEM:04a", "SMEM:04b", "SMEM:04c", "SMEM:060", "SMEM:061", "SMEM:062", "SMEM:063", "SMEM:064", "SMEM:065", "SMEM:066", "SMEM:067", "SMEM:068", "SMEM:069", "SMEM:06a", "SMEM:06b", "SMEM:06c", "SMEM:080", "SMEM:081", "SMEM:082", "SMEM:083", "SMEM:084", "SMEM:085", "SMEM:086", "SMEM:087", "SMEM:088", "SMEM:089", "SMEM:08a", "SMEM:08b", "SMEM:08c", "SMEM:0a0", "SMEM:0a1", "SMEM:0a2", "SMEM:0a3", "SMEM:0a4", "SMEM:0a5", "SMEM:0a6", "SMEM:0a7", "SMEM:0a8", "SMEM:0a9", "SMEM:0aa", "SMEM:0ab", "SMEM:0ac", "DS:080", "DS:081", "DS:082", "DS:083", "DS:084", "DS:085", "DS:086", "DS:087", "DS:088", "DS:089", "DS:08a", "DS:08b", "DS:08d", "DS:092", "DS:093", "DS:095", "DS:0c0", "DS:0c1", "DS:0c2", "DS:0c3", "DS:0c4", "DS:0c5", "DS:0c6", "DS:0c7", "DS:0c8", "DS:0c9", "DS:0ca", "DS:0cb", "DS:0cd", "DS:0d2", "DS:0d3", "VOP3:16b", "SOP1:035"]
+verdict = "llvm-cannot"
+why = "Opcodes the RDNA 2 XML does not list but GFX10 compilers know (references-isa.md 1.2, known XML gaps): SMEM stores and atomics, s_dcache_wb/discard, ds_*_src2, v_mul_lo_i32 (refused by LLVM for gfx1030, gfx1030_unsupported.s), s_mov_fed_b32. Against the XML these are llvm-cannot; llvm-mc may decode some of them, which is then an agreement."
+
+[[known]]
+keys = ["MIMG:042", "MIMG:043", "MIMG:04a", "MIMG:04b", "MIMG:052", "MIMG:053", "MIMG:05a", "MIMG:05b", "MIMG:061", "MIMG:062", "MIMG:063", "MIMG:070", "MIMG:071", "MIMG:073", "MIMG:074", "MIMG:076", "MIMG:077", "MIMG:079", "MIMG:07a", "MIMG:0e8", "MIMG:0e9", "MIMG:0ea", "MIMG:0eb", "MIMG:0ec", "MIMG:0ed", "MIMG:0ee", "MIMG:0ef"]
+verdict = "viper-cannot"
+why = "Image opcodes of the RDNA 2 XML the decoder has no name for: image_load/store(_mip)_by2/_by4/_pck2/_pck4, image_gather4h(_pck), image_gather8h_pck, and the GFX10.3 image_sample_*cd*_g16. A title using them would fail to translate (Unsupported), not mistranslate."
+
+[[known]]
+keys = ["MIMG:042", "MIMG:043", "MIMG:04a", "MIMG:04b", "MIMG:052", "MIMG:053", "MIMG:05a", "MIMG:05b", "MIMG:062", "MIMG:063", "MIMG:070", "MIMG:071", "MIMG:073", "MIMG:074", "MIMG:076", "MIMG:077", "MIMG:079", "MIMG:07a"]
+verdict = "neither"
+why = "Image opcodes of the XML that LLVM may not decode either (packed and by-N loads and stores, gather8h): no compiler emits them."
+
+[[known]]
+keys = ["VOP3:200", "VOP3:201", "VOP3:202"]
+verdict = "viper-cannot"
+why = "VOP3 forms of v_interp_p1_f32, v_interp_p2_f32 and v_interp_mov_f32 (needed for modifiers): the decoder knows only their VINTRP forms. A compiled program with an interpolation modifier would fail to decode."
+
+[[known]]
+keys = ["VOP3P:018"]
+verdict = "viper-cannot"
+why = "v_dot8_i32_i4 (RDNA 2 XML, LLVM gfx1011 and gfx1030): missing from the decoder's VOP3P table."
+
+[[known]]
+keys = ["DS:019", "DS:01b", "DS:01d"]
+verdict = "operands"
+why = "ds_gws_init, ds_gws_sema_br, ds_gws_barrier: the decoder reads the GWS value from DATA0 (bits 47:40); the XML names the field ADDR and LLVM reads bits 39:32. Found on LLVM's gfx10_ds.txt; a decoder bug for GWS, unused by graphics programs as far as the census knows."
+
+[[known]]
+keys = ["GLOBAL:016", "GLOBAL:017"]
+verdict = "operands"
+why = "global_load/store_dword_addtid (GFX10.3): the decoder prints a VGPR address these opcodes do not have (the address is the lane id). Found on LLVM's gfx1030_new.txt."
+
+[[known]]
+keys = ["MIMG:010", "MIMG:01d"]
+verdict = "operands"
+why = "image_atomic_cmpswap / fcmpswap: the decoder sizes the data by dmask alone, where the data is the source and the compare value (LLVM: v[4:5] for dmask 0x1). Found on LLVM's gfx10_mimg.txt."

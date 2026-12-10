@@ -28,6 +28,7 @@ mod enc;
 mod harness;
 mod interp;
 mod lower;
+mod oracle;
 mod probes;
 mod rules;
 pub(crate) mod smt;

@@ -1,0 +1,47 @@
+id = "med3-zeros"
+question = "v_med3_f32 / v_med3_f16 avec des zéros de signes différents : -0 est-il ordonné sous +0, ou les zéros sont-ils égaux comme dans le pseudo-code (==) ?"
+etat = "ouverte"
+vecteurs = ["med3-001", "med3-002", "med3-003", "med3-004", "med3-005", "med3-006", "med3-007", "med3-008", "med3-009", "med3-010"]
+independance = "Le pseudo-code du guide (R1) compare par ==, ce qui laisse le choix du zéro à l'ordre des tests. rocjitsu déclare « -0 sous +0 » mesuré sur gfx1010, gfx1030, gfx1100 et MI350X ; les vecteurs publiés sont ceux du test, la capture brute ne l'est pas. Indépendant de R1."
+
+[[lecture]]
+nom = "SignedOrder"
+enonce = "-0 < +0 : med3(-0, -1, +0) = -0, med3(-0, +0, -0) = -0."
+
+[[lecture]]
+nom = "FloatEq"
+enonce = "Les zéros sont égaux : le résultat dépend de l'ordre des comparaisons du pseudo-code."
+
+[[source]]
+nom = "Guide ISA RDNA 2, 12.12, pseudo-code de V_MED3_F32"
+racine = "R1"
+nature = "document"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, 12.12"
+lecture = "FloatEq"
+
+[[source]]
+nom = "rocjitsu : ordre -0 < +0 mesuré sur gfx1010, gfx1030, gfx1100, MI350X"
+racine = "H-gfx1030"
+nature = "capture-materielle"
+appareil = "gfx1030, AMD Radeon RX 6800 XT (et gfx1010)"
+lieu = "emulation/rocjitsu/tests/legacy_minmax_test.cpp:338-397 (vecteurs med3-001 à med3-020)"
+lecture = "SignedOrder"
+
+[[source]]
+nom = "Interpréteur DXIL de VIper : le minimum de zéros de signes différents est laissé à l'hôte"
+racine = "V"
+nature = "modele-de-compilateur"
+lieu = "crates/larp-shader/difftest/dxil.rs:17-22"
+lecture = "FloatEq"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "D3D12+AGS"
+d3d12 = "Oui avec AGS : Med3F émet v_med3_f32 ; sans AGS, l'idiome min(max(a, b), c) n'est pas garanti."
+protocole = "AGSMed3F sur les triplets de zéros des vecteurs med3-*, lus en mémoire ; comparer les bits."
+
+[viper]
+choix = "La traduction rend v_med3_f32 par des min/max DXIL dont le résultat sur des zéros de signes différents appartient à l'hôte ; l'interpréteur DXIL refuse d'en choisir un (« undefined »). Ni la table vir ni la console ne décrivent v_med3_f32."
+lieu = "crates/larp-shader/src/emit/lower.rs (v_med3_f32) ; difftest/dxil.rs"
+risque = "Faible pour l'image (un zéro reste un zéro) ; le signe peut changer une division ou un atan2 en aval. Les vingt vecteurs med3 (f32 et f16, gfx1030 et gfx1010) tombent sur ce cas (verdict host)."
+correction_proposee = "Ajouter v_med3_f32 à la table vir avec l'ordre SignedOrder (vecteurs med3-002, -006, -010 sur gfx1030), et une forme de traduction qui ordonne les zéros explicitement si un programme du titre en dépend."

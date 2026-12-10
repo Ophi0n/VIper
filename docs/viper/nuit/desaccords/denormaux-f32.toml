@@ -1,0 +1,55 @@
+id = "denormaux-f32"
+question = "Les opérations f32 du titre vident-elles les dénormaux (entrées et sorties) comme le demande son FLOAT_MODE 0xC0, et VIper doit-il le reproduire ?"
+etat = "convergente"
+vecteurs = ["mad1010-003", "mad1010-004", "mad1010-005", "mad1010-006", "mad1010-029", "mad1010-031", "mad1010-077", "interp1030-005"]
+independance = "Le guide (R1, 6.4) décrit FP_DENORM ; LLVM et ACO le respectent ; les captures RX 6800 XT (interpolation, qui suit MODE sur gfx1030) et RX 5700 XT (MAD, mise à zéro inconditionnelle sur gfx1010) montrent la mise à zéro, indépendamment. Personne ne dit le contraire : la question est celle du modèle de VIper, qui garde les dénormaux."
+
+[[lecture]]
+nom = "Flush"
+enonce = "Sous FLOAT_MODE 0xC0, une entrée f32 dénormale est lue comme un zéro de même signe et un résultat dénormal est écrit comme un zéro."
+
+[[lecture]]
+nom = "Keep"
+enonce = "Les dénormaux f32 sont gardés (IEEE 754 complet), comme dans les interpréteurs de VIper."
+
+[[source]]
+nom = "Guide ISA RDNA 2, 6.4 : champ FP_DENORM de MODE"
+racine = "R1"
+nature = "document"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, 6.4"
+lecture = "Flush"
+
+[[source]]
+nom = "Captures RX 6800 XT : v_interp_p1_f32 suit MODE.FP_DENORM (0x00000001 × 0x4b8c5f5a + 0x00800001 donne 0x00800001 sous mise à zéro)"
+racine = "H-gfx1030"
+nature = "capture-materielle"
+appareil = "gfx1030, AMD Radeon RX 6800 XT"
+lieu = "emulation/rocjitsu/lib/arith/tests/graphics/interp_gfx10_test.cpp:542-560 (vecteurs interp1030-004, -005)"
+lecture = "Flush"
+
+[[source]]
+nom = "Captures RX 5700 XT : MAD f32 vide entrées, produit et sortie quel que soit MODE"
+racine = "H-gfx1010"
+nature = "capture-materielle"
+appareil = "gfx1010, AMD Radeon RX 5700 XT"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (mad1010-003 à -006, -029 à -032, -077, -078)"
+lecture = "Flush"
+
+[[source]]
+nom = "Interpréteurs de VIper : dénormaux gardés ; console.rs signale le cas (Console::denormals)"
+racine = "V"
+nature = "modele-de-compilateur"
+lieu = "crates/larp-shader/vir/interp.rs:7-8 ; difftest/console.rs:14-17"
+lecture = "Keep"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "D3D12"
+d3d12 = "Oui pour le principe : un shader DXIL sans drapeau de dénormaux f32 tourne vidé sur AMD (D3D12 l'autorise) et RGA montre le MODE ; HIP pour la frontière exacte (petitesse avant ou après arrondi)."
+protocole = "Lire 0x00000001, 0x00800000, 0x3f000000 en mémoire ; écrire asuint(a * 1.0), asuint(0x00800000 * 0.5) ; comparer à 0 et 0x00400000."
+
+[viper]
+choix = "Keep dans les deux interpréteurs ; la traduction hérite du mode de l'hôte (DXIL f32 : dénormaux « any », vidés sur la plupart des GPU)."
+lieu = "crates/larp-shader/vir/interp.rs ; difftest/console.rs ; difftest/dxil.rs"
+risque = "Moyen pour les oracles (ils comparent des bits qui ne sont pas ceux de la console sur les dénormaux), faible pour l'image (l'hôte vide en pratique). Lié à C2 : un dénormal vidé devient un zéro pour le produit legacy."
+correction_proposee = "Interpréteur vir : un mode Mode::TITLE (entrées et sorties f32 vidées, f16/f64 gardés) à côté du mode IEEE actuel, comme les preuves SMT le font déjà (smt_expr::Mode), sur la foi de interp1030-005 (gfx1030) ; les vecteurs gfx1010 ne valent que pour RDNA 1."

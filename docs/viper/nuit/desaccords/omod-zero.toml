@@ -1,0 +1,54 @@
+id = "omod-zero"
+question = "Un OMOD actif rend-il -0 en +0 ?"
+etat = "convergente"
+vecteurs = ["mad1010-058", "mad1010-069", "mad1010-080", "mad1010-135"]
+independance = "Le guide (R1, 6.2.2) et ACO (R4, qui en tient compte) disent oui ; ACO dérive en partie de R1. La capture RX 5700 XT (H-gfx1010) est indépendante et dit oui, sur RDNA 1. Aucune capture RDNA 2 publiée."
+
+[[lecture]]
+nom = "MinusZeroToPlus"
+enonce = "Avec OMOD actif, un résultat -0 devient +0."
+
+[[lecture]]
+nom = "SignKept"
+enonce = "OMOD multiplie : -0 × 2 reste -0."
+
+[[source]]
+nom = "Guide ISA RDNA 2, 6.2.2 : -0 rendu +0 par OMOD"
+racine = "R1"
+nature = "document"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, 6.2.2"
+lecture = "MinusZeroToPlus"
+
+[[source]]
+nom = "ACO : « omod turn -0.0 into +0.0 »"
+racine = "R4"
+nature = "modele-de-compilateur"
+lieu = "mesa@e9509d32726 src/amd/compiler/aco_optimizer.cpp:4008-4010"
+lecture = "MinusZeroToPlus"
+
+[[source]]
+nom = "Capture RX 5700 XT : v_mad_f32(-0, 1, -0) mul:2 = +0 ; « Active OMOD maps -0.0 -> +0.0 »"
+racine = "H-gfx1010"
+nature = "capture-materielle"
+appareil = "gfx1010, AMD Radeon RX 5700 XT"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:397 (vecteurs mad1010-058, -069, -080)"
+lecture = "MinusZeroToPlus"
+
+[[source]]
+nom = "Traduction de VIper : -0 × 2 reste -0"
+racine = "V"
+nature = "modele-de-compilateur"
+lieu = "crates/larp-shader/src/emit/lower.rs (omod)"
+lecture = "SignKept"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "HIP"
+d3d12 = "Non : OMOD n'est pas exprimable en HLSL."
+protocole = "MODE f32 vidés, IEEE = 0 : v_add_f32 -0, -0 avec mul:2, mul:4, div:2 ; attendu +0."
+
+[viper]
+choix = "SignKept : la traduction multiplie (ou divise) le résultat, ce qui garde le signe du zéro."
+lieu = "crates/larp-shader/src/emit/lower.rs"
+risque = "Faible : un -0 au lieu de +0 ne se voit que dans une division ou un test de signe en aval."
+correction_proposee = "Spec et traduction : un OMOD actif rend +0 pour un résultat nul (ajout de +0.0 après la mise à l'échelle), sur la foi de mad1010-058/-069/-080 (gfx1010) et du guide 6.2.2."

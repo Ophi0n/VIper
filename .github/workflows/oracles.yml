@@ -1,0 +1,116 @@
+name: Oracles
+
+# Independent references held against VIper (docs/viper/nuit/oracles.md). Apart from ci.yml:
+# these jobs fetch and run third-party tools, and fail on what an oracle finds.
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [viper/night, 'viper/verify-*']
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  llvm-decoder:
+    name: Decoder against llvm-mc 18 (gfx1030)
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install the toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+
+      # LLVM 18 from the distribution, else from apt.llvm.org where the image no longer
+      # carries it: the known differences (llvm_known.toml) are those of this version.
+      - name: Install llvm-mc 18
+        run: |
+          sudo apt-get update
+          if ! sudo apt-get install -y llvm-18; then
+            codename=$(. /etc/os-release && echo "$VERSION_CODENAME")
+            curl -fsSL https://apt.llvm.org/llvm-snapshot.gpg.key | sudo gpg --dearmor -o /usr/share/keyrings/llvm.gpg
+            echo "deb [signed-by=/usr/share/keyrings/llvm.gpg] http://apt.llvm.org/$codename/ llvm-toolchain-$codename-18 main" | sudo tee /etc/apt/sources.list.d/llvm-18.list
+            sudo apt-get update
+            sudo apt-get install -y llvm-18
+          fi
+          llvm-mc-18 --version
+
+      - name: Write the corpus
+        env:
+          VIPER_ORACLE_REPORT: ${{ runner.temp }}/oracles/corpus.txt
+        run: |
+          mkdir -p "$RUNNER_TEMP/oracles"
+          cargo test --locked -p larp-shader --lib vir::oracle::llvm::dump_the_corpus -- --ignored
+
+      - name: Hold the decoder against llvm-mc
+        env:
+          LLVM_MC: llvm-mc-18
+          VIPER_ORACLE_REPORT: ${{ runner.temp }}/oracles/llvm-mc-report.txt
+        run: cargo test --locked -p larp-shader --lib vir::oracle::llvm::llvm_mc_agrees_with_the_decoder -- --ignored --nocapture
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: llvm-mc-report
+          path: ${{ runner.temp }}/oracles/
+          if-no-files-found: warn
+          retention-days: 30
+
+  # rj-arith built on its own (scripts/oracles/rj_arith): a failed build is the finding the
+  # first run is for; the comparison reports differences and fails only on missing results.
+  rj-arith:
+    name: rj-arith against the derived interpreter
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v6
+
+      - name: Install the toolchain of rust-toolchain.toml
+        run: rustup toolchain install
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          save-if: false
+
+      - name: Write VIper's cases
+        env:
+          RJ_ARITH_CASES: ${{ runner.temp }}/oracles/rj-arith-cases.txt
+        run: |
+          mkdir -p "$RUNNER_TEMP/oracles"
+          cargo test --locked -p larp-shader --lib vir::oracle::arith::write_the_rj_arith_cases -- --ignored
+
+      - name: Build rj-arith and run the harness
+        run: |
+          cmake --version
+          c++ --version
+          scripts/oracles/rj_arith/build.sh "$RUNNER_TEMP/rj-arith" \
+            "$RUNNER_TEMP/oracles/rj-arith-cases.txt" "$RUNNER_TEMP/oracles/rj-arith-results.txt" \
+            2>&1 | tee "$RUNNER_TEMP/oracles/rj-arith-build.log"
+
+      - name: Compare
+        env:
+          RJ_ARITH_RESULTS: ${{ runner.temp }}/oracles/rj-arith-results.txt
+          VIPER_ORACLE_REPORT: ${{ runner.temp }}/oracles/rj-arith-report.txt
+        run: cargo test --locked -p larp-shader --lib vir::oracle::arith::rj_arith_against_the_derived_interpreter -- --ignored --nocapture
+
+      - name: Upload the report
+        if: always()
+        uses: actions/upload-artifact@v6
+        with:
+          name: rj-arith-report
+          path: ${{ runner.temp }}/oracles/
+          if-no-files-found: warn
+          retention-days: 30
