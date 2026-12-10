@@ -69,11 +69,14 @@ const WAVE_SCALAR: &str = "a scalar the wave writes under a branch each lane tak
 /// constant has no limit).
 const LOOP_LIMIT: &str = "a loop past the iteration limit";
 const LIMIT: u32 = 4095;
-/// A fused product (`v_fma_f32`, `v_fmac_f32`) is compared with the product
-/// rounded, then the sum (`gen.rs` `reference`): what the host's FMad gives
-/// where it does not fuse, and what `dxil.rs` gives. The console fuses: the
-/// last bit may differ (`vir/rules.rs`). Told where the program has one, but
-/// with `LARP_FMA_FORM=exact`, where both round once.
+/// A fused product (`v_fma_f32`, `v_fmac_f32`, `v_fma_mix_f32`) rounds once
+/// on both consoles. Where the translation writes it as FMad
+/// (`LARP_FMA_FORM=fmad`, the default), DXIL lets the host round twice, and
+/// `dxil.rs` does: the console then rounds twice too (`gen.rs` `reference`,
+/// `oracle.rs` `Freedoms::unfused`), a host choice the agreement is said to
+/// hold under. Under the other forms it is held to the console's single
+/// rounding: `exact` rounds once, `fast` and `split` twice, which is not
+/// exact (`lower.rs` `FmaForm`).
 const UNFUSED: &str = "fused products, compared as an FMad that rounds twice";
 /// A source a modifier negates is `-0 - x` in the translation (`lower.rs`
 /// `fsrc`, LLVM 3.7 has no `fneg`): the console flips the sign bit, of a NaN
@@ -372,21 +375,33 @@ struct Console {
     threads: u32,
     code: Vec<u8>,
     negated: Option<Vec<u8>>,
+    /// The host's choices taken in every run ([`Console::base`]).
+    base: Freedoms,
 }
 
 impl Console {
     fn of(case: &Case) -> Console {
-        let table = held_to_table(case);
-        let code = if table { assemble(case) } else { reference(case, false) };
-        let negated = (!table && has(&case.body, |o| o.neg != 0)).then(|| reference(case, true));
-        Console { table, wave64: case.wave64, threads: case.threads, code, negated }
+        let (table, base) = (held_to_table(case), Console::base());
+        let fused = !base.unfused;
+        let code = if table { assemble(case) } else { reference(case, false, fused) };
+        let negated = (!table && has(&case.body, |o| o.neg != 0)).then(|| reference(case, true, fused));
+        Console { table, wave64: case.wave64, threads: case.threads, code, negated, base }
+    }
+
+    /// What every run takes of the translation's settings: a fused product
+    /// rounded twice where the translation writes it as FMad (the host's
+    /// choice, [`UNFUSED`]), the legacy multiply-adds fused where it reads
+    /// them so (`LARP_LEGACY_FMA=fused`).
+    fn base() -> Freedoms {
+        let unfused = super::super::lower::fma_form() == super::super::lower::FmaForm::FMad;
+        Freedoms { unfused, legacy_fused: super::super::lower::legacy_fma_fused(), ..Freedoms::default() }
     }
 
     /// What it stores of `world`, each thread a wave of its own where
     /// `alone`, the host's choices `host` taken where the table's.
     fn run(&self, world: &World, alone: bool, host: Freedoms) -> Result<(World, bool, bool), String> {
         if self.table {
-            let ran = oracle::run(&self.code, self.wave64, self.threads, alone, world, Freedoms { unfused: true, ..host })?;
+            let ran = oracle::run(&self.code, self.wave64, self.threads, alone, world, Freedoms { unfused: self.base.unfused, legacy_fused: self.base.legacy_fused, ..host })?;
             return Ok((ran.world, ran.denormals, ran.no_first_lane));
         }
         let code = if host.subtracted { self.negated.as_ref().unwrap_or(&self.code) } else { &self.code };
@@ -448,7 +463,7 @@ fn judge(case: &Case) -> Judged {
         }
     }
     let consoles_differ = console.table && !spec_only(&case.body) && {
-        let hand = reference(case, false);
+        let hand = reference(case, false, !console.base.unfused);
         worlds.iter().zip(&wants).any(|(world, want)| caught(|| console_run(&hand, case.wave64, case.threads, false, world)).is_ok_and(|w| w.0.output != want.0.output))
     };
     let side = Side { console, inputs, worlds, wants };
@@ -465,7 +480,7 @@ fn judge(case: &Case) -> Judged {
         Err(_) => return Judged::of(Disagree("hang", format!("the translator did not finish in {BUDGET:?}"))),
     };
     let fused = has(&case.body, |o| o.class() == FUSED || matches!(base(o.name), "v_fma_mix_f32"));
-    let unfused = fused && super::super::lower::fma_form() != super::super::lower::FmaForm::Exact;
+    let unfused = fused && side.console.base.unfused;
     let mut tally = Tally { choices: if unfused { vec!["FMad unfused"] } else { Vec::new() }, ..Tally::default() };
     if has(&case.body, |o| base(o.name) == "v_rcp_f32") {
         tally.choices.push("division correctly rounded");
@@ -792,7 +807,7 @@ fn first_seed() -> u64 {
 
 /// What the console stores of each of the case's dispatches.
 fn consoles(case: &Case) -> Option<Vec<World>> {
-    let code = reference(case, false);
+    let code = reference(case, false, true);
     inputs(case).iter().map(|input| caught(|| console_run(&code, case.wave64, case.threads, false, &world(input)).0).ok()).collect()
 }
 

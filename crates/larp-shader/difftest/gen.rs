@@ -309,7 +309,8 @@ fn interned(name: &str, make: impl FnOnce(&'static str) -> Op) -> &'static Op {
 /// `v_fract_f32` and `v_med3_f32` (their edges are not in the console
 /// interpreter), the clamp and the output modifier, 16-bit and 64-bit data,
 /// lane moves but `v_readfirstlane_b32`. The fused products are compared
-/// unfused: the host's FMad may round twice, and `dxil.rs` does.
+/// unfused where the translation writes them as FMad: the host's FMad may
+/// round twice, and `dxil.rs` does.
 pub(super) const OPS: &[Op] = &[
     op("v_cndmask_b32", Vop2, 0x01, 2),
     op("v_add_f32", Vop2, 0x03, 2),
@@ -1037,23 +1038,24 @@ pub(super) fn assemble_with(case: &Case, tail: impl FnOnce(&mut Asm)) -> Vec<u8>
 const MODIFIED: u8 = 9;
 
 /// The case's console program as the console interpreter runs it: a fused
-/// product as a product rounded then a sum (`v_mad_f32`, `v_mac_f32`: the
-/// host's FMad unfused, as `dxil.rs` runs it), but fused where the
-/// translation is exact (`LARP_FMA_FORM=exact`); a modified source moved to a
+/// product rounded once, as the console does, or, not `fused`, as a product
+/// rounded then a sum (`v_mad_f32`, `v_mac_f32`: the host's FMad unfused, as
+/// `dxil.rs` runs it, a choice the host has where the translation emits
+/// FMad); a modified source moved to a
 /// VGPR of its own, its sign bit cleared (`|x|`), then flipped (`-x`), or,
 /// `by_sub`, `-x` as `-0 - x`: the translation's form (`lower.rs` `fsrc`),
 /// the same but for the sign of a NaN. The same code as [`assemble`]'s for
 /// a program of neither.
-pub(super) fn reference(case: &Case, by_sub: bool) -> Vec<u8> {
+pub(super) fn reference(case: &Case, by_sub: bool, fused: bool) -> Vec<u8> {
     assert!(valid(&case.body), "a program the assembler does not take");
-    emit(&plainly(&case.body, by_sub), case.wave64, |_| {})
+    emit(&plainly(&case.body, by_sub, fused), case.wave64, |_| {})
 }
 
-fn plainly(body: &[Stmt], by_sub: bool) -> Vec<Stmt> {
-    let list = |l: &[Stmt]| plainly(l, by_sub);
+fn plainly(body: &[Stmt], by_sub: bool, fused: bool) -> Vec<Stmt> {
+    let list = |l: &[Stmt]| plainly(l, by_sub, fused);
     body.iter()
         .flat_map(|s| match s {
-            Stmt::Op(i) => unfused(i, by_sub),
+            Stmt::Op(i) => unfused(i, by_sub, fused),
             Stmt::If { cmp, shape, then, els } => vec![Stmt::If { cmp: cmp.clone(), shape: *shape, then: list(then), els: els.as_deref().map(list) }],
             Stmt::Branch { cmp, then, els } => vec![Stmt::Branch { cmp: cmp.clone(), then: list(then), els: list(els) }],
             Stmt::Repeat { trips, body } => vec![Stmt::Repeat { trips: *trips, body: list(body) }],
@@ -1063,12 +1065,11 @@ fn plainly(body: &[Stmt], by_sub: bool) -> Vec<Stmt> {
         .collect()
 }
 
-fn unfused(i: &Inst, by_sub: bool) -> Vec<Stmt> {
+fn unfused(i: &Inst, by_sub: bool, fused: bool) -> Vec<Stmt> {
     let o = entry(i.op).expect("an instruction of OPS");
-    let exact = super::super::lower::fma_form() == super::super::lower::FmaForm::Exact;
     let op = match base(i.op) {
-        "v_fma_f32" if !exact => "v_mad_f32",
-        "v_fmac_f32" if !exact => "v_mac_f32",
+        "v_fma_f32" if !fused => "v_mad_f32",
+        "v_fmac_f32" if !fused => "v_mac_f32",
         name => name,
     };
     let mut out = Vec::new();
@@ -2062,7 +2063,7 @@ mod tests {
     fn the_reference_has_no_fused_product_and_no_modifier() {
         for seed in 0..100 {
             let case = generate(seed);
-            assert_eq!(reference(&case, false), assemble(&case), "seed {seed}");
+            assert_eq!(reference(&case, false, false), assemble(&case), "seed {seed}");
         }
         let (mut fused, mut modified) = (0, 0);
         for seed in 0..300 {
@@ -2070,7 +2071,7 @@ mod tests {
             fused += usize::from(has(&case.body, |o| o.class() == FUSED));
             modified += usize::from(has(&case.body, |o| o.neg | o.abs != 0));
             for by_sub in [false, true] {
-                for i in gfx10::decode(&reference(&case, by_sub)).expect("decodes") {
+                for i in gfx10::decode(&reference(&case, by_sub, false)).expect("decodes") {
                     assert!(!matches!(i.name(), Some("v_fma_f32" | "v_fmac_f32")), "seed {seed}");
                     if let gfx10::Fields::Valu(v) = i.fields(case.wave64) {
                         assert_eq!((v.neg, v.abs), (0, 0), "seed {seed}: {:?}", i.name());

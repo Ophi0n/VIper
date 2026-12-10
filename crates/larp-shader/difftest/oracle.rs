@@ -49,6 +49,13 @@ pub(super) struct Freedoms {
     /// The high half of an inline float constant read as a half is 0, as the
     /// translation reads it (open finding H2; `lower.rs` `f16_operand`).
     pub high_constants: bool,
+    /// Not a freedom of the host but a reading of the console: the slots of
+    /// `v_mac_legacy_f32` and `v_mad_legacy_f32` as GFX10.3's fused
+    /// `v_fmac_legacy_f32` and `v_fma_legacy_f32` (`+0 + c` where a factor is
+    /// a zero, else the product and sum rounded once), as
+    /// `LARP_LEGACY_FMA=fused` translates them (finding T3/C4; `vir/smt_fp.rs`
+    /// `fused_legacy`).
+    pub legacy_fused: bool,
 }
 
 impl Freedoms {
@@ -59,6 +66,20 @@ impl Freedoms {
         if self.unfused {
             out = out.map(&|e| match e {
                 Expr::Tri(Tri::Fma, x, y, z) => Some(Expr::Bin(Bin::FAdd, boxed(Expr::Bin(Bin::FMul, x, y)), z)),
+                _ => None,
+            });
+        }
+        // (after the unfused products: the translation makes these exact whatever its FMad)
+        if self.legacy_fused {
+            out = out.map(&|e| match e {
+                Expr::Bin(Bin::FAdd, p, c) => match *p {
+                    Expr::Bin(Bin::LegacyMul, x, y) => {
+                        let zero = |v: &Expr| boxed(Expr::Cmp(Cond::Eq, Num::F32, boxed(v.clone()), boxed(Expr::Imm(0))));
+                        let either = Expr::Bin(Bin::Or, zero(&x), zero(&y));
+                        Some(Expr::Select(boxed(either), boxed(Expr::Bin(Bin::FAdd, boxed(Expr::Imm(0)), c.clone())), boxed(Expr::Tri(Tri::Fma, x, y, c))))
+                    }
+                    _ => None,
+                },
                 _ => None,
             });
         }
@@ -352,7 +373,7 @@ mod tests {
         let (mut compared, mut differ, mut undescribed) = (0, Vec::new(), BTreeMap::<String, usize>::new());
         for seed in FULL..FULL + 300 {
             let case = generate(seed);
-            let code = reference(&case, false);
+            let code = reference(&case, false, false);
             for input in fuzz::inputs(&case) {
                 let world = fuzz::world(&input);
                 let Ok((want, ..)) = fuzz::caught(|| console_run(&code, case.wave64, case.threads, false, &world)) else { continue };
