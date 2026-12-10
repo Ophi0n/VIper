@@ -310,8 +310,12 @@ fn a_variant_is_the_smallest_change_for_each_distinct_dxil() {
         &crate::tests::words(8),
         &[],
     );
-    let v = variants::of(&p).expect("variants");
-    assert_eq!(v.points, 144);
+    let v = variants::of(&p, false).expect("variants");
+    assert_eq!(
+        (v.points, v.withheld),
+        (144, 48),
+        "LARP_AMD_WIDEN=all left out"
+    );
     assert_eq!(v.program, game_hash(&crate::tests::words(8)));
     assert_eq!(
         v.base_dxil,
@@ -320,7 +324,7 @@ fn a_variant_is_the_smallest_change_for_each_distinct_dxil() {
     assert!(!v.found.is_empty());
     assert_eq!(
         v.same_as_base + v.found.iter().map(|f| f.points).sum::<usize>(),
-        144
+        96
     );
     let mut seen = vec![v.base_dxil.clone()];
     for f in &v.found {
@@ -334,8 +338,13 @@ fn a_variant_is_the_smallest_change_for_each_distinct_dxil() {
             "LARP_LOOP_REPORT",
         ];
         assert!(process.iter().all(|name| !f.settings.contains(name)));
+        assert!(!f.settings.contains("LARP_AMD_WIDEN=all"));
     }
     assert_eq!(v.found[0].changed, 1, "one switch alone makes the first");
+    let studied = variants::of(&p, true).expect("variants");
+    assert_eq!(studied.withheld, 0);
+    let all: usize = studied.found.iter().map(|f| f.points).sum();
+    assert_eq!(studied.same_as_base + all, 144);
     let dir = folder("words-out");
     variants::write(&v, &p, &dir).unwrap();
     let text = std::fs::read_to_string(dir.join("variants.txt")).unwrap();
@@ -352,6 +361,35 @@ fn a_variant_is_the_smallest_change_for_each_distinct_dxil() {
 }
 
 #[test]
+fn widening_every_program_is_asked_for_by_name_alone() {
+    let replay = |widen_all| super::probe::Replay {
+        package: Path::new("pkg"),
+        adapter: "warp",
+        variants: Path::new("variants.txt"),
+        out: Path::new("verdicts.jsonl"),
+        widen_all,
+    };
+    let flag = "--allow-widen-all".to_owned();
+    assert!(!replay(false).verdicts().contains(&flag));
+    assert!(replay(true).verdicts().contains(&flag));
+    assert!(
+        replay(true)
+            .timed(1, Path::new("p1"), false, None)
+            .contains(&flag)
+    );
+    assert!(!run_args(&["c", "--probe", "p", "--out", "o"]).allow_widen_all);
+    assert!(run_args(&["c", "--probe", "p", "--out", "o", "--allow-widen-all"]).allow_widen_all);
+    let studied = command(&["variants", "pkg", "--out", "o", "--allow-widen-all"]);
+    assert!(matches!(
+        studied,
+        Command::Variants {
+            allow_widen_all: true,
+            ..
+        }
+    ));
+}
+
+#[test]
 fn changes_are_written_from_the_captured_settings() {
     let p = console_package(
         &folder("masked"),
@@ -359,7 +397,7 @@ fn changes_are_written_from_the_captured_settings() {
         &program("masked"),
         &[("LARP_JOIN_EDGES", "0")],
     );
-    let v = variants::of(&p).expect("variants");
+    let v = variants::of(&p, false).expect("variants");
     let unset = v.found.iter().find(|f| f.settings == "LARP_JOIN_EDGES=");
     let unset = unset.expect("the default given back by unsetting the captured value");
     assert_eq!(retranslated(&p, &unset.settings), unset.dxil);
@@ -376,7 +414,7 @@ fn a_package_the_lab_cannot_translate_alike_gives_no_variants() {
         dir: p.dir.clone(),
         manifest: other,
     };
-    let why = variants::of(&without).unwrap_err().to_string();
+    let why = variants::of(&without, false).unwrap_err().to_string();
     assert!(why.contains("no console program"), "{why}");
     let mut stale = p.manifest.clone();
     stale.translation.dxil = stale.translation.console.clone().unwrap();
@@ -384,7 +422,7 @@ fn a_package_the_lab_cannot_translate_alike_gives_no_variants() {
         dir: p.dir.clone(),
         manifest: stale,
     };
-    let why = variants::of(&stale).unwrap_err().to_string();
+    let why = variants::of(&stale, false).unwrap_err().to_string();
     assert!(why.contains("another DXIL"), "{why}");
 }
 
@@ -500,6 +538,11 @@ fn a_run_times_the_ok_variants_in_two_processes_and_writes_the_winners() {
     let done = run::run(&args, &fake).expect("a run");
     assert_eq!(done.len(), 4);
     let calls = fake.calls.borrow();
+    let widen = "--allow-widen-all".to_owned();
+    assert!(
+        calls.iter().all(|c| !c.contains(&widen)),
+        "never unless asked"
+    );
     let to = |n: usize, name: &str| {
         calls
             .iter()

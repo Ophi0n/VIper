@@ -30,6 +30,10 @@ pub enum Command {
         package: PathBuf,
         #[arg(long)]
         out: PathBuf,
+        /// Also the points that widen every program (`LARP_AMD_WIDEN=all`), left out
+        /// otherwise: never made a pipeline of on a card but for a deliberate study.
+        #[arg(long)]
+        allow_widen_all: bool,
     },
     /// Each package of a captures folder: its variants, their verdicts, the `ok` ones
     /// timed with the base's A/A twin in two processes or more; the winners in
@@ -42,7 +46,11 @@ pub enum Command {
 
 pub fn run_command(command: Command) -> Result<()> {
     match command {
-        Command::Variants { package, out } => variants::run(&package, &out),
+        Command::Variants {
+            package,
+            out,
+            allow_widen_all,
+        } => variants::run(&package, &out, allow_widen_all),
         Command::Run(args) => {
             run::run(&args, &probe::Executable(args.probe.clone()))?;
             Ok(())

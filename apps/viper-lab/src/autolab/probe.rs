@@ -42,6 +42,8 @@ pub struct Replay<'a> {
     pub variants: &'a Path,
     /// The `viper.replay/1` records.
     pub out: &'a Path,
+    /// Variants that widen every program run too (`--allow-widen-all`).
+    pub widen_all: bool,
 }
 
 fn words(items: &[&str]) -> Vec<String> {
@@ -59,6 +61,9 @@ impl Replay<'_> {
         args.extend([path(self.package), "--adapter".into(), self.adapter.into()]);
         args.extend(["--variants-file".into(), path(self.variants)]);
         args.extend(["--out".into(), path(self.out)]);
+        if self.widen_all {
+            args.push("--allow-widen-all".into());
+        }
         args
     }
 

@@ -6,7 +6,7 @@
 
 use std::path::{Path, PathBuf};
 
-use anyhow::{Context, Result, ensure};
+use anyhow::{Context, Result, bail, ensure};
 use clap::Args;
 use serde_json::Value;
 use viper_capture::{Package, Replayed, Verdict};
@@ -46,6 +46,10 @@ pub struct RunArgs {
     /// Replays in smoke mode: the plumbing alone, no time means anything.
     #[arg(long)]
     pub smoke: bool,
+    /// Also the variants that widen every program (`LARP_AMD_WIDEN=all`), made pipelines
+    /// of on the card: for a deliberate study only (`--allow-widen-all` of the replay).
+    #[arg(long)]
+    pub allow_widen_all: bool,
     /// The release package `Run-Bench.ps1` starts, for the commands.
     #[arg(long, default_value = "C:\\larp-dev")]
     pub package: String,
@@ -169,7 +173,7 @@ fn replay(
 ) -> Result<Program> {
     std::fs::create_dir_all(work).with_context(|| format!("creating {}", work.display()))?;
     let listed = work.join("variants.txt");
-    match variants::of(p) {
+    match variants::of(p, args.allow_widen_all) {
         Ok(v) => {
             variants::write(&v, p, work)?;
             done.variants = v.found.len();
@@ -192,18 +196,21 @@ fn replay(
         adapter: &args.adapter,
         variants: &listed,
         out: &verdicts_path,
+        widen_all: args.allow_widen_all,
     };
     probe.run(&untimed.verdicts(), &work.join("verdicts.log"))?;
     let verdicts = read_verdicts(&verdicts_path)?;
     let base = (verdicts.iter())
         .find(|v| v.variant == select::BASE)
         .context("no verdict for the base")?;
-    ensure!(
-        base.verdict == Verdict::Ok,
-        "the base is {} ({}): the capture is not faithful for this program",
-        base.verdict,
-        base.reason.as_deref().unwrap_or("")
-    );
+    let why = base.reason.as_deref().unwrap_or("");
+    match base.verdict {
+        Verdict::Ok => {}
+        Verdict::Refused => bail!("the base is refused: {why}"),
+        verdict => {
+            bail!("the base is {verdict} ({why}): the capture is not faithful for this program")
+        }
+    }
     let ok_listed = work.join("timed.txt");
     std::fs::write(&ok_listed, timed_file(&verdicts))?;
     let card_times = calibration(args.card_times.as_deref(), cards, p, &mut done.notes);
@@ -217,6 +224,7 @@ fn replay(
             adapter: &args.adapter,
             variants: &ok_listed,
             out: &out,
+            widen_all: args.allow_widen_all,
         };
         let words = timed.timed(seed, &records, args.smoke, card_times);
         probe.run(&words, &work.join(format!("p{}.log", n + 1)))?;
