@@ -3,12 +3,16 @@
 //! - [`hardware`]: AMD rocjitsu's vectors captured on an RX 6800 XT (gfx1030) and an RX 5700 XT
 //!   (gfx1010), `rocjitsu.toml`, against the derived interpreter, the hand-written one and the
 //!   translation on the DXIL interpreter;
+//! - [`llvm`]: a corpus of encodings for every opcode of the decoder and of AMD's RDNA 2 XML,
+//!   the decoder's names against the XML, and the decoder against LLVM's disassembler
+//!   (`llvm-mc` in CI Linux, LLVM's own disassembler tests on the Mac);
 //! - [`register`]: the register of disagreements between references,
 //!   `docs/viper/nuit/desaccords`.
 //!
 //! `docs/viper/nuit/oracles.md` says what each checks and what they found.
 
 mod hardware;
+mod llvm;
 mod register;
 
 use crate::gfx10::{Encoding, Instruction};
