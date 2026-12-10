@@ -336,13 +336,11 @@ fn every_finding_has_a_cause_the_register_knows() {
     }
 }
 
-/// A disagreement of the translator the vectors show, kept as found (`difftest/mod.rs`'s
-/// rule). On gfx1030 with f16 output denormals kept, as the title's FLOAT_MODE 0xC0 keeps
-/// them, the hardware ignores OMOD on an f16 result whatever IEEE says; the translation
-/// applies it, and before the rounding to f16 (`lower.rs`, `float_result` of the f16
-/// operations). Register: `omod`, `omod-ordre`.
+/// On gfx1030 with f16 output denormals kept, as the title's FLOAT_MODE 0xC0 keeps them, the
+/// hardware ignores OMOD on an f16 result whatever IEEE says, and so does the translation
+/// since the OMOD rule of `viper/verify-fixes` (`LARP_OMOD=always` restores the old one).
+/// Register: `omod`, `omod-ordre`.
 #[test]
-#[ignore = "known: the translation applies OMOD to f16 results; gfx1030 ignores it with f16 output denormals kept (FLOAT_MODE 0xC0): f16omod-015, v_mul_f16 1.0 * 1.0 div:2, is 0xa5a53c00 on the RX 6800 XT and 0xa5a53800 translated"]
 fn omod_on_an_f16_result_under_the_titles_float_mode() {
     let all = vectors();
     for id in ["f16omod-015", "f16omod-017", "f16omod-019", "f16omod-021", "sdwa1030-006"] {

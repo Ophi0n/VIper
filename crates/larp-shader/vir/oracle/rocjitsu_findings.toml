@@ -54,13 +54,11 @@
 "mad1010-053/mac" = { readings = ["derived", "translation"], cause = "mode-arrondi" }  # v_mac_legacy_f32 exp 0x34c00000 got 0x34800000 0x34800000
 "mad1010-054" = { readings = ["derived", "translation"], cause = "mode-arrondi" }  # v_mad_legacy_f32 exp 0x80000000 got 0x00000000
 "mad1010-054/mac" = { readings = ["derived", "translation"], cause = "mode-arrondi" }  # v_mac_legacy_f32 exp 0x80000000 got 0x00000000 0x00000000
-"mad1010-058" = { readings = ["translation"], cause = "omod-zero" }  # v_mad_f32 exp 0x00000000 got 0x80000000
 "mad1010-059" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_f32 exp 0x7f800001 got 0x7fc00001
 "mad1010-060" = { readings = ["translation"], cause = "mode-arrondi" }  # v_mad_f32 exp 0x7f7fffff got 0x7f800000
 "mad1010-061" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x00800000 got 0x01000000
 "mad1010-062" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x80800000 got 0x81000000
 "mad1010-063" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x7f7fffff got 0x7f800000
-"mad1010-069" = { readings = ["translation"], cause = "omod-zero" }  # v_mad_f32 exp 0x00000000 got 0x80000000
 "mad1010-070" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_f32 exp 0x7f800001 got 0x7fc00001
 "mad1010-071" = { readings = ["translation"], cause = "mode-arrondi" }  # v_mad_f32 exp 0x7f7fffff got 0x7f800000
 "mad1010-072" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x00800000 got 0x01800000
@@ -68,7 +66,6 @@
 "mad1010-074" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x7f7fffff got 0x7f800000
 "mad1010-077" = { readings = ["translation"], cause = "denormaux-f32" }  # v_mad_f32 exp 0x00000000 got 0x00400000
 "mad1010-078" = { readings = ["translation"], cause = "denormaux-f32" }  # v_mad_f32 exp 0x80000000 got 0x80400000
-"mad1010-080" = { readings = ["translation"], cause = "omod-zero" }  # v_mad_f32 exp 0x00000000 got 0x80000000
 "mad1010-081" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_f32 exp 0x7f800001 got 0x7fc00001
 "mad1010-082" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x00800000 got 0x00400000
 "mad1010-083" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 exp 0x80800000 got 0x80400000
@@ -94,36 +91,19 @@
 "mad1010-118" = { readings = ["translation"], cause = "neg-nan" }  # v_mad_legacy_f32 exp 0x7fb983cb got 0xfff983cb
 "mad1010-119" = { readings = ["translation"], cause = "neg-nan" }  # v_mad_legacy_f32 exp 0x7ff983cb got 0xfff983cb
 "mad1010-133" = { readings = ["translation"], cause = "snan-ieee0" }  # v_mad_f32 exp 0x7f800001 got 0x7fc00001
-"mad1010-135" = { readings = ["translation"], cause = "omod-zero" }  # v_mad_f32 exp 0x00000000 got 0x80000000
-"f16omod-001" = { readings = ["translation"], cause = "omod-ordre" }  # v_mul_f16 exp 0xa5a57c00 got 0xa5a579ff
-"f16omod-002" = { readings = ["translation"], cause = "omod-ordre" }  # v_mul_f16 exp 0xa5a57c00 got 0xa5a579ff
-"f16omod-003" = { readings = ["translation"], cause = "omod-ordre" }  # v_mul_f16 exp 0xa5a57c00 got 0xa5a579ff
-"f16omod-004" = { readings = ["translation"], cause = "omod-ordre" }  # v_mul_f16 exp 0xa5a57c00 got 0xa5a579ff
-"f16omod-005" = { readings = ["translation"], cause = "mode-fp16-ovfl" }  # v_mul_f16 exp 0xa5a577ff got 0xa5a579ff
-"f16omod-006" = { readings = ["translation"], cause = "mode-fp16-ovfl" }  # v_mul_f16 exp 0xa5a577ff got 0xa5a579ff
-"f16omod-007" = { readings = ["translation"], cause = "mode-fp16-ovfl" }  # v_mul_f16 exp 0xa5a57bff got 0xa5a579ff
-"f16omod-008" = { readings = ["translation"], cause = "mode-fp16-ovfl" }  # v_mul_f16 exp 0xa5a57bff got 0xa5a579ff
+"f16omod-005" = { readings = ["translation"], cause = "mode-fp16-ovfl" }  # v_mul_f16 exp 0xa5a577ff got 0xa5a57c00
+"f16omod-006" = { readings = ["translation"], cause = "mode-fp16-ovfl" }  # v_mul_f16 exp 0xa5a577ff got 0xa5a57c00
+"f16omod-007" = { readings = ["translation"], cause = "mode-fp16-ovfl" }  # v_mul_f16 exp 0xa5a57bff got 0xa5a57c00
+"f16omod-008" = { readings = ["translation"], cause = "mode-fp16-ovfl" }  # v_mul_f16 exp 0xa5a57bff got 0xa5a57c00
 "f16omod-009" = { readings = ["translation"], cause = "mode-denormaux-f16" }  # v_add_f16 exp 0xa5a58000 got 0xa5a58200
 "f16omod-010" = { readings = ["translation"], cause = "mode-denormaux-f16" }  # v_add_f16 exp 0xa5a58000 got 0xa5a58200
 "f16omod-011" = { readings = ["translation"], cause = "mode-denormaux-f16" }  # v_add_f16 exp 0xa5a58000 got 0xa5a58200
 "f16omod-012" = { readings = ["translation"], cause = "mode-denormaux-f16" }  # v_add_f16 exp 0xa5a58000 got 0xa5a58200
-"f16omod-013" = { readings = ["translation"], cause = "omod" }  # v_add_f16 exp 0xa5a58400 got 0xa5a58200
-"f16omod-014" = { readings = ["translation"], cause = "omod" }  # v_add_f16 exp 0xa5a58400 got 0xa5a58200
-"f16omod-015" = { readings = ["translation"], cause = "omod" }  # v_mul_f16 exp 0xa5a53c00 got 0xa5a53800
-"f16omod-016" = { readings = ["translation"], cause = "omod" }  # v_mul_f16 exp 0xa5a53c00 got 0xa5a53800
-"f16omod-017" = { readings = ["translation"], cause = "omod" }  # v_mul_f16 exp 0xa5a53c00 got 0xa5a53800
-"f16omod-018" = { readings = ["translation"], cause = "omod" }  # v_mul_f16 exp 0xa5a53c00 got 0xa5a53800
-"f16omod-019" = { readings = ["translation"], cause = "omod" }  # v_add_f16 exp 0xa5a58400 got 0xa5a58200
-"f16omod-020" = { readings = ["translation"], cause = "omod" }  # v_add_f16 exp 0xa5a58400 got 0xa5a58200
-"f16omod-021" = { readings = ["translation"], cause = "omod" }  # v_add_f16 exp 0xa5a58400 got 0xa5a58200
-"f16omod-022" = { readings = ["translation"], cause = "omod" }  # v_add_f16 exp 0xa5a58400 got 0xa5a58200
-"cvt1030-007" = { readings = ["translation"], cause = "omod-ordre" }  # v_cvt_f16_f32 exp 0xa5a50000 got 0xa5a587ff
-"cvt1030-008" = { readings = ["translation"], cause = "omod-ordre" }  # v_cvt_f32_f64 exp 0x00000000 got 0x81000000
-"cvt1030-009" = { readings = ["translation"], cause = "omod" }  # v_cvt_f16_f32 exp 0xa5a58400 got 0xa5a587ff
+"cvt1030-007" = { readings = ["translation"], cause = "mode-denormaux-f16" }  # v_cvt_f16_f32 mul:2, f16 flushed: the hardware flushes the tiny half and scales; the translation (title MODE, f16 kept) does neither: exp 0xa5a50000 got 0xa5a58400
+"cvt1030-008" = { readings = ["translation"], cause = "denormaux-f32" }  # v_cvt_f32_f64 mul:2, f32 flushed: tiny before rounding, flushed then scaled to +0 on the hardware; rounded to 0x80800000 then scaled in the translation: exp 0x00000000 got 0x81000000
 "cvt1030-010" = { readings = ["translation"], cause = "omod" }  # v_cvt_f32_f64 exp 0x80800000 got 0x81000000
-"cvt1030-011" = { readings = ["translation"], cause = "omod" }  # v_cvt_f16_f32 exp 0xa5a58000 got 0xa5a587ff
+"cvt1030-011" = { readings = ["translation"], cause = "mode-denormaux-f16" }  # v_cvt_f16_f32 mul:2, IEEE 1, f16 flushed: OMOD ignored, the tiny half flushed: exp 0xa5a58000 got 0xa5a58400
 "cvt1030-012" = { readings = ["translation"], cause = "omod" }  # v_cvt_f32_f64 exp 0x80000000 got 0x81000000
-"cvt1030-013" = { readings = ["translation"], cause = "omod" }  # v_cvt_f16_f32 exp 0xa5a58400 got 0xa5a587ff
 "cvt1030-014" = { readings = ["translation"], cause = "omod" }  # v_cvt_f32_f64 exp 0x80800000 got 0x81000000
 "med3-001" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f32 exp 0x80000000 got host
 "med3-002" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f32 exp 0x80000000 got host
@@ -145,12 +125,13 @@
 "med3-018" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f32 exp 0x80000000 got host
 "med3-019" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f16 exp 0xdead8000 got host
 "med3-020" = { readings = ["translation"], cause = "med3-zeros" }  # v_med3_f16 exp 0xdead8000 got host
-"cvtu16-001" = { readings = ["translation"], cause = "omod-ordre" }  # v_cvt_f16_u16 exp 0x00007c00 got 0x00007800
 "mad1010-123" = { readings = ["translation"], cause = "dx10-clamp" }  # v_mad_f32 clamp, DX10_CLAMP clear, IEEE 0: exp 0x7f800001 got 0x00000000
 "mad1010-124" = { readings = ["translation"], cause = "dx10-clamp" }  # v_mad_f32 clamp, DX10_CLAMP clear, IEEE 1: exp 0x7fc00001 got 0x00000000
 "mad1010-128" = { readings = ["translation"], cause = "dx10-clamp" }  # v_mad_legacy_f32 clamp, DX10_CLAMP clear, IEEE 0: exp 0x7f800001 got 0x00000000
 "mad1010-129" = { readings = ["translation"], cause = "dx10-clamp" }  # v_mad_legacy_f32 clamp, DX10_CLAMP clear, IEEE 1: exp 0x7fc00001 got 0x00000000
 "cvt1030-001" = { readings = ["translation"], cause = "dx10-clamp" }  # v_cvt_f16_f32 clamp, DX10_CLAMP clear: exp 0xa5a57e00 got 0xa5a50000
 "cvt1030-003" = { readings = ["translation"], cause = "dx10-clamp" }  # v_cvt_f32_f64 clamp, DX10_CLAMP clear: exp 0x7fe00000 got 0x00000000
-"sdwa1030-005" = { readings = ["translation"], cause = "omod" }  # v_fract_f16 SDWA mul:2, IEEE 1: exp 0xa5a53bff got 0xa5a53fff
-"sdwa1030-006" = { readings = ["translation"], cause = "omod" }  # v_fract_f16 SDWA mul:2, f16 output denormals kept: exp 0xa5a53bff got 0xa5a53fff
+"mad1010-064" = { readings = ["translation"], cause = "omod" }  # v_mad_f32 (-0) x 1 + (-0) mul:2, IEEE 1: OMOD ignored, -0 kept; the translation (IEEE clear assumed) makes +0: exp 0x80000000 got 0x00000000
+"mad1010-075" = { readings = ["translation"], cause = "omod" }  # same, mul:4: exp 0x80000000 got 0x00000000
+"mad1010-085" = { readings = ["translation"], cause = "omod" }  # same, div:2: exp 0x80000000 got 0x00000000
+"sdwa1030-004" = { readings = ["translation"], cause = "mode-denormaux-f16" }  # v_fract_f16 SDWA mul:2, MODE 0 (f16 flushed, IEEE 0): the hardware scales; the translation follows the title (f16 kept: unscaled): exp 0xa5a53fff got 0xa5a53bff
