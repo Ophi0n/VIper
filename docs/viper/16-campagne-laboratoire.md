@@ -18,6 +18,8 @@ Ce document prépare la première exécution des outils du laboratoire ([lab/REA
 
 **Ce qui n'a jamais tourné.** Sur une carte ou sous Windows hors CI : `viper-probe experiment` et `replay`, la capture `LARP_RECORD=<hash>:p`, `LARP_TRACE_DRYRUN`, les bancs Criterion, `viper-lab results`, `tune` et `console --legacy-constants` sur des données réelles, la lecture d'un enregistrement de descripteur en un `movdqa`. Les scripts de banc n'ont, à notre connaissance, jamais été exécutés sur un jeu ; la CI ne lance `Run-Bench.ps1` qu'à blanc (`-WhatIf`). La première exécution de chaque outil est un test : une erreur d'outil est un résultat à consigner.
 
+**Ordre avec la campagne 17.** La campagne 16 est la validation complète du laboratoire ; elle se lance après la campagne courte [17](17-campagne-autolab.md), au même commit épinglé et avec le même dossier de travail : les paquets préchauffés par la 17 (`pkg-lab`, `pkg-diag`) et son dump servent ici, et l'étape 0d ne recopie pas un paquet qui porte déjà le build épinglé.
+
 **Rapport avec la campagne 15.** La campagne 15 (A/B des commutateurs du traducteur sur `dev`, à `1c02f5a`) reste préparée et non faite ; celle-ci ne la remplace pas et mesure un autre build. Elle en reprend les conventions (cache chaud, trajet, réglages, règles de sûreté) et l'étape 4d pour les signatures racine. Elle a son propre dossier de travail : rien n'y dépend d'une campagne antérieure.
 
 ## 16.1 Ce que le propriétaire règle lui-même
@@ -53,7 +55,8 @@ INPUTS (given by the owner; PIN already set by the engineer)
   PIN    = 2750705b4be6a5bedd430a10eb4d9f37177c67d9   (full commit hash on branch viper/autolab of Ophi0n/VIper)
   PKG    = <path of the installed larp package: the folder with launcher.cmd, series-s.cmd, bin\, logs\>
   GAME   = <path of the game files>
-  WORK   = <a work folder outside PKG and GAME whose path holds no user name, e.g. C:\viper-lab16>
+  WORK   = <the WORK of campaign 17, which runs first; else a work folder outside PKG and GAME
+            whose path holds no user name, e.g. C:\viper-lab>
   RGA    = <path of rga.exe, or "not installed">
   RGA_DOWNLOAD_CONSENT = <yes | no>   (only relevant if RGA is not installed)
   AMDXC  = <path of the installed driver's amdxc64.dll, or "unknown">
@@ -214,8 +217,17 @@ STEP 0. Environment, builds, package, warm-up, reference card times (the owner p
   0d. The package and its warm-up, with a shader dump. This build changed the translator's
       sources: its first start translates every shader again (the same DXIL is expected) and
       builds every pipeline; expect the warm-up to take as long as a cold start.
-        Copy-Item -Recurse $PKG $W\pkg-lab
-        (unzip or copy the larp-release content over $W\pkg-lab\bin\)
+      Campaign 17 runs first with the same WORK: if $W\pkg-lab exists, reuse it when its
+      bin\BUILD-INFO.txt names the pinned commit, and do not copy; if it exists with another
+      build, stop and ask the owner (never delete it):
+        $PIN = '<the PIN of INPUTS>'
+        if (Test-Path $W\pkg-lab) {
+          Select-String -Path "$W\pkg-lab\bin\BUILD-INFO.txt" -Pattern "^commit:\s+$PIN" -Quiet   # True: reuse; False: stop and ask the owner
+        } else {
+          Copy-Item -Recurse $PKG $W\pkg-lab
+          (unzip or copy the larp-release content over $W\pkg-lab\bin\)
+        }
+      A reused package is already warm: the session below reaches 0 being made at once.
         New-Item -ItemType Directory -Force $W\logs | Out-Null
         $env:LARP_SHADER_SAVE = "$W\dump"
         Start-Process -FilePath "$W\pkg-lab\series-s.cmd" -WorkingDirectory "$W\pkg-lab"
@@ -366,8 +378,11 @@ STEP 4. Level-A capture and replay (the owner plays, then no game; capture-nivea
   4b. The diagnostics package, warm. The diagnostics flag is part of the shader cache key: this
       package translates and builds every pipeline again. Warm it as in step 0d, without
       LARP_SHADER_SAVE:
+      If $W\pkg-diag exists from campaign 17, reuse it under the same check as in 0d (its
+      BUILD-INFO.txt names the pinned commit), else stop and ask the owner; if it does not exist:
         Copy-Item -Recurse $PKG $W\pkg-diag
         (unzip or copy the larp-diag content over $W\pkg-diag\bin\)
+      Then:
         Start-Process -FilePath "$W\pkg-diag\series-s.cmd" -WorkingDirectory "$W\pkg-diag"
       (the owner plays ROUTE, waits for 0 being made, quits; wait until Get-Process larp finds
       nothing for 30 s.)
