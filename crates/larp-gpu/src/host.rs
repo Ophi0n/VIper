@@ -4519,19 +4519,34 @@ struct Flight {
 #[derive(Default)]
 struct PreludeNotes {
     moves: Vec<usize>,
+    #[cfg(feature = "capture")]
+    capture_moves: Vec<usize>,
     read: Vec<usize>,
 }
 
 /// A texture as a submission uses it ([`Touch`]).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct TexUse {
     /// A list writes it ([`Named`]'s); else the lists only read it or
     /// state its layout.
     write: bool,
     /// The layer takes it to a copy layout and back behind the lists, for
-    /// the copy of a texture read back (`crate::copyback::behind`): the
-    /// one layout change that is not the title's.
+    /// the copy of a texture read back (`crate::copyback::behind`).
     bracket: bool,
+    /// Capture can change layout before an unrelated title write in the
+    /// same submission. The title's ordering of that write need not cover
+    /// this move, or the other subresources the capture reads.
+    #[cfg(feature = "capture")]
+    capture_bracket: bool,
+}
+
+impl TexUse {
+    fn capture_bracket(&self) -> bool {
+        #[cfg(feature = "capture")]
+        { self.capture_bracket }
+        #[cfg(not(feature = "capture"))]
+        { false }
+    }
 }
 
 /// What a submission's lists and the layer's work in them touch, as far as
@@ -4577,11 +4592,11 @@ impl Touch {
         };
         for list in runs {
             for (&key, n) in list.named.lock().unwrap_or_else(|e| e.into_inner()).iter() {
-                t.textures.entry(key).or_insert(TexUse { write: false, bracket: false }).write |= n.write;
+                t.textures.entry(key).or_default().write |= n.write;
             }
             #[cfg(feature = "capture")]
             for &key in list.capture_brackets.lock().unwrap_or_else(|e| e.into_inner()).keys() {
-                t.textures.entry(key).or_insert(TexUse { write: false, bracket: false }).bracket = true;
+                t.textures.entry(key).or_default().capture_bracket = true;
             }
             {
                 let deferred = list.deferred();
@@ -4613,7 +4628,11 @@ impl Touch {
         }
         // The layer's own: a texture taken to a copy layout and back.
         for &key in &noted.moves {
-            t.textures.entry(key).or_insert(TexUse { write: false, bracket: false }).bracket = true;
+            t.textures.entry(key).or_default().bracket = true;
+        }
+        #[cfg(feature = "capture")]
+        for &key in &noted.capture_moves {
+            t.textures.entry(key).or_default().capture_bracket = true;
         }
         t.fills.extend(noted.read.iter().copied());
         if let Some(plan) = card {
@@ -4683,7 +4702,7 @@ fn meet(a: &Touch, b: &Touch) -> Shared {
         if u.write || v.write {
             s.order = true;
             s.textures = true;
-        } else if u.bracket || v.bracket {
+        } else if u.bracket || v.bracket || u.capture_bracket() || v.capture_bracket() {
             s.order = true;
         }
     }
@@ -4713,14 +4732,18 @@ fn meet(a: &Touch, b: &Touch) -> Shared {
 /// flight of the other host queue may read through a view picked from a
 /// heap (which no [`Touch`] holds): each asks the wait for every flight of
 /// the other queue. A texture the submission writes by the title's
-/// commands is not asked about: the title orders its writes against every
-/// read on its other queues by its fences. Nor is a layout change a
-/// barrier of the title's states ([`meet`]). `newest` is the newest flight
+/// commands is exempt for the copy back because the title orders those
+/// writes against reads on its other queues. An earlier capture move
+/// needs its own ordering even when the submission writes the texture.
+/// A layout a barrier of the title's states is handled by the title.
+/// `newest` is the newest flight
 /// of the other queue the submission is not behind yet: one that names the
 /// texture is behind every flight before it on its queue, and [`meet`]
 /// puts the submission behind it.
 fn untold(t: &Touch, newest: &Touch) -> u32 {
-    t.textures.iter().filter(|(k, u)| u.bracket && !u.write && !newest.textures.contains_key(*k)).count() as u32
+    t.textures.iter().filter(|(k, u)| {
+        (u.capture_bracket() || u.bracket && !u.write) && !newest.textures.contains_key(*k)
+    }).count() as u32
 }
 
 /// The other way round from [`untold`]: the textures flight `f` of the
@@ -4737,10 +4760,13 @@ fn untold(t: &Touch, newest: &Touch) -> u32 {
 /// use of it on its other queues behind the write by its fences, and a use
 /// behind none of `f` would meet the write on the console. One `f` does
 /// not write (a first copy into a buffer just asked for) is asked about
-/// whatever the title's waits. A texture `t` names is [`meet`]'s.
+/// whatever the title's waits, as is a texture a capture moves. A texture
+/// `t` names is [`meet`]'s.
 fn bracketed(t: &Touch, f: &Touch, floor: u64) -> u32 {
     let into = floor > f.from;
-    f.textures.iter().filter(|(k, u)| u.bracket && (into || !u.write) && !t.textures.contains_key(*k)).count() as u32
+    f.textures.iter().filter(|(k, u)| {
+        (u.capture_bracket() || u.bracket && (into || !u.write)) && !t.textures.contains_key(*k)
+    }).count() as u32
 }
 
 /// [`Host::graphics_lists`] and [`Host::compute_lists`]: submission `t` to
@@ -4793,6 +4819,62 @@ fn across(
         }
     }
     (shared, (latest > 0).then_some((latest, found)))
+}
+
+#[cfg(all(test, feature = "capture"))]
+mod capture_queue_tests {
+    use super::*;
+    use crate::queues::{COMPUTE, GRAPHICS};
+
+    #[test]
+    fn a_capture_bracket_orders_unknown_bindless_reads_in_both_directions() {
+        const TEXTURE: usize = 1;
+        const START: u64 = 7;
+        const END: u64 = 9;
+        let noted = PreludeNotes {
+            capture_moves: vec![TEXTURE],
+            ..Default::default()
+        };
+        let mut capture = Touch::of(&[], None, &noted, START);
+        // A later title write to this texture still lets the other queue
+        // sample an unrelated plane while the title's work runs.
+        capture.textures.get_mut(&TEXTURE).unwrap().write = true;
+        let unknown_bindless = Touch::default();
+        assert_eq!(
+            across(GRAPHICS, &capture, &[(END, Some(&unknown_bindless))], 0, START),
+            (0, Some((END, [1, 0]))),
+        );
+        assert_eq!(
+            across(COMPUTE, &unknown_bindless, &[(END, Some(&capture))], 0, START),
+            (0, Some((END, [0, 1]))),
+        );
+    }
+
+    #[test]
+    fn a_title_write_keeps_the_existing_copyback_exemptions() {
+        const TEXTURE: usize = 1;
+        const START: u64 = 7;
+        const END: u64 = 9;
+        let noted = PreludeNotes {
+            moves: vec![TEXTURE],
+            ..Default::default()
+        };
+        let mut copyback = Touch::of(&[], None, &noted, START);
+        copyback.textures.get_mut(&TEXTURE).unwrap().write = true;
+        let unknown_bindless = Touch::default();
+        assert_eq!(
+            across(GRAPHICS, &copyback, &[(END, Some(&unknown_bindless))], 0, START),
+            (0, None),
+        );
+        assert_eq!(
+            across(COMPUTE, &unknown_bindless, &[(END, Some(&copyback))], 0, START),
+            (0, None),
+        );
+        assert_eq!(
+            across(COMPUTE, &unknown_bindless, &[(END, Some(&copyback))], 0, START + 1),
+            (0, Some((END, [0, 1]))),
+        );
+    }
 }
 
 /// Whether `ranges` (sorted and joined, of one host copy) meet any of
@@ -6833,7 +6915,7 @@ impl Host {
         })();
         match recorded {
             Ok((allocator, native, command)) => {
-                noted.moves.extend_from_slice(prelude.moves());
+                noted.capture_moves.extend_from_slice(prelude.moves());
                 list.hold(Box::new((allocator, native)));
                 prelude.finish(Ok(()));
                 Some(command)
