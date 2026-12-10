@@ -30,7 +30,7 @@ use std::time::{Duration, Instant};
 use super::enc::{self, EXEC, Mods, ONES, VCC, k, v};
 use super::smt::{Solver, Value, Verdict, solver};
 use super::smt_expr::Mode;
-use super::smt_fp::{Denormals, Profile, fused_legacy};
+use super::smt_fp::{self, Denormals, Form as Guard, Host, Profile, fused_legacy};
 use super::smt_tv::{self, Checked, Program, Reading};
 use super::spec::{Domain, Dst, Entry, Expr, Modifiers, Role, Status, Un, bind_modified, is_float};
 use super::table::entries;
@@ -52,7 +52,19 @@ pub struct Form {
     pub float: bool,
     /// Whether the form clamps (DX10_CLAMP clear is then asked).
     pub clamp: bool,
+    /// The translator's switches the form is translated with (none: the defaults).
+    pub settings: &'static [(&'static str, &'static str)],
+    /// Decided in parts: `v8` is this written form of `smt_fp` for every input, which
+    /// `smt_fma.rs` holds to the console's result (one question whole is two multipliers
+    /// the solver does not decide).
+    pub parts: Option<Written>,
 }
+
+/// A written form of `smt_fp` over the inputs `v1` to `v3` as floats.
+pub type Written = fn(&mut Host, &[String]) -> String;
+
+/// What the parts of [`Form::parts`] stand on (`vir/smt_fma.rs`).
+const PARTS: &str = "decided in parts (vir/smt_fma.rs): the module is the written form for every input on hosts that keep and that flush (z3); the product of two f32s is exact in f64 (z3); the rounding to odd of the double sum, then to nearest f32, is one rounding (z3); special inputs and the legacy guard (z3); TwoSum's exactness (Knuth's theorem) as docs/viper/nuit/corrections-traducteur.md records it; the module agrees with f32::mul_add on every special triple and 2^22 random ones (dxil.rs)";
 
 /// A console MODE and a host, by name.
 #[derive(Clone, Copy)]
@@ -134,7 +146,16 @@ impl Form {
             reading: None,
             float: e.mode || mods != Modifiers::default(),
             clamp: mods.clamp,
+            settings: &[],
+            parts: None,
         }
+    }
+
+    fn with(mut self, settings: &'static [(&'static str, &'static str)], parts: Written) -> Form {
+        self.form = format!("{} [{}]", self.form, settings.iter().map(|(n, v)| format!("{n}={v}")).collect::<Vec<_>>().join(","));
+        self.settings = settings;
+        self.parts = Some(parts);
+        self
     }
 
     fn read_as(mut self, name: &'static str, reading: Reading) -> Form {
@@ -246,6 +267,31 @@ fn title_forms() -> Vec<Form> {
     ]
 }
 
+const EXACT_FMA: &[(&str, &str)] = &[("LARP_FMA_FORM", "exact")];
+const FUSED_LEGACY: &[(&str, &str)] = &[("LARP_LEGACY_FMA", "fused")];
+
+/// The multiply-adds under the switches that make them exact: `LARP_FMA_FORM=exact` for
+/// `v_fma_f32` and `v_fmac_f32`, `LARP_LEGACY_FMA=fused` for GFX10.3's reading of the
+/// legacy ones, each decided in parts ([`Form::parts`]).
+fn exact_forms() -> Vec<Form> {
+    let e = |name: &str| super::table::entry(name).unwrap_or_else(|| panic!("no entry {name}"));
+    let float = [true, false, false, false];
+    let acc = w("v_mov_b32", 8, &[v(3)]);
+    let fused = |c: Expr| Expr::Masked(Box::new(fused_legacy().with_sources(&mut |i| if i == 2 { c.clone() } else { Expr::Src(i) })));
+    let fma: Written = |h, x| smt_fp::exact_fma(h, &x[0], &x[1], &x[2]);
+    let legacy: Written = |h, x| smt_fp::fused_legacy_exact(h, Guard::MinAbs, &x[0], &x[1], &x[2]);
+    vec![
+        Form::new(e("v_fma_f32"), &w("v_fma_f32", 8, &[v(1), v(2), v(3)]), &[], &[], float).with(EXACT_FMA, fma),
+        Form::new(e("v_fmac_f32"), &w("v_fmac_f32", 8, &[v(1), v(2)]), &acc, &[], float).with(EXACT_FMA, fma),
+        Form::new(e("v_mac_legacy_f32"), &w("v_mac_legacy_f32", 8, &[v(1), v(2)]), &acc, &[], float)
+            .read_as("GFX10.3: v_fmac_legacy_f32, fused", ("v_mac_legacy_f32", fused(Expr::Old)))
+            .with(FUSED_LEGACY, legacy),
+        Form::new(e("v_mad_legacy_f32"), &w("v_mad_legacy_f32", 8, &[v(1), v(2), v(3)]), &[], &[], float)
+            .read_as("GFX10.3: v_fma_legacy_f32, fused", ("v_mad_legacy_f32", fused(Expr::Src(2))))
+            .with(FUSED_LEGACY, legacy),
+    ]
+}
+
 /// Every form: those the table's entries give by their shapes, then [`title_forms`].
 pub fn forms() -> Vec<Form> {
     let mut out = Vec::new();
@@ -263,6 +309,7 @@ pub fn forms() -> Vec<Form> {
         out.extend(forms);
     }
     out.extend(title_forms());
+    out.extend(exact_forms());
     out
 }
 
@@ -362,12 +409,15 @@ fn rank(v: &str) -> usize {
 /// proves being the host's freedom.
 pub fn decide(z3: &Solver, form: &Form) -> Record {
     let start = Instant::now();
-    let translated = std::panic::catch_unwind(|| super::harness::Built::new(&form.body, false).translate());
-    let (module, shader, _) = match translated {
-        Ok(t) => t,
+    let translated = std::panic::catch_unwind(|| Program::translated(&form.form, form.body.clone(), form.settings));
+    let mut p = match translated {
+        Ok(p) => p,
         Err(e) => return Record { form: form.clone(), refused: Some(panic_text(&*e)), runs: Vec::new(), verdict: "not_translated", by_mode: Vec::new(), shown: None, took: start.elapsed() },
     };
-    let p = Program { name: form.form.clone(), body: form.body.clone(), module, shader, floats: form.floats, reading: form.reading.as_ref().map(|r| r.1.clone()) };
+    (p.floats, p.reading) = (form.floats, form.reading.as_ref().map(|r| r.1.clone()));
+    if let Some(written) = form.parts {
+        return in_parts(z3, form, &p, written, start);
+    }
     let (mut runs, mut verdict, mut shown, mut by_mode) = (Vec::new(), "proved", None, Vec::new());
     for at in AT {
         let free = smt_tv::check(z3, &p, at.mode, at.profile);
@@ -391,6 +441,23 @@ pub fn decide(z3: &Solver, form: &Form) -> Record {
     }
     for at in [(form.float, PER_OPERATION), (form.clamp, DX10_CLEAR)].into_iter().filter(|x| x.0).map(|x| x.1) {
         runs.push(Run { at, checked: smt_tv::check(z3, &p, at.mode, at.profile) });
+    }
+    Record { form: form.clone(), refused: None, runs, verdict, by_mode, shown, took: start.elapsed() }
+}
+
+/// [`decide`] of a form decided in parts: in each instantiation, `v8` of its module is
+/// the written form, on the fixed host that treats denormals alike.
+fn in_parts(z3: &Solver, form: &Form, p: &Program, written: Written, start: Instant) -> Record {
+    let (mut runs, mut verdict, mut shown, mut by_mode) = (Vec::new(), "proved", None, Vec::new());
+    for at in AT {
+        let (v, took) = smt_tv::as_written(z3, p, 0, Profile::fixed(at.profile.denormals), &written);
+        let found = kind(&v);
+        let at = At { profile: Profile::fixed(at.profile.denormals), ..at };
+        runs.push(Run { at, checked: Checked { verdict: v, took, column: Some(0), assumed: vec![PARTS.to_string()] } });
+        by_mode.push((at.name, found, (found != "proved").then_some(runs.len() - 1)));
+        if rank(found) > rank(verdict) {
+            (verdict, shown) = (found, Some(runs.len() - 1));
+        }
     }
     Record { form: form.clone(), refused: None, runs, verdict, by_mode, shown, took: start.elapsed() }
 }
@@ -482,6 +549,10 @@ pub fn json(r: &Record) -> Vec<String> {
     let e = super::table::entry(r.form.opcode).expect("an entry");
     let (src, status) = source(e);
     let mut assumptions: Vec<String> = COMMON.iter().map(|a| a.to_string()).collect();
+    if !r.form.settings.is_empty() {
+        let last = assumptions.len() - 1;
+        assumptions[last] = assumptions[last].replace("with default settings", &format!("with {}", settings(&r.form)));
+    }
     if let Some((name, _)) = &r.form.reading {
         assumptions.push(format!("console: {} read as {name} instead of its entry (smt_fp::fused_legacy)", r.form.opcode));
     }
@@ -492,8 +563,9 @@ pub fn json(r: &Record) -> Vec<String> {
     }
     let class = r.form.encoding.trim_end_matches('B');
     let program: Vec<String> = smt_tv::disassembly(&r.form.body).iter().map(|l| quote(l)).collect();
+    let variant = if r.form.settings.is_empty() { String::new() } else { format!(", \"settings\": {}", quote(&settings(&r.form))) };
     let common = format!(
-        "\"schema\": \"viper.tv/1\", \"opcode\": {}, \"encoding\": {}, \"form\": {}, \"instruction\": {}, \"source\": \"crates/larp-shader/vir/smt_forms.rs::every_form\", \"spec\": {}, \"spec_status\": {}, \"assumptions\": [{}], \"program\": [{}]",
+        "\"schema\": \"viper.tv/1\", \"opcode\": {}, \"encoding\": {}, \"form\": {}, \"instruction\": {}, \"source\": \"crates/larp-shader/vir/smt_forms.rs::every_form\", \"spec\": {}, \"spec_status\": {}, \"assumptions\": [{}], \"program\": [{}]{variant}",
         quote(r.form.opcode),
         quote(class),
         quote(&r.form.encoding),
@@ -534,6 +606,11 @@ pub fn json(r: &Record) -> Vec<String> {
             )
         })
         .collect()
+}
+
+/// The switches of a form, as `NAME=VALUE` by commas.
+fn settings(f: &Form) -> String {
+    f.settings.iter().map(|(n, v)| format!("{n}={v}")).collect::<Vec<_>>().join(",")
 }
 
 /// A form the translator refuses, as JSON: not a verdict (the catalogue derives what is
