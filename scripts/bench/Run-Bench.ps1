@@ -91,7 +91,7 @@ foreach ($name in @($EnvA.Keys) + @($EnvB.Keys)) {
     if ($name -notmatch '^LARP_\w+$') { throw "Not a LARP_* variable: $name" }
 }
 
-$sides = @(
+$chosen = @(
     @{ Name = 'A'; Package = (Resolve-Path -LiteralPath $PackageA).Path; Env = $EnvA },
     @{ Name = 'B'; Package = (Resolve-Path -LiteralPath $PackageB).Path; Env = $EnvB }
 ) | Where-Object { $Sides.Contains($_.Name) }
@@ -101,7 +101,7 @@ $draw = [System.Random]::new($Seed)
 Write-Host "Order $Order, seed $Seed, $Runs rounds of $Sides"
 
 for ($n = 1; $n -le $Runs; $n++) {
-    $round = @($sides)
+    $round = @($chosen)
     if ($Order -eq 'random') { $round = @($round | Sort-Object { $draw.Next() }) }
     $position = 0
     foreach ($side in $round) {
