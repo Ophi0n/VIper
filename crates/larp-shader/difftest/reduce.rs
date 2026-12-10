@@ -73,7 +73,7 @@ fn simpler(s: &Stmt) -> Vec<Vec<Stmt>> {
             let plainer_shape = match shape {
                 Shape::Flip => Some(Shape::If),
                 Shape::If => Some(Shape::Mask),
-                Shape::Mask => None,
+                Shape::Mask | Shape::Cmpx => None,
             };
             let mut out = vec![[&then[..], els.as_deref().unwrap_or(&[])].concat(), then.clone()];
             out.extend(els.clone());

@@ -40,6 +40,7 @@ use super::*;
 pub(crate) mod smt;
 
 thread_local! {
+    static ORDERED_ZEROS: Cell<bool> = const { Cell::new(false) };
     static CAPTURING: Cell<bool> = const { Cell::new(false) };
     static CAPTURED: RefCell<Option<Module>> = const { RefCell::new(None) };
 }
@@ -60,6 +61,16 @@ impl Drop for Module {
 /// Runs `f` and gives the last module it finished with its result: the
 /// module as `Shader::finish` wrote it, clean-up passes included (none
 /// where `f` made no module).
+/// Runs `f` with the minimum and maximum of zeros of both signs ordered as
+/// the console orders them (-0 below +0) instead of undefined: the host's
+/// freedom taken the console's way, to tell a difference it alone makes.
+pub(crate) fn ordered_zeros<T>(f: impl FnOnce() -> T) -> T {
+    let was = ORDERED_ZEROS.replace(true);
+    let r = f();
+    ORDERED_ZEROS.set(was);
+    r
+}
+
 pub(crate) fn capture<T>(f: impl FnOnce() -> T) -> (T, Option<Module>) {
     CAPTURED.take();
     CAPTURING.set(true);
@@ -736,7 +747,8 @@ fn binary(name: &str, opcode: i64, float: bool, a: u64, b: u64) -> Option<u64> {
             (true, true) => u64::from(nan_of(f32::NAN, &[x, y])),
             (true, false) => b,
             (false, true) => a,
-            _ if x == y && a != b => return None,
+            _ if x == y && a != b && !ORDERED_ZEROS.get() => return None,
+            _ if x == y && a != b => if opcode == 36 { a | b } else { a & b },
             _ => u64::from((if (opcode == 35) == (x > y) { x } else { y }).to_bits()),
         },
         (37, false) => ia.max(ib) as u32 as u64,

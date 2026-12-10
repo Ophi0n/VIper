@@ -17,7 +17,7 @@ use std::cell::RefCell;
 use std::collections::HashMap;
 
 use super::super::vir::interp::Wave;
-use super::super::vir::spec::{Bin, Cond, Expr, Num, Role, Tri, Un, bind_modified, is_float};
+use super::super::vir::spec::{Bin, Bound, Cond, Expr, Num, Role, Tri, Un, bind_modified, is_float};
 use super::console::BUFFER_SPACING;
 use super::{TABLE, World, table};
 use crate::gfx10::{self, Fields, Instruction, NULL, Operand};
@@ -39,68 +39,69 @@ pub(super) struct Freedoms {
     pub omod: bool,
     /// `v_fract_f32` kept below 1 (finding F3; `lower.rs` `fract`).
     pub below_one: bool,
+    /// The minimum or maximum of two NaNs a NaN quieted, the first (open
+    /// finding N2: the table takes the second as it is, from the guide's
+    /// pseudo-code; DXIL leaves a NaN's bits free).
+    pub quiet: bool,
+    /// The high half of an inline float constant read as a half is 0, as the
+    /// translation reads it (open finding H2; `lower.rs` `f16_operand`).
+    pub high_constants: bool,
 }
 
 impl Freedoms {
-    /// `e` as the host computes it under these choices.
-    fn rewrite(self, e: Expr) -> Expr {
-        let b = |e: Expr| Box::new(e);
+    /// `e`, a write's value of `b`, as the host computes it under these choices.
+    fn rewrite(self, b: &Bound, e: Expr) -> Expr {
+        let boxed = |e: Expr| Box::new(e);
         let mut out = e;
         if self.unfused {
-            out = map(out, &|e| match e {
-                Expr::Tri(Tri::Fma, x, y, z) => Some(Expr::Bin(Bin::FAdd, b(Expr::Bin(Bin::FMul, x, y)), z)),
+            out = out.map(&|e| match e {
+                Expr::Tri(Tri::Fma, x, y, z) => Some(Expr::Bin(Bin::FAdd, boxed(Expr::Bin(Bin::FMul, x, y)), z)),
                 _ => None,
             });
         }
         if self.subtracted {
-            out = map(out, &|e| match e {
+            out = out.map(&|e| match e {
                 Expr::Bin(Bin::Xor, x, k) if *k == Expr::Imm(0x8000_0000) => Some(Expr::Bin(Bin::FSub, k, x)),
                 _ => None,
             });
         }
         if self.omod {
-            out = map(out, &|e| match e {
+            out = out.map(&|e| match e {
                 Expr::Bin(Bin::Omod, x, k) => Some(Expr::Bin(Bin::FMul, x, k)),
                 _ => None,
             });
         }
+        if self.quiet {
+            out = out.map(&|e| match e {
+                Expr::Bin(op @ (Bin::FMin | Bin::FMax), x, y) => {
+                    let nan = |v: &Expr| boxed(Expr::Cmp(Cond::U, Num::F32, boxed(v.clone()), boxed(v.clone())));
+                    let both = Expr::Bin(Bin::And, nan(&x), nan(&y));
+                    Some(Expr::Select(boxed(both), boxed(Expr::Bin(Bin::FAdd, x.clone(), y.clone())), boxed(Expr::Bin(op, x, y))))
+                }
+                _ => None,
+            });
+        }
+        if self.high_constants {
+            let constant = |x: &Expr| matches!(x, Expr::Src(k) if matches!(b.src.get(*k), Some(Operand::Const(240..=248))));
+            out = out.map(&|e| match e {
+                Expr::Un(Un::Low, a) => match *a {
+                    Expr::Bin(Bin::Shr, x, k) if *k == Expr::Imm(16) && constant(&x) => Some(Expr::Imm(0)),
+                    _ => None,
+                },
+                _ => None,
+            });
+        }
         if self.below_one {
-            out = map(out, &|e| match e {
+            out = out.map(&|e| match e {
                 Expr::Un(Un::Fract, x) => {
-                    let r = || b(Expr::Un(Un::Fract, x.clone()));
-                    let over = Expr::Cmp(Cond::Ge, Num::F32, r(), b(Expr::Imm(0x3F80_0000)));
-                    Some(Expr::Select(b(over), b(Expr::Imm(0x3F7F_FFFF)), r()))
+                    let r = || boxed(Expr::Un(Un::Fract, x.clone()));
+                    let over = Expr::Cmp(Cond::Ge, Num::F32, r(), boxed(Expr::Imm(0x3F80_0000)));
+                    Some(Expr::Select(boxed(over), boxed(Expr::Imm(0x3F7F_FFFF)), r()))
                 }
                 _ => None,
             });
         }
         out
-    }
-}
-
-/// `e` with every node `f` replaces, bottom up.
-fn map(e: Expr, f: &dyn Fn(Expr) -> Option<Expr>) -> Expr {
-    let g = |x: Box<Expr>| Box::new(map(*x, f));
-    let inner = match e {
-        Expr::Un(op, a) => Expr::Un(op, g(a)),
-        Expr::Bin(op, a, c) => Expr::Bin(op, g(a), g(c)),
-        Expr::Tri(op, a, c, d) => Expr::Tri(op, g(a), g(c), g(d)),
-        Expr::Cmp(c, n, a, d) => Expr::Cmp(c, n, g(a), g(d)),
-        Expr::Select(c, t, x) => Expr::Select(g(c), g(t), g(x)),
-        Expr::Masked(a) => Expr::Masked(g(a)),
-        Expr::Broadcast(a) => Expr::Broadcast(g(a)),
-        Expr::FirstLane(a) => Expr::FirstLane(g(a)),
-        Expr::AsMask(a) => Expr::AsMask(g(a)),
-        Expr::MaskWord(a) => Expr::MaskWord(g(a)),
-        Expr::MaskBit(a) => Expr::MaskBit(g(a)),
-        Expr::Any(a) => Expr::Any(g(a)),
-        Expr::Ballot(a) => Expr::Ballot(g(a)),
-        Expr::Both(a, c) => Expr::Both(g(a), g(c)),
-        leaf => leaf,
-    };
-    match f(inner.clone()) {
-        Some(e) => e,
-        None => inner,
     }
 }
 
@@ -217,7 +218,7 @@ fn one(w: &mut Wave, inst: &Instruction, buffers: &RefCell<Vec<Vec<u8>>>, host: 
         ran.no_first_lane |= exec(w) == 0;
     }
     let before = floats_read(w, inst);
-    let b = w.step_modified(inst, &|e| host.rewrite(e)).map_err(|why| format!("{name} is not supported by the table: {why}"))?;
+    let b = w.step_modified(inst, &|b, e| host.rewrite(b, e)).map_err(|why| format!("{name} is not supported by the table: {why}"))?;
     ran.denormals |= before || floats_made(w, &b);
     Ok(Flow::Next)
 }
@@ -304,7 +305,7 @@ fn floats_read(w: &Wave, inst: &Instruction) -> bool {
 }
 
 /// Whether the float a lane write just made is a denormal in a lane of EXEC.
-fn floats_made(w: &Wave, b: &super::super::vir::spec::Bound) -> bool {
+fn floats_made(w: &Wave, b: &Bound) -> bool {
     let Some(Operand::Vector { reg, .. }) = b.dst else { return false };
     if !b.entry.writes.iter().any(|x| is_float(&x.value)) {
         return false;

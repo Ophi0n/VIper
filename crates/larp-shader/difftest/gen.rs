@@ -156,6 +156,10 @@ pub(super) enum Shape {
     /// `s_or_saveexec` and `s_xor` (EXEC the other side's, the first
     /// side's saved), the other side, `s_or` of both into EXEC.
     Flip,
+    /// EXEC saved by `s_mov`, then narrowed by a compare to EXEC (`v_cmpx`),
+    /// with the branches of [`Shape::If`]; the other side's lanes are the
+    /// saved ones it left (`s_andn2`).
+    Cmpx,
 }
 
 /// What the harness gives one dispatch: the root constants and each
@@ -188,6 +192,7 @@ pub(super) enum Form {
     Sop1,
     Sopc,
     Sopk,
+    Vop3p,
 }
 use Form::*;
 
@@ -195,6 +200,12 @@ use Form::*;
 /// in `gfx10/opcodes.rs`) and sources; and its source modifiers, a bit a
 /// source, `|x|` applied before `-x` (a float operation of [`OPS`] with
 /// modifiers is named after it: `v_fma_f32.neg1.abs4`, [`modified`]).
+///
+/// The spec generator's instructions (`pool.rs`) have more marks, each in
+/// the name too ([`Marks`]): the output clamp and modifier, the VOP3 form of
+/// a VOP1, VOP2 or VOPC opcode (`e64`: a compare to an SGPR mask, a select
+/// or carry that reads one), the SGPR mask a carry goes to, and of
+/// `v_fma_mix_f32` the sources that are halves and of those the high ones.
 #[derive(Clone, Copy)]
 pub(super) struct Op {
     pub name: &'static str,
@@ -203,10 +214,88 @@ pub(super) struct Op {
     pub sources: usize,
     pub neg: u8,
     pub abs: u8,
+    pub clamp: bool,
+    pub omod: u8,
+    pub e64: bool,
+    pub sdst: u8,
+    pub half: u8,
+    pub high: u8,
+    pub guard: bool,
 }
 
 const fn op(name: &'static str, form: Form, code: u32, sources: usize) -> Op {
-    Op { name, form, code, sources, neg: 0, abs: 0 }
+    Op { name, form, code, sources, neg: 0, abs: 0, clamp: false, omod: 0, e64: false, sdst: 0, half: 0, high: 0, guard: false }
+}
+
+/// The marks of an instruction's name beyond its base ([`Op`]).
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct Marks {
+    pub neg: u8,
+    pub abs: u8,
+    pub clamp: bool,
+    pub omod: u8,
+    pub half: u8,
+    pub high: u8,
+    pub sdst: u8,
+    pub e64: bool,
+    pub guard: bool,
+}
+
+impl Marks {
+    pub(super) fn of(o: &Op) -> Marks {
+        Marks { neg: o.neg, abs: o.abs, clamp: o.clamp, omod: o.omod, half: o.half, high: o.high, sdst: o.sdst, e64: o.e64, guard: o.guard }
+    }
+
+    fn parse(marks: &str) -> Option<Marks> {
+        marks.split('.').try_fold(Marks::default(), |mut m, mark| {
+            let number = |word: &str| mark.strip_prefix(word).and_then(|n| n.parse::<u8>().ok());
+            match mark {
+                "clamp" => m.clamp = true,
+                "e64" => m.e64 = true,
+                "guard" => m.guard = true,
+                _ if mark.starts_with("neg") => m.neg = number("neg")?,
+                _ if mark.starts_with("abs") => m.abs = number("abs")?,
+                _ if mark.starts_with("omod") => m.omod = number("omod")?,
+                _ if mark.starts_with("hi") => m.half = number("hi")?,
+                _ if mark.starts_with("sel") => m.high = number("sel")?,
+                _ if mark.starts_with("sdst") => m.sdst = number("sdst")?,
+                _ => return None,
+            }
+            Some(m)
+        })
+    }
+
+    fn name(&self, base: &str) -> String {
+        let mark = |word: &str, bits: u8| if bits == 0 { String::new() } else { format!(".{word}{bits}") };
+        let flag = |word: &str, on: bool| if on { format!(".{word}") } else { String::new() };
+        let m = self;
+        [base.to_string(), mark("neg", m.neg), mark("abs", m.abs), flag("clamp", m.clamp), mark("omod", m.omod), mark("hi", m.half), mark("sel", m.high), mark("sdst", m.sdst), flag("e64", m.e64), flag("guard", m.guard)].concat()
+    }
+}
+
+/// The spec generator's instruction `name` (`pool.rs`): the generator's own
+/// where it has one, in its VOP3 form where `e64`.
+pub(super) fn spec_op(name: &'static str, form: Form, code: u32, sources: usize, e64: bool) -> &'static Op {
+    let base = interned(name, |name| op(name, form, code, sources));
+    match e64 {
+        true => marked(base, Marks { e64, ..Marks::default() }),
+        false => base,
+    }
+}
+
+/// The instruction named `name`, made once for the life of the process.
+fn interned(name: &str, make: impl FnOnce(&'static str) -> Op) -> &'static Op {
+    static MADE: LazyLock<Mutex<HashMap<String, &'static Op>>> = LazyLock::new(Mutex::default);
+    if let Some(own) = OPS.iter().find(|p| p.name == name) {
+        return own;
+    }
+    let mut made = MADE.lock().expect("the instructions made");
+    if let Some(o) = made.get(name) {
+        return o;
+    }
+    let o: &'static Op = Box::leak(Box::new(make(Box::leak(name.to_string().into_boxed_str()))));
+    made.insert(name.to_string(), o);
+    o
 }
 
 /// Every instruction the console interpreter knows, or knows another form
@@ -382,20 +471,17 @@ pub(super) const OPS: &[Op] = &[
 ];
 
 pub(super) fn entry(name: &str) -> Option<&'static Op> {
-    match name.split_once('.') {
-        None => OPS.iter().find(|o| o.name == name),
-        Some((base, marks)) => {
-            let base = OPS.iter().find(|o| o.name == base)?;
-            let (neg, abs) = marks.split('.').try_fold((0, 0), |(neg, abs), mark| match (mark.strip_prefix("neg"), mark.strip_prefix("abs")) {
-                (Some(bits), _) => Some((bits.parse().ok()?, abs)),
-                (_, Some(bits)) => Some((neg, bits.parse().ok()?)),
-                _ => None,
-            })?;
-            let all = (1u8 << base.sources) - 1;
-            let fits = base.takes_modifiers() && neg | abs != 0 && (neg | abs) & !all == 0;
-            fits.then(|| modified(base, neg, abs)).filter(|o| o.name == name)
-        }
-    }
+    let find = |base: &str| OPS.iter().find(|o| o.name == base).or_else(|| spec_base(base));
+    let Some((base, marks)) = name.split_once('.') else { return find(name) };
+    let o = find(base)?;
+    let m = Marks::parse(marks)?;
+    (m != Marks::default() && o.allows(m)).then(|| marked(o, m)).filter(|o| o.name == name)
+}
+
+/// An instruction of the table that the generator's own list does not have.
+fn spec_base(name: &str) -> Option<&'static Op> {
+    let pool = super::pool::pool();
+    [&pool.vector, &pool.scalar, &pool.compares, &pool.cmpx, &pool.flags].into_iter().flatten().map(|t| t.op).find(|o| o.name == name)
 }
 
 /// The instruction without its modifiers.
@@ -406,16 +492,13 @@ pub(super) fn base(name: &str) -> &str {
 /// `base` with source modifiers, named after them: one entry a name for the
 /// life of the process.
 pub(super) fn modified(base: &Op, neg: u8, abs: u8) -> &'static Op {
-    static MADE: LazyLock<Mutex<HashMap<String, &'static Op>>> = LazyLock::new(Mutex::default);
-    let mark = |word: &str, bits: u8| if bits == 0 { String::new() } else { format!(".{word}{bits}") };
-    let name = format!("{}{}{}", base.name, mark("neg", neg), mark("abs", abs));
-    let mut made = MADE.lock().expect("the modified instructions");
-    if let Some(o) = made.get(&name) {
-        return o;
-    }
-    let o: &'static Op = Box::leak(Box::new(Op { name: Box::leak(name.clone().into_boxed_str()), neg, abs, ..*base }));
-    made.insert(name, o);
-    o
+    marked(base, Marks { neg, abs, ..Marks::of(base) })
+}
+
+/// `o` with `marks` in place of its own, named after them.
+pub(super) fn marked(o: &Op, marks: Marks) -> &'static Op {
+    let Marks { neg, abs, clamp, omod, half, high, sdst, e64, guard } = marks;
+    interned(&marks.name(base(o.name)), |name| Op { name, neg, abs, clamp, omod, half, high, sdst, e64, guard, ..*o })
 }
 
 /// The classes of instructions a [`Features`] turns on or off.
@@ -527,26 +610,31 @@ impl Features {
     }
 }
 
-/// The first seed of every feature, and of a swarm of them ([`Features`]).
+/// The first seed of every feature, of a swarm of them ([`Features`]), and
+/// of the spec generator: every feature, its instructions drawn from the
+/// pool `pool.rs` derives from the vir table.
 pub(super) const FULL: u64 = 1 << 32;
 pub(super) const SWARM: u64 = 2 << 32;
+pub(super) const SPEC: u64 = 3 << 32;
 
 /// The features of the program of `seed`.
 pub(super) fn features(seed: u64) -> Features {
     match seed >> 32 {
         0 => Features::CLASSIC,
-        1 => Features::ALL,
+        1 | 3 => Features::ALL,
         _ => Features::swarm(seed),
     }
 }
 
 impl Op {
-    /// The register file its destination is of: none for a compare.
+    /// The register file its destination is of: none for a compare to VCC
+    /// or EXEC, `m` for a compare to an SGPR mask ([`MASK_SGPRS`]).
     pub(super) fn dst(&self) -> Option<char> {
         match self.form {
+            Vopc if self.e64 => Some('m'),
             Vopc | Sopc => None,
             Vop1 if self.name == "v_readfirstlane_b32" => Some('s'),
-            Vop1 | Vop2 | Vop3 => Some('v'),
+            Vop1 | Vop2 | Vop3 | Vop3p => Some('v'),
             Sop1 | Sop2 | Sopk => Some('s'),
         }
     }
@@ -558,7 +646,62 @@ impl Op {
     /// Its class ([`Features`]).
     pub(super) fn class(&self) -> u64 {
         static CLASSES: LazyLock<HashMap<&'static str, u64>> = LazyLock::new(|| OPS.iter().map(|o| (o.name, o.classify())).collect());
-        CLASSES[base(self.name)]
+        CLASSES.get(base(self.name)).copied().unwrap_or_else(|| self.classify())
+    }
+
+    /// A compare to EXEC: the head of a [`Shape::Cmpx`] region only.
+    pub(super) fn cmpx(&self) -> bool {
+        self.name.starts_with("v_cmpx_")
+    }
+
+    /// A carry out (`v_add_co_u32`...), and one that also reads a carry in.
+    pub(super) fn carries(&self) -> bool {
+        base(self.name).contains("_co_")
+    }
+
+    fn carries_in(&self) -> bool {
+        base(self.name).contains("_co_ci_")
+    }
+
+    /// Where it reads a lane mask as a source of its own: the VOP3 form of a
+    /// select or of a carry in, from an SGPR mask.
+    pub(super) fn mask_source(&self) -> Option<usize> {
+        let reads = base(self.name) == "v_cndmask_b32" || self.carries_in();
+        (self.e64 && reads).then_some(self.sources)
+    }
+
+    /// Whether it reads VCC: a select or carry in of the VOP2 form.
+    pub(super) fn reads_vcc(&self) -> bool {
+        (base(self.name) == "v_cndmask_b32" || self.carries_in()) && !self.e64
+    }
+
+    /// Whether it writes VCC: a compare and a carry of the VOP2 form.
+    pub(super) fn writes_vcc(&self) -> bool {
+        match self.form {
+            Vopc => !self.e64 && !self.cmpx(),
+            _ => self.carries() && self.sdst == 0,
+        }
+    }
+
+    /// Whether the marks `m` are of this instruction: source modifiers on a
+    /// float operation's values, output modifiers on a float result, halves
+    /// of `v_fma_mix_f32`, an SGPR mask of a carry's or a compare's VOP3 form.
+    fn allows(&self, m: Marks) -> bool {
+        let all = (1u8 << self.sources) - 1;
+        let sources = (m.neg | m.abs | m.half | m.high) & !all == 0 && m.high & !m.half == 0;
+        if !self.e64 && m == (Marks { neg: m.neg, abs: m.abs, ..Marks::default() }) && OPS.iter().any(|o| o.name == self.name) {
+            return self.takes_modifiers() && m.neg | m.abs != 0 && sources;
+        }
+        let (source_mods, output_mods) = super::pool::modifiers(base(self.name));
+        let wide = matches!(self.form, Vop1 | Vop2 | Vopc) && !self.cmpx();
+        let vop3 = m.e64 || matches!(self.form, Vop3 | Vop3p);
+        sources
+            && (!m.e64 || wide)
+            && (m.neg | m.abs == 0 || source_mods && vop3)
+            && (!m.clamp && m.omod == 0 || output_mods && vop3)
+            && (m.half == 0 || self.form == Vop3p)
+            && (m.sdst == 0 || self.carries() && (m.e64 || self.form == Vop3) && MASK_SGPRS.contains(&m.sdst))
+            && (!m.guard || GUARDED.iter().any(|g| g.0 == base(self.name)))
     }
 
     fn classify(&self) -> u64 {
@@ -613,6 +756,9 @@ impl Op {
 /// The data registers, and the dwords of the output a program may store to.
 pub(super) const VGPRS: std::ops::RangeInclusive<u8> = 1..=8;
 pub(super) const SGPRS: std::ops::RangeInclusive<u8> = 16..=19;
+/// The SGPR masks of the spec generator's compares, selects and carries (a
+/// pair each in a wave of 64), set at the start where a statement reads one.
+pub(super) const MASK_SGPRS: [u8; 2] = [20, 22];
 pub(super) const COLUMNS: usize = 13;
 pub(super) const SCRATCH: u8 = 12;
 /// Regions inside one another, and the statements a program may run.
@@ -657,25 +803,41 @@ fn code(s: Src, lit: &mut Option<u32>) -> u32 {
     }
 }
 
-fn inst(a: &mut Asm, i: &Inst) {
-    let o = entry(i.op).expect("an instruction of OPS");
+pub(super) fn inst(a: &mut Asm, i: &Inst) {
+    let o = entry(i.op).expect("an instruction of the generator");
     let dst = u32::from(i.dst);
+    if o.guard {
+        return guarded(a, o, i);
+    }
     if let (Sopk, Src::Imm(x)) = (o.form, i.src[0]) {
         a.sopk(o.code, dst, x as u16);
         return;
     }
     let mut lit = None;
     let c: Vec<u32> = i.src.iter().map(|&s| code(s, &mut lit)).collect();
-    // (VOP3: `abs` in bits 8 to 10 of the first word, `neg` in bits 29 to 31 of the second)
-    let (vdst, neg) = (dst | u32::from(o.abs) << 8, u32::from(o.neg) << 11);
+    let src = |k: usize| c.get(k).copied().unwrap_or(0);
+    // (VOP3: `abs` in bits 8 to 10 of the first word, the clamp in bit 15; the output modifier
+    // in bits 27 and 28 of the second, `neg` in bits 29 to 31. VOP3B: the carry's SGPR in bits
+    // 8 to 14, for `abs`.)
+    let (vdst, neg) = (dst | u32::from(o.abs) << 8 | u32::from(o.clamp) << 15, u32::from(o.neg) << 11 | u32::from(o.omod) << 9);
+    let carry = |out: u32| dst | out << 8 | u32::from(o.clamp) << 15;
+    let mask = |vcc: bool| if vcc { VCC } else { 0 };
+    let plain = !o.e64 && o.neg | o.abs == 0 && !o.clamp && o.omod == 0;
     // A second source that is no VGPR, or a modifier, takes the VOP3 encoding of the same opcode.
     match o.form {
-        Vop2 if c[1] >= 256 && o.neg | o.abs == 0 => a.vop2(o.code, dst, c[0], c[1] - 256),
-        Vop2 => a.vop3(0x100 + o.code, vdst, c[0], c[1], neg | if i.op == "v_cndmask_b32" { VCC } else { 0 }),
-        Vop1 => a.vop1(o.code, dst, c[0]),
-        Vop3 => a.vop3(o.code, vdst, c[0], c[1], neg | c.get(2).copied().unwrap_or(0)),
-        Vopc if c[1] >= 256 => a.vopc(o.code, c[0], c[1] - 256),
-        Vopc => a.vop3(o.code, VCC, c[0], c[1], 0),
+        Vop2 if c[1] >= 256 && plain => a.vop2(o.code, dst, c[0], c[1] - 256),
+        Vop2 if o.carries() => a.vop3(0x100 + o.code, carry(if o.sdst == 0 { VCC } else { o.sdst.into() }), c[0], c[1], neg | c.get(2).copied().unwrap_or(mask(o.reads_vcc()))),
+        Vop2 => a.vop3(0x100 + o.code, vdst, c[0], c[1], neg | c.get(2).copied().unwrap_or(mask(o.reads_vcc()))),
+        Vop1 if plain => a.vop1(o.code, dst, c[0]),
+        Vop1 => a.vop3(0x180 + o.code, vdst, c[0], 0, neg),
+        Vop3 if o.carries() => a.vop3(o.code, carry(if o.sdst == 0 { VCC } else { o.sdst.into() }), c[0], c[1], neg | src(2)),
+        Vop3 => a.vop3(o.code, vdst, c[0], c[1], neg | src(2)),
+        Vop3p => {
+            let first = 0x33 << 26 | o.code << 16 | u32::from(o.clamp) << 15 | u32::from(o.half >> 2 & 1) << 14 | u32::from(o.high) << 11 | u32::from(o.abs) << 8 | dst;
+            a.raw(&[first, c[0] | src(1) << 9 | src(2) << 18 | u32::from(o.half & 3) << 27 | u32::from(o.neg) << 29])
+        }
+        Vopc if c[1] >= 256 && plain => a.vopc(o.code, c[0], c[1] - 256),
+        Vopc => a.vop3(o.code, if o.e64 { vdst } else { VCC }, c[0], c[1], neg),
         Sop2 => a.sop2(o.code, dst, c[0], c[1]),
         Sop1 => a.sop1(o.code, dst, c[0]),
         Sopc => a.sopc(o.code, c[0], c[1]),
@@ -710,6 +872,25 @@ const V_CMP_LE_U32: u32 = 0xC3;
 const S_CBRANCH_EXECNZ: u32 = 0x09;
 const S_CBRANCH_SCC0: u32 = 0x04;
 const S_CBRANCH_SCC1: u32 = 0x05;
+
+/// A conversion to an integer behind its range guard ([`GUARDED`]): its
+/// source brought into the range by `v_max_f32` and `v_min_f32` into its
+/// destination, which it converts.
+fn guarded(a: &mut Asm, o: &Op, i: &Inst) {
+    let &(_, low, high) = GUARDED.iter().find(|g| g.0 == base(o.name)).expect("a guarded conversion");
+    let d = Src::V(i.dst);
+    inst(a, &plain("v_max_f32", i.dst, &[Src::Imm(low), i.src[0]]));
+    inst(a, &plain("v_min_f32", i.dst, &[Src::Imm(high), d]));
+    inst(a, &Inst { op: marked(o, Marks { guard: false, ..Marks::of(o) }).name, dst: i.dst, src: vec![d] });
+}
+
+/// The mask a region's compare writes: VCC, or the SGPR mask of its VOP3 form.
+fn written_mask(cmp: &Inst) -> u32 {
+    match entry(cmp.op).is_some_and(|o| o.e64) {
+        true => cmp.dst.into(),
+        false => VCC,
+    }
+}
 
 fn block(a: &mut Asm, body: &[Stmt], m: &Masks, depth: usize) {
     for s in body {
@@ -752,8 +933,16 @@ fn stmt(a: &mut Asm, s: &Stmt, m: &Masks, depth: usize) {
                 }
                 a.append(body);
             };
-            inst(a, cmp);
-            a.sop1(m.saveexec, saved, VCC);
+            match shape {
+                Shape::Cmpx => {
+                    a.sop1(m.mov, saved, EXEC);
+                    inst(a, cmp);
+                }
+                _ => {
+                    inst(a, cmp);
+                    a.sop1(m.saveexec, saved, written_mask(cmp));
+                }
+            }
             if *shape == Shape::Flip {
                 a.sop2(m.xor, saved, EXEC, saved);
             }
@@ -901,6 +1090,45 @@ pub(super) fn has(body: &[Stmt], what: impl Fn(&Op) -> bool + Copy) -> bool {
     })
 }
 
+/// Every instruction of `body`, the heads of its regions and loops' exits too.
+pub(super) fn instructions(body: &[Stmt]) -> Vec<&Inst> {
+    let mut out = Vec::new();
+    for s in body {
+        match s {
+            Stmt::Op(i) | Stmt::Break(i) => out.push(i),
+            Stmt::If { cmp, then, els, .. } => {
+                out.push(cmp);
+                out.extend(instructions(then));
+                out.extend(instructions(els.as_deref().unwrap_or(&[])));
+            }
+            Stmt::Branch { cmp, then, els } => {
+                out.push(cmp);
+                out.extend(instructions(then));
+                out.extend(instructions(els));
+            }
+            Stmt::Repeat { body, .. } | Stmt::While { body, .. } => out.extend(instructions(body)),
+            _ => {}
+        }
+    }
+    out
+}
+
+/// Whether `body` has what the spec generator alone makes, which `console.rs`
+/// does not run: an instruction of the table it does not know, a mark beyond
+/// `neg` and `abs`, a compare to an SGPR mask or to EXEC at a region's head.
+pub(super) fn spec_only(body: &[Stmt]) -> bool {
+    let beyond = |o: &Op| !OPS.iter().any(|p| p.name == base(o.name)) || Marks::of(o) != Marks { neg: o.neg, abs: o.abs, ..Marks::default() };
+    let head = |cmp: &Inst| entry(cmp.op).is_some_and(beyond);
+    has(body, beyond)
+        || body.iter().any(|s| match s {
+            Stmt::If { cmp, shape, then, els } => *shape == Shape::Cmpx || head(cmp) || spec_only(then) || els.as_deref().is_some_and(spec_only),
+            Stmt::Branch { cmp, then, els } => head(cmp) || spec_only(then) || spec_only(els),
+            Stmt::Repeat { body, .. } | Stmt::While { body, .. } => spec_only(body),
+            Stmt::Break(cmp) => head(cmp),
+            _ => false,
+        })
+}
+
 fn emit(body: &[Stmt], wave64: bool, tail: impl FnOnce(&mut Asm)) -> Vec<u8> {
     let m = &MASKS[usize::from(wave64)];
     let mut a = Asm::default();
@@ -920,6 +1148,10 @@ fn emit(body: &[Stmt], wave64: bool, tail: impl FnOnce(&mut Asm)) -> Vec<u8> {
         a.sop1(S_MOV_B32, 16 + n, n);
     }
     a.sopc(entry("s_cmp_lg_u32").expect("in OPS").code, 0, 1).vopc(V_CMP_LT_U32, v(1), 2);
+    // The SGPR masks, where a statement reads one.
+    if has(body, |o| o.mask_source().is_some()) {
+        a.vop3(V_CMP_GT_U32, MASK_SGPRS[0].into(), v(2), v(3), 0).vop3(V_CMP_LT_U32, MASK_SGPRS[1].into(), v(3), v(1), 0);
+    }
     block(&mut a, body, m, 0);
     tail(&mut a);
     a.finish()
@@ -946,16 +1178,21 @@ fn run(body: &[Stmt]) -> u64 {
 fn listed(body: &[Stmt], depth: usize, in_while: bool) -> bool {
     let inner = |b: &[Stmt]| depth + 1 < DEPTH && listed(b, depth + 1, false);
     body.iter().all(|s| match s {
-        Stmt::Op(i) => well_formed(i),
+        Stmt::Op(i) => well_formed(i) && entry(i.op).is_some_and(|o| !o.cmpx()),
         Stmt::Load { dst, index, column } => VGPRS.contains(dst) && *index <= *VGPRS.end() && *column < 3,
         Stmt::Reload { dst } => VGPRS.contains(dst),
         Stmt::Store { src, column } => source(*src, false) && usize::from(*column) < COLUMNS,
-        Stmt::If { cmp, then, els, .. } => compare(cmp, Vopc) && inner(then) && els.as_deref().is_none_or(inner),
+        Stmt::If { cmp, shape, then, els } => compare(cmp, Vopc) && head(cmp, *shape) && inner(then) && els.as_deref().is_none_or(inner),
         Stmt::Branch { cmp, then, els } => compare(cmp, Sopc) && inner(then) && inner(els),
         Stmt::Repeat { body, .. } => inner(body),
         Stmt::While { count, last, body, .. } => *count <= *VGPRS.end() && depth + 1 < DEPTH && listed(body, depth + 1, !last),
-        Stmt::Break(cmp) => in_while && compare(cmp, Vopc),
+        Stmt::Break(cmp) => in_while && compare(cmp, Vopc) && entry(cmp.op).is_some_and(|o| o.writes_vcc()),
     })
+}
+
+/// A compare to EXEC heads a [`Shape::Cmpx`] region and no other.
+fn head(cmp: &Inst, shape: Shape) -> bool {
+    entry(cmp.op).is_some_and(|o| o.cmpx() == (shape == Shape::Cmpx))
 }
 
 fn compare(i: &Inst, form: Form) -> bool {
@@ -975,6 +1212,7 @@ fn well_formed(i: &Inst) -> bool {
     let Some(o) = entry(i.op) else { return false };
     let dst = match o.dst() {
         Some('v') => VGPRS.contains(&i.dst),
+        Some('m') => MASK_SGPRS.contains(&i.dst),
         Some(_) => SGPRS.contains(&i.dst),
         None => i.dst == 0,
     };
@@ -983,9 +1221,16 @@ fn well_formed(i: &Inst) -> bool {
         Src::Imm(x) if literal(x) => Some(x),
         _ => None,
     }).collect();
+    let mask = o.mask_source();
+    let at = |k: usize, s: Src| match Some(k) == mask {
+        true => matches!(s, Src::S(n) if MASK_SGPRS.contains(&n)),
+        false => source(s, o.scalar()),
+    };
+    // (a compare to EXEC in its VOPC form only; no literal in VOP3P)
+    let shape = (!o.cmpx() || matches!(i.src.get(1), Some(Src::V(_)))) && (o.form != Vop3p || literals.is_empty()) && (!o.guard || literals.is_empty());
     let sources = match o.form {
         Sopk => matches!(i.src[..], [Src::Imm(x)] if x <= 0xFFFF),
-        _ => i.src.len() == o.sources && i.src.iter().all(|&s| source(s, o.scalar())) && literals.windows(2).all(|w| w[0] == w[1]),
+        _ => i.src.len() == o.sources + usize::from(mask.is_some()) && i.src.iter().enumerate().all(|(k, &s)| at(k, s)) && literals.windows(2).all(|w| w[0] == w[1]) && shape,
     };
     dst && sources
 }
@@ -1008,11 +1253,19 @@ pub(super) const WAVE_SCALARS: u64 = 8;
 /// has) starts with [`Gen::known_products`].
 pub(super) const KNOWN: u64 = 5;
 
-/// The scalars every lane holds alike, as bits: `s16` to `s19`, then SCC
-/// and VCC.
+/// The scalars every lane holds alike, as bits: `s16` to `s19`, then SCC,
+/// VCC and the SGPR masks.
 const SCC: u8 = 1 << 4;
 const VCC_BIT: u8 = 1 << 5;
-const EVERY: u8 = 0x3F;
+const EVERY: u8 = 0xFF;
+
+/// The bit of SGPR `n` among the scalars every lane holds alike.
+fn bit(n: u8) -> u8 {
+    match n {
+        16..=19 => 1 << (n - 16),
+        _ => MASK_SGPRS.iter().position(|&m| m == n).map_or(0, |k| 1 << (6 + k)),
+    }
+}
 
 /// Which scalars every lane holds alike at a place of a program, in the
 /// translation as on the console: the root constants always; one written
@@ -1038,18 +1291,18 @@ impl Alike {
     }
 
     fn holds(&self, s: Src) -> bool {
-        !matches!(s, Src::S(n) if n >= 16 && self.ok >> (n - 16) & 1 == 0)
+        !matches!(s, Src::S(n) if n >= 16 && self.ok & bit(n) == 0)
     }
 
     /// Takes `i`'s writes; whether what it read was every lane's.
     fn inst(&mut self, i: &Inst) -> bool {
-        let o = entry(i.op).expect("an instruction of OPS");
+        let o = entry(i.op).expect("an instruction of the generator");
         let fine = i.src.iter().all(|&s| self.holds(s))
             && (!o.reads_scc() || self.ok & SCC != 0)
-            && (i.op != "v_cndmask_b32" || self.ok & VCC_BIT != 0)
+            && (!o.reads_vcc() || self.ok & VCC_BIT != 0)
             && (!o.reads_dst() || self.holds(Src::S(i.dst)));
-        let dst = if o.dst() == Some('s') { 1 << (i.dst - 16) } else { 0 };
-        self.wrote(dst | if o.writes_scc() { SCC } else { 0 } | if o.form == Vopc { VCC_BIT } else { 0 });
+        let dst = if matches!(o.dst(), Some('s' | 'm')) { bit(i.dst) } else { 0 };
+        self.wrote(dst | bit(o.sdst) | if o.writes_scc() { SCC } else { 0 } | if o.writes_vcc() { VCC_BIT } else { 0 });
         fine
     }
 
@@ -1199,9 +1452,198 @@ struct Gen {
     last: u8,
     /// The instructions, loads and stores made so far, to make again.
     made: Vec<Stmt>,
+    /// The spec generator's: instructions from the pool (`pool.rs`).
+    spec: bool,
+}
+
+/// The conversions to integers, by the range their source is brought into
+/// first (`v_max_f32` then `v_min_f32`): the host may choose the result of a
+/// float out of an integer's range (`dxil.rs` makes it undefined, D3D
+/// saturates), and its negation stays in range.
+const GUARDED: [(&str, u32, u32); 4] =
+    [("v_cvt_i32_f32", 0xCEFF_FFFF, 0x4EFF_FFFF), ("v_cvt_flr_i32_f32", 0xCEFF_FFFF, 0x4EFF_FFFF), ("v_cvt_rpi_i32_f32", 0xCEFF_FFFF, 0x4EFF_FFFF), ("v_cvt_u32_f32", 0xBF00_0000, 0x4F7F_FFFF)];
+
+/// What a spec compare writes.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum To {
+    Vcc,
+    Mask,
+    Any,
 }
 
 impl Gen {
+    /// A compare to VCC: what a select, a carry in and a loop's exit read.
+    fn vcc_compare(&mut self) -> Inst {
+        match self.spec {
+            true => self.spec_compare(Vopc, To::Vcc),
+            false => self.compare(Vopc),
+        }
+    }
+
+    fn weighted(&mut self, list: &[&'static super::pool::Template]) -> &'static super::pool::Template {
+        let total: u32 = list.iter().map(|t| t.weight).sum();
+        let mut at = self.rng.below(total);
+        for t in list {
+            if at < t.weight {
+                return t;
+            }
+            at -= t.weight;
+        }
+        list[0]
+    }
+
+    /// `o` with modifiers drawn where they apply: source modifiers, the clamp
+    /// and the output modifier on a VOP3 form, halves of `v_fma_mix_f32`, the
+    /// SGPR mask of a carry's VOP3 form.
+    fn spec_marks(&mut self, o: &'static Op) -> &'static Op {
+        let (source, output) = super::pool::modifiers(base(o.name));
+        let mut m = Marks::of(o);
+        if o.carries() && (o.e64 || o.form == Vop3) {
+            m.sdst = self.rng.pick(&[0, MASK_SGPRS[0], MASK_SGPRS[1]]);
+        }
+        m.guard = GUARDED.iter().any(|g| g.0 == base(o.name));
+        if o.e64 || matches!(o.form, Vop3 | Vop3p) {
+            let all = 1u32 << o.sources;
+            // (one kind of modifier at a time most often, as the validated forms have them)
+            let kind = self.rng.below(100);
+            if source && !(30..90).contains(&kind) {
+                (m.neg, m.abs) = (self.rng.below(all) as u8, self.rng.below(all) as u8);
+            }
+            if base(o.name) == "v_cvt_u32_f32" {
+                m.neg = 0;
+            }
+            m.clamp = output && ((30..45).contains(&kind) || kind >= 95);
+            m.omod = if output && ((45..65).contains(&kind) || (90..95).contains(&kind)) { 1 + self.rng.below(3) as u8 } else { 0 };
+            if o.form == Vop3p {
+                m.half = self.rng.below(all) as u8;
+                m.high = m.half & self.rng.below(all) as u8;
+            }
+        }
+        if m == Marks::of(o) { o } else { marked(o, m) }
+    }
+
+    /// The sources of a spec instruction: as [`Self::sources`] draws them,
+    /// half the constants and some registers made the instruction's special
+    /// values (`pool.rs`); a VGPR second source of a VOP2 or VOPC form most
+    /// often (of a compare to EXEC always); the SGPR mask it reads.
+    fn spec_sources(&mut self, o: &Op, specials: &[u32]) -> Vec<Src> {
+        let mut src = self.sources(o);
+        // (the validated forms' own shape, a scalar first and registers behind, one time in six)
+        if !o.scalar() && self.rng.chance(16) {
+            src = (0..o.sources).map(|k| if k == 0 { Src::S(self.sgpr()) } else { Src::V(self.vgpr()) }).collect();
+            return self.masked(o, src);
+        }
+        for s in src.iter_mut() {
+            let special = !specials.is_empty() && self.rng.chance(if matches!(s, Src::Imm(_)) { 60 } else { 12 });
+            if special {
+                *s = Src::Imm(self.rng.pick(specials));
+            }
+        }
+        let natural = !o.e64 && matches!(o.form, Vop2 | Vopc);
+        if o.sources > 1 && (o.cmpx() || natural && self.rng.chance(85)) {
+            src[1] = Src::V(self.vgpr());
+        }
+        let mut seen = None;
+        for s in src.iter_mut() {
+            let Src::Imm(x) = *s else { continue };
+            if literal(x) && (o.form == Vop3p || seen.is_some_and(|y| y != x)) {
+                *s = Src::Imm(self.rng.below(65));
+            } else if literal(x) {
+                seen = Some(x);
+            }
+        }
+        self.masked(o, src)
+    }
+
+    /// `src` and, of an instruction that reads an SGPR mask, one every lane
+    /// holds alike.
+    fn masked(&mut self, o: &Op, mut src: Vec<Src>) -> Vec<Src> {
+        if o.mask_source().is_some() {
+            let ok: Vec<u8> = MASK_SGPRS.into_iter().filter(|&m| self.a.ok & bit(m) != 0).collect();
+            src.push(Src::S(self.rng.pick(&ok)));
+        }
+        src
+    }
+
+    /// A compare of the pool to VCC, or (where `vcc` is not asked) to an
+    /// SGPR mask; of `Sopc`, a scalar one.
+    fn spec_compare(&mut self, form: Form, to: To) -> Inst {
+        let pool = super::pool::pool();
+        let list: Vec<&'static super::pool::Template> = match form {
+            Sopc => pool.flags.iter().collect(),
+            _ => pool.compares.iter().filter(|t| match to { To::Vcc => !t.op.e64, To::Mask => t.op.e64, To::Any => true }).collect(),
+        };
+        let t = self.weighted(&list);
+        let o = self.spec_marks(t.op);
+        let src = self.spec_sources(o, &t.specials);
+        let dst = if o.dst() == Some('m') { self.rng.pick(&MASK_SGPRS) } else { 0 };
+        let cmp = Inst { op: o.name, dst, src };
+        self.a.inst(&cmp);
+        self.made.push(Stmt::Op(cmp.clone()));
+        cmp
+    }
+
+    /// A compare to EXEC, the head of a [`Shape::Cmpx`] region.
+    fn spec_cmpx(&mut self) -> Inst {
+        let list: Vec<&'static super::pool::Template> = super::pool::pool().cmpx.iter().collect();
+        let t = self.weighted(&list);
+        let cmp = Inst { op: t.op.name, dst: 0, src: self.spec_sources(t.op, &t.specials) };
+        self.a.inst(&cmp);
+        cmp
+    }
+
+    /// A masked region of the spec generator: the shapes of the others and
+    /// the region a compare to EXEC heads.
+    fn spec_region(&mut self, out: &mut Vec<Stmt>, depth: usize) {
+        let features = self.features;
+        let on = |f: u64| features.on(f);
+        let shapes: Vec<Shape> = [(Shape::Mask, MASK), (Shape::If, IF), (Shape::Flip, FLIP), (Shape::Cmpx, IF), (Shape::Cmpx, MASK)].into_iter().filter(|(_, f)| on(*f)).map(|(s, _)| s).collect();
+        let shape = self.rng.pick(&shapes);
+        let cmp = if shape == Shape::Cmpx { self.spec_cmpx() } else { self.spec_compare(Vopc, To::Any) };
+        let then = self.side(depth + 1, shape);
+        let els = (self.rng.chance(50) && on(ELSE)).then(|| self.side(depth + 1, shape));
+        self.a.masked();
+        out.push(Stmt::If { cmp, shape, then, els });
+    }
+
+    /// An instruction of the pool by weight: a vector one, or one in five a
+    /// scalar one; behind the compare it needs where the flag or mask it
+    /// reads is not every lane's. A conversion to an integer carries its
+    /// range guard ([`GUARDED`], the mark `guard`).
+    fn pooled(&mut self, out: &mut Vec<Stmt>) {
+        let pool = super::pool::pool();
+        let list: Vec<&'static super::pool::Template> = if self.rng.chance(22) { pool.scalar.iter().collect() } else { pool.vector.iter().collect() };
+        let t = self.weighted(&list);
+        let o = self.spec_marks(t.op);
+        if o.reads_scc() && self.a.ok & SCC == 0 {
+            out.push(Stmt::Op(self.spec_compare(Sopc, To::Any)));
+        }
+        if o.reads_vcc() && self.a.ok & VCC_BIT == 0 {
+            out.push(Stmt::Op(self.spec_compare(Vopc, To::Vcc)));
+        }
+        if o.mask_source().is_some() && MASK_SGPRS.iter().all(|&m| self.a.ok & bit(m) == 0) {
+            let cmp = self.spec_compare(Vopc, To::Mask);
+            out.push(Stmt::Op(cmp));
+        }
+        let mut src = self.spec_sources(o, &t.specials);
+        let dst = match o.dst() {
+            Some('v') => {
+                self.last = self.vgpr();
+                self.last
+            }
+            Some(_) => 16 + self.rng.below(4) as u8,
+            None => 0,
+        };
+        if o.guard && matches!(src[0], Src::Imm(x) if literal(x)) {
+            src[0] = Src::V(self.vgpr());
+        }
+        if !self.a.holds(Src::S(dst)) && o.reads_dst() {
+            let first = Src::Imm(self.rng.pick(&POOL));
+            self.statement(out, Inst { op: "s_mov_b32", dst, src: vec![first] });
+        }
+        self.statement(out, Inst { op: o.name, dst, src });
+    }
+
     fn vgpr(&mut self) -> u8 {
         if self.rng.chance(30) { self.last } else { 1 + self.rng.below(8) as u8 }
     }
@@ -1233,6 +1675,9 @@ impl Gen {
 
     /// A compare of `form`: of a class that is on, where one is.
     fn compare(&mut self, form: Form) -> Inst {
+        if self.spec {
+            return self.spec_compare(form, To::Any);
+        }
         let all: Vec<&Op> = OPS.iter().filter(|o| o.form == form).collect();
         let on: Vec<&Op> = all.iter().copied().filter(|o| self.features.on(o.class())).collect();
         let o = self.rng.pick(if on.is_empty() { &all } else { &on });
@@ -1305,8 +1750,8 @@ impl Gen {
         if o.reads_scc() && self.a.ok & SCC == 0 {
             out.push(Stmt::Op(self.compare(Sopc)));
         }
-        if o.name == "v_cndmask_b32" && self.a.ok & VCC_BIT == 0 {
-            out.push(Stmt::Op(self.compare(Vopc)));
+        if o.reads_vcc() && self.a.ok & VCC_BIT == 0 {
+            out.push(Stmt::Op(self.vcc_compare()));
         }
         let src = self.sources(o);
         let o = match self.features.on(MODIFIERS) && o.takes_modifiers() && self.rng.chance(30) {
@@ -1422,6 +1867,7 @@ impl Gen {
             let features = self.features;
             let on = |f: u64| features.on(f);
             match self.rng.below(100) {
+                0..10 if nest && on(MASK | IF | FLIP) && self.spec => self.spec_region(&mut out, depth),
                 0..10 if nest && on(MASK | IF | FLIP) => {
                     let cmp = self.compare(Vopc);
                     let shapes: Vec<Shape> = [(Shape::Mask, MASK), (Shape::If, IF), (Shape::If, IF), (Shape::Flip, FLIP), (Shape::Flip, FLIP)]
@@ -1463,7 +1909,7 @@ impl Gen {
                     out.push(Stmt::While { count, mask, last, body });
                 }
                 38..42 if breaks && on(BREAK) => {
-                    let cmp = self.compare(Vopc);
+                    let cmp = self.vcc_compare();
                     self.a.masked();
                     out.push(Stmt::Break(cmp));
                 }
@@ -1480,10 +1926,7 @@ impl Gen {
                 }
                 42..50 if on(AGAIN) => match self.again() {
                     Some(s) => out.push(s),
-                    None => {
-                        let o = self.any();
-                        self.op(&mut out, o.name);
-                    }
+                    None => self.instruction(&mut out),
                 },
                 // What reads the flags the others leave: VCC as it stands (a compare's
                 // under whatever mask it ran), SCC as it stands (a carry, a result's not
@@ -1498,13 +1941,19 @@ impl Gen {
                     let i = Inst { op: "v_readfirstlane_b32", dst: 16 + self.rng.below(4) as u8, src: vec![Src::V(self.vgpr())] };
                     self.statement(&mut out, i);
                 }
-                _ => {
-                    let o = self.any();
-                    self.op(&mut out, o.name);
-                }
+                _ => self.instruction(&mut out),
             }
         }
         out
+    }
+
+    /// Any instruction: of the pool for the spec generator ([`Self::pooled`]).
+    fn instruction(&mut self, out: &mut Vec<Stmt>) {
+        if self.spec {
+            return self.pooled(out);
+        }
+        let o = self.any();
+        self.op(out, o.name);
     }
 }
 
@@ -1521,7 +1970,7 @@ pub(super) fn generate_with(seed: u64, features: Features) -> Case {
     let threads = if rng.chance(75) || !features.on(PARTIAL) { 64 } else { rng.pick(&[1, 7, 33, 40]) };
     let left = 4 + rng.below(28);
     let wave_scalars = seed % WAVE_SCALARS == WAVE_SCALARS - 1;
-    let mut g = Gen { rng, features, wave_scalars, left, a: Alike { ok: EVERY, dirty: 0 }, last: 4, made: Vec::new() };
+    let mut g = Gen { rng, features, wave_scalars, left, a: Alike { ok: EVERY, dirty: 0 }, last: 4, made: Vec::new(), spec: seed >> 32 == SPEC >> 32 };
     let mut body = Vec::new();
     if seed % KNOWN == 1 && features.on(PRODUCTS) {
         g.known_products(&mut body);
@@ -1660,6 +2109,23 @@ mod tests {
         for (k, (name, _)) in FEATURES.iter().enumerate() {
             assert!((400..600).contains(&on[k]), "{name} is on in {} swarm seeds of 1000", on[k]);
         }
+    }
+
+    /// The classic, full and swarm generators make the programs they made
+    /// before the spec generator, seed for seed: a digest of the text and the
+    /// console code of their first 600 programs each (the corpus's `seed`
+    /// lines stay true).
+    #[test]
+    fn the_generators_make_the_programs_they_made() {
+        let digest = |first: u64| {
+            (first..first + 600).fold(0xCBF2_9CE4_8422_2325u64, |h, seed| {
+                let case = generate(seed);
+                let text = format!("{}{:?}", crate::emit::difftest::text::program(&case), assemble(&case));
+                text.bytes().fold(h, |h, b| (h ^ u64::from(b)).wrapping_mul(0x100_0000_01B3))
+            })
+        };
+        let digests = [digest(0), digest(FULL), digest(SWARM)].map(|d| format!("{d:016x}"));
+        assert_eq!(digests, ["ba072ea315ac89cf", "0f3a9be458b1b9fa", "957393578b04552e"]);
     }
 
     #[test]

@@ -328,9 +328,9 @@ impl<'a> Wave<'a> {
     /// ([`Modifiers::apply`]), each write's value rewritten by `host` first: a host's
     /// freedom taken where the table gives one answer (`difftest/oracle.rs`). Gives the
     /// binding.
-    pub fn step_modified(&mut self, inst: &Instruction, host: &dyn Fn(Expr) -> Expr) -> Result<Bound, &'static str> {
+    pub fn step_modified(&mut self, inst: &Instruction, host: &dyn Fn(&Bound, Expr) -> Expr) -> Result<Bound, &'static str> {
         let (b, m) = bind_modified(inst, self.wave64)?;
-        let values: Vec<Expr> = b.entry.writes.iter().map(|w| host(constant_halves(&b, m.apply(&w.value)))).collect();
+        let values: Vec<Expr> = b.entry.writes.iter().map(|w| host(&b, constant_halves(&b, m.apply(&w.value)))).collect();
         self.commit(&b, &values);
         Ok(b)
     }

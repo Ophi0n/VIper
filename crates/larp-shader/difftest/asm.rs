@@ -127,6 +127,11 @@ impl Asm {
         self.words.push(0xB000_0000 | op << 23 | sdst << 16 | u32::from(imm));
         self
     }
+    /// Words as they are: an encoding the others do not write (VOP3P).
+    pub fn raw(&mut self, words: &[u32]) -> &mut Self {
+        self.words.extend_from_slice(words);
+        self
+    }
     /// The literal of the instruction before, one of whose sources is [`LIT`].
     pub fn literal(&mut self, x: u32) -> &mut Self {
         self.words.push(x);
