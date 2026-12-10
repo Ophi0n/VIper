@@ -35,7 +35,7 @@
 //! the rest ([`Queue`]'s first lane). The rest is made after the hold, beside
 //! the title, by fewer workers at a lower priority ([`role`]).
 
-use std::collections::{HashMap, HashSet, VecDeque};
+use std::collections::{BTreeSet, HashMap, HashSet, VecDeque};
 use std::sync::atomic::{AtomicBool, AtomicU8, AtomicU64, AtomicUsize, Ordering};
 use std::sync::{Arc, Condvar, Mutex, OnceLock};
 use std::time::{Duration, Instant};
@@ -119,6 +119,15 @@ impl Pending {
     /// What identifies it across runs ([`key_of`]).
     pub(crate) fn key(&self) -> &str {
         &self.key
+    }
+
+    /// What the first pipeline made with each of its shaders translates and
+    /// the host driver compiles, one key per shader ([`Queue::pop`]): the
+    /// shared container (never let go), with the low bit for a quad mask
+    /// variant's pixel stage, a program of its own.
+    fn stage_keys(&self) -> impl Iterator<Item = usize> + '_ {
+        let quad = self.base.is_some();
+        self.shaders.iter().map(move |s| Arc::as_ptr(s) as usize | usize::from(quad && s.stage == "pixel"))
     }
 
     /// Makes the host pipeline, and keeps it if it is a compute pipeline,
@@ -1530,11 +1539,40 @@ struct Queue {
     first: VecDeque<Arc<Pending>>,
     queued: VecDeque<Arc<Pending>>,
     requested: VecDeque<Arc<Pending>>,
+    /// With `LARP_PIPELINE_SPREAD`, every shader a popped pipeline had
+    /// ([`Pending::stage_keys`]): the first pipeline with one translates it
+    /// and has the driver compile it.
+    started: BTreeSet<usize>,
+    /// Of those, the ones whose first pipeline a worker is still making, and
+    /// which worker: until it pops again or leaves ([`Queue::done`]).
+    compiling: Vec<(usize, usize)>,
 }
+
+/// How far into a lane [`Queue::pop`] looks for a pipeline none of whose
+/// shaders another worker is making its first pipeline with: a material's
+/// variants run to more than 64 in a row (larpcity 1243a7b0, a model of
+/// the queue over a world load's 22,882 pipelines: 441 such starts left at
+/// 64, 4 at 256).
+const SPREAD_SCAN: usize = 256;
 
 /// The first entry of `lane` that still stands at `state`, taken off it.
 fn take_at(lane: &mut VecDeque<Arc<Pending>>, state: u8) -> Option<Arc<Pending>> {
     std::iter::from_fn(|| lane.pop_front()).find(|p| p.queue_state.load(Ordering::Relaxed) == state)
+}
+
+/// The first queued entry of `lane` none of whose shaders is in
+/// `compiling`, within [`SPREAD_SCAN`] of the front; else the front one, as
+/// [`take_at`]. Only the order changes, never what is made.
+fn take_spread(lane: &mut VecDeque<Arc<Pending>>, compiling: &[(usize, usize)]) -> Option<Arc<Pending>> {
+    while lane.front().is_some_and(|p| p.queue_state.load(Ordering::Relaxed) != QUEUED) {
+        lane.pop_front();
+    }
+    let free = |p: &Arc<Pending>| {
+        p.queue_state.load(Ordering::Relaxed) == QUEUED
+            && !p.stage_keys().any(|k| compiling.iter().any(|&(_, c)| c == k))
+    };
+    let at = if compiling.is_empty() { 0 } else { lane.iter().take(SPREAD_SCAN).position(free).unwrap_or(0) };
+    lane.remove(at)
 }
 
 impl Queue {
@@ -1543,7 +1581,14 @@ impl Queue {
             first: VecDeque::new(),
             queued: VecDeque::new(),
             requested: VecDeque::new(),
+            started: BTreeSet::new(),
+            compiling: Vec::new(),
         }
+    }
+
+    /// Worker `worker` made what it popped last, or leaves.
+    fn done(&mut self, worker: usize) {
+        self.compiling.retain(|&(w, _)| w != worker);
     }
 
     /// Queues a pipeline (in the first lane if `first`, and counted in it
@@ -1567,16 +1612,36 @@ impl Queue {
         Some(prev == NOT_QUEUED)
     }
 
-    /// The next to make, and whether it is of the rest (not asked for, not
-    /// of the first lane); of the rest only if `rest`.
-    fn pop(&mut self, rest: bool) -> Option<(Arc<Pending>, bool)> {
+    /// The next for worker `worker` to make, and whether it is of the rest
+    /// (not asked for, not of the first lane); of the rest only if `rest`.
+    /// With `spread` (`LARP_PIPELINE_SPREAD`), the lanes not asked for pass
+    /// over pipelines with a shader whose first pipeline another worker is
+    /// still making ([`take_spread`]): that worker translates the shader and
+    /// the host driver compiles it, and a second worker would wait for the
+    /// translation and have the driver compile it again. On NVIDIA with a
+    /// cold driver cache and 12 workers (larpcity 1243a7b0), 5,943 of a
+    /// world load's 22,882 pipelines started so and took 8,354 s of process
+    /// time; 7 starts and 7,164 s (-14 %) with this.
+    fn pop(&mut self, worker: usize, rest: bool, spread: bool) -> Option<(Arc<Pending>, bool)> {
+        self.done(worker);
+        let compiling = &self.compiling;
+        let lane = |lane: &mut VecDeque<Arc<Pending>>| {
+            if spread { take_spread(lane, compiling) } else { take_at(lane, QUEUED) }
+        };
         // A requested entry can have been claimed by a title thread ([`claim`]);
         // a queued one can have been asked for since, and claimed.
-        let (p, of_rest) = match take_at(&mut self.requested, REQUESTED).or_else(|| take_at(&mut self.first, QUEUED)) {
+        let (p, of_rest) = match take_at(&mut self.requested, REQUESTED).or_else(|| lane(&mut self.first)) {
             Some(p) => (p, false),
-            None if rest => (take_at(&mut self.queued, QUEUED)?, true),
+            None if rest => (lane(&mut self.queued)?, true),
             None => return None,
         };
+        if spread {
+            for key in p.stage_keys() {
+                if self.started.insert(key) {
+                    self.compiling.push((worker, key));
+                }
+            }
+        }
         p.queue_state.store(MAKING, Ordering::Relaxed);
         Some((p, of_rest))
     }
@@ -1625,9 +1690,10 @@ fn next(index: usize, workers: usize) -> Option<(Arc<Pending>, bool)> {
     loop {
         let role = role(index, workers, background_workers(), DRAWN_RELEASED.load(Ordering::Relaxed));
         if role == Role::Leave {
+            queue.done(index);
             return None;
         }
-        if let Some(job) = queue.pop(role == Role::Any) {
+        if let Some(job) = queue.pop(index, role == Role::Any, crate::perf_flags::pipeline_spread()) {
             return Some(job);
         }
         queue = AVAILABLE.wait(queue).unwrap_or_else(|e| e.into_inner());
@@ -1987,19 +2053,70 @@ mod tests {
         assert!(!long_in_play(Duration::from_secs(5), true));
     }
 
-    fn pending(stage: &'static str, name: &str) -> Arc<Pending> {
-        let shader = Arc::new(Shader {
+    fn shader(stage: &'static str, name: &str) -> Arc<Shader> {
+        Arc::new(Shader {
             stage,
             hash: name.to_owned(),
             container: Vec::new(),
             translated: OnceLock::new(),
             quad: OnceLock::new(),
-        });
-        Arc::new(Pending::new(vec![shader], None))
+        })
+    }
+
+    fn pending(stage: &'static str, name: &str) -> Arc<Pending> {
+        Arc::new(Pending::new(vec![shader(stage, name)], None))
     }
 
     fn drained(queue: &mut Queue, rest: bool) -> Vec<(String, bool)> {
-        std::iter::from_fn(|| queue.pop(rest)).map(|(p, of_rest)| (p.shaders[0].hash.clone(), of_rest)).collect()
+        std::iter::from_fn(|| queue.pop(0, rest, false)).map(|(p, of_rest)| (p.shaders[0].hash.clone(), of_rest)).collect()
+    }
+
+    /// What worker `worker` pops with the spread, by its shaders' names.
+    fn took(queue: &mut Queue, worker: usize) -> String {
+        let (p, _) = queue.pop(worker, true, true).expect("a pipeline queued");
+        p.shaders.iter().map(|s| s.hash.as_str()).collect::<Vec<_>>().join("+")
+    }
+
+    #[test]
+    fn the_spread_passes_over_a_shader_another_worker_makes_first() {
+        let [v1, v2, v3, v4] = ["v1", "v2", "v3", "v4"].map(|n| shader("vertex", n));
+        let [pa, pb, pc, pd, pe, pf, pg] = ["pa", "pb", "pc", "pd", "pe", "pf", "pg"].map(|n| shader("pixel", n));
+        let of = |v: &Arc<Shader>, p: &Arc<Shader>| Arc::new(Pending::new(vec![v.clone(), p.clone()], None));
+        let mut queue = Queue::new();
+        let [a1, a2, b1, c1] = [of(&v1, &pa), of(&v1, &pb), of(&v2, &pc), of(&v3, &pd)];
+        for p in [&a1, &a2, &b1, &c1] {
+            queue.push(p, QUEUED, false);
+        }
+        assert_eq!(took(&mut queue, 0), "v1+pa");
+        assert_eq!(took(&mut queue, 1), "v2+pc", "v1 is worker 0's first: a2 waits");
+        let asked = of(&v1, &pe);
+        queue.push(&asked, REQUESTED, false);
+        assert_eq!(took(&mut queue, 2), "v1+pe", "one asked for goes first all the same");
+        assert_eq!(took(&mut queue, 0), "v1+pb", "worker 0 made a1: a2 is next again");
+        assert_eq!(took(&mut queue, 1), "v3+pd");
+        let [e1, e2] = [of(&v4, &pf), of(&v4, &pg)];
+        queue.push(&e1, QUEUED, false);
+        queue.push(&e2, QUEUED, false);
+        assert_eq!(took(&mut queue, 0), "v4+pf");
+        assert_eq!(took(&mut queue, 1), "v4+pg", "with none to pass to, the front one");
+        assert!(queue.pop(2, true, true).is_none());
+        let quad = Pending::quad_of(&a1);
+        let [base, variant] = [a1.stage_keys().collect::<Vec<_>>(), quad.stage_keys().collect::<Vec<_>>()];
+        assert_eq!(base[0], variant[0], "a quad mask variant shares its base's vertex program");
+        assert_ne!(base[1], variant[1], "not its pixel one");
+    }
+
+    #[test]
+    fn without_the_spread_the_order_queued_stands() {
+        let [v1, pa, pb] = [shader("vertex", "v1"), shader("pixel", "pa"), shader("pixel", "pb")];
+        let mut queue = Queue::new();
+        for p in [&pa, &pb] {
+            queue.push(&Arc::new(Pending::new(vec![v1.clone(), p.clone()], None)), QUEUED, false);
+        }
+        let (first, _) = queue.pop(0, true, false).expect("queued");
+        let (second, _) = queue.pop(1, true, false).expect("queued");
+        assert_eq!([first.shaders[1].hash.as_str(), second.shaders[1].hash.as_str()], ["pa", "pb"]);
+        assert!(queue.compiling.is_empty() && queue.started.is_empty());
     }
 
     fn named(list: &[(&str, bool)]) -> Vec<(String, bool)> {

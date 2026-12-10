@@ -114,6 +114,17 @@ pub(crate) fn tex_ahead() -> bool {
     env_opt_in(&ON, "LARP_TEX_AHEAD", "mip changes' host textures made ahead, on a thread of their own")
 }
 
+/// The pipeline workers pass over a queued pipeline with a shader whose
+/// first pipeline another worker is still making, so that no two of them
+/// translate or have the driver compile one shader at once
+/// (`crate::pipeline::make`, `LARP_PIPELINE_SPREAD=1`; off by default: only
+/// measured on NVIDIA). Ported from larpcity 1243a7b0.
+#[inline]
+pub(crate) fn pipeline_spread() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    env_opt_in(&ON, "LARP_PIPELINE_SPREAD", "pipeline workers take no shader another worker compiles first")
+}
+
 /// The fed graphics heap is written by the CPU straight into the card's
 /// memory, through a `D3D12_HEAP_TYPE_GPU_UPLOAD` heap the CPU maps
 /// (`LARP_FED_GPU_UPLOAD=1` turns it on; off by default until it has run on
