@@ -180,13 +180,13 @@ Les outils d'avant cette phase (`viper-lab translate`, `report`, `cardtimes`, `b
 
 ## Statut consolidé
 
-Repris du tableau de statut de chaque document. CI : le job `portable` (Ubuntu) teste aussi `viper-record`, `viper-trace`, `viper-bench` et `viper-capture` et installe z3 avec `LARP_SMT_REQUIRED=1` ; sous Windows, sans z3, les preuves SMT écrivent `SKIPPED` et passent. Le premier passage de la branche du laboratoire (exécution archived, commit `a1be5eb`) a été **vert en entier**, et sur WARP le test du rejeu de niveau A y a jugé `ok` ses deux variantes ; ce commit précédait la fusion du laboratoire GPU, du fuzzing, de l'autoréglage, de `--legacy-constants`, du rejeu chronométré et du nouveau `Run-Bench.ps1`, que le passage suivant a testés sur la branche entièrement fusionnée ; le commit épinglé pour la campagne 16, `2750705`, est **vert en entier** (exécution archived), l'essai à blanc de `Run-Bench.ps1` compris, après correction d'un conflit de nom entre une variable et le paramètre `-Sides` que cet essai a trouvé. Gungraun n'est toujours pas dans la CI. « Compilé pour Windows » veut dire contrôlé par `cargo check` pour `x86_64-pc-windows-msvc` avec des compilateurs C factices, sauf mention contraire.
+Repris du tableau de statut de chaque document. CI : le job `portable` (Ubuntu) teste aussi `viper-record`, `viper-trace`, `viper-bench` et `viper-capture` et installe z3 avec `LARP_SMT_REQUIRED=1` ; sous Windows, sans z3, les preuves SMT écrivent `SKIPPED` et passent. Le premier passage de la branche du laboratoire (exécution archived, commit `a1be5eb`) a été **vert en entier**, et sur WARP le test du rejeu de niveau A y a jugé `ok` ses deux variantes ; ce commit précédait la fusion du laboratoire GPU, du fuzzing, de l'autoréglage, de `--legacy-constants`, du rejeu chronométré et du nouveau `Run-Bench.ps1`, que le passage suivant a testés sur la branche entièrement fusionnée ; le commit épinglé pour la campagnes 16 et 17, `97ade3e`, est **vert en entier** (exécution archived), l'essai à blanc de `Run-Bench.ps1` compris, après correction d'un conflit de nom entre une variable et le paramètre `-Sides` que cet essai a trouvé. Gungraun n'est toujours pas dans la CI. « Compilé pour Windows » veut dire contrôlé par `cargo check` pour `x86_64-pc-windows-msvc` avec des compilateurs C factices, sauf mention contraire.
 
 | Outil | Implémenté | Testé sur Mac | Compilé pour Windows | Testé en CI ou sur WARP | En attente de validation sur la RX 6700 XT |
 |---|---|---|---|---|---|
 | `viper-record` (formats, statistiques, plans) | oui | oui (53 tests) | oui | oui : `a1be5eb`, vert (Linux et Windows) | oui : premières vraies passes |
-| `viper-lab results` (import, compare, history, report, dashboard, plan) | oui | oui (données synthétiques) | oui | oui : `a1be5eb`, vert ; `seed` et `position` des passes : vert (`2750705`) | oui |
-| `Run-Bench.ps1` : ordre tiré d'une graine dans la manche, un côté seul (`19b11be`) | oui | non (pas de PowerShell) | sans objet | essai `-WhatIf` sur un faux paquet : vert (`2750705`) | oui |
+| `viper-lab results` (import, compare, history, report, dashboard, plan) | oui | oui (données synthétiques) | oui | oui : `a1be5eb`, vert ; `seed` et `position` des passes : vert (`97ade3e`) | oui |
+| `Run-Bench.ps1` : ordre tiré d'une graine dans la manche, un côté seul (`19b11be`) | oui | non (pas de PowerShell) | sans objet | essai `-WhatIf` sur un faux paquet : vert (`97ade3e`) | oui |
 | `Run-Bench.ps1` qui lit un `viper.plan/1`, arrêt sur retrait du périphérique, troisième côté | non | non | non | non | — |
 | Options du traducteur, `viper-lab translate` en processus | oui | oui (tests d'équivalence) | oui | oui : `a1be5eb`, vert (Linux et Windows) | oui : une partie qui retraduit une fois puis sert le cache |
 | Clé du cache de shaders (fournisseur d'hôte, `LARP_AMD_WIDEN` par programme) | oui | non (`larp-gpu`) | oui | oui : `a1be5eb`, vert (tests sans carte du job `windows`) | oui |
@@ -195,22 +195,22 @@ Repris du tableau de statut de chaque document. CI : le job `portable` (Ubuntu) 
 | Vrais regards de `larp-gpu` (`descriptor`) | oui | non (Windows) | oui | non | oui |
 | Instructions sous Gungraun | oui | compilé seulement | non construit (Linux) | non : job à ajouter | sans objet |
 | Lecture d'un enregistrement en un `movdqa` (`9f7cd57`) | oui | sans objet (x86-64) | oui : assembleur release vérifié, 13 sites | oui : `a1be5eb`, vert (build et tests sans carte) | oui : jamais exécuté sous Windows |
-| Laboratoire GPU : session, modes, rondes, arrêt, enregistrements | oui | partie portable (89 tests) | oui | vert (`2750705`), deux tests WARP compris | oui (L0 à L5, L8) |
+| Laboratoire GPU : session, modes, rondes, arrêt, enregistrements | oui | partie portable (89 tests) | oui | vert (`97ade3e`), deux tests WARP compris | oui (L0 à L5, L8) |
 | Laboratoire GPU : RGA et règles d'ISA | oui | fixtures écrites à la main, substitut de RGA | oui | non (pas de RGA en CI) | oui : première vraie sortie de RGA |
 | AGS (`shader-clock`), ADLX, GPUPerfAPI, cache froid | non | non | non | non | — |
 | Preuves SMT | oui | oui (z3 5.5.0) | oui : job `windows`, tests sautés (`SKIPPED`, pas de z3) | oui : `a1be5eb`, vert, z3 exigé | oui : hypothèses C1 à C4, sondes S1 à S7 non écrites |
-| Fuzzing : compte, couverture, essaim, métamorphique | oui | oui (campagnes de 20 000 programmes) | non vérifié ici (`blake3` demande `ml64.exe`) ; job `windows` : vert (`2750705`) | tests rapides : vert (`2750705`) ; campagnes : non | sans objet, sauf fusion du FMad et signe d'un NaN nié par le pilote |
-| `viper-lab console --legacy-constants` | oui (`d8f01c4`) | oui (un test) | non dit | vert (`2750705`) | oui : sur le dump du propriétaire |
+| Fuzzing : compte, couverture, essaim, métamorphique | oui | oui (campagnes de 20 000 programmes) | non vérifié ici (`blake3` demande `ml64.exe`) ; job `windows` : vert (`97ade3e`) | tests rapides : vert (`97ade3e`) ; campagnes : non | sans objet, sauf fusion du FMad et signe d'un NaN nié par le pilote |
+| `viper-lab console --legacy-constants` | oui (`d8f01c4`) | oui (un test) | non dit | vert (`97ade3e`) | oui : sur le dump du propriétaire |
 | Capture A : format, écrivain, lecteur, verdicts (`viper-capture`) | oui | oui (14 tests) | oui | oui : `a1be5eb`, vert | sans objet |
 | Capture A : `viper-probe replay`, verdicts | oui | partie portable (10 tests) | oui | oui : `a1be5eb`, vert : sur WARP, les deux variantes du test jugées `ok` | oui |
 | Capture A : `LARP_RECORD=<hash>:p` dans `larp-gpu` | oui | non | oui | compilée par le job `diag` (`a1be5eb`, vert), aucun test | oui |
-| Capture A : rejeu chronométré (`--time`), étalonnage contre `LARP_CARD_TIMES` | oui | plan, porte des verdicts, enregistrement, calcul de l'étalonnage (tests portables) | oui | essai `--time --smoke` sur WARP : vert (`2750705`) | oui |
+| Capture A : rejeu chronométré (`--time`), étalonnage contre `LARP_CARD_TIMES` | oui | plan, porte des verdicts, enregistrement, calcul de l'étalonnage (tests portables) | oui | essai `--time --smoke` sur WARP : vert (`97ade3e`) | oui |
 | Capture A : sommets et pixels (A2) | non | non | non | non | — |
 | Niveau C : `viper-trace` | oui | oui (34 tests) | oui | oui : `a1be5eb`, vert | sans objet |
 | `LARP_TRACE_DRYRUN`, `LARP_MARKERS` | oui | non | oui (release et `diagnostics`) | compilé par les jobs `windows` et `diag` (`a1be5eb`, vert), jamais exécuté | oui : la mesure à blanc |
 | Scripts du niveau B (PIX, RenderDoc) | écrits | non | sans objet | non | oui |
 | Enregistreur et rejoueur réels du niveau C | non | non | non | non | — |
-| Autoréglage (`viper-lab tune`) | oui | oui (13 tests, substitut de RGA, six programmes synthétiques) | oui | vert (`2750705`) | oui : L1 et L2 sur le dump, L3 en jeu |
+| Autoréglage (`viper-lab tune`) | oui | oui (13 tests, substitut de RGA, six programmes synthétiques) | oui | vert (`97ade3e`) | oui : L1 et L2 sur le dump, L3 en jeu |
 | Autolab : `viper-probe replay --aa`, `--variants-file`, texte des réglages | oui | oui (tests portables) | oui | test WARP du rejeu chronométré étendu à `--aa`, pas encore lancé | oui |
 | Autolab : `autolab variants` | oui | oui (programmes console synthétiques) | oui | tests de `viper-lab` des jobs `portable` et `windows`, pas encore lancés | oui : les paquets du propriétaire |
 | Autolab : `autolab run` (orchestration, trait `Probe`) | oui | oui, avec une sonde substituée | oui | étape « Autolab on WARP » écrite, pas encore lancée | oui |

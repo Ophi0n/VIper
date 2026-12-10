@@ -4,7 +4,7 @@ Ce document prépare une campagne courte et prioritaire sur le PC du propriétai
 
 **Pourquoi cette campagne.** Le laboratoire a maintenant une chaîne complète ([lab/autolab.md](lab/autolab.md)) : capturer un dispatch chaud en jeu, le traduire sous chaque point exact de l'espace de l'autoréglage, juger chaque variante bit à bit, chronométrer les variantes justes contre la traduction capturée avec un jumeau A/A dans plusieurs processus, retenir un gagnant, l'écrire dans le fichier que lit `LARP_PROGRAM_OPTIONS`, puis vérifier en jeu, programme par programme, que le gain du rejeu s'y retrouve. Rien de cette chaîne n'a tourné sur la carte. Cette campagne a deux buts, dans cet ordre : montrer que la chaîne marche de bout en bout sur des programmes réels du titre ; obtenir, si elle existe, la première optimisation de VIper trouvée par l'expérience et non par la lecture du code. Elle demande au propriétaire le moins possible : deux préchauffages, deux passes de référence, une session de capture de trois minutes, et la série A/B seulement s'il y a un gagnant.
 
-**Code mesuré : `viper/autolab` au commit `<PIN>`**, à remplacer par l'ingénierie. La capture, `viper-probe`, `viper-lab` et le paquet release de la vérification doivent venir de ce même commit : sinon la garde d'`autolab variants` refuse les paquets. La CI ne se déclenche d'elle-même que sur `dev` ; pour `viper/autolab`, il faut un passage lancé à la main sur ce commit, qui produit `larp-release` et `larp-diag` et lance l'étape « Autolab on WARP » (la chaîne entière sur WARP, en mode `--smoke`, sur un paquet synthétique). **Si le passage de CI du commit n'est pas vert, l'agent s'arrête et le signale.**
+**Code mesuré : `viper/autolab` au commit `97ade3e` (`97ade3e34ceaa1294a37d8fc0db6dadff14381e9`).** Son passage de CI (`workflow_dispatch`, exécution archived) est vert en entier, y compris le test de bout en bout d'autolab sur WARP avec un programme console et trois variantes. La capture, `viper-probe`, `viper-lab` et le paquet release de la vérification doivent venir de ce même commit : sinon la garde d'`autolab variants` refuse les paquets. La CI ne se déclenche d'elle-même que sur `dev` ; pour `viper/autolab`, il faut un passage lancé à la main sur ce commit, qui produit `larp-release` et `larp-diag` et lance l'étape « Autolab on WARP » (la chaîne entière sur WARP, en mode `--smoke`, sur un paquet synthétique). **Si le passage de CI du commit n'est pas vert, l'agent s'arrête et le signale.**
 
 **Ce qui n'a jamais tourné.** Sur la carte : la capture `LARP_RECORD=<hash>:p`, `autolab variants`, `run` et `verify`, le rejeu chronométré et son jumeau A/A, `LARP_PROGRAM_OPTIONS` dans une partie. `Run-Bench.ps1` n'a jamais tourné sur un jeu. La première exécution de chaque outil est un test : une erreur d'outil est un résultat à consigner.
 
@@ -24,7 +24,7 @@ Ce document prépare une campagne courte et prioritaire sur le PC du propriétai
 
 ## 17.2 Le texte pour l'agent
 
-À coller tel quel, après avoir remplacé `<PIN>` et les valeurs de la section « INPUTS » ; il est en anglais à dessein.
+À coller tel quel, après avoir rempli les valeurs de la section « INPUTS » ; il est en anglais à dessein.
 
 ````text
 You are running VIper's autolab campaign on the owner's Windows PC (AMD Radeon RX 6700 XT, Ryzen
@@ -35,8 +35,8 @@ You build and run the tools and collect their outputs. The owner plays the game 
 step needs it; you never play, never touch the game's controls, never load a save and never
 change a setting inside the game, its launcher, Windows, the BIOS or the Radeon software.
 
-INPUTS (given by the owner; PIN by the engineer)
-  PIN   = <PIN>   (full commit hash on branch viper/autolab of Ophi0n/VIper)
+INPUTS (given by the owner; PIN already set by the engineer)
+  PIN   = 97ade3e34ceaa1294a37d8fc0db6dadff14381e9   (full commit hash on branch viper/autolab of Ophi0n/VIper)
   PKG   = <path of the installed larp package: the folder with launcher.cmd, series-s.cmd, bin\, logs\>
   GAME  = <path of the game files>
   WORK  = <a work folder outside PKG and GAME whose path holds no user name, e.g. C:\viper-lab>
@@ -45,10 +45,10 @@ INPUTS (given by the owner; PIN by the engineer)
   ROUTE = <one sentence describing the owner's test route (the earlier campaigns')>
 
 REPOSITORY
-  GitHub: Ophi0n/VIper (private), branch viper/autolab, pinned commit <PIN>. Clone it into a
+  GitHub: Ophi0n/VIper (private), branch viper/autolab, pinned commit 97ade3e34ceaa1294a37d8fc0db6dadff14381e9. Clone it into a
   folder of its own, outside PKG, GAME and WORK, whose path holds no user name:
     gh repo clone Ophi0n/VIper $REPO
-    git -C $REPO checkout <PIN>
+    git -C $REPO checkout 97ade3e34ceaa1294a37d8fc0db6dadff14381e9
   Build and run everything from that commit: the capture, viper-probe, viper-lab and the release
   package of the in-game check must come from the same commit. Documentation edited after it
   (documentation only) is read from the tip of the branch without leaving the pin:
@@ -155,7 +155,7 @@ STEP 0. Environment, CI, builds, tools (no game)
         $dev = (Get-ItemProperty 'HKLM:\SOFTWARE\Microsoft\Windows\CurrentVersion\AppModelUnlock' -ErrorAction SilentlyContinue).AllowDevelopmentWithoutDevLicense -eq 1
       Record HAGS and developer mode (true or false).
   0b. The CI run of the pinned commit:
-        gh run list -R Ophi0n/VIper --workflow CI --commit <PIN>
+        gh run list -R Ophi0n/VIper --workflow CI --commit 97ade3e34ceaa1294a37d8fc0db6dadff14381e9
       If it is not "success", stop the campaign and report. Otherwise:
         gh run download <run id> -R Ophi0n/VIper -n larp-release -D $W\ci\larp-release
         gh run download <run id> -R Ophi0n/VIper -n larp-diag -D $W\ci\larp-diag
