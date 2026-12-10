@@ -257,7 +257,7 @@ jobs:
         env:
           LARP_SMT_REQUIRED: '1'
         run: |
-          packages=(-p larp-shader -p larp-formats -p larp-pipeline -p larp-core -p larp-pe -p viper-capture -p viper-record -p viper-trace -p viper-bench)
+          packages=(-p larp-shader -p larp-formats -p larp-pipeline -p larp-core -p larp-pe -p viper-capture -p viper-record -p viper-trace -p viper-bench -p viper-synth)
           for app in viper-lab viper-probe viper-census; do
             if [ -f "apps/$app/Cargo.toml" ]; then
               packages+=(-p "$app")
