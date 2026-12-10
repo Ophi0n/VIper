@@ -66,7 +66,7 @@ fn variant(p: &Package, name: &str, dxil: Vec<u8>) -> Variant {
 
 fn verdict(bench: &mut Bench, adapter: &str, p: &Package, v: &Variant) -> Verdict {
     let replayer = Replayer::new(&bench.host, p).unwrap_or_else(|why| panic!("{adapter}: {why}"));
-    let (r, _) = replay(bench, &replayer, p, v);
+    let (r, ..) = replay(bench, &replayer, p, v);
     say(&format!("{adapter}: {}", super::super::line(&r)));
     r.verdict
 }

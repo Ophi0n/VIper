@@ -318,6 +318,34 @@ fn runs_are_judged_and_recorded() {
 }
 
 #[test]
+fn a_mismatch_counts_the_dwords_it_differs_by_from_an_ok_base() {
+    let cases = text::cases(fixtures::CASES).expect("the cases");
+    let p = fixture_package("differs", &cases[3], fixtures::WAVE_FAITHFUL);
+    let expected = bytes(&cases[3].expect);
+    assert_eq!(
+        hashes(&p, std::slice::from_ref(&expected)),
+        p.manifest.outputs,
+        "the outputs' bytes hash as the capture's"
+    );
+    let mut other = expected.clone();
+    other[0] ^= 1;
+    other[9] ^= 0x80;
+    other[10] ^= 0x80;
+    let (captured, wrote) = (vec![expected.clone()], vec![other]);
+    assert_eq!(differing_dwords(&captured, &wrote), 2);
+    assert_eq!(differing_dwords(&captured, &captured), 0);
+    assert_eq!(differing_dwords(&[vec![0; 8]], &[vec![0; 14]]), 2);
+    let v = base(&p, false).unwrap();
+    let judged = |verdict| record(&p, &v, "WARP", verdict, None, &[]);
+    let mismatch = judged(Verdict::OutputMismatch);
+    assert_eq!(differs(&mismatch, Some(&captured), &wrote), Some(2));
+    assert_eq!(differs(&mismatch, None, &wrote), None, "no ok base");
+    for other in [Verdict::Ok, Verdict::Nondeterministic, Verdict::Failed] {
+        assert_eq!(differs(&judged(other), Some(&captured), &wrote), None);
+    }
+}
+
+#[test]
 fn the_timing_options_are_read() {
     let r = args("viper-probe replay pkg");
     assert_eq!(

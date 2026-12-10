@@ -126,6 +126,10 @@ pub struct Replayed {
     pub reason: Option<String>,
     /// Per output: the expected hash and the hashes of the two runs.
     pub outputs: Vec<OutputRuns>,
+    /// For an `output-mismatch` replayed beside an `ok` base: the dwords its outputs differ
+    /// by from the base's, which are the capture's.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub differing_dwords: Option<u64>,
 }
 
 impl Replayed {
@@ -218,11 +222,20 @@ mod tests {
             verdict: Verdict::Ok,
             reason: None,
             outputs: Vec::new(),
+            differing_dwords: None,
         };
         assert_eq!(Replayed::parse(&r.json()), Ok(r.clone()));
+        assert!(!r.json().contains("differing_dwords"));
         let older = r.json().replace(",\"settings\":\"LARP_JOIN_EDGES=0\"", "");
         assert!(!older.contains("\"settings\""));
         assert_eq!(Replayed::parse(&older).map(|r| r.settings), Ok(None));
+        let differs = Replayed {
+            verdict: Verdict::OutputMismatch,
+            differing_dwords: Some(3),
+            ..r
+        };
+        assert!(differs.json().contains("\"differing_dwords\":3"));
+        assert_eq!(Replayed::parse(&differs.json()), Ok(differs));
     }
 
     #[test]

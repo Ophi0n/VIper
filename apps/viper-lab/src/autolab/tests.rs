@@ -112,6 +112,7 @@ fn verdict(name: &str, settings: &str, verdict: Verdict) -> Replayed {
         verdict,
         reason: (verdict != Verdict::Ok).then(|| "fabricated".to_owned()),
         outputs: Vec::new(),
+        differing_dwords: None,
     }
 }
 

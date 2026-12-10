@@ -346,7 +346,36 @@ pub fn record(
         verdict,
         reason,
         outputs,
+        differing_dwords: None,
     }
+}
+
+/// The hashes of what a run wrote to `p`'s outputs, each output's bytes end to end.
+pub fn hashes(p: &Package, written: &[Vec<u8>]) -> Vec<Output> {
+    (p.manifest.outputs.iter().zip(written))
+        .map(|(o, bytes)| Output {
+            resource: o.resource,
+            hash: viper_capture::output_hash([&bytes[..]]),
+        })
+        .collect()
+}
+
+/// The dwords in which two runs' outputs differ, output by output; a dword one has and the
+/// other lacks differs.
+pub fn differing_dwords(a: &[Vec<u8>], b: &[Vec<u8>]) -> u64 {
+    let dwords = |(a, b): (&Vec<u8>, &Vec<u8>)| {
+        let longer = a.len().max(b.len()).div_ceil(4);
+        let same = a.chunks(4).zip(b.chunks(4)).filter(|(x, y)| x == y).count();
+        (longer - same) as u64
+    };
+    a.iter().zip(b).map(dwords).sum()
+}
+
+/// For an `output-mismatch` beside an `ok` base, whose outputs are then the capture's: the
+/// dwords what it wrote differs by from what the base wrote.
+pub fn differs(r: &Replayed, base: Option<&[Vec<u8>]>, wrote: &[Vec<u8>]) -> Option<u64> {
+    let base = base.filter(|_| r.verdict == Verdict::OutputMismatch)?;
+    Some(differing_dwords(base, wrote))
 }
 
 /// The verdict of two runs (`Err`: why they could not be made).

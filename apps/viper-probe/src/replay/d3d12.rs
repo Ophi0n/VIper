@@ -11,15 +11,15 @@
 //! - `after`, outside the timestamps: the outputs copied to the read-back buffer when the
 //!   pass reads, every resource back to `COPY_DEST` ([`Replayer::record_leave`]).
 //!
-//! [`Replayer::outputs`] then hashes what the last pass that read wrote.
+//! [`Replayer::written`] then reads back what the last pass that read wrote.
 
 use larp_shader::emit::host::Host;
 use viper_capture::{
-    Argument, Manifest, Output, Package, Parameter, RangeKind, Replayed, Resource, Verdict,
+    Argument, Manifest, Package, Parameter, RangeKind, Replayed, Resource, Verdict,
 };
 use windows::Win32::Graphics::Direct3D12::*;
 
-use super::{Replay, Variant, line, record, variants, verdict};
+use super::{Replay, Variant, differs, hashes, line, record, variants, verdict};
 use crate::bench::{Bench, Work};
 use crate::gpu::{buffer, transition};
 
@@ -43,8 +43,13 @@ pub fn run(args: &Replay) -> Result<(), String> {
     let replayer = Replayer::new(&bench.host, &package)?;
     let mut lines = String::new();
     let mut judged = Vec::new();
+    let mut base: Option<Vec<Vec<u8>>> = None;
     for v in &all {
-        let (r, pso) = replay(&mut bench, &replayer, &package, v);
+        let (mut r, pso, wrote) = replay(&mut bench, &replayer, &package, v);
+        r.differing_dwords = differs(&r, base.as_deref(), &wrote);
+        if judged.is_empty() && r.verdict == Verdict::Ok {
+            base = Some(wrote);
+        }
         println!("{}", line(&r));
         lines += &r.json();
         lines.push('\n');
@@ -59,17 +64,18 @@ pub fn run(args: &Replay) -> Result<(), String> {
     super::timed::time(&mut bench, &replayer, &package, &all, &judged, args)
 }
 
-/// `v` run twice on `bench` and judged; its pipeline where it was made.
+/// `v` run twice on `bench` and judged; its pipeline where it was made, and what its first
+/// run wrote to the outputs.
 pub fn replay(
     bench: &mut Bench,
     replayer: &Replayer,
     p: &Package,
     v: &Variant,
-) -> (Replayed, Option<ID3D12PipelineState>) {
+) -> (Replayed, Option<ID3D12PipelineState>, Vec<Vec<u8>>) {
     let adapter = bench.adapter.name.clone();
     if let Some(why) = &v.forbidden {
         let r = record(p, v, &adapter, Verdict::Refused, Some(why.clone()), &[]);
-        return (r, None);
+        return (r, None, Vec::new());
     }
     if let Some(why) = &v.refused {
         let r = record(
@@ -80,15 +86,13 @@ pub fn replay(
             Some(why.clone()),
             &[],
         );
-        return (r, None);
+        return (r, None, Vec::new());
     }
     let pso = match replayer.pipeline(&v.dxil) {
         Ok(pso) => pso,
         Err(why) => {
-            return (
-                record(p, v, &adapter, Verdict::Failed, Some(why), &[]),
-                None,
-            );
+            let r = record(p, v, &adapter, Verdict::Failed, Some(why), &[]);
+            return (r, None, Vec::new());
         }
     };
     let pass = Pass {
@@ -97,13 +101,15 @@ pub fn replay(
         read: true,
     };
     let runs = (0..2)
-        .map(|_| bench.once(&pass).and_then(|()| replayer.outputs()))
+        .map(|_| bench.once(&pass).and_then(|()| replayer.written()))
         .collect::<Result<Vec<_>, _>>();
-    let (verdict, reason) = verdict(p, &runs);
-    (
-        record(p, v, &adapter, verdict, reason, &runs.unwrap_or_default()),
-        Some(pso),
-    )
+    let hashed = (runs.as_ref())
+        .map(|runs| runs.iter().map(|w| hashes(p, w)).collect())
+        .map_err(String::clone);
+    let (verdict, reason) = verdict(p, &hashed);
+    let r = record(p, v, &adapter, verdict, reason, &hashed.unwrap_or_default());
+    let wrote = runs.ok().and_then(|runs| runs.into_iter().next());
+    (r, Some(pso), wrote.unwrap_or_default())
 }
 
 /// A pipeline of a package's replay as the session runs it; `read`: the outputs read
@@ -732,8 +738,8 @@ impl Replayer {
         });
     }
 
-    /// The hashes of what the last run wrote to the outputs, in the manifest's order.
-    pub fn outputs(&self) -> Result<Vec<Output>, String> {
+    /// What the last run wrote to the outputs, in the manifest's order.
+    pub fn written(&self) -> Result<Vec<Vec<u8>>, String> {
         let Some(back) = &self.readback else {
             return Ok(Vec::new());
         };
@@ -743,23 +749,19 @@ impl Replayer {
             back.Map(0, None, Some(&mut at))
                 .map_err(err("mapping the read-back buffer"))?;
             let bytes = std::slice::from_raw_parts(at.cast::<u8>(), back.GetDesc().Width as usize);
-            let hashes = self
-                .reads
-                .iter()
-                .map(|(i, places)| Output {
-                    resource: *i as u32,
-                    hash: hash_places(bytes, places),
-                })
+            let written = (self.reads.iter())
+                .map(|(_, places)| gather(bytes, places))
                 .collect();
             back.Unmap(0, Some(&D3D12_RANGE { Begin: 0, End: 0 }));
-            hashes
+            written
         };
         Ok(all)
     }
 }
 
-/// An output's hash: a buffer's regions, a texture's rows without their padding.
-fn hash_places(bytes: &[u8], places: &[Place]) -> String {
+/// An output's bytes: a buffer's regions, a texture's rows without their padding, end to
+/// end.
+fn gather(bytes: &[u8], places: &[Place]) -> Vec<u8> {
     let parts = places.iter().flat_map(|place| -> Vec<&[u8]> {
         match *place {
             Place::Bytes { at, bytes: len, .. } => vec![&bytes[at as usize..(at + len) as usize]],
@@ -779,7 +781,7 @@ fn hash_places(bytes: &[u8], places: &[Place]) -> String {
             }
         }
     });
-    viper_capture::output_hash(parts)
+    parts.flatten().copied().collect()
 }
 
 fn heap(
