@@ -577,6 +577,11 @@ fn open_change(store: &mut Store, r: &mut Record, first: u32, new: (u32, u32)) {
         Some((hosted, hashes)) => (Some(hosted), true, hashes),
         None => (shape.as_deref().and_then(Hosted::for_handle), false, None),
     };
+    if !found
+        && let Some(hosted) = &hosted
+    {
+        ahead::make(hosted);
+    }
     if shape.is_none() {
         premise(PLACE, || {
             format!(
@@ -603,6 +608,52 @@ fn open_change(store: &mut Store, r: &mut Record, first: u32, new: (u32, u32)) {
         found_hashes,
         hashes: Hashes::new(),
     });
+}
+
+/// Change textures made ahead, on a thread of their own, from the change's
+/// opening (`LARP_TEX_AHEAD=1`).
+///
+/// A change's host texture is made by the first that needs it
+/// ([`Hosted::texture`]): mostly the submission whose list copies the
+/// change's levels in (`Host::mips_send`), on the submitting thread. The
+/// title changes the level sets of thousands of textures as the view moves
+/// or narrows (a gun's sight): on an RX 7700 XT (lisan-al-gaib 18138c9b) a
+/// drive made 12,000 to 30,000 every 30 s, and one submission up to 3,940
+/// of them, 18 to 480 ms of a frame. A change is opened before its levels'
+/// bytes are read: made here meanwhile, the submission finds it made. A
+/// texture is made once whoever comes first ([`Hosted::texture`] is a
+/// `OnceLock`), so a submission that gets there first makes it as before,
+/// or waits for the one being made here; a change dropped before it is
+/// reached here is skipped.
+mod ahead {
+    use super::Hosted;
+    use std::sync::{Arc, OnceLock, mpsc};
+
+    /// Makes `hosted`'s texture on the thread, unless something else has
+    /// by then or nothing holds it any more.
+    pub(super) fn make(hosted: &Arc<Hosted>) {
+        if !crate::perf_flags::tex_ahead() {
+            return;
+        }
+        static SEND: OnceLock<Option<mpsc::Sender<Arc<Hosted>>>> = OnceLock::new();
+        let send = SEND.get_or_init(|| {
+            let (send, jobs) = mpsc::channel::<Arc<Hosted>>();
+            std::thread::Builder::new()
+                .name("larp: mip textures ahead".into())
+                .spawn(move || {
+                    for hosted in jobs {
+                        if Arc::strong_count(&hosted) > 1 {
+                            hosted.texture(crate::texevents::Maker::Ahead);
+                        }
+                    }
+                })
+                .ok()
+                .map(|_| send)
+        });
+        if let Some(send) = send {
+            let _ = send.send(hosted.clone());
+        }
+    }
 }
 
 /// The levels of `r`'s description.
