@@ -54,7 +54,7 @@ pub(super) mod gpu {
 
     use super::super::host::Host;
     use super::super::{HostShader, lower, validator};
-    use crate::native::{ComputeIo, HwStage, NativeProgram, ResourceType, RootParam, RootType, StageIo, UsedResource};
+    use crate::native::{ComputeIo, HwStage, ModeBits, NativeProgram, ResourceType, RootParam, RootType, StageIo, UsedResource};
     use crate::{io, ir, resource, structure};
 
     const S_ENDPGM: u32 = 0xBF81_0000;
@@ -164,6 +164,7 @@ pub(super) mod gpu {
             stage: HwStage::Cs,
             wave64,
             vgprs: 8,
+            mode: ModeBits::TITLE,
             layout: vec![
                 RootParam {
                     root: RootType::Constants,
@@ -1170,6 +1171,7 @@ pub(super) mod gpu {
             stage: HwStage::Cs,
             wave64: false,
             vgprs: 8,
+            mode: ModeBits::TITLE,
             layout: vec![
                 RootParam { root: RootType::Constants, table_offset_dwords: 0, sgprs: 4, base_register: 0, user_data: 0, slot: 0 },
                 RootParam { root: RootType::Table, table_offset_dwords: 0, sgprs: 1, base_register: 0, user_data: 4, slot: 1 },
@@ -1504,6 +1506,7 @@ pub(super) mod gpu {
             stage: HwStage::Cs,
             wave64: false,
             vgprs: 4,
+            mode: ModeBits::TITLE,
             layout: vec![
                 RootParam {
                     root: RootType::Constants,

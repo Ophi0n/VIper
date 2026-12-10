@@ -19,6 +19,7 @@
 //!         +0x14 u32 flags: bit 5 wave32 (else wave64)
 //!         +0x28 u64 root layout table, +0x30 u64 used-resource table
 //!               (payload-relative), +0x38 u32 and +0x3c u32 their counts
+//!         +0x44 u32 FLOAT_MODE (0xC0 in every record of the title)
 //!         +0x50 u32 bits 0-9 VGPRs used, bits 20-27 SGPRs used
 //! layout  20 B: u32 root type, u32 table offset (dwords), u32 user SGPRs,
 //!               u32 base register, u8 first user-data dword, u8 root slot,
@@ -95,6 +96,7 @@ const RECORD_SIZE: u64 = 0x54;
 const RECORD_FLAGS: usize = 0x14;
 const FLAG_WAVE32: u32 = 1 << 5;
 const RECORD_REGS: usize = 0x50;
+const RECORD_FLOAT_MODE: usize = 0x44;
 const RECORD_LAYOUT: usize = 0x28;
 const RECORD_USED: usize = 0x30;
 const RECORD_COUNTS: usize = 0x38;
@@ -155,6 +157,8 @@ pub struct NativeProgram {
     pub wave64: bool,
     /// VGPRs the program uses (v0 up to this), the bound of indexed access.
     pub vgprs: u16,
+    /// The float MODE it starts with.
+    pub mode: ModeBits,
     /// Where the root signature's parameters arrive (user SGPRs).
     pub layout: Vec<RootParam>,
     /// The descriptors the program reads, by root parameter.
@@ -162,6 +166,31 @@ pub struct NativeProgram {
     pub io: StageIo,
     /// GFX10 machine code, as stored.
     pub code: Vec<u8>,
+}
+
+/// The bits of MODE a program starts with, which the hardware loads from its
+/// `*_PGM_RSRC1` (RDNA 2: FLOAT_MODE in bits 19:12, DX10_CLAMP 21, IEEE_MODE 23), as far as
+/// its record gives them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
+pub struct ModeBits {
+    /// FLOAT_MODE, MODE's bits 7:0: the rounding of f32 (1:0) and of f16 and f64 (3:2), the
+    /// denormals of f32 (5:4) and of f16 and f64 (7:6), the high bit of a pair keeping output
+    /// denormals, the low one input denormals. The record's dword at +0x44.
+    pub float: u8,
+    /// IEEE_MODE: `None`, no record field VIper knows holds it.
+    pub ieee: Option<bool>,
+    /// DX10_CLAMP: `None`, no record field VIper knows holds it.
+    pub dx10_clamp: Option<bool>,
+}
+
+impl ModeBits {
+    /// What every program record of the title holds at +0x44: f32 denormals flushed, f16
+    /// and f64 ones kept, rounding to nearest even; IEEE_MODE and DX10_CLAMP not given.
+    pub const TITLE: ModeBits = ModeBits { float: 0xC0, ieee: None, dx10_clamp: None };
+    /// FLOAT_MODE's bit that keeps f32 output denormals.
+    pub const F32_OUTPUT_DENORMALS: u8 = 1 << 5;
+    /// FLOAT_MODE's bit that keeps f16 (and f64) output denormals.
+    pub const F16_OUTPUT_DENORMALS: u8 = 1 << 7;
 }
 
 impl NativeProgram {
@@ -593,10 +622,16 @@ fn programs(fssm: &[u8]) -> Result<Vec<NativeProgram>, ShaderError> {
             HwStage::Ms => ms_io(stage_data, u32_at(record, RECORD_LDS)?)?,
             _ => StageIo::None,
         };
+        let mode = ModeBits {
+            float: u32_at(record, RECORD_FLOAT_MODE)? as u8,
+            ieee: None,
+            dx10_clamp: None,
+        };
         out.push(NativeProgram {
             stage,
             wave64: u32_at(record, RECORD_FLAGS)? & FLAG_WAVE32 == 0,
             vgprs,
+            mode,
             layout,
             used,
             io,
@@ -719,4 +754,39 @@ fn le32(entry: &[u8], at: usize) -> u32 {
 fn bytes(data: &[u8], offset: u64, len: u64) -> Option<&[u8]> {
     let start = usize::try_from(offset).ok()?;
     data.get(start..start.checked_add(usize::try_from(len).ok()?)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    /// An unpacked FSSM blob with one compute program, `float_mode` at its record's +0x44.
+    fn fssm(float_mode: u32) -> Vec<u8> {
+        const RECORD: usize = 0x68;
+        const CODE: usize = RECORD + RECORD_SIZE as usize + CS_THREADS + 12;
+        let mut payload = vec![0u8; CODE + 4];
+        let put = |p: &mut [u8], at: usize, v: &[u8]| p[at..at + v.len()].copy_from_slice(v);
+        put(&mut payload, 0, &GRAPHICS_SLOT_COUNT.to_le_bytes());
+        for (_, slot) in SLOTS {
+            put(&mut payload, slot, &ABSENT.to_le_bytes());
+        }
+        put(&mut payload, 0x60, &(RECORD as u64).to_le_bytes());
+        put(&mut payload, RECORD, &(CODE as u64).to_le_bytes());
+        put(&mut payload, RECORD + 8, &4u64.to_le_bytes());
+        put(&mut payload, RECORD + RECORD_FLOAT_MODE, &float_mode.to_le_bytes());
+        put(&mut payload, CODE, &0xBF81_0000u32.to_le_bytes());
+        let mut out = b"FSSM".to_vec();
+        out.extend(FSSM_VERSION.to_le_bytes());
+        out.extend((payload.len() as u64).to_le_bytes());
+        out.extend(payload);
+        out
+    }
+
+    #[test]
+    fn a_program_starts_with_the_float_mode_of_its_record() {
+        for float in [0xC0, 0xF0, 0x00] {
+            let [p] = &programs(&fssm(float)).expect("a program")[..] else { panic!("one program") };
+            assert_eq!(p.mode, ModeBits { float: float as u8, ieee: None, dx10_clamp: None });
+        }
+    }
 }

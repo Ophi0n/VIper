@@ -59,7 +59,7 @@ use std::collections::HashMap;
 use super::bitcode::interp::{Host, capture};
 use super::bitcode::{Module, opt};
 use super::{HostShader, UserData};
-use crate::native::{ComputeIo, HwStage, NativeProgram, ResourceType, RootParam, RootType, StageIo, UsedResource};
+use crate::native::{ComputeIo, HwStage, ModeBits, NativeProgram, ResourceType, RootParam, RootType, StageIo, UsedResource};
 use crate::{io, ir, resource, structure};
 use asm::*;
 
@@ -360,6 +360,7 @@ fn native_of(code: Vec<u8>, wave64: bool, threads: u32) -> NativeProgram {
         stage: HwStage::Cs,
         wave64,
         vgprs: 32,
+        mode: ModeBits::TITLE,
         layout: vec![param(RootType::Constants, 4, 0, 0), param(RootType::Table, 1, 4, 1)],
         used: vec![view(0), view(8)],
         // 5 user SGPRs (s0..s4), the group id in s5
@@ -801,6 +802,7 @@ fn lane_number_pixel(wave64: bool, vars: &[(&str, &str)]) -> (Module, HostShader
         stage: HwStage::Ps,
         wave64,
         vgprs: 4,
+        mode: ModeBits::TITLE,
         layout: vec![table],
         used: vec![view],
         io: StageIo::Ps { inputs: Vec::new(), input_addr: 0, db_shader_control: 0, patches: Vec::new() },
