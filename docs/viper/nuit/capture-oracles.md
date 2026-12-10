@@ -13,6 +13,8 @@ Le [dernier pilote](capture-couverture.md#observations-dans-le-titre) a refusé 
 
 Le code en place se lit dans [le binder](../../../crates/larp-gpu/src/draw.rs), [le suivi des listes](../../../crates/larp-gpu/src/host.rs), [les barrières](../../../crates/larp-gpu/src/barriers.rs) et [le producteur](../../../crates/larp-gpu/src/passrec/package.rs).
 
+Le cas restant est un état établi dans une autre liste. Pour une ressource prouvée inchangée depuis le début de la liste consommante jusqu'à l'appel, une copie préparée à la soumission peut partir du layout effectif des listes précédentes. L'identité et la génération d'alias doivent toujours correspondre. Si le producteur est sur une autre file, cette copie doit prendre part aux deux sens d'attente de `Touch`. Le premier test qui manque enregistre le consommateur avant le producteur, soumet le producteur en premier, puis vérifie les octets capturés et l'ordre inverse. Une ressource modifiée avant l'appel dans sa propre liste exige une preuve au point exact de l'appel. [Ordre des listes et ressources](../../../crates/larp-gpu/src/host.rs) · [Synchronisation D3D12](https://learn.microsoft.com/en-us/windows/win32/direct3d12/user-mode-heap-synchronization).
+
 ## Audit sans copies GPU
 
 Deux modes bornés sont maintenant disponibles dans le [code d’audit](../../../crates/larp-gpu/src/passrec/package/audit.rs).
@@ -22,7 +24,7 @@ Deux modes bornés sont maintenant disponibles dans le [code d’audit](../../..
 
 Le mode échantillonne au plus douze frames distinctes par programme. Le journal compte les vérifications réussies, refusées et bloquées par une dépendance. Chaque argument ou slot utilise un plan temporaire distinct. Une résolution invalide ne contamine donc pas la suivante. Le plan global et son volume sont contrôlés quand ses entrées ont été résolues. Pour une texture refusée, le journal peut inclure le format, la forme et les layouts soumis observés. Ces layouts globaux renseignent le diagnostic. Ils ne servent pas à autoriser une copie au moment de l’enregistrement.
 
-Le test de préflight vérifie un argument connu, un argument sans backing, un heap absent et un buffer d’arguments indirects hors limites dans le même rapport. Le mode ne prouve ni le contenu produit par la carte ni l’issue d’une écriture de paquet.
+Le test de préflight vérifie un argument connu, un argument sans backing, un heap absent et un buffer d’arguments indirects hors limites dans le même rapport. Le mode ne prouve ni le contenu produit par la carte ni l’issue d’une écriture de paquet. Le contrôle des paramètres d’un draw reste groupé lorsque sa structure ne peut pas être établie.
 
 ## Comparer avec un oracle externe
 
