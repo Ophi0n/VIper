@@ -68,6 +68,14 @@ pub fn rule_id(vars_text: &str, source: &str, target: &str, pre: Option<&str>) -
     format!("r-{}", &blake3::hash(key.as_bytes()).to_hex()[..16])
 }
 
+/// `id` within the models a problem states: the console's MODE and the host environments a
+/// rule is proved under are part of what it says.
+fn scoped(id: &str, p: &Problem) -> String {
+    let envs: Vec<String> = p.target_envs.iter().map(|e| e.name()).collect();
+    let key = format!("{id}\n{}\n{}", p.spec_env.name(), envs.join("; "));
+    format!("r-{}", &blake3::hash(key.as_bytes()).to_hex()[..16])
+}
+
 #[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
 pub struct Assumptions {
     pub console: Vec<String>,
@@ -230,7 +238,7 @@ pub fn records(p: &Problem, o: &Outcome, s: &Settings, solver: &str) -> Vec<Rule
     };
     if o.precondition == "vacuous" || o.precondition.starts_with("unknown") {
         let note = format!("the precondition is {}: no rule", o.precondition);
-        return vec![record(
+        let mut r = record(
             "negative",
             format!("{}: precondition", p.title),
             o.precondition.clone(),
@@ -238,7 +246,9 @@ pub fn records(p: &Problem, o: &Outcome, s: &Settings, solver: &str) -> Vec<Rule
             Vec::new(),
             None,
             note,
-        )];
+        );
+        r.id = scoped(&r.id, p);
+        return vec![r];
     }
     let n = p.target_envs.len();
     let status = |checks: &[Check]| -> String {
@@ -252,7 +262,16 @@ pub fn records(p: &Problem, o: &Outcome, s: &Settings, solver: &str) -> Vec<Rule
             .map_or("unknown".into(), |c| c.verdict.clone())
     };
     let mut out: Vec<Rule> = Vec::new();
+    let translator = |expr: &str| {
+        o.baselines
+            .iter()
+            .find(|(_, b)| b.expr == expr)
+            .map(|(name, _)| name.clone())
+    };
     for (i, f) in o.found.iter().enumerate() {
+        let note = translator(&f.expr).map_or(String::new(), |name| {
+            format!("found again: the translator's form `{name}`")
+        });
         out.push(record(
             "rule",
             format!("{} #{}", p.title, i + 1),
@@ -260,10 +279,14 @@ pub fn records(p: &Problem, o: &Outcome, s: &Settings, solver: &str) -> Vec<Rule
             Some(f.expr.clone()),
             f.checks.clone(),
             Some(f.cost),
-            String::new(),
+            note,
         ));
     }
-    for (name, b) in &o.baselines {
+    for (name, b) in o
+        .baselines
+        .iter()
+        .filter(|(_, b)| !o.found.iter().any(|f| f.expr == b.expr))
+    {
         out.push(record(
             "baseline",
             format!("{}: {name}", p.title),
@@ -273,6 +296,44 @@ pub fn records(p: &Problem, o: &Outcome, s: &Settings, solver: &str) -> Vec<Rule
             Some(b.cost),
             format!("the translator's form `{name}`"),
         ));
+    }
+    for (i, c) in o.conditional.iter().enumerate() {
+        let mut r = record(
+            "rule",
+            format!("{} under a precondition #{}", p.title, i + 1),
+            status(&c.checks),
+            Some(c.target.clone()),
+            c.checks.clone(),
+            parse(&c.target, &v).ok().map(|e| crate::cost::cost(&e, &v)),
+            format!(
+                "precondition inferred from the fact vocabulary, the weakest found ({} questions)",
+                c.tried
+            ),
+        );
+        r.id = rule_id(&p.vars, &p.spec, &c.target, Some(&c.pre));
+        r.domain = format!("inputs where {} holds", c.pre);
+        r.pre = Some(c.pre.clone());
+        out.push(r);
+    }
+    for target in &o.unsaved {
+        let mut r = record(
+            "negative",
+            format!("{}: no precondition for {target}", p.title),
+            "negative".into(),
+            None,
+            Vec::new(),
+            None,
+            format!(
+                "`{target}` is wrong in general and no precondition of the fact vocabulary was proved for it (refuted, or z3 undecided)"
+            ),
+        );
+        r.id = rule_id(
+            &p.vars,
+            &p.spec,
+            &format!("unsaved {target}"),
+            p.pre.as_deref(),
+        );
+        out.push(r);
     }
     if matches!(o.verdict.as_str(), "none" | "equal") {
         let reach = if o.stats.timed_out || o.stats.bank_full {
@@ -293,6 +354,9 @@ pub fn records(p: &Problem, o: &Outcome, s: &Settings, solver: &str) -> Vec<Rule
             None,
             note,
         ));
+    }
+    for r in &mut out {
+        r.id = scoped(&r.id, p);
     }
     out
 }
