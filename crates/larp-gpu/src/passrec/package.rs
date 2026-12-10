@@ -45,6 +45,8 @@ mod draws;
 #[cfg(test)]
 mod event_copy_tests;
 #[cfg(test)]
+mod depth_read_tests;
+#[cfg(test)]
 mod texture_output_tests;
 mod outcomes;
 
@@ -853,9 +855,7 @@ fn record_prepared_copies(
             }
             (Resource::Texture { .. }, Some(Copied::Texture { .. })) => {
                 let prepared = prepared.expect("a prepared texture copy");
-                if let Some([read, _]) = &prepared.barriers {
-                    crate::barriers::record_textures(l, std::slice::from_ref(read));
-                }
+                crate::barriers::record_textures(l, &prepared.barriers[0]);
                 if let Some(rest) = prepared.legacy {
                     let barrier = crate::host::transition(&p.resource, rest, D3D12_RESOURCE_STATE_COPY_SOURCE);
                     // SAFETY: preflight verified this owned resource is in its resting state.
@@ -867,9 +867,7 @@ fn record_prepared_copies(
                     // SAFETY: returned to the state in which the caller bound the resource.
                     unsafe { l.ResourceBarrier(&[barrier]) };
                 }
-                if let Some([_, back]) = &prepared.barriers {
-                    crate::barriers::record_textures(l, std::slice::from_ref(back));
-                }
+                crate::barriers::record_textures(l, &prepared.barriers[1]);
             }
             _ => {}
         }
@@ -887,7 +885,7 @@ fn copy_fits(offset: u64, size: u64, width: u64) -> bool {
 }
 
 struct TextureCopy {
-    barriers: Option<[crate::barriers::Texture; 2]>,
+    barriers: [Vec<crate::barriers::Texture>; 2],
     legacy: Option<D3D12_RESOURCE_STATES>,
     footprints: Vec<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>,
 }
@@ -900,9 +898,9 @@ fn prepare_texture(
     bytes: u64,
     single_queue: bool,
 ) -> Result<TextureCopy, Refused> {
-    const DEPTH_STENCIL: u32 = 0x2;
     // SAFETY: a live texture.
     let d = unsafe { planned.resource.GetDesc() };
+    let depth = d.Flags.contains(D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL);
     let mut legacy = None;
     let source = planned.texture.as_ref().ok_or("a texture of no host copy")?;
     let title_layouts = match source {
@@ -921,28 +919,30 @@ fn prepare_texture(
             if !rest.contains(D3D12_RESOURCE_STATE_COPY_SOURCE) {
                 legacy = Some(rest);
             }
-            None
+            Default::default()
         }
         TextureSource::Title(texture) => {
-            if title_layouts.is_some_and(|layouts| {
+            if let Some(layouts) = title_layouts.as_ref().filter(|_| depth) {
+                depth_copy_barriers(&planned.resource, layouts)?
+            } else if title_layouts.is_some_and(|layouts| {
                 layouts.into_iter().all(|l| crate::barriers::holds(l, crate::barriers::ACCESS_COPY_SOURCE))
             }) {
-                None
+                Default::default()
             } else {
                 let state = list
                     .last_use(texture)
                     .ok_or("a title texture without registered use or in-list copy-source layouts")?;
-                let barriers = crate::barriers::read_first(&planned.resource, state, d.Flags.0 as u32 & DEPTH_STENCIL != 0);
+                let barriers = crate::barriers::read_first(&planned.resource, state, depth);
                 if barriers.is_some() && rows.len() != 1 {
                     return Err("a writable texture's full subresource layouts are not tracked for capture".into());
                 }
-                if state == crate::host::TEXTURE_READ && d.Flags.0 as u32 & DEPTH_STENCIL != 0 {
-                    return Err("a depth read without a copy-source layout".into());
+                if state == crate::host::TEXTURE_READ && depth {
+                    return Err(format!("a depth read without in-list layouts for all {} subresources", rows.len()));
                 }
                 if barriers.is_none() && state != crate::host::TEXTURE_READ {
                     return Err("a title texture use without a supported copy layout".into());
                 }
-                barriers
+                barriers.map_or_else(Default::default, |pair| pair.map(|barrier| vec![barrier]))
             }
         }
         TextureSource::Event(owner) => {
@@ -957,7 +957,7 @@ fn prepare_texture(
                     return Err("a loaded mip handle is outside its resting state in this list".into());
                 }
             }
-            None
+            Default::default()
         }
     };
     let (layouts, _) = footprints(device, &d, 0)?;
@@ -983,6 +983,31 @@ fn prepare_texture(
         placed.push(layout);
     }
     Ok(TextureCopy { barriers, legacy, footprints: placed })
+}
+
+/// Bracket each proven depth/stencil subresource in its own layout. A plane
+/// already readable by copy needs no barrier, even if another plane does.
+fn depth_copy_barriers(resource: &ID3D12Resource, layouts: &[u32]) -> Result<[Vec<crate::barriers::Texture>; 2], Refused> {
+    use crate::barriers::{ACCESS_COPY_SOURCE, around, holds};
+
+    let [mut before, mut after] = <[Vec<_>; 2]>::default();
+    for (subresource, &layout) in layouts.iter().enumerate() {
+        if holds(layout, ACCESS_COPY_SOURCE) {
+            continue;
+        }
+        let access = match D3D12_BARRIER_LAYOUT(layout as i32) {
+            D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_READ => D3D12_BARRIER_ACCESS_DEPTH_STENCIL_READ,
+            D3D12_BARRIER_LAYOUT_DEPTH_STENCIL_WRITE => D3D12_BARRIER_ACCESS_DEPTH_STENCIL_READ | D3D12_BARRIER_ACCESS_DEPTH_STENCIL_WRITE,
+            _ => return Err(format!("a depth texture subresource in unsupported copy layout {layout}")),
+        };
+        let [mut read, mut restore] = around(resource, [subresource as u32, 0, 0, 0, 0, 0], layout, ACCESS_COPY_SOURCE);
+        read.access[0] = access.0 as u32;
+        restore.sync[1] = D3D12_BARRIER_SYNC_DEPTH_STENCIL.0 as u32;
+        restore.access[1] = access.0 as u32;
+        before.push(read);
+        after.push(restore);
+    }
+    Ok([before, after])
 }
 
 fn copy_texture_subresources(
