@@ -65,7 +65,7 @@ fn texture_desc(texture: &HostTexture) -> D3D12_RESOURCE_DESC {
     unsafe { texture.texture.GetDesc() }
 }
 
-fn target(plan: &mut Plan, t: &Attached<D3D12_RENDER_TARGET_VIEW_DESC>) -> Result<Target, Refused> {
+pub(super) fn target(plan: &mut Plan, t: &Attached<D3D12_RENDER_TARGET_VIEW_DESC>) -> Result<Target, Refused> {
     let described = |resource, d: &D3D12_RENDER_TARGET_VIEW_DESC| viper_capture::d3d12::target(resource, d);
     let made = match (&t.texture, &t.desc) {
         (None, Some(d)) => described(None, d),

@@ -96,6 +96,7 @@ const SYNC_COMPUTE_SHADING: u32 = 0x80;
 pub(crate) const SYNC_COPY: u32 = 0x200;
 pub(crate) const SYNC_EXECUTE_INDIRECT: u32 = 0x800;
 pub(crate) const SYNC_ALL_SHADING: u32 = 0x1000;
+const SYNC_SPLIT: u32 = 0x8000_0000;
 // D3D12_BARRIER_ACCESS bits.
 pub(crate) const ACCESS_COMMON: u32 = 0;
 pub(crate) const ACCESS_UNORDERED_ACCESS: u32 = 0x10;
@@ -205,6 +206,38 @@ pub(crate) struct Texture {
     flags: u32,
 }
 
+#[cfg(feature = "capture")]
+#[derive(Clone, Copy)]
+pub(crate) enum TextureCaptureError {
+    SplitPending,
+    Inaccessible,
+}
+
+#[cfg(feature = "capture")]
+impl TextureCaptureError {
+    pub(crate) fn reason(self) -> &'static str {
+        match self {
+            Self::SplitPending => "a title texture has a pending split barrier in this list",
+            Self::Inaccessible => "a title texture has an inaccessible subresource in this list",
+        }
+    }
+}
+
+#[cfg(feature = "capture")]
+impl Texture {
+    /// What an inserted copy must not access after this barrier. A split
+    /// begins with SPLIT in SyncAfter, and ends with SPLIT in SyncBefore.
+    pub(crate) fn capture_error(&self) -> Option<TextureCaptureError> {
+        if self.sync[1] & SYNC_SPLIT != 0 {
+            Some(TextureCaptureError::SplitPending)
+        } else if self.access[1] == ACCESS_NO_ACCESS || self.layout[1] == LAYOUT_UNDEFINED {
+            Some(TextureCaptureError::Inaccessible)
+        } else {
+            None
+        }
+    }
+}
+
 /// Every subresource of a texture, as a barrier's range.
 pub(crate) const WHOLE: [u32; 6] = [ALL_SUBRESOURCES, 0, 0, 0, 0, 0];
 
@@ -222,9 +255,9 @@ fn written_layout(layout: u32) -> bool {
 /// each). `depth_unordered`: the texture is a depth texture the title also
 /// asks unordered access for.
 fn side(layout: u32, access: u32, sync: u32, depth_unordered: bool) -> (u32, u32, u32) {
-    // (ALL names every stage: no other bit goes with it. NONE goes with no
+    // (ALL and SPLIT stand alone. NONE goes with no
     // access.)
-    let with_copy = |sync: u32| if sync & SYNC_ALL != 0 || sync == SYNC_NONE { sync } else { sync | SYNC_COPY };
+    let with_copy = |sync: u32| if sync & (SYNC_ALL | SYNC_SPLIT) != 0 || sync == SYNC_NONE { sync } else { sync | SYNC_COPY };
     match layout {
         LAYOUT_DISPLAYED => (LAYOUT_COMMON, ACCESS_COMMON, SYNC_ALL),
         LAYOUT_UNORDERED_ACCESS if depth_unordered => {
@@ -1088,7 +1121,7 @@ pub(crate) fn title_groups(list: &HostList, count: u32, groups: *const u8) -> bo
         #[cfg(feature = "diagnostics")]
         stated(list, read);
         for (texture, &(at, says)) in read.textures.iter().zip(&read.says) {
-            list.stated(&read.copies[at], texture.sub, texture.layout[1], says);
+            list.stated(&read.copies[at], texture, says);
         }
         for (_, at, twin, sub) in read.twins.iter().filter(|t| !t.0) {
             list.twin_out(&read.copies[*at], twin, *sub);
@@ -1654,6 +1687,14 @@ pub(crate) mod stats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn host_copy_access_preserves_a_split_sync_marker() {
+        let (layout, access, sync) = side(LAYOUT_SHADER_RESOURCE, ACCESS_SHADER_RESOURCE, SYNC_SPLIT, false);
+        assert_eq!(layout, LAYOUT_GENERIC_READ);
+        assert_eq!(access, ACCESS_SHADER_RESOURCE | ACCESS_COPY_SOURCE);
+        assert_eq!(sync, SYNC_SPLIT);
+    }
 
     #[test]
     fn copy_source_holds_only_compatible_layouts() {

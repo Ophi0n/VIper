@@ -37,9 +37,15 @@ use crate::pipeline::host::{HostPipeline, Stage};
 use crate::resource::HostTexture;
 use crate::texevents::Hosted;
 
+#[cfg(test)]
+mod binding_matrix_tests;
+#[cfg(test)]
+mod draw_output_tests;
 mod draws;
 #[cfg(test)]
 mod event_copy_tests;
+#[cfg(test)]
+mod texture_output_tests;
 mod outcomes;
 
 pub(crate) use draws::{Attached, DrawBound};
@@ -752,25 +758,89 @@ fn layout(device: &ID3D12Device, planned: &[Planned], m: &Manifest) -> Result<(V
     Ok((before, after, at))
 }
 
-/// Validates the texture copies before recording any commands into the list.
+/// Validates the copies before recording any commands into the list.
 fn record_copies(
     device: &ID3D12Device,
     list: &HostList,
     planned: &[Planned],
     m: &Manifest,
     copied: &[Option<&Copied>],
-    (readback, record): (&ID3D12Resource, Option<(&ID3D12Resource, u64, u64)>),
+    targets: (&ID3D12Resource, Option<(&ID3D12Resource, u64, u64)>),
 ) -> Result<(), Refused> {
-    // SAFETY: the live read-back buffer allocated for this package.
-    let bytes = unsafe { readback.GetDesc() }.Width;
-    let textures = planned
+    record_copies_on(device, list, planned, m, copied, targets, single_graphics_queue())
+}
+
+fn single_graphics_queue() -> bool {
+    !crate::host::late() || crate::queues::for_kind(2) == crate::queues::GRAPHICS
+}
+
+fn record_copies_on(
+    device: &ID3D12Device,
+    list: &HostList,
+    planned: &[Planned],
+    m: &Manifest,
+    copied: &[Option<&Copied>],
+    (readback, record): (&ID3D12Resource, Option<(&ID3D12Resource, u64, u64)>),
+    single_queue: bool,
+) -> Result<(), Refused> {
+    let bytes = buffer_width(readback).ok_or("a read-back resource that is not a buffer")?;
+    let textures = prepare_copies(device, list, planned, m, copied, (bytes, record), single_queue)?;
+    record_prepared_copies(list, planned, m, copied, (readback, record), textures);
+    Ok(())
+}
+
+fn prepare_copies(
+    device: &ID3D12Device,
+    list: &HostList,
+    planned: &[Planned],
+    m: &Manifest,
+    copied: &[Option<&Copied>],
+    (bytes, record): (u64, Option<(&ID3D12Resource, u64, u64)>),
+    single_queue: bool,
+) -> Result<Vec<Option<TextureCopy>>, Refused> {
+    if planned.len() != m.resources.len() || m.resources.len() != copied.len() {
+        return Err("resources and copy locations do not match".into());
+    }
+    if let Some((from, offset, at)) = record
+        && (!buffer_width(from).is_some_and(|width| copy_fits(offset, RECORD, width))
+            || !copy_fits(at, RECORD, bytes))
+    {
+        return Err("an indirect record outside a copy buffer".into());
+    }
+    planned
         .iter()
+        .zip(&m.resources)
         .zip(copied)
-        .map(|(p, c)| match c {
-            Some(Copied::Texture { before, .. }) => prepare_texture(device, list, p, before, bytes).map(Some),
-            _ => Ok(None),
+        .map(|((p, resource), copy)| match (resource, copy) {
+            (_, None) => Ok(None),
+            (Resource::Buffer { ranges, .. }, Some(Copied::Buffer { before, .. })) => {
+                let width = buffer_width(&p.resource).ok_or("a buffer capture of a non-buffer resource")?;
+                if ranges.len() != before.len()
+                    || !ranges.iter().zip(before).all(|(span, &at)| {
+                        p.base.checked_add(span.offset).is_some_and(|from| copy_fits(from, span.bytes, width))
+                            && copy_fits(at, span.bytes, bytes)
+                    })
+                {
+                    return Err("a recorded buffer range outside a copy buffer".into());
+                }
+                Ok(None)
+            }
+            (Resource::Texture { .. }, Some(Copied::Texture { before, .. })) => {
+                prepare_texture(device, list, p, before, bytes, single_queue).map(Some)
+            }
+            _ => Err("a resource and its copy have different dimensions".into()),
         })
-        .collect::<Result<Vec<_>, _>>()?;
+        .collect()
+}
+
+fn record_prepared_copies(
+    list: &HostList,
+    planned: &[Planned],
+    m: &Manifest,
+    copied: &[Option<&Copied>],
+    (readback, record): (&ID3D12Resource, Option<(&ID3D12Resource, u64, u64)>),
+    textures: Vec<Option<TextureCopy>>,
+) {
     crate::barriers::wait(list, crate::barriers::Wait::Dump);
     let l = &list.list;
     for (((p, r), c), prepared) in planned.iter().zip(&m.resources).zip(copied).zip(textures) {
@@ -786,7 +856,17 @@ fn record_copies(
                 if let Some([read, _]) = &prepared.barriers {
                     crate::barriers::record_textures(l, std::slice::from_ref(read));
                 }
+                if let Some(rest) = prepared.legacy {
+                    let barrier = crate::host::transition(&p.resource, rest, D3D12_RESOURCE_STATE_COPY_SOURCE);
+                    // SAFETY: preflight verified this owned resource is in its resting state.
+                    unsafe { l.ResourceBarrier(&[barrier]) };
+                }
                 copy_texture_subresources(l, &p.resource, readback, &prepared.footprints);
+                if let Some(rest) = prepared.legacy {
+                    let barrier = crate::host::transition(&p.resource, D3D12_RESOURCE_STATE_COPY_SOURCE, rest);
+                    // SAFETY: returned to the state in which the caller bound the resource.
+                    unsafe { l.ResourceBarrier(&[barrier]) };
+                }
                 if let Some([_, back]) = &prepared.barriers {
                     crate::barriers::record_textures(l, std::slice::from_ref(back));
                 }
@@ -800,33 +880,77 @@ fn record_copies(
     }
     // The copies' reads done before the dispatch may write the bytes.
     crate::barriers::wait(list, crate::barriers::Wait::CopyAfter);
-    Ok(())
+}
+
+fn copy_fits(offset: u64, size: u64, width: u64) -> bool {
+    offset <= width && size <= width - offset
 }
 
 struct TextureCopy {
     barriers: Option<[crate::barriers::Texture; 2]>,
+    legacy: Option<D3D12_RESOURCE_STATES>,
     footprints: Vec<D3D12_PLACED_SUBRESOURCE_FOOTPRINT>,
 }
 
-fn prepare_texture(device: &ID3D12Device, list: &HostList, planned: &Planned, rows: &[Rows], bytes: u64) -> Result<TextureCopy, Refused> {
+fn prepare_texture(
+    device: &ID3D12Device,
+    list: &HostList,
+    planned: &Planned,
+    rows: &[Rows],
+    bytes: u64,
+    single_queue: bool,
+) -> Result<TextureCopy, Refused> {
     const DEPTH_STENCIL: u32 = 0x2;
     // SAFETY: a live texture.
     let d = unsafe { planned.resource.GetDesc() };
-    let barriers = match planned.texture.as_ref().ok_or("a texture of no host copy")? {
-        TextureSource::Title(texture) => {
-            let state = list.last_use(texture).ok_or("a texture the list has no use of")?;
-            let barriers = crate::barriers::read_first(&planned.resource, state, d.Flags.0 as u32 & DEPTH_STENCIL != 0);
-            if barriers.is_some() && rows.len() != 1 {
-                return Err("a writable texture's full subresource layouts are not tracked for capture".into());
+    let mut legacy = None;
+    let source = planned.texture.as_ref().ok_or("a texture of no host copy")?;
+    let title_layouts = match source {
+        TextureSource::Title(texture) => list.capture_layouts_declared(texture, rows.len())?,
+        TextureSource::Event(_) => None,
+    };
+    let barriers = match source {
+        TextureSource::Title(texture) if texture.rest().is_some() => {
+            if !single_queue {
+                return Err("a legacy title texture needs a single host graphics queue for capture".into());
             }
-            barriers
+            if !list.capture_mip_at_rest(&planned.resource) {
+                return Err("a legacy title texture is outside its resting state in this list".into());
+            }
+            let rest = D3D12_RESOURCE_STATES(texture.rest().unwrap() as i32);
+            if !rest.contains(D3D12_RESOURCE_STATE_COPY_SOURCE) {
+                legacy = Some(rest);
+            }
+            None
+        }
+        TextureSource::Title(texture) => {
+            if title_layouts.is_some_and(|layouts| {
+                layouts.into_iter().all(|l| crate::barriers::holds(l, crate::barriers::ACCESS_COPY_SOURCE))
+            }) {
+                None
+            } else {
+                let state = list
+                    .last_use(texture)
+                    .ok_or("a title texture without registered use or in-list copy-source layouts")?;
+                let barriers = crate::barriers::read_first(&planned.resource, state, d.Flags.0 as u32 & DEPTH_STENCIL != 0);
+                if barriers.is_some() && rows.len() != 1 {
+                    return Err("a writable texture's full subresource layouts are not tracked for capture".into());
+                }
+                if state == crate::host::TEXTURE_READ && d.Flags.0 as u32 & DEPTH_STENCIL != 0 {
+                    return Err("a depth read without a copy-source layout".into());
+                }
+                if barriers.is_none() && state != crate::host::TEXTURE_READ {
+                    return Err("a title texture use without a supported copy layout".into());
+                }
+                barriers
+            }
         }
         TextureSource::Event(owner) => {
             if planned.uav || planned.written || !owner.capture_source() {
                 return Err("a registry texture is not a read-only copy source".into());
             }
             if owner.capture_loaded() {
-                if crate::host::late() && crate::queues::for_kind(2) != crate::queues::GRAPHICS {
+                if !single_queue {
                     return Err("a loaded mip handle needs a single host graphics queue for capture".into());
                 }
                 if !list.capture_mip_at_rest(&planned.resource) {
@@ -858,7 +982,7 @@ fn prepare_texture(device: &ID3D12Device, list: &HostList, planned: &Planned, ro
         layout.Offset = r.at;
         placed.push(layout);
     }
-    Ok(TextureCopy { barriers, footprints: placed })
+    Ok(TextureCopy { barriers, legacy, footprints: placed })
 }
 
 fn copy_texture_subresources(
@@ -1002,8 +1126,7 @@ fn start(
     if bytes > config().cap {
         return Err(format!("{} MiB to copy, past LARP_RECORD_PACKAGE_MB", bytes >> 20));
     }
-    let readback = super::buffer(D3D12_HEAP_TYPE_READBACK, bytes.max(ALIGN), D3D12_RESOURCE_STATE_COPY_DEST)
-        .ok_or("no read-back buffer")?;
+    let bytes = bytes.max(ALIGN);
     let copies: Vec<Option<&Copied>> = before.iter().map(Some).collect();
     // The record is copied right before the execution that reads it, after every write
     // before it (the copies' wait): what it holds is what the execution reads.
@@ -1011,7 +1134,9 @@ fn start(
         (Call::Indirect(from, offset), Some(at)) => Some((*from, *offset, at)),
         _ => None,
     };
-    record_copies(device, list, &planned, &manifest, &copies, (&readback, record))?;
+    let textures = prepare_copies(device, list, &planned, &manifest, &copies, (bytes, record), single_graphics_queue())?;
+    let readback = super::buffer(D3D12_HEAP_TYPE_READBACK, bytes, D3D12_RESOURCE_STATE_COPY_DEST).ok_or("no read-back buffer")?;
+    record_prepared_copies(list, &planned, &manifest, &copies, (&readback, record), textures);
     // The writer may give up before this list runs, or decline its outputs.
     let planned = Arc::new(planned);
     list.hold(Box::new((readback.clone(), Arc::clone(&planned))));

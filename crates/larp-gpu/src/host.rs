@@ -2343,6 +2343,14 @@ impl Refreshes<'_> {
     }
 }
 
+struct TextureLayoutEntry {
+    copy: std::sync::Arc<crate::resource::HostTexture>,
+    sub: [u32; 6],
+    layout: u32,
+    #[cfg(feature = "capture")]
+    capture_error: Option<crate::barriers::TextureCaptureError>,
+}
+
 /// A host command list, recorded from allocators of the threads that open
 /// it (`crate::allocators`).
 pub(crate) struct HostList {
@@ -2372,7 +2380,7 @@ pub(crate) struct HostList {
     /// recorded order: host copy, subresource range, host layout. Applied
     /// to the textures when the list is submitted
     /// ([`HostList::layouts_submitted`]).
-    entries: Mutex<Vec<(std::sync::Arc<crate::resource::HostTexture>, [u32; 6], u32)>>,
+    entries: Mutex<Vec<TextureLayoutEntry>>,
     /// The textures of the layer's own that the list has out of their
     /// resting state now, each with the state it is in
     /// ([`HostList::own_use`]): back there before the list closes.
@@ -10974,26 +10982,31 @@ impl HostList {
     }
 
     /// A barrier of the title's just read for this list leaves the
-    /// subresources `sub` of host texture `copy` in host layout `layout`
-    /// (`crate::barriers` `title_groups`); `written`: the title writes
-    /// the texture in the layout the entry goes to. Kept for the list's
+    /// host texture `copy` in the layout the title's `barrier` states.
+    /// `written` says the title writes the texture in that layout. Kept for the list's
     /// submission ([`HostList::layouts_submitted`]); the list names the
     /// texture for the order between the host queues ([`Touch`]), as
     /// written where the entry says so.
-    pub(crate) fn stated(&self, copy: &std::sync::Arc<crate::resource::HostTexture>, sub: [u32; 6], layout: u32, written: bool) {
+    pub(crate) fn stated(&self, copy: &std::sync::Arc<crate::resource::HostTexture>, barrier: &crate::barriers::Texture, written: bool) {
         {
             let mut named = self.named.lock().unwrap_or_else(|e| e.into_inner());
             named.entry(std::sync::Arc::as_ptr(copy) as usize).or_insert_with(|| Named::of(copy)).write |= written;
         }
-        self.entries.lock().unwrap_or_else(|e| e.into_inner()).push((copy.clone(), sub, layout));
+        self.entries.lock().unwrap_or_else(|e| e.into_inner()).push(TextureLayoutEntry {
+            copy: copy.clone(),
+            sub: barrier.sub,
+            layout: barrier.layout[1],
+            #[cfg(feature = "capture")]
+            capture_error: barrier.capture_error(),
+        });
     }
 
     /// The list is submitted, in the title's order: its textures are in
     /// the layouts its barriers leave them in
     /// (`crate::resource::HostTexture::stated`).
     fn layouts_submitted(&self) {
-        for (copy, sub, layout) in self.entries.lock().unwrap_or_else(|e| e.into_inner()).iter() {
-            copy.stated(*sub, *layout);
+        for entry in self.entries.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+            entry.copy.stated(entry.sub, entry.layout);
         }
     }
 
@@ -11020,10 +11033,37 @@ impl HostList {
         let initial = copy.layout_of(subresource)?;
         let shape = copy.shape();
         let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        let relevant = entries.iter().filter_map(|(held, sub, stated)| {
-            std::sync::Arc::ptr_eq(held, copy).then_some((*sub, *stated))
+        let relevant = entries.iter().filter_map(|entry| {
+            std::sync::Arc::ptr_eq(&entry.copy, copy).then_some((entry.sub, entry.layout))
         });
         crate::barriers::resolve_subresource_layout(shape, initial, relevant, subresource)
+    }
+
+    /// The latest declaration per subresource in this list. Missing layouts
+    /// may need another proof. A pending or inactive subresource forbids copying.
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_layouts_declared(
+        &self,
+        copy: &std::sync::Arc<crate::resource::HostTexture>,
+        count: usize,
+    ) -> Result<Option<Vec<u32>>, &'static str> {
+        let shape = copy.shape();
+        let count = u32::try_from(count).map_err(|_| "too many title texture subresources")?;
+        let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let mut layouts = Vec::new();
+        for index in 0..count {
+            let latest = entries.iter().rev().find(|entry| {
+                std::sync::Arc::ptr_eq(&entry.copy, copy)
+                    && crate::barriers::subresource_in_range(shape, entry.sub, index)
+            });
+            if let Some(entry) = latest {
+                if let Some(why) = entry.capture_error {
+                    return Err(why.reason());
+                }
+                layouts.push(entry.layout);
+            }
+        }
+        Ok((layouts.len() == count as usize).then_some(layouts))
     }
 
     /// A texture of the layer's own (`crate::resource::HostTexture::rest`)

@@ -24,7 +24,7 @@ const SHADER: &str = "
     }
 ";
 
-fn committed(
+pub(super) fn committed(
     device: &ID3D12Device,
     heap: D3D12_HEAP_TYPE,
     desc: &D3D12_RESOURCE_DESC,
@@ -52,7 +52,7 @@ fn committed(
     resource.expect("the committed resource")
 }
 
-fn upload_subresource(
+pub(super) fn upload_subresource(
     list: &ID3D12GraphicsCommandList,
     texture: &ID3D12Resource,
     upload: &ID3D12Resource,
@@ -92,7 +92,7 @@ fn samples(
     })
 }
 
-fn warp() -> IDXGIAdapter {
+pub(super) fn warp() -> IDXGIAdapter {
     // SAFETY: DXGI returns owned interfaces and the factory stays live during enumeration.
     unsafe {
         let factory: IDXGIFactory4 =
@@ -113,11 +113,9 @@ fn a_streamed_texture_readback_preserves_an_uploaded_and_a_copied_mip() {
     assert_event_texture_readback(&warp(), Fixture::Streamed, None);
 }
 
-#[test]
-#[ignore = "requires a Radeon RX 6700 XT"]
-fn an_event_texture_readback_preserves_its_shader_reads_on_rx_6700_xt() {
+pub(super) fn rx_6700_xt() -> IDXGIAdapter {
     // SAFETY: the factory and adapter interfaces stay live during the queries.
-    let adapter = unsafe {
+    unsafe {
         let factory: IDXGIFactory4 =
             CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).expect("a DXGI factory");
         (0..)
@@ -130,7 +128,13 @@ fn an_event_texture_readback_preserves_its_shader_reads_on_rx_6700_xt() {
             .expect("an RX 6700 XT adapter")
             .cast()
             .expect("the base DXGI adapter interface")
-    };
+    }
+}
+
+#[test]
+#[ignore = "requires a Radeon RX 6700 XT"]
+fn an_event_texture_readback_preserves_its_shader_reads_on_rx_6700_xt() {
+    let adapter = rx_6700_xt();
     let export = std::env::var_os("VIPER_TEST_CAPTURE_DIR").map(std::path::PathBuf::from);
     assert_event_texture_readback(&adapter, Fixture::Direct, export.as_deref());
     assert_event_texture_readback(&adapter, Fixture::Indirect, export.as_deref());
@@ -148,13 +152,13 @@ const INITIAL: u32 = 0xe59a_740c;
 const GROUPS: [u32; 3] = [1, 1, 1];
 const GROUPS_AT: u64 = 32;
 
-struct PackageFolder {
-    path: std::path::PathBuf,
+pub(super) struct PackageFolder {
+    pub(super) path: std::path::PathBuf,
     temporary_parent: Option<std::path::PathBuf>,
 }
 
 impl PackageFolder {
-    fn new(mode: &str, export: Option<&std::path::Path>) -> Self {
+    pub(super) fn new(mode: &str, export: Option<&std::path::Path>) -> Self {
         if let Some(export) = export {
             std::fs::create_dir_all(export).expect("the synthetic export directory");
             let path = export.join(mode);
@@ -171,8 +175,10 @@ impl PackageFolder {
             .duration_since(std::time::UNIX_EPOCH)
             .expect("a system clock after 1970")
             .as_nanos();
+        static NEXT: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+        let sequence = NEXT.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
         let path = parent.join(format!(
-            "viper-event-package-{}-{timestamp}-{mode}",
+            "viper-event-package-{}-{timestamp}-{sequence}-{mode}",
             std::process::id()
         ));
         std::fs::create_dir(&path).expect("a new synthetic temporary directory");
@@ -194,16 +200,17 @@ impl Drop for PackageFolder {
     }
 }
 
-fn compile_fixture_shader(folder: &PackageFolder, for_replay: bool) -> Vec<u8> {
-    if !for_replay {
-        return compile(SHADER, s!("main"), s!("cs_5_0")).expect("compile the test shader");
-    }
-    let dxc = std::env::var_os("DXC")
-        .filter(|p| !p.is_empty())
-        .expect("set DXC to the installed HLSL compiler when exporting a replay package");
+pub(super) fn compile_fixture_shader(
+    shader: &str,
+    folder: &PackageFolder,
+    dxc: Option<&std::ffi::OsStr>,
+) -> Vec<u8> {
+    let Some(dxc) = dxc else {
+        return compile(shader, s!("main"), s!("cs_5_0")).expect("compile the test shader");
+    };
     let source = folder.path.join("compute.hlsl");
     let compiled = folder.path.join("compute.dxil");
-    std::fs::write(&source, SHADER).expect("write the synthetic HLSL");
+    std::fs::write(&source, shader).expect("write the synthetic HLSL");
     let run = std::process::Command::new(dxc)
         .args(["-nologo", "-T", "cs_6_0", "-E", "main"])
         .arg(&source)
@@ -223,7 +230,7 @@ fn compile_fixture_shader(folder: &PackageFolder, for_replay: bool) -> Vec<u8> {
     bytes
 }
 
-fn submit_and_wait(
+pub(super) fn submit_and_wait(
     queue: &ID3D12CommandQueue,
     list: &ID3D12GraphicsCommandList,
     fence: &ID3D12Fence,
@@ -349,7 +356,7 @@ fn assert_package(package: &viper_capture::Package, output: u32, indirect: bool)
     );
 }
 
-fn reset_list(allocator: &ID3D12CommandAllocator, list: &ID3D12GraphicsCommandList) {
+pub(super) fn reset_list(allocator: &ID3D12CommandAllocator, list: &ID3D12GraphicsCommandList) {
     // SAFETY: the previous submission has completed before the caller resets its allocator.
     unsafe {
         allocator
@@ -623,7 +630,36 @@ fn assert_event_texture_readback(
             &readback_desc,
             D3D12_RESOURCE_STATE_COPY_DEST,
         );
+        let mut bad = copied.clone();
+        let Some(viper_capture::capture::Copied::Buffer {
+            before: offsets, ..
+        }) = bad.get_mut(output_index as usize)
+        else {
+            panic!("the root UAV is copied as a buffer");
+        };
+        offsets[0] = readback_desc.Width - 1;
+        let refused = super::record_copies(
+            &device,
+            &host_list,
+            &planned,
+            &manifest,
+            &bad.iter().map(Some).collect::<Vec<_>>(),
+            (&readback, None),
+        )
+        .expect_err("the producer must reject a buffer copy outside its readback");
+        assert!(refused.contains("buffer range outside"));
+
         let before = copied.iter().map(Some).collect::<Vec<_>>();
+        let refused = super::record_copies(
+            &device,
+            &host_list,
+            &planned,
+            &manifest,
+            &before,
+            (&readback, Some((&upload, u64::MAX, 0))),
+        )
+        .expect_err("the producer must reject an invalid indirect record before recording");
+        assert!(refused.contains("indirect record outside"));
         let record = indirect_at.map(|at| (&upload, GROUPS_AT, at));
         super::record_copies(
             &device,
@@ -672,7 +708,13 @@ fn assert_event_texture_readback(
         )
         .expect("the shader's root signature");
         let folder = PackageFolder::new(mode, export);
-        let shader = compile_fixture_shader(&folder, export.is_some());
+        let dxc = export.map(|_| {
+            std::env::var_os("LARP_TEST_DXC")
+                .filter(|p| !p.is_empty())
+                .or_else(|| std::env::var_os("DXC").filter(|p| !p.is_empty()))
+                .expect("set LARP_TEST_DXC or DXC to the installed HLSL compiler when exporting a replay package")
+        });
+        let shader = compile_fixture_shader(SHADER, &folder, dxc.as_deref());
         let pipeline: ID3D12PipelineState = device
             .CreateComputePipelineState(&D3D12_COMPUTE_PIPELINE_STATE_DESC {
                 pRootSignature: std::mem::transmute_copy(&root),
