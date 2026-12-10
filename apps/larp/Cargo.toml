@@ -32,6 +32,9 @@ diagnostics = [
     "larp-loader/diagnostics",
     "larp-shader/diagnostics",
 ]
+# The shader capture alone (`LARP_RECORD=<hash>:p`, `larp-gpu` `passrec/package.rs`), without
+# the rest of `diagnostics`: built into a release package (`--release --features capture`).
+capture = ["larp-hle/capture"]
 # A Tracy profiler client (`larp-tracy`): zones, frame marks, plots and
 # thread names for `tracy-profiler` or `tracy-capture` to read. Off in the
 # release and diag builds.

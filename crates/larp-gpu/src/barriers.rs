@@ -395,7 +395,7 @@ pub(crate) fn around(texture: &ID3D12Resource, sub: [u32; 6], layout: u32, acces
 /// writes the stencil plane alone, which has the depth plane in a read
 /// layout; a depth view that writes no plane and is not sampled, whose
 /// layout, DEPTH_STENCIL_READ, does not hold the copy's read.)
-#[cfg(feature = "diagnostics")]
+#[cfg(feature = "capture")]
 pub(crate) fn read_first(texture: &ID3D12Resource, last: u32, depth: bool) -> Option<[Texture; 2]> {
     let layout = match last {
         0x4 => LAYOUT_RENDER_TARGET,
@@ -952,8 +952,8 @@ pub(crate) enum Wait {
     CopyBetween,
     /// After a copy on the card.
     CopyAfter,
-    /// Before the byte dump's copies (`LARP_DUMP_DRAW_BYTES`).
-    #[cfg(feature = "diagnostics")]
+    /// Before the byte dump's copies (`LARP_DUMP_DRAW_BYTES`) and the pass recorder's.
+    #[cfg(feature = "capture")]
     Dump,
 }
 
@@ -980,7 +980,7 @@ impl Wait {
             Wait::CopyBefore => Global { sync: [SYNC_ALL_SHADING, SYNC_COPY], access: [ACCESS_COMMON, ACCESS_COMMON] },
             Wait::CopyBetween => Global { sync: [SYNC_COPY, SYNC_COPY], access: [ACCESS_COPY_SOURCE, ACCESS_COPY_DEST] },
             Wait::CopyAfter => Global { sync: [SYNC_COPY, SYNC_ALL], access: [ACCESS_COPY_DEST, ACCESS_COMMON] },
-            #[cfg(feature = "diagnostics")]
+            #[cfg(feature = "capture")]
             Wait::Dump => Global { sync: [SYNC_ALL, SYNC_COPY], access: [ACCESS_COMMON, ACCESS_COMMON] },
         }
     }

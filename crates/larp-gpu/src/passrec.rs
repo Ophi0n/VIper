@@ -40,7 +40,6 @@ use crate::host::HostList;
 use crate::object::This;
 use crate::pipeline::host::HostPipeline;
 
-#[cfg(feature = "diagnostics")]
 pub(crate) mod package;
 
 /// Placed footprints start on 512 bytes.
@@ -127,6 +126,10 @@ fn read_config() -> Option<Config> {
         let mode = mode.trim();
         if !matches!(hash.len(), 8 | 16) || !hash.bytes().all(|b| b.is_ascii_hexdigit()) || !matches!(mode, "" | "c" | "p") {
             tracing::warn!("LARP_RECORD: {entry:?} is not 8 or 16 hex digits with an optional :c or :p; left out");
+            continue;
+        }
+        if mode != "p" && !cfg!(feature = "diagnostics") {
+            tracing::warn!("LARP_RECORD: {entry:?} records passes, which only a diagnostics build does; left out");
             continue;
         }
         watch.push(Watch { prefix: hash, textures: mode.is_empty(), package: mode == "p" });
@@ -1065,7 +1068,6 @@ pub(crate) fn submitted(list: &HostList) {
         s.1 += 1;
         s.1 - 1
     };
-    #[cfg(feature = "diagnostics")]
     package::submitted(list, ordinal);
     let Some(mut execs) = lock(&PENDING).as_mut().and_then(|p| p.remove(&list.id())) else {
         return;
@@ -1344,7 +1346,6 @@ fn write_loop(receive: &std::sync::mpsc::Receiver<Job>) {
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
         }
         write_chunks();
-        #[cfg(feature = "diagnostics")]
         package::write_ready();
     }
 }

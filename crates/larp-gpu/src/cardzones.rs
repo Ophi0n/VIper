@@ -940,14 +940,14 @@ pub(crate) fn report() {
 }
 
 /// Whether a kind of work names a program the pass recorder watches (`LARP_RECORD`,
-/// diagnostics builds): reported past the heaviest, so that a watched program is in the
+/// `capture` builds): reported past the heaviest, so that a watched program is in the
 /// times whenever it ran, however light.
-#[cfg(feature = "diagnostics")]
+#[cfg(feature = "capture")]
 fn recorded(name: &str) -> bool {
     crate::passrec::names_watched(name)
 }
 
-#[cfg(not(feature = "diagnostics"))]
+#[cfg(not(feature = "capture"))]
 fn recorded(_: &str) -> bool {
     false
 }

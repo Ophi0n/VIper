@@ -61,7 +61,9 @@ pub mod antilag;
 pub mod copyback;
 #[cfg(feature = "diagnostics")]
 mod constcheck;
-#[cfg(feature = "diagnostics")]
+// Without `diagnostics`, only its packages run: the recorder's own hooks are left out.
+#[cfg(feature = "capture")]
+#[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
 pub mod passrec;
 #[cfg(feature = "diagnostics")]
 mod copystat;

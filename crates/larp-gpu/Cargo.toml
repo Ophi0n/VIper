@@ -17,7 +17,7 @@ anyhow.workspace = true
 larp-formats.workspace = true
 larp-pipeline.workspace = true
 larp-shader.workspace = true
-# The pass recorder's dispatch packages (`passrec/package.rs`), diagnostics builds only.
+# The pass recorder's dispatch and draw packages (`passrec/package.rs`), with `capture` only.
 viper-capture = { workspace = true, features = ["shader"], optional = true }
 windows-sys = { workspace = true, features = ["Win32_Foundation", "Win32_Security", "Win32_System_Diagnostics_Debug", "Win32_System_Kernel", "Win32_System_LibraryLoader", "Win32_System_Memory", "Win32_System_Performance", "Win32_System_ProcessStatus", "Win32_System_Registry", "Win32_System_SystemInformation", "Win32_System_Threading"] }
 windows = { workspace = true, features = [
@@ -47,7 +47,11 @@ syn = { version = "2", features = ["full"] }
 
 [features]
 # Debugging switches (frame capture, the host debug layer, per-draw data).
-diagnostics = ["dep:viper-capture"]
+diagnostics = ["capture"]
+# The shader capture alone (`LARP_RECORD=<hash>:p`, `passrec/package.rs`): dispatch and draw
+# packages, the descriptor notes they read, their outcomes, and the watched programs listed
+# in the card's times. Built into a release package with `--features capture`.
+capture = ["dep:viper-capture"]
 # NVIDIA's Aftermath (`aftermath.rs`): off in every build unless asked for.
 aftermath = []
 # The benches (`benches/`, `catalogue.json`) and what they measure one at a time, the

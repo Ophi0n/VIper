@@ -47,6 +47,8 @@ windows-sys = { workspace = true, features = [
 [features]
 # Debugging switches (scripted keys and the like).
 diagnostics = ["larp-gpu/diagnostics", "larp-loader/diagnostics"]
+# The shader capture alone (`larp-gpu` `passrec/package.rs`).
+capture = ["larp-gpu/capture"]
 # NVIDIA's Aftermath (`larp-gpu` `aftermath.rs`).
 aftermath = ["larp-gpu/aftermath"]
 
