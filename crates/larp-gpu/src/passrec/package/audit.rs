@@ -86,15 +86,26 @@ impl Preflight<'_> {
         if let Err(why) = copy {
             if let Some(TextureSource::Title(texture)) = &planned.texture {
                 let [mips, slices, planes] = texture.shape();
-                let mut submitted: Vec<u32> = texture
-                    .layouts()
-                    .into_iter()
-                    .map(|(_, layout)| layout)
-                    .collect();
-                submitted.sort_unstable();
-                submitted.dedup();
+                let enqueued = texture.enqueued_layouts();
+                let mut layouts = Vec::new();
+                let mut queues = Vec::new();
+                let mut unavailable = Vec::new();
+                for (_, observed) in &enqueued {
+                    if let Some(observed) = observed {
+                        layouts.push(observed.layout);
+                        queues.push(observed.submitted.queue);
+                        unavailable.extend(observed.unavailable);
+                    }
+                }
+                layouts.sort_unstable();
+                layouts.dedup();
+                queues.sort_unstable();
+                queues.dedup();
+                unavailable.sort_unstable();
+                unavailable.dedup();
+                tracing::debug!(format = d.Format.0, ?enqueued, "capture audit: enqueued texture declarations observed while recording");
                 return Err(format!(
-                    "{why} [format {}, mips {mips}, slices {slices}, planes {planes}, submitted layouts {submitted:?}]",
+                    "{why} [format {}, mips {mips}, slices {slices}, planes {planes}, enqueued layouts {layouts:?}, host queues {queues:?}, unavailable {unavailable:?}]",
                     d.Format.0
                 ));
             }

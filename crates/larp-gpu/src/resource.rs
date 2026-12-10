@@ -1126,7 +1126,11 @@ pub(crate) struct HostTexture {
     /// `HostList::layouts_submitted`, under the submission lock). What the
     /// layer records of its own on the texture at a submission brackets
     /// from it (`crate::barriers::bracket`).
-    layouts: std::sync::Mutex<Layouts>,
+    layouts: std::sync::Mutex<Layouts<u32>>,
+    /// The title barriers actually enqueued, including whether the latest
+    /// declaration leaves the subresource inaccessible to an inserted copy.
+    #[cfg(feature = "capture")]
+    enqueued_layouts: std::sync::Mutex<Layouts<Option<EnqueuedTextureLayout>>>,
     /// Its mips, array slices (one for a volume) and planes.
     shape: [u32; 3],
     /// The bytes the host gives it.
@@ -1170,9 +1174,59 @@ pub(crate) struct HostTexture {
 /// The layouts of a host texture's subresources ([`HostTexture::layouts`]):
 /// one for all, or one each (by subresource index: mip, then slice, then
 /// plane) once the title named some apart.
-struct Layouts {
-    all: u32,
-    each: Vec<u32>,
+struct Layouts<T> {
+    all: T,
+    each: Vec<T>,
+}
+
+impl<T: Copy + Eq> Layouts<T> {
+    fn stated(&mut self, [mips, slices, planes]: [u32; 3], sub: [u32; 6], layout: T) {
+        if sub[1] == 0 && sub[0] == u32::MAX {
+            self.all = layout;
+            self.each.clear();
+            return;
+        }
+        if self.each.is_empty() {
+            if self.all == layout {
+                return;
+            }
+            self.each = vec![self.all; (mips * slices * planes) as usize];
+        }
+        if sub[1] == 0 {
+            if let Some(subresource) = self.each.get_mut(sub[0] as usize) {
+                *subresource = layout;
+            }
+        } else {
+            for plane in sub[4]..sub[4].saturating_add(sub[5]).min(planes) {
+                for slice in sub[2]..sub[2].saturating_add(sub[3]).min(slices) {
+                    for mip in sub[0]..sub[0].saturating_add(sub[1]).min(mips) {
+                        self.each[(mip + slice * mips + plane * mips * slices) as usize] = layout;
+                    }
+                }
+            }
+        }
+        if self.each.iter().all(|&subresource| subresource == layout) {
+            self.all = layout;
+            self.each.clear();
+        }
+    }
+}
+
+#[cfg(feature = "capture")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct TextureSubmission {
+    pub(crate) submission: u64,
+    pub(crate) list_index: usize,
+    pub(crate) queue: usize,
+    pub(crate) fence: u64,
+}
+
+#[cfg(feature = "capture")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct EnqueuedTextureLayout {
+    pub(crate) layout: u32,
+    pub(crate) unavailable: Option<&'static str>,
+    pub(crate) submitted: TextureSubmission,
 }
 
 /// What a title texture has on the host: its host copy and, for a depth
@@ -1877,6 +1931,8 @@ impl HostTexture {
         HOST_TEXTURES[1].fetch_add(bytes, Relaxed);
         HostTexture {
             layouts: std::sync::Mutex::new(Layouts { all: layout, each: Vec::new() }),
+            #[cfg(feature = "capture")]
+            enqueued_layouts: std::sync::Mutex::new(Layouts { all: None, each: Vec::new() }),
             shape: shape_of(&texture, &desc),
             texture,
             bytes,
@@ -1948,35 +2004,27 @@ impl HostTexture {
     /// A barrier of the title's in a list now submitted leaves the
     /// subresources `sub` (a barrier's range) in host layout `layout`.
     pub(crate) fn stated(&self, sub: [u32; 6], layout: u32) {
-        let [mips, slices, planes] = self.shape;
-        let mut layouts = self.layouts.lock().unwrap_or_else(|e| e.into_inner());
-        if sub[1] == 0 && sub[0] == u32::MAX {
-            layouts.all = layout;
-            layouts.each.clear();
-            return;
+        self.layouts.lock().unwrap_or_else(|e| e.into_inner()).stated(self.shape, sub, layout);
+    }
+
+    /// Publish all declarations this list enqueued for the texture together.
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_layouts_submitted(&self, updated: impl IntoIterator<Item = ([u32; 6], EnqueuedTextureLayout)>) {
+        let mut layouts = self.enqueued_layouts.lock().unwrap_or_else(|e| e.into_inner());
+        for (sub, layout) in updated {
+            layouts.stated(self.shape, sub, Some(layout));
         }
+    }
+
+    /// Last enqueued declarations as ranges. These observations can span host
+    /// queues and do not establish the layout at a future list's execution.
+    #[cfg(feature = "capture")]
+    pub(crate) fn enqueued_layouts(&self) -> Vec<([u32; 6], Option<EnqueuedTextureLayout>)> {
+        let layouts = self.enqueued_layouts.lock().unwrap_or_else(|e| e.into_inner());
         if layouts.each.is_empty() {
-            if layouts.all == layout {
-                return;
-            }
-            layouts.each = vec![layouts.all; (mips * slices * planes) as usize];
-        }
-        if sub[1] == 0 {
-            if let Some(l) = layouts.each.get_mut(sub[0] as usize) {
-                *l = layout;
-            }
+            vec![(crate::barriers::WHOLE, layouts.all)]
         } else {
-            for plane in sub[4]..(sub[4] + sub[5]).min(planes) {
-                for slice in sub[2]..(sub[2] + sub[3]).min(slices) {
-                    for mip in sub[0]..(sub[0] + sub[1]).min(mips) {
-                        layouts.each[(mip + slice * mips + plane * mips * slices) as usize] = layout;
-                    }
-                }
-            }
-        }
-        if layouts.each.iter().all(|&l| l == layout) {
-            layouts.all = layout;
-            layouts.each.clear();
+            layouts.each.iter().enumerate().map(|(i, &layout)| ([i as u32, 0, 0, 0, 0, 0], layout)).collect()
         }
     }
 

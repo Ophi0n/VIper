@@ -50,6 +50,8 @@ mod audit;
 #[cfg(test)]
 mod event_copy_tests;
 #[cfg(test)]
+mod layout_submission_tests;
+#[cfg(test)]
 mod depth_read_tests;
 #[cfg(test)]
 mod texture_output_tests;

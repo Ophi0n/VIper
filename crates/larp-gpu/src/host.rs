@@ -9911,6 +9911,10 @@ impl Host {
         // the group its list is in.
         let mut ends: Vec<usize> = Vec::new();
         let mut groups_of: Vec<usize> = Vec::with_capacity(runs.len());
+        #[cfg(feature = "capture")]
+        let track_capture_layouts = crate::passrec::package::watching();
+        #[cfg(feature = "capture")]
+        let mut capture_runs = Vec::new();
         let any_waits = PLANNED.with(|p| p.borrow().values().any(|v| matches!(v, Planned::Wait(..))));
         for (i, list) in runs.iter().enumerate() {
             crate::submitzones::to(crate::submitzones::Place::Steps);
@@ -9966,7 +9970,12 @@ impl Host {
                 // Its title barriers run, in this order: the layouts they
                 // leave are the textures' from here.
                 list.layouts_submitted();
-                lists.push(list.list.cast().ok());
+                let command = list.list.cast().ok();
+                #[cfg(feature = "capture")]
+                if track_capture_layouts && command.is_some() {
+                    capture_runs.push((lists.len(), i, list));
+                }
+                lists.push(command);
                 // Frame generation's colour without the interface: a copy this list recorded
                 // before the title's interface composite is the frame's (`crate::hudless`).
                 crate::hudless::submitted(list.take_hudless());
@@ -10139,6 +10148,16 @@ impl Host {
                 Ok(sent) => sent,
                 Err(e) => fail(format_args!("a submission sent ahead could not be followed by a signal ({e})")),
             };
+            #[cfg(feature = "capture")]
+            for (position, list_index, list) in capture_runs {
+                let group = ends.partition_point(|&end| end <= position);
+                list.publish_capture_layouts(crate::resource::TextureSubmission {
+                    submission: this_submission,
+                    list_index,
+                    queue,
+                    fence: marks.get(group).copied().unwrap_or(fence),
+                });
+            }
             let back = declared_writes(runs);
             let closed = closed_ranges(runs);
             let backs: Vec<(usize, usize)> = runs
@@ -10213,12 +10232,27 @@ impl Host {
         crate::vmcalls::set(crate::vmcalls::Phase::Card);
         // Behind every copy the copy queue was sent so far, as above.
         self.behind_copies(crate::queues::GRAPHICS);
+        #[cfg(feature = "capture")]
+        let mut capture_runs = capture_runs.into_iter().peekable();
+        #[cfg(feature = "capture")]
+        let mut groups_end = 0;
         for (i, group) in groups.iter().enumerate() {
+            #[cfg(feature = "capture")]
+            { groups_end += group.len(); }
             let _zone = larp_tracy::zone!("synchronous submission: run and wait");
             let started = std::time::Instant::now();
             // SAFETY: closed lists; the fence and event are ours.
             unsafe {
                 let waited = self.send_lists(&mut submitted, crate::queues::GRAPHICS, group).and_then(|value| {
+                    #[cfg(feature = "capture")]
+                    while let Some((_, list_index, list)) = capture_runs.next_if(|(position, _, _)| *position < groups_end) {
+                        list.publish_capture_layouts(crate::resource::TextureSubmission {
+                            submission: this_submission,
+                            list_index,
+                            queue: crate::queues::GRAPHICS,
+                            fence: value,
+                        });
+                    }
                     self.card_sent(crate::queues::GRAPHICS);
                     self.fences[crate::queues::GRAPHICS].SetEventOnCompletion(value, self.event)
                 });
@@ -11007,6 +11041,28 @@ impl HostList {
     fn layouts_submitted(&self) {
         for entry in self.entries.lock().unwrap_or_else(|e| e.into_inner()).iter() {
             entry.copy.stated(entry.sub, entry.layout);
+        }
+    }
+
+    /// Publish this list's declared layouts after it was enqueued. The caller
+    /// has the submission lock and the fence behind this list's actual group.
+    #[cfg(feature = "capture")]
+    pub(crate) fn publish_capture_layouts(&self, submitted: crate::resource::TextureSubmission) {
+        use crate::resource::EnqueuedTextureLayout;
+
+        let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let mut textures = FastMap::default();
+        for entry in entries.iter() {
+            let key = std::sync::Arc::as_ptr(&entry.copy) as usize;
+            let (_, ranges) = textures.entry(key).or_insert_with(|| (&entry.copy, Vec::new()));
+            ranges.push((entry.sub, EnqueuedTextureLayout {
+                layout: entry.layout,
+                unavailable: entry.capture_error.map(|why| why.reason()),
+                submitted,
+            }));
+        }
+        for (copy, ranges) in textures.into_values() {
+            copy.capture_layouts_submitted(ranges);
         }
     }
 
