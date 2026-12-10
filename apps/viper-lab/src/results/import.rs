@@ -492,6 +492,33 @@ fn bench_run(
     ))
 }
 
+/// The run folders of `Run-Bench.ps1` under `dir` (and `dir` itself), in path order.
+pub(crate) fn run_folders(dir: &Path) -> Result<Vec<PathBuf>> {
+    let mut found = Vec::new();
+    folders_with(dir, "run.json", &mut found)?;
+    Ok(found)
+}
+
+/// The runs of one run folder as `results import bench` makes them, without host,
+/// toolchain or condition: refused when pipelines were being made.
+pub(crate) fn bench_runs(folder: &Path, min_draws: u32) -> Result<Vec<Run>> {
+    let template = Template {
+        host: Host::default(),
+        toolchain: BTreeMap::new(),
+        conditions: BTreeMap::new(),
+        params: BTreeMap::new(),
+        commit: None,
+        dirty: false,
+        version: 1,
+    };
+    let records = bench_run(folder, folder, min_draws, 0, &template)?;
+    let runs = records.into_iter().filter_map(|r| match r {
+        Record::Run(run) => Some(*run),
+        _ => None,
+    });
+    Ok(runs.collect())
+}
+
 /// A `cardtimes.json` summary: samples, median, mean, p5, p95.
 fn imported_summary(stats: &Value) -> Option<Summary> {
     let n = stats["samples"].as_u64()? as usize;

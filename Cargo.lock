@@ -1104,6 +1104,7 @@ dependencies = [
  "larp-shader",
  "serde",
  "serde_json",
+ "viper-capture",
  "viper-record",
 ]
 

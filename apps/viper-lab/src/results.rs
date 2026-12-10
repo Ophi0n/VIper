@@ -5,7 +5,7 @@
 mod compare;
 mod dashboard;
 mod history;
-mod import;
+pub(crate) mod import;
 mod plan;
 mod report;
 #[cfg(test)]

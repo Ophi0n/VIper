@@ -1,0 +1,85 @@
+//! `viper-probe replay` as `autolab run` calls it: the untimed verdict pass, then the
+//! timed processes. Whatever runs it is behind [`Probe`], so that tests stand in for the
+//! card.
+
+use std::path::{Path, PathBuf};
+use std::process::Command;
+
+use anyhow::{Context, Result, ensure};
+
+/// What runs `viper-probe`.
+pub trait Probe {
+    /// `viper-probe` with `args`, what it says written to `log`.
+    fn run(&self, args: &[String], log: &Path) -> Result<()>;
+}
+
+/// The executable itself, in a process of its own.
+pub struct Executable(pub PathBuf);
+
+impl Probe for Executable {
+    fn run(&self, args: &[String], log: &Path) -> Result<()> {
+        let out = Command::new(&self.0)
+            .args(args)
+            .output()
+            .with_context(|| format!("starting {}", self.0.display()))?;
+        std::fs::write(log, [out.stdout, out.stderr].concat())
+            .with_context(|| format!("writing {}", log.display()))?;
+        ensure!(
+            out.status.success(),
+            "viper-probe {}: {} (see {})",
+            args.join(" "),
+            out.status,
+            log.display()
+        );
+        Ok(())
+    }
+}
+
+/// A replay of one package.
+pub struct Replay<'a> {
+    pub package: &'a Path,
+    pub adapter: &'a str,
+    pub variants: &'a Path,
+    /// The `viper.replay/1` records.
+    pub out: &'a Path,
+}
+
+fn words(items: &[&str]) -> Vec<String> {
+    items.iter().map(|s| (*s).to_owned()).collect()
+}
+
+fn path(p: &Path) -> String {
+    p.display().to_string()
+}
+
+impl Replay<'_> {
+    /// Each variant judged twice, untimed.
+    pub fn verdicts(&self) -> Vec<String> {
+        let mut args = words(&["replay"]);
+        args.extend([path(self.package), "--adapter".into(), self.adapter.into()]);
+        args.extend(["--variants-file".into(), path(self.variants)]);
+        args.extend(["--out".into(), path(self.out)]);
+        args
+    }
+
+    /// The variants judged again and those `ok` timed with the base's twin, in shuffled
+    /// rounds drawn from `seed`; records to `records`.
+    pub fn timed(
+        &self,
+        seed: u64,
+        records: &Path,
+        smoke: bool,
+        card_times: Option<&Path>,
+    ) -> Vec<String> {
+        let mut args = self.verdicts();
+        args.extend(words(&["--aa", "--time", "--seed"]));
+        args.extend([seed.to_string(), "--records".into(), path(records)]);
+        if smoke {
+            args.push("--smoke".into());
+        }
+        if let Some(file) = card_times {
+            args.extend(["--card-times".into(), path(file)]);
+        }
+        args
+    }
+}

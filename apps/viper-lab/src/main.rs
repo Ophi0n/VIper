@@ -4,6 +4,7 @@
 //! writes statistics where the user says: nothing of a title enters the
 //! repository.
 
+mod autolab;
 mod calibrate;
 mod cardtimes;
 mod classify;
@@ -176,6 +177,12 @@ enum Command {
     Tune {
         #[command(subcommand)]
         command: tune::Command,
+    },
+    /// An optimisation found by experiment: a captured dispatch's exact variants timed by
+    /// replay on the card, winners chosen on measured times, verified in the game.
+    Autolab {
+        #[command(subcommand)]
+        command: autolab::Command,
     },
     /// One strategy of `translate`, in this process's environment.
     #[command(hide = true)]
@@ -358,6 +365,7 @@ fn main() -> Result<()> {
         } => calibrate::run(&dirs, isa_from.as_deref(), out.as_deref()),
         Command::Results { command } => results::run(command),
         Command::Tune { command } => tune::run_command(command),
+        Command::Autolab { command } => autolab::run_command(command),
         Command::Worker {
             paths,
             out,

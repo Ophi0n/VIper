@@ -6,7 +6,7 @@
 //! the game by plan (`plan.rs`), and the strategies compared offline (`replay.rs`).
 
 mod budget;
-mod eval;
+pub(crate) mod eval;
 mod holdout;
 mod journal;
 mod page;
@@ -15,7 +15,7 @@ mod rank;
 mod record;
 mod replay;
 mod search;
-mod space;
+pub(crate) mod space;
 #[cfg(test)]
 mod tests;
 

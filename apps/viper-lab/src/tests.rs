@@ -84,7 +84,7 @@ const MNEMONICS: [&str; 14] = [
 /// thread stores a value made of its id and its group at its index.
 /// `scale` is the constant of one instruction: programs that differ by it
 /// are different containers.
-fn words(scale: u32) -> Vec<u32> {
+pub(crate) fn words(scale: u32) -> Vec<u32> {
     let mut w = prologue();
     w.extend([
         vop1(V_MOV_B32, 1, inline(0)),
@@ -125,7 +125,7 @@ const STORE: [u32; 3] = [
 ///   compare of a root constant, `s_cbranch_scc1`);
 /// - `lane_loop`: counted up in a loop each lane leaves on its own count;
 /// - `first_lane`: the first lane's value of a VGPR.
-fn programs() -> Vec<(&'static str, Vec<u32>)> {
+pub(crate) fn programs() -> Vec<(&'static str, Vec<u32>)> {
     let masked = [
         s_mov_b32(22, inline(3)),
         vopc(V_CMP_GT_U32, inline(8), V),
@@ -196,7 +196,7 @@ fn stored(data: &[u8]) -> Vec<u8> {
 
 /// A console container holding the compute program `code`, by the layout
 /// `larp_shader::native` documents.
-fn container(code: &[u32]) -> Vec<u8> {
+pub(crate) fn container(code: &[u32]) -> Vec<u8> {
     const ABSENT: u64 = 0xDEAD_BEEF_DEAD_BEEF;
     const RECORD: usize = 0x68;
     const STAGE_DATA: usize = RECORD + 0x54;
