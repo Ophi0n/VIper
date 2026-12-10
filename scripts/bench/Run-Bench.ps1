@@ -27,6 +27,7 @@ After the menu gets its input, the first in-world report has 120 seconds
 (-CaptureSmokeWorldTimeoutSeconds). The capture window is then 30 seconds. A confirmed written
 package for the target can end the run as soon as it is written. An exact
 -CaptureSmokeStableRefusal counts once the menu accepts input, including during scene loading.
+The smoke child logs at info because its menu, frame and capture markers require that level.
 
 .EXAMPLE
 .\Run-Bench.ps1 -PackageA C:\larp-dev -PackageB C:\larp-branch -Label loop-exit
@@ -167,10 +168,15 @@ for ($n = 1; $n -le $Runs; $n++) {
         if (Get-Process -Name larp -ErrorAction SilentlyContinue) { throw 'larp.exe is running already: close it first.' }
         Write-Host "[$($side.Name)-$n] $what"
 
+        $runEnv = $side.Env.Clone()
+        if ($smoke) {
+            $runEnv['LARP_LOG'] = 'info'
+            $runEnv['RUST_LOG'] = 'info'
+        }
         $saved = @{}
-        foreach ($name in $side.Env.Keys) {
+        foreach ($name in $runEnv.Keys) {
             $saved[$name] = [Environment]::GetEnvironmentVariable($name)
-            Set-ProcessVariable $name ($side.Env[$name])
+            Set-ProcessVariable $name ($runEnv[$name])
         }
         $start = Get-Date
         $menuReady = $null
@@ -256,7 +262,7 @@ for ($n = 1; $n -le $Runs; $n++) {
             seed         = $Seed
             package      = $dir
             launcher     = $Launcher
-            env          = $side.Env
+            env          = $runEnv
             larpSha256   = (Get-FileHash -LiteralPath $exe -Algorithm SHA256).Hash
             buildInfo    = $(if (Test-Path -LiteralPath $info) { [IO.File]::ReadAllText($info) })
             started      = $start.ToUniversalTime().ToString('o')
