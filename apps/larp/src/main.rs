@@ -101,6 +101,18 @@ enum Command {
         #[arg(long)]
         jobs: Option<usize>,
     },
+    /// Write the shader cache's translation manifest for this build: every
+    /// program the game created, translated as the game last ran (its
+    /// switches and card). The game's next start translates again only the
+    /// programs whose output changed.
+    ShaderManifest {
+        /// The cache folder (default: `LARP_CACHE_DIR`, as the game takes it).
+        #[arg(long, value_name = "DIR")]
+        cache: Option<PathBuf>,
+        /// Worker threads (default: every logical core).
+        #[arg(long)]
+        jobs: Option<usize>,
+    },
     /// Prepare, map and bind a title executable; with --execute, run it.
     Run {
         exe: PathBuf,
@@ -203,6 +215,7 @@ fn main() -> Result<()> {
             }
             translate::run(paths, validate, pipelines, list, jobs)
         }
+        Command::ShaderManifest { cache, jobs } => shader_manifest(cache, jobs),
         Command::Run {
             exe,
             unimplemented,
@@ -266,6 +279,19 @@ fn show_config() -> Result<()> {
             println!("POLICY VIOLATION: {e}");
         }
     }
+    Ok(())
+}
+
+fn shader_manifest(cache: Option<PathBuf>, jobs: Option<usize>) -> Result<()> {
+    let cache = match cache {
+        Some(dir) => dir,
+        None => larp_core::Config::load()?.cache_dir,
+    };
+    let dir = cache.join("shaders");
+    let report = larp_hle::modules::d3d12x::shader_manifest::write(&dir, jobs).map_err(anyhow::Error::msg)?;
+    println!("manifest  : {}", dir.join(larp_shader::emit::key::FILE).display());
+    println!("programs  : {} in {:.0} s", report.programs, report.seconds);
+    println!("entries   : {} kept, {} changed, {} new, {} not translated", report.same, report.changed, report.new, report.failed);
     Ok(())
 }
 
