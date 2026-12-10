@@ -14,14 +14,14 @@ Journal de travail de la nuit « Verify, Synth, Autolab, Upstream ». Il sert à
 | Recherche upstream (LARP-AMD, LarpCity, VIctory, Darner, lisan) | — | `nuit/upstream.md` | fait |
 | Recherche : références indépendantes de l'ISA | — | `nuit/references-isa.md` | fait |
 | Recherche : synthèse et superoptimisation | — | `nuit/recherche-synthese.md` | fait |
-| Verify : oracles (llvm-mc en CI, vecteurs matériels de rocjitsu, rj-arith, registre des désaccords) | `viper/verify-oracles` | `nuit/oracles.md` | en cours |
+| Verify : oracles (llvm-mc en CI, vecteurs matériels de rocjitsu, rj-arith, registre des désaccords) | `viper/verify-oracles` | `nuit/oracles.md` | fusionné ; tri des nouvelles différences en cours (`viper/verify-oracles-2`) |
 | Verify : catalogue des instructions et couverture | `viper/verify-catalog` | `nuit/catalogue.md` | fusionné |
-| Verify : corrections du décodeur | `viper/verify-decoder` | `nuit/catalogue.md` | en cours |
+| Verify : corrections du décodeur | `viper/verify-decoder` | `nuit/catalogue.md` | fusionné |
 | Verify : validation des traductions (SMT, DXIL émis) | `viper/verify-tv` | `nuit/validation-traductions.md` | fusionné |
 | Verify : FMA exacte et corrections des modificateurs | `viper/verify-fixes` | `nuit/corrections-traducteur.md` | en cours |
 | Synth : moteur de synthèse | `viper/synth` | `nuit/synth.md` | en cours |
-| Upstream : clé du cache et manifeste de traduction | `viper/up-cache` | `nuit/cache.md` | en cours |
-| Upstream : correctifs du traducteur, vérifiés | `viper/up-translator` | `nuit/upstream-traducteur.md` | en cours |
+| Upstream : clé du cache et manifeste de traduction | `viper/up-cache` | `nuit/cache.md` | fusionné |
+| Upstream : correctifs du traducteur, vérifiés | `viper/up-translator` | `nuit/upstream-traducteur.md` | fusionné |
 | Upstream : stabilité et chemins CPU | `viper/up-runtime` | `nuit/upstream-runtime.md` | fusionné ; CI archived en cours |
 | Relier Verify, Synth et Autolab | à créer | — | après le catalogue et le moteur |
 | Fuzzer nourri par Verify | `viper/fuzz-verify` | `nuit/fuzzing-verify.md` | en cours |
@@ -41,3 +41,5 @@ Journal de travail de la nuit « Verify, Synth, Autolab, Upstream ». Il sert à
 - Runtime upstream fusionné : références de fence (correctif actif par défaut, quatre tests Windows), passe du tas, avance des textures, ordre des pipelines derrière interrupteurs.
 - Catalogue fusionné : 1 887 formes de 1 153 instructions depuis le XML d'AMD (MIT). Le décodeur concorde sur 1 846 formes. Les deux plus gros constats sont VOP3 0x140, la forme legacy fusionnée sur RDNA 2, utilisée 22 823 fois par le titre et traduite en deux temps, et deux vrais bogues de décodage (SDWA de `v_*_co_ci_u32`, `ds_wrap_rtn_b32`). Chantier « décodeur » lancé.
 - Validation des traductions fusionnée : de 33 à 471 formes (204 opcodes) ; 343 prouvées, 65 seulement par liberté de l'hôte, 54 réfutées, 1 inconnue, 8 non traduites. Bogue F1 corrigé (constante dénormale du raccourci legacy, preuve sous le MODE du titre). Restent : formes legacy fusionnées (T3/C4), OMOD (46 formes), modificateurs de `v_cndmask_b32` (T5). Chantiers « corrections » (FMA exacte par arrondi impair en f64, modificateurs) et « fuzzer nourri par Verify » lancés.
+- Fusionnés : correctifs amont du traducteur (retenue de `v_mad_u64_u32`, lane wave32, constantes 64 bits, drapeaux robustes aux paniques ; identité à l'octet sur 180 000 traductions sans interrupteur), oracles (326 vecteurs matériels, contrôle du décodeur contre LLVM, registre de 13 désaccords ; OMOD ignoré sur RDNA 2 d'après les captures), décodeur (1 881/1 887), cache (clé corrigée, manifeste par sortie).
+- Réparations de fusion : le catalogue lisait les verdicts dans le texte des tests SMT et pouvait déclarer prouvée une forme réfutée ; il lit désormais `nuit/tv/verdicts.json`. Les tests portés de l'amont suivent la nouvelle signature de la validation. Suite du traducteur : 221 tests passent hors le test des vecteurs matériels, dont les attentes épinglées sont en cours de tri. Vérification Windows : propre.
