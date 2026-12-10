@@ -1,3 +1,4 @@
+use std::collections::BTreeMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicU32, Ordering};
 
@@ -76,6 +77,25 @@ fn a_synthetic_package_is_read_back_as_written() {
             assert!(package.manifest.heap.views[2].view.writes());
         }
     }
+}
+
+#[test]
+fn a_synthetic_package_can_hold_a_console_program_and_its_settings() {
+    let dir = folder("console");
+    let written = synthetic::write_with(&dir, &synthetic(Layout::Table), |w, m| {
+        m.translation.console = Some(w.blob(b"a console container")?);
+        m.translation.settings = BTreeMap::from([("LARP_JOIN_EDGES".into(), "1".into())]);
+        Ok(())
+    })
+    .expect("written");
+    let package = Package::open(&dir).expect("read");
+    assert_eq!(package.manifest, written);
+    let console = package.manifest.translation.console.as_deref().unwrap();
+    assert_eq!(package.blob(console).unwrap(), b"a console container");
+    assert_eq!(
+        package.manifest.translation.settings["LARP_JOIN_EDGES"],
+        "1"
+    );
 }
 
 /// `manifest.json` of a fresh synthetic package, changed by `edit`, then read.

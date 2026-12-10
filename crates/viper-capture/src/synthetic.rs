@@ -85,6 +85,16 @@ fn raw(resource: usize, bytes: usize, uav: bool) -> View {
 
 /// Writes `s` as a package at `dir`.
 pub fn write(dir: &Path, s: &Synthetic) -> Result<Manifest, String> {
+    write_with(dir, s, |_, _| Ok(()))
+}
+
+/// Writes `s` as a package at `dir`, its manifest changed by `edit` first: a console
+/// program and its settings, say.
+pub fn write_with(
+    dir: &Path,
+    s: &Synthetic,
+    edit: impl FnOnce(&mut Writer, &mut Manifest) -> Result<(), String>,
+) -> Result<Manifest, String> {
     let mut w = Writer::create(dir)?;
     let dxil = w.blob(s.dxil)?;
     let mut resources = Vec::new();
@@ -184,7 +194,7 @@ pub fn write(dir: &Path, s: &Synthetic) -> Result<Manifest, String> {
             hash: output_hash([&o.expected[..]]),
         })
         .collect();
-    let manifest = Manifest {
+    let mut manifest = Manifest {
         schema: SCHEMA.to_owned(),
         program: Program {
             hash: s.program.to_owned(),
@@ -215,6 +225,7 @@ pub fn write(dir: &Path, s: &Synthetic) -> Result<Manifest, String> {
         outputs,
         capture: BTreeMap::from([("source".to_owned(), "synthetic".to_owned())]),
     };
+    edit(&mut w, &mut manifest)?;
     w.finish(&manifest)?;
     Ok(manifest)
 }
