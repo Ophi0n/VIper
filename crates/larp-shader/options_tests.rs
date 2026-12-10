@@ -60,6 +60,9 @@ const fn vopc(op: u32, src0: u32, vsrc1: u32) -> u32 {
 const fn vop3(op: u32, vdst: u32, src0: u32, src1: u32) -> [u32; 2] {
     [0xD400_0000 | op << 16 | vdst, src1 << 9 | src0]
 }
+const fn vop3_3(op: u32, vdst: u32, src0: u32, src1: u32, src2: u32) -> [u32; 2] {
+    [0xD400_0000 | op << 16 | vdst, src2 << 18 | src1 << 9 | src0]
+}
 /// SMEM `op s[sdata..], s[sbase..], offset` (bytes): 0 `s_load_dword`, 1 `x2`, 2 `x4`,
 /// 8 `s_buffer_load_dword`.
 const fn smem(op: u32, sdata: u32, sbase: u32, offset: u32) -> [u32; 2] {
@@ -67,6 +70,7 @@ const fn smem(op: u32, sdata: u32, sbase: u32, offset: u32) -> [u32; 2] {
 }
 
 const S_ADD_U32: u32 = 0x00;
+const S_BFM_B32: u32 = 0x24;
 const S_AND_B32: u32 = 0x0E;
 const S_MOV_B64: u32 = 0x04;
 const S_BCNT1_I32_B64: u32 = 0x10;
@@ -97,6 +101,13 @@ const V_MBCNT_LO_U32_B32: u32 = 0x365;
 const V_MBCNT_HI_U32_B32: u32 = 0x366;
 const V_CNDMASK_B32_E64: u32 = 0x101;
 const V_MAD_U64_U32: u32 = 0x176;
+const V_MUL_I32_I24: u32 = 0x09;
+const V_MUL_U32_U24: u32 = 0x0B;
+const V_MAD_U32_U24: u32 = 0x143;
+const V_BFE_U32: u32 = 0x148;
+const V_BFE_I32: u32 = 0x149;
+const V_MED3_I32: u32 = 0x158;
+const V_BFM_B32: u32 = 0x363;
 
 /// A lane-mask skip of `region`: lanes whose thread id is 8 or more leave it out (`exec`
 /// saved in `s[save..]`, 64-bit operations for a wave of 64).
@@ -179,6 +190,16 @@ fn corpus() -> Vec<(&'static str, bool, Vec<u32>)> {
     let memory = [&smem(1, 12, 0, 16)[..], &smem(0, 14, 12, 0), &[vop1(V_MOV_B32, 4, 14)]].concat();
     let joined = [skip(false, 20, &smem(2, 8, 4, 32)), vec![vop1(V_MOV_B32, 4, V)]].concat();
     let constants = [&smem(2, 12, 4, 64)[..], &smem(8, 22, 12, 0), &[vop1(V_MOV_B32, 4, 22)]].concat();
+    let integer = [
+        &[vop2(V_MUL_U32_U24, 2, V, 0), vop2(V_MUL_I32_I24, 3, 21, 2)][..],
+        &vop3_3(V_MAD_U32_U24, 2, V + 2, V + 3, V),
+        &vop3_3(V_BFE_U32, 3, V + 2, V, k(5)),
+        &vop3_3(V_BFE_I32, 2, V + 3, k(3), V),
+        &vop3_3(V_MED3_I32, 3, V + 2, V + 3, V),
+        &vop3(V_BFM_B32, 2, V, k(4)),
+        &[sop2(S_BFM_B32, 22, 21, k(3)), vop2(V_ADD_NC_U32, 4, 22, 2), vop2(V_ADD_NC_U32, 4, V + 3, 4)],
+    ]
+    .concat();
     vec![
         ("legacy", false, legacy),
         ("counts", false, counts),
@@ -198,6 +219,7 @@ fn corpus() -> Vec<(&'static str, bool, Vec<u32>)> {
         ("memory", false, memory),
         ("joined", false, joined),
         ("constants", false, constants),
+        ("integer", false, integer),
     ]
 }
 
@@ -408,6 +430,10 @@ fn cases() -> Vec<Case> {
         set("plain", plain, "LARP_NO_LIVE_QUADS", "all", false),
         set("plain", plain, "LARP_LOOP_REPORT", "1", false),
         set("plain", plain, "LARP_SHADER_LOOP_LIMIT", "16", cfg!(feature = "diagnostics")),
+        set("plain", plain, "LARP_SYNTH_RULES", "all", true),
+        set("plain", plain, "LARP_SYNTH_RULES", "med3", true),
+        set("plain", plain, "LARP_SYNTH_RULES", "off", false),
+        set("rdna2", rdna2, "LARP_SYNTH_RULES", "all", true),
         set("rdna2", rdna2, "LARP_AMD_WIDEN", "all", true),
         set("rdna2", rdna2, "LARP_AMD_WIDEN", &joined, true),
         set("rdna2", rdna2, "LARP_AMD_WIDEN", "off", false),
@@ -627,6 +653,9 @@ fn every_switch_reaches_its_accessor() {
     assert_eq!(read("LARP_SHADER_OPT", "5", amd, || super::shader_opt().to_string()), "5");
     assert_eq!(read("LARP_LEGACY_MUL_FORM", "minabs", amd, || format!("{:?}", lower::legacy_mul_form())), "Some(MinAbs)");
     assert_eq!(read("LARP_FMA_FORM", "split", amd, || format!("{:?}", lower::fma_form())), "Split");
+    let synth = || lower::synth::show(lower::synth::families());
+    assert_eq!(read("LARP_SYNTH_RULES", "all", amd, synth), super::SYNTH_FAMILIES.join("+"));
+    assert_eq!(read("LARP_SYNTH_RULES", "med3", amd, synth), "med3");
     assert_eq!(read("", "", amd, || format!("{:x?}", lower::heap_nonuniform_programs())), "[3e28ebd6128bd351]");
     let nonuniform = || format!("{:x?}", lower::heap_nonuniform_programs());
     assert_eq!(read("LARP_HEAP_NONUNIFORM", "0123456789abcdef", amd, nonuniform), "[123456789abcdef]");
@@ -686,7 +715,7 @@ fn the_settings_of_no_switch_and_no_host_read_as_they_did() {
          LARP_FMA_FORM=fmad\nLARP_HALF_ROUND=bits\nLARP_HEAP_FIRST_LANE=0\nLARP_HEAP_NONUNIFORM=none\nLARP_JOIN_EDGES={edges}\nLARP_LANE32=0\nLARP_LEGACY_FMA=unfused\n\
          LARP_LEGACY_MUL_FORM=default\nLARP_LEGACY_MUL_PROOFS=0\nLARP_LOOP_EXIT={edges}\nLARP_LOOP_REPORT=0\n\
          LARP_MAD64_CARRY=i64\nLARP_MESH_COUNTS=default\nLARP_MESH_EDGE_FLAGS=0\nLARP_NATIVE_HALF_OPS=0\nLARP_NO_LIVE_QUADS=none\nLARP_OMOD=guide\n\
-         LARP_SCALAR_MEMORY=0\nLARP_SHADER_LOOP_LIMIT=1048576\nLARP_SHADER_OPT=127\nLARP_WAVE_FLOW=off\n\
+         LARP_SCALAR_MEMORY=0\nLARP_SHADER_LOOP_LIMIT=1048576\nLARP_SHADER_OPT=127\nLARP_SYNTH_RULES=off\nLARP_WAVE_FLOW=off\n\
          host.amd=0\nhost.max_wave=0\nhost.native_half=0\nhost.native_min_max=0\nhost.rdna4=0\n\
          host.view_heap_limit=0\nhost.view_title_limit=0\n"
     );

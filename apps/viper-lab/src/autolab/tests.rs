@@ -316,7 +316,7 @@ fn a_variant_is_the_smallest_change_for_each_distinct_dxil() {
     let v = variants::of(&p, false).expect("variants");
     assert_eq!(
         (v.points, v.withheld),
-        (576, 192),
+        (4032, 1344),
         "LARP_AMD_WIDEN=all left out"
     );
     assert_eq!(v.program, game_hash(&crate::tests::words(8)));
@@ -327,7 +327,7 @@ fn a_variant_is_the_smallest_change_for_each_distinct_dxil() {
     assert!(!v.found.is_empty());
     assert_eq!(
         v.same_as_base + v.found.iter().map(|f| f.points).sum::<usize>(),
-        384
+        2688
     );
     let mut seen = vec![v.base_dxil.clone()];
     for f in &v.found {
@@ -347,7 +347,7 @@ fn a_variant_is_the_smallest_change_for_each_distinct_dxil() {
     let studied = variants::of(&p, true).expect("variants");
     assert_eq!(studied.withheld, 0);
     let all: usize = studied.found.iter().map(|f| f.points).sum();
-    assert_eq!(studied.same_as_base + all, 576);
+    assert_eq!(studied.same_as_base + all, 4032);
     let dir = folder("words-out");
     variants::write(&v, &p, &dir).unwrap();
     let text = std::fs::read_to_string(dir.join("variants.txt")).unwrap();
@@ -360,6 +360,29 @@ fn a_variant_is_the_smallest_change_for_each_distinct_dxil() {
     assert_eq!(
         doc["variants"].as_array().map(Vec::len),
         Some(v.found.len())
+    );
+}
+
+/// The families of `LARP_SYNTH_RULES` that change a program are its variants, each alone,
+/// and `all` where it gives a DXIL no family alone does.
+#[test]
+fn the_synthesised_rules_are_variants_by_family() {
+    let programs = crate::tests::integer_programs();
+    let synthesised = |name: &str| {
+        let code = &programs.iter().find(|(n, _)| *n == name).expect("a program").1;
+        let p = console_package(&folder(name), "0123456789abcdef", code, &[]);
+        let v = variants::of(&p, false).expect("variants");
+        let found = v.found.iter().map(|f| f.settings.clone());
+        found.filter(|s| s.contains("LARP_SYNTH_RULES")).collect::<Vec<_>>()
+    };
+    assert_eq!(synthesised("median"), ["LARP_SYNTH_RULES=med3"]);
+    assert_eq!(
+        synthesised("products"),
+        [
+            "LARP_SYNTH_RULES=mad24",
+            "LARP_SYNTH_RULES=mul24",
+            "LARP_SYNTH_RULES=all"
+        ]
     );
 }
 

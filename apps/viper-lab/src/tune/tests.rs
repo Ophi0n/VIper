@@ -131,13 +131,25 @@ fn every_switch_the_translator_reads_has_a_domain_it_reads() {
 }
 
 #[test]
+fn the_synthesised_rules_are_searched_by_family() {
+    let switch = space::SWITCHES
+        .iter()
+        .find(|s| s.name == "LARP_SYNTH_RULES")
+        .expect("the switch");
+    let values: Vec<&str> = switch.values.iter().map(|v| v.text).collect();
+    let last = values.len() - 1;
+    assert_eq!((values[0], values[last]), ("off", "all"));
+    assert_eq!(values[1..last], larp_shader::emit::SYNTH_FAMILIES[..]);
+}
+
+#[test]
 fn the_space_is_generated_with_its_dependencies() {
     let exact = Space::new(false, true);
-    assert_eq!(exact.points.len(), 576, "144 × 2 half roundings × 2 exact multiply-add forms");
+    assert_eq!(exact.points.len(), 4032, "144 × 2 half roundings × 2 exact multiply-add forms × 7 rule sets");
     assert_eq!(exact.points[0], vec![0; exact.dims.len()]);
     assert!(exact.points.iter().all(|p| exact.exact(p)));
     let all = Space::new(true, true);
-    assert_eq!(all.points.len(), 5760, "15 legacy forms × 4 multiply-add forms × 48 × 2 half roundings");
+    assert_eq!(all.points.len(), 40320, "15 legacy forms × 4 multiply-add forms × 48 × 2 half roundings × 7 rule sets");
     for p in &all.points {
         let at = |name: &str| all.value(p, name);
         if at("LARP_FAST_LEGACY_MUL") == "1" {
@@ -153,7 +165,7 @@ fn the_space_is_generated_with_its_dependencies() {
     }
     assert!(all.points.iter().any(|p| !all.exact(p)));
     let other = Space::new(false, false);
-    assert_eq!(other.points.len(), 192);
+    assert_eq!(other.points.len(), 1344);
     assert!(other.kept.iter().any(|(name, _)| *name == "LARP_AMD_WIDEN"));
     let (space, _, digests) = space_of(&SpaceArgs { inexact: false });
     let distinct: std::collections::BTreeSet<&String> = digests.iter().collect();
@@ -197,18 +209,18 @@ fn strategies_begin_at_base_find_what_acts_and_stop_when_told() {
     assert_eq!(pruned[0].0, 0);
     assert_eq!(
         pruned.len(),
-        1 + 10 + 2,
-        "base, the ten single moves, the two pairs of the switches that act"
+        1 + 16 + 2,
+        "base, the sixteen single moves, the two pairs of the switches that act"
     );
     assert_eq!(classes(&pruned), 6);
     let full = search(usize::MAX, false, 1).run(Strategy::Exhaustive, &mut |n| Some(outcome(n)));
-    assert_eq!(full.len(), 576);
+    assert_eq!(full.len(), 4032);
     for strategy in [Strategy::Random, Strategy::Bandit] {
         let trail = search(usize::MAX, true, 7).run(strategy, &mut |n| Some(outcome(n)));
         let points: std::collections::BTreeSet<usize> = trail.iter().map(|(n, _)| *n).collect();
         assert_eq!(
             (trail[0].0, points.len(), trail.len()),
-            (0, 576, 576),
+            (0, 4032, 4032),
             "{strategy:?}"
         );
         let again = search(20, true, 7).run(strategy, &mut |n| Some(outcome(n)));

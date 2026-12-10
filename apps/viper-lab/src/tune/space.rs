@@ -79,8 +79,10 @@ const fn lever(name: &'static str, values: &'static [Value], why: &'static str) 
 
 const EXACT_FORMS: &[&str] = &["default", "or", "minabs"];
 
+const H1: &str = "proved in the model; DXIL's Ubfe, Ibfe and Bfi as D3D11 defines them (H1)";
+
 /// Every switch of `larp_shader::SWITCHES`, in its order.
-pub const SWITCHES: [Switch; 25] = [
+pub const SWITCHES: [Switch; 26] = [
     Switch {
         name: "LARP_AMD_WIDEN",
         role: Role::Lever,
@@ -248,6 +250,19 @@ pub const SWITCHES: [Switch; 25] = [
         "LARP_SHADER_OPT",
         Role::Diagnostic,
         "cleanup passes, all on: they isolate a fault, they are no lever",
+    ),
+    lever(
+        "LARP_SYNTH_RULES",
+        &[
+            exact("off", ""),
+            exact("bfe", H1),
+            exact("bfm", H1),
+            exact("mad24", ""),
+            exact("med3", ""),
+            exact("mul24", H1),
+            exact("all", H1),
+        ],
+        "integer instructions lowered by VIper-Synth's proved rules, by family",
     ),
     lever(
         "LARP_WAVE_FLOW",

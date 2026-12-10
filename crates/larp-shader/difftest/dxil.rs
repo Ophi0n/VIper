@@ -613,6 +613,10 @@ impl Run<'_> {
                 ("unary" | "unaryBits" | "isSpecialFloat", _) => one(arg(self, 1).map(|a| unary(name, opcode, float, a))),
                 ("binary", _) => one(arg(self, 1).zip(arg(self, 2)).and_then(|(a, b)| binary(name, opcode, float, a, b))),
                 ("tertiary", _) => one(arg(self, 1).zip(arg(self, 2)).zip(arg(self, 3)).and_then(|((a, b), c)| tertiary(name, opcode, float, a, b, c))),
+                ("quaternary", 53) if !float => {
+                    let args = [1, 2, 3, 4].map(|k| arg(self, k).map(|x| x as u32));
+                    one(args.iter().all(Option::is_some).then(|| u64::from(bfi(args.map(Option::unwrap)))))
+                }
                 _ => panic!("{name} (opcode {opcode}) is not supported"),
             };
             assert_eq!(n, width, "{name}: its result has {width} scalars");
@@ -787,7 +791,7 @@ pub(crate) fn unary(name: &str, opcode: i64, float: bool, a: u64) -> u64 {
     }
 }
 
-fn binary(name: &str, opcode: i64, float: bool, a: u64, b: u64) -> Option<u64> {
+pub(crate) fn binary(name: &str, opcode: i64, float: bool, a: u64, b: u64) -> Option<u64> {
     let (x, y) = (f32::from_bits(a as u32), f32::from_bits(b as u32));
     let (ia, ib) = (a as u32 as i32, b as u32 as i32);
     Some(match (opcode, float) {
@@ -808,14 +812,36 @@ fn binary(name: &str, opcode: i64, float: bool, a: u64, b: u64) -> Option<u64> {
     })
 }
 
-fn tertiary(name: &str, opcode: i64, float: bool, a: u64, b: u64, c: u64) -> Option<u64> {
+pub(crate) fn tertiary(name: &str, opcode: i64, float: bool, a: u64, b: u64, c: u64) -> Option<u64> {
     let (x, y, z) = (f32::from_bits(a as u32), f32::from_bits(b as u32), f32::from_bits(c as u32));
     Some(match (opcode, float) {
         // FMad, not fused: the product rounded, then the sum.
         (46, true) => float_bin(Bin::Add, u64::from(nan_of(x * y, &[x, y])), u64::from(z.to_bits())),
         (48 | 49, false) => u64::from((a as u32).wrapping_mul(b as u32).wrapping_add(c as u32)),
+        (51 | 52, false) => u64::from(bfe(a as u32, b as u32, c as u32, opcode == 51)),
         _ => panic!("{name} (opcode {opcode}) is not supported"),
     })
+}
+
+/// Ibfe (`signed`) and Ubfe of `value`, as DXIL.rst gives them after D3D11's `ibfe` and
+/// `ubfe`: width and offset their low 5 bits, no field for width 0, a field that runs past
+/// bit 31 shifted down alone.
+pub(crate) fn bfe(width: u32, offset: u32, value: u32, signed: bool) -> u32 {
+    let (w, o) = (width & 31, offset & 31);
+    let shr = |x: u32, by: u32| if signed { ((x as i32) >> by) as u32 } else { x >> by };
+    match w {
+        0 => 0,
+        _ if w + o < 32 => shr(value << (32 - (w + o)), 32 - w),
+        _ => shr(value, o),
+    }
+}
+
+/// Bfi as DXIL.rst gives it after D3D11's `bfi`: `[width, offset, insert, base]`, the
+/// low `width` bits of `insert` at bit `offset` of `base`, width and offset their low 5 bits.
+pub(crate) fn bfi([width, offset, insert, base]: [u32; 4]) -> u32 {
+    let (w, o) = (width & 31, offset & 31);
+    let mask = (((1u64 << w) - 1) << o) as u32;
+    (insert << o) & mask | base & !mask
 }
 
 /// The interpreter's own rules, on modules written by hand.

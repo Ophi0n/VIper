@@ -12,6 +12,7 @@ pub mod cost;
 pub mod encode;
 pub mod enumerate;
 pub mod eval;
+pub mod export;
 pub mod expr;
 pub mod harvest;
 pub mod inputs;

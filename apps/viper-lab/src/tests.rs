@@ -651,6 +651,7 @@ fn the_synthetic_programs_as_a_dump() {
     std::fs::create_dir_all(&dir).unwrap();
     let mut all = vec![("scale_8", words(8)), ("scale_9", words(9))];
     all.extend(programs());
+    all.extend(integer_programs());
     for (name, code) in all {
         println!("{} {name}", dump_program(&dir, &code));
     }
@@ -675,4 +676,88 @@ fn legacy_constant_factors_are_counted_by_kind() {
     for (kind, n) in [("inline integer 1 to 64", 1.0), ("inline zero", 1.0), ("inline float", 1.0)] {
         assert_eq!(factors.get(kind).num(), Some(n), "{kind}");
     }
+}
+
+/// Programs of the frame of [`programs`] made of the instructions the rules of
+/// `LARP_SYNTH_RULES` take (and `v_med3_u32`, which none does).
+pub(crate) fn integer_programs() -> Vec<(&'static str, Vec<u32>)> {
+    const S_BFM_B32: u32 = 0x24;
+    const V_MUL_I32_I24: u32 = 0x09;
+    const V_MUL_U32_U24: u32 = 0x0B;
+    const V_MAD_U32_U24: u32 = 0x143;
+    const V_BFE_U32: u32 = 0x148;
+    const V_BFE_I32: u32 = 0x149;
+    const V_MED3_I32: u32 = 0x158;
+    const V_MED3_U32: u32 = 0x159;
+    const V_BFM_B32: u32 = 0x363;
+    let bit_fields = [
+        &vop3(V_BFE_U32, 2, V, inline(4), inline(8))[..],
+        &vop3(V_BFE_I32, 3, V + 2, 21, inline(5)),
+        &vop3(V_BFE_U32, 2, V + 3, V, inline(3)),
+        &vop3(V_BFM_B32, 3, V, inline(2), inline(0)),
+        &[
+            sop2(S_BFM_B32, 22, 21, inline(4)),
+            vop2(V_ADD_NC_U32, 4, 22, V + 2),
+            vop2(V_OR_B32, 4, V + 3, V + 4),
+        ],
+    ]
+    .concat();
+    let products = [
+        &[vop2(V_MUL_U32_U24, 2, V, V), vop2(V_MUL_I32_I24, 3, 21, V + 2)][..],
+        &vop3(V_MAD_U32_U24, 2, V + 2, V + 3, V),
+        &vop3(V_MAD_U32_U24, 4, V + 2, inline(12), V + 3),
+    ]
+    .concat();
+    let median = [
+        &vop3(V_MED3_I32, 2, V, 21, inline(9))[..],
+        &vop3(V_MED3_U32, 4, V + 2, V, inline(3)),
+    ]
+    .concat();
+    let program = |body: &[u32]| {
+        let store = [vec![vop2(V_LSHLREV_B32, 5, inline(2), V)], STORE.to_vec()];
+        [prologue(), body.to_vec(), store.concat()].concat()
+    };
+    vec![
+        ("bit_fields", program(&bit_fields)),
+        ("products", program(&products)),
+        ("median", program(&median)),
+    ]
+}
+
+/// Each program's sites, by the rule that takes them, the program with the most first.
+#[test]
+fn the_rules_sites_are_counted_by_rule_and_program() {
+    let mut codes: Vec<Vec<u32>> = integer_programs().into_iter().map(|(_, c)| c).collect();
+    codes.push(words(8));
+    let (dir, keys) = dump_dir("synth-applies", &codes);
+    let (found, undecoded) = crate::synth::sites(&[dir.join("dump")]).unwrap();
+    assert_eq!((found.len(), undecoded), (4, 0));
+    let of = |key: &str| {
+        let s = found.iter().find(|s| s.program == key).expect("a program");
+        let rules = larp_shader::emit::SYNTH_RULES.iter().zip(&s.sites);
+        rules
+            .filter(|(_, n)| **n > 0)
+            .map(|(r, n)| (r.problem, *n))
+            .collect::<Vec<_>>()
+    };
+    let bit_fields = [("int/bfe-i32", 1), ("int/bfe-u32", 2), ("int/bfm", 2)];
+    let products = [("int/mad-u32-u24", 2), ("int/mul-i32-i24", 1), ("int/mul-u32-u24", 1)];
+    assert_eq!(of(&keys[0]), bit_fields);
+    assert_eq!(of(&keys[1]), products);
+    assert_eq!(of(&keys[2]), [("int/med3-i32", 1)]);
+    assert_eq!(of(&keys[3]), []);
+    assert_eq!(found[0].program, keys[0], "the most sites first");
+    let applies = crate::synth::Command::Applies {
+        paths: vec![dir.join("dump")],
+        out: Some(dir.clone()),
+    };
+    crate::synth::run_command(applies).unwrap();
+    let doc = read(&dir.join("applies.json"));
+    assert_eq!(doc.get("kind").str(), Some("synth.applies"));
+    let Json::Arr(programs) = doc.get("programs") else {
+        panic!("no programs")
+    };
+    assert_eq!(programs.len(), 3);
+    assert_eq!(programs[0].get("sites").num(), Some(5.0));
+    std::fs::remove_dir_all(&dir).unwrap();
 }

@@ -40,6 +40,7 @@ mod smt_tests;
 mod smt_tv;
 mod smt_uniform;
 mod spec;
+mod synth_rules;
 mod table;
 mod tests;
 mod types;
