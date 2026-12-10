@@ -123,6 +123,18 @@ jobs:
 
       # Not -D warnings and not blocking: the tree has warnings of its own today
       # (larp-gpu 1, larp-hle 3, larp 1). The count goes into the run's summary.
+      - name: Dry-run the bench script
+        shell: pwsh
+        run: |
+          $pkg = Join-Path $env:RUNNER_TEMP 'fake-package'
+          New-Item -ItemType Directory -Force -Path (Join-Path $pkg 'bin'), (Join-Path $pkg 'logs') | Out-Null
+          Set-Content -LiteralPath (Join-Path $pkg 'bin\larp.exe') -Value ''
+          Set-Content -LiteralPath (Join-Path $pkg 'series-s.cmd') -Value '@echo off'
+          $out = & .\scripts\bench\Run-Bench.ps1 -Package $pkg -EnvB @{ LARP_OPT_SAMPLER_STANDS = 0 } -Runs 2 -Seed 7 -OutDir (Join-Path $env:RUNNER_TEMP 'bench') -WhatIf 6>&1 | Out-String
+          Write-Host $out
+          if ($out -notmatch 'Order random, seed 7, 2 rounds of AB') { throw 'Run-Bench.ps1 did not announce its order' }
+          if (Test-Path -LiteralPath (Join-Path $env:RUNNER_TEMP 'bench')) { throw 'Run-Bench.ps1 wrote runs under -WhatIf' }
+
       - name: Clippy (not blocking)
         continue-on-error: true
         shell: bash
