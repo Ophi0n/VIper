@@ -1,6 +1,5 @@
 //! Environment-variable feature flags for GPU CPU-overhead optimizations.
-//! Every optimization defaults to ON; set `<FLAG>=0` or `<FLAG>=off` to
-//! disable it for A/B testing without rebuilding.
+//! Each flag can be overridden without rebuilding.
 
 use std::sync::OnceLock;
 
@@ -14,12 +13,17 @@ pub(crate) fn env_bool(cell: &OnceLock<bool>, var: &str, label: &str) -> bool {
     })
 }
 
-/// A switch that is off unless set to `1` or `on`: for a change that has not
-/// run on a card yet.
 #[inline]
-pub(crate) fn env_opt_in(cell: &OnceLock<bool>, var: &str, label: &str) -> bool {
+fn env_opt_in(cell: &OnceLock<bool>, var: &str, label: &str, preset: Option<&str>) -> bool {
     *cell.get_or_init(|| {
-        let on = std::env::var_os(var).is_some_and(|v| v == "1" || v.eq_ignore_ascii_case("on"));
+        let on = match std::env::var_os(var) {
+            Some(value) => value == "1" || value.eq_ignore_ascii_case("on"),
+            // Older package launchers discard inherited LARP_* variables.
+            None => preset.is_some_and(|name| {
+                std::env::var("VIPER_PERFORMANCE")
+                    .is_ok_and(|flags| flags.split(',').any(|flag| flag.trim() == name))
+            }),
+        };
         tracing::info!(on, "perf: {label} ({var})");
         on
     })
@@ -99,7 +103,7 @@ pub(crate) fn opt_card_clock() -> bool {
 #[inline]
 pub(crate) fn opt_heap_pass() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    env_opt_in(&ON, "LARP_OPT_HEAP_PASS", "the heap pass's slots found by range, its copies kept, its refreshes under one lock")
+    env_opt_in(&ON, "LARP_OPT_HEAP_PASS", "the heap pass's slots found by range, its copies kept, its refreshes under one lock", Some("heap-pass"))
 }
 
 /// A mip change's host texture is made on a thread of its own from the
@@ -111,7 +115,7 @@ pub(crate) fn opt_heap_pass() -> bool {
 #[inline]
 pub(crate) fn tex_ahead() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    env_opt_in(&ON, "LARP_TEX_AHEAD", "mip changes' host textures made ahead, on a thread of their own")
+    env_opt_in(&ON, "LARP_TEX_AHEAD", "mip changes' host textures made ahead, on a thread of their own", Some("tex-ahead"))
 }
 
 /// The pipeline workers pass over a queued pipeline with a shader whose
@@ -122,7 +126,7 @@ pub(crate) fn tex_ahead() -> bool {
 #[inline]
 pub(crate) fn pipeline_spread() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    env_opt_in(&ON, "LARP_PIPELINE_SPREAD", "pipeline workers take no shader another worker compiles first")
+    env_opt_in(&ON, "LARP_PIPELINE_SPREAD", "pipeline workers take no shader another worker compiles first", None)
 }
 
 /// The fed graphics heap is written by the CPU straight into the card's
@@ -142,7 +146,7 @@ pub(crate) fn pipeline_spread() -> bool {
 #[inline]
 pub(crate) fn fed_gpu_upload() -> bool {
     static ON: OnceLock<bool> = OnceLock::new();
-    env_opt_in(&ON, "LARP_FED_GPU_UPLOAD", "the fed graphics heap written by the CPU in the card's memory")
+    env_opt_in(&ON, "LARP_FED_GPU_UPLOAD", "the fed graphics heap written by the CPU in the card's memory", Some("gpu-upload"))
 }
 
 /// Streamed geometry's pieces are committed whole rather than mapped tile by

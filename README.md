@@ -16,6 +16,8 @@ cargo test --locked -p viper-probe -p viper-lab
 
 Both build commands write the runner to the same output path. Use the capture build for the producer and a version-matched probe and lab for offline retranslation. Z3 enables solver-backed checks and Radeon GPU Analyzer (RGA) enables optional ISA analysis.
 
+For the Series S performance experiment, put `scripts/series-s-performance.cmd` beside `series-s.cmd` in a private package with the release build. It enables the indexed descriptor pass, mip preparation ahead of submission, and direct heap uploads where the driver supports them. Use the same render settings and turn off frame generation. Remove any comma-separated entry in the script to isolate it, or run `series-s.cmd` for the default profile. For direct runner launches, the corresponding `LARP_OPT_HEAP_PASS`, `LARP_TEX_AHEAD`, and `LARP_FED_GPU_UPLOAD` settings take precedence.
+
 ## Find the right entry point
 
 | Work | Entry point |
