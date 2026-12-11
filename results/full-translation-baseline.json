@@ -1,0 +1,56 @@
+{
+  "translated_scope": "RDNA 2 static default strategy, packed VIper and archival union",
+  "host": {
+    "LAB_HOST_AMD": 1,
+    "LAB_HOST_RDNA2": 1,
+    "LAB_HOST_RDNA4": 0,
+    "LAB_NATIVE_HALF": 0,
+    "LAB_NATIVE_HALF_OPS": 0,
+    "LAB_NATIVE_MIN_MAX": 1,
+    "LAB_UNIFORM_READONLY_LOADS": 0,
+    "LARP_HOST_MAX_WAVE": 64,
+    "LARP_VIEW_HEAP_LIMIT": 999999,
+    "LARP_VIEW_TITLE_LIMIT": 606782
+  },
+  "inputs": 19070,
+  "stages": {
+    "compute": {
+      "inputs": 2682,
+      "translated": 2674,
+      "dxil_instructions": 35027400,
+      "vector_liveness_median": 82.0,
+      "vector_liveness_p95": 258,
+      "vector_liveness_max": 567
+    },
+    "mesh": {
+      "inputs": 6689,
+      "translated": 6689,
+      "dxil_instructions": 18028308,
+      "vector_liveness_median": 85,
+      "vector_liveness_p95": 188,
+      "vector_liveness_max": 280
+    },
+    "pixel": {
+      "inputs": 8530,
+      "translated": 8530,
+      "dxil_instructions": 37194355,
+      "vector_liveness_median": 70.0,
+      "vector_liveness_p95": 228,
+      "vector_liveness_max": 394
+    },
+    "vertex": {
+      "inputs": 1169,
+      "translated": 1169,
+      "dxil_instructions": 1543541,
+      "vector_liveness_median": 44,
+      "vector_liveness_p95": 144,
+      "vector_liveness_max": 260
+    }
+  },
+  "wave_lane_calls": {
+    "waveReadLaneFirst.i32#118": 681385,
+    "waveGetLaneIndex#111": 10524,
+    "waveReadLaneAt.i32#117": 21267
+  },
+  "translated": 19062
+}
