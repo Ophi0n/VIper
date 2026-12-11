@@ -1,0 +1,947 @@
+{
+  "scope": "Offline RDNA 2 driver compilation, static metrics. No runtime timings.",
+  "compiler": {
+    "amdxc_blake3": "d7662f9a9640edc2",
+    "amdxc_bytes": 82423096,
+    "mode": "amdxc",
+    "rga_args": []
+  },
+  "base_success": 8,
+  "comparisons": {
+    "legacy-or": {
+      "paired": 8,
+      "same_isa": 0,
+      "instructions": [
+        274876,
+        276783
+      ],
+      "median_delta_vgpr": 0.0,
+      "max_delta_vgpr": 16,
+      "min_delta_vgpr": -1,
+      "programs": {
+        "2dc364df5d3278b8.compute": {
+          "instructions": [
+            4298,
+            4398
+          ],
+          "vgprs": [
+            75,
+            75
+          ],
+          "sgprs": [
+            96,
+            96
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "2fe078146e7045ff.compute": {
+          "instructions": [
+            65707,
+            64530
+          ],
+          "vgprs": [
+            145,
+            161
+          ],
+          "sgprs": [
+            100,
+            102
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "39f0e9aeb156a61c.compute": {
+          "instructions": [
+            101323,
+            103495
+          ],
+          "vgprs": [
+            256,
+            256
+          ],
+          "sgprs": [
+            104,
+            104
+          ],
+          "scratch_bytes": [
+            2480,
+            2480
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "90f66a7ce8cd6085.compute": {
+          "instructions": [
+            7345,
+            7702
+          ],
+          "vgprs": [
+            183,
+            183
+          ],
+          "sgprs": [
+            103,
+            94
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "a53a7977fe762268.compute": {
+          "instructions": [
+            53449,
+            53287
+          ],
+          "vgprs": [
+            154,
+            156
+          ],
+          "sgprs": [
+            96,
+            103
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "df3aef23e6df0b24.compute": {
+          "instructions": [
+            6690,
+            6990
+          ],
+          "vgprs": [
+            177,
+            176
+          ],
+          "sgprs": [
+            100,
+            96
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        }
+      },
+      "identical_programs": []
+    },
+    "legacy-or-proofs": {
+      "paired": 8,
+      "same_isa": 0,
+      "instructions": [
+        274876,
+        276151
+      ],
+      "median_delta_vgpr": 0.0,
+      "max_delta_vgpr": 15,
+      "min_delta_vgpr": -3,
+      "programs": {
+        "2dc364df5d3278b8.compute": {
+          "instructions": [
+            4298,
+            4315
+          ],
+          "vgprs": [
+            75,
+            78
+          ],
+          "sgprs": [
+            96,
+            96
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "2fe078146e7045ff.compute": {
+          "instructions": [
+            65707,
+            64632
+          ],
+          "vgprs": [
+            145,
+            160
+          ],
+          "sgprs": [
+            100,
+            100
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "39f0e9aeb156a61c.compute": {
+          "instructions": [
+            101323,
+            103396
+          ],
+          "vgprs": [
+            256,
+            256
+          ],
+          "sgprs": [
+            104,
+            104
+          ],
+          "scratch_bytes": [
+            2480,
+            2480
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "90f66a7ce8cd6085.compute": {
+          "instructions": [
+            7345,
+            7667
+          ],
+          "vgprs": [
+            183,
+            180
+          ],
+          "sgprs": [
+            103,
+            94
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "a53a7977fe762268.compute": {
+          "instructions": [
+            53449,
+            52880
+          ],
+          "vgprs": [
+            154,
+            152
+          ],
+          "sgprs": [
+            96,
+            103
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "df3aef23e6df0b24.compute": {
+          "instructions": [
+            6690,
+            6968
+          ],
+          "vgprs": [
+            177,
+            176
+          ],
+          "sgprs": [
+            100,
+            96
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        }
+      },
+      "identical_programs": []
+    },
+    "legacy-proofs": {
+      "paired": 8,
+      "same_isa": 1,
+      "instructions": [
+        274876,
+        275469
+      ],
+      "median_delta_vgpr": 0.0,
+      "max_delta_vgpr": 4,
+      "min_delta_vgpr": 0,
+      "programs": {
+        "2dc364df5d3278b8.compute": {
+          "instructions": [
+            4298,
+            4253
+          ],
+          "vgprs": [
+            75,
+            79
+          ],
+          "sgprs": [
+            96,
+            96
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "2fe078146e7045ff.compute": {
+          "instructions": [
+            65707,
+            65301
+          ],
+          "vgprs": [
+            145,
+            145
+          ],
+          "sgprs": [
+            100,
+            100
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "39f0e9aeb156a61c.compute": {
+          "instructions": [
+            101323,
+            102873
+          ],
+          "vgprs": [
+            256,
+            256
+          ],
+          "sgprs": [
+            104,
+            104
+          ],
+          "scratch_bytes": [
+            2480,
+            2480
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "90f66a7ce8cd6085.compute": {
+          "instructions": [
+            7345,
+            7325
+          ],
+          "vgprs": [
+            183,
+            183
+          ],
+          "sgprs": [
+            103,
+            103
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "a53a7977fe762268.compute": {
+          "instructions": [
+            53449,
+            53084
+          ],
+          "vgprs": [
+            154,
+            154
+          ],
+          "sgprs": [
+            96,
+            97
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "df3aef23e6df0b24.compute": {
+          "instructions": [
+            6690,
+            6670
+          ],
+          "vgprs": [
+            177,
+            177
+          ],
+          "sgprs": [
+            100,
+            100
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        }
+      },
+      "identical_programs": [
+        "6d7fe7745ab9c6d8.compute"
+      ]
+    },
+    "synth-mad24": {
+      "paired": 8,
+      "same_isa": 3,
+      "instructions": [
+        274876,
+        274742
+      ],
+      "median_delta_vgpr": 0.0,
+      "max_delta_vgpr": 4,
+      "min_delta_vgpr": 0,
+      "programs": {
+        "2dc364df5d3278b8.compute": {
+          "instructions": [
+            4298,
+            4275
+          ],
+          "vgprs": [
+            75,
+            75
+          ],
+          "sgprs": [
+            96,
+            96
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "2fe078146e7045ff.compute": {
+          "instructions": [
+            65707,
+            65616
+          ],
+          "vgprs": [
+            145,
+            145
+          ],
+          "sgprs": [
+            100,
+            100
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "39f0e9aeb156a61c.compute": {
+          "instructions": [
+            101323,
+            101280
+          ],
+          "vgprs": [
+            256,
+            256
+          ],
+          "sgprs": [
+            104,
+            104
+          ],
+          "scratch_bytes": [
+            2480,
+            2480
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "90f66a7ce8cd6085.compute": {
+          "instructions": [
+            7345,
+            7345
+          ],
+          "vgprs": [
+            183,
+            183
+          ],
+          "sgprs": [
+            103,
+            103
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": true
+        },
+        "a53a7977fe762268.compute": {
+          "instructions": [
+            53449,
+            53507
+          ],
+          "vgprs": [
+            154,
+            158
+          ],
+          "sgprs": [
+            96,
+            96
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "df3aef23e6df0b24.compute": {
+          "instructions": [
+            6690,
+            6690
+          ],
+          "vgprs": [
+            177,
+            177
+          ],
+          "sgprs": [
+            100,
+            100
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": true
+        }
+      },
+      "identical_programs": [
+        "191ecaed66eea3b1.compute",
+        "90f66a7ce8cd6085.compute",
+        "df3aef23e6df0b24.compute"
+      ]
+    },
+    "synth-med3": {
+      "paired": 8,
+      "same_isa": 3,
+      "instructions": [
+        274876,
+        276453
+      ],
+      "median_delta_vgpr": 0.0,
+      "max_delta_vgpr": 0,
+      "min_delta_vgpr": 0,
+      "programs": {
+        "2dc364df5d3278b8.compute": {
+          "instructions": [
+            4298,
+            4298
+          ],
+          "vgprs": [
+            75,
+            75
+          ],
+          "sgprs": [
+            96,
+            96
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "2fe078146e7045ff.compute": {
+          "instructions": [
+            65707,
+            65707
+          ],
+          "vgprs": [
+            145,
+            145
+          ],
+          "sgprs": [
+            100,
+            100
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "39f0e9aeb156a61c.compute": {
+          "instructions": [
+            101323,
+            102892
+          ],
+          "vgprs": [
+            256,
+            256
+          ],
+          "sgprs": [
+            104,
+            104
+          ],
+          "scratch_bytes": [
+            2480,
+            2480
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "90f66a7ce8cd6085.compute": {
+          "instructions": [
+            7345,
+            7345
+          ],
+          "vgprs": [
+            183,
+            183
+          ],
+          "sgprs": [
+            103,
+            103
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": true
+        },
+        "a53a7977fe762268.compute": {
+          "instructions": [
+            53449,
+            53457
+          ],
+          "vgprs": [
+            154,
+            154
+          ],
+          "sgprs": [
+            96,
+            96
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        },
+        "df3aef23e6df0b24.compute": {
+          "instructions": [
+            6690,
+            6690
+          ],
+          "vgprs": [
+            177,
+            177
+          ],
+          "sgprs": [
+            100,
+            100
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": true
+        }
+      },
+      "identical_programs": [
+        "6d7fe7745ab9c6d8.compute",
+        "90f66a7ce8cd6085.compute",
+        "df3aef23e6df0b24.compute"
+      ]
+    },
+    "legacy-or-mul24": {
+      "paired": 1,
+      "same_isa": 0,
+      "instructions": [
+        4298,
+        4398
+      ],
+      "median_delta_vgpr": 0,
+      "max_delta_vgpr": 0,
+      "min_delta_vgpr": 0,
+      "programs": {
+        "2dc364df5d3278b8.compute": {
+          "instructions": [
+            4298,
+            4398
+          ],
+          "vgprs": [
+            75,
+            75
+          ],
+          "sgprs": [
+            96,
+            96
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        }
+      },
+      "identical_programs": []
+    },
+    "synth-mul24": {
+      "paired": 1,
+      "same_isa": 1,
+      "instructions": [
+        4298,
+        4298
+      ],
+      "median_delta_vgpr": 0,
+      "max_delta_vgpr": 0,
+      "min_delta_vgpr": 0,
+      "programs": {
+        "2dc364df5d3278b8.compute": {
+          "instructions": [
+            4298,
+            4298
+          ],
+          "vgprs": [
+            75,
+            75
+          ],
+          "sgprs": [
+            96,
+            96
+          ],
+          "scratch_bytes": [
+            0,
+            0
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": true
+        }
+      },
+      "identical_programs": [
+        "2dc364df5d3278b8.compute"
+      ]
+    },
+    "amd-widen-off": {
+      "paired": 1,
+      "same_isa": 0,
+      "instructions": [
+        101323,
+        137996
+      ],
+      "median_delta_vgpr": 0,
+      "max_delta_vgpr": 0,
+      "min_delta_vgpr": 0,
+      "programs": {
+        "39f0e9aeb156a61c.compute": {
+          "instructions": [
+            101323,
+            137996
+          ],
+          "vgprs": [
+            256,
+            256
+          ],
+          "sgprs": [
+            104,
+            104
+          ],
+          "scratch_bytes": [
+            2480,
+            4304
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": false
+        }
+      },
+      "identical_programs": []
+    },
+    "scalar-memory": {
+      "paired": 1,
+      "same_isa": 1,
+      "instructions": [
+        101323,
+        101323
+      ],
+      "median_delta_vgpr": 0,
+      "max_delta_vgpr": 0,
+      "min_delta_vgpr": 0,
+      "programs": {
+        "39f0e9aeb156a61c.compute": {
+          "instructions": [
+            101323,
+            101323
+          ],
+          "vgprs": [
+            256,
+            256
+          ],
+          "sgprs": [
+            104,
+            104
+          ],
+          "scratch_bytes": [
+            2480,
+            2480
+          ],
+          "vgpr_spills": [
+            0,
+            0
+          ],
+          "same_isa": true
+        }
+      },
+      "identical_programs": [
+        "39f0e9aeb156a61c.compute"
+      ]
+    },
+    "wave-flow-proven-no-widen": {
+      "paired": 0,
+      "same_isa": 0,
+      "instructions": [
+        0,
+        0
+      ],
+      "median_delta_vgpr": null,
+      "max_delta_vgpr": null,
+      "min_delta_vgpr": null,
+      "programs": {},
+      "identical_programs": []
+    }
+  }
+}

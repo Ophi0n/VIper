@@ -1,0 +1,122 @@
+{
+  "legacy-or": {
+    "43e24028d4a1faef.pixel": {
+      "instructions": [
+        1741,
+        1784
+      ],
+      "vgprs": [
+        43,
+        43
+      ],
+      "sgprs": [
+        90,
+        90
+      ],
+      "scratch_bytes": [
+        null,
+        null
+      ],
+      "same_isa": false
+    },
+    "60aa3af524b8e3d4.pixel": {
+      "instructions": [
+        14686,
+        15208
+      ],
+      "vgprs": [
+        233,
+        236
+      ],
+      "sgprs": [
+        102,
+        102
+      ],
+      "scratch_bytes": [
+        null,
+        null
+      ],
+      "same_isa": false
+    }
+  },
+  "legacy-proofs": {
+    "43e24028d4a1faef.pixel": {
+      "instructions": [
+        1741,
+        1716
+      ],
+      "vgprs": [
+        43,
+        43
+      ],
+      "sgprs": [
+        90,
+        90
+      ],
+      "scratch_bytes": [
+        null,
+        null
+      ],
+      "same_isa": false
+    },
+    "60aa3af524b8e3d4.pixel": {
+      "instructions": [
+        14686,
+        14476
+      ],
+      "vgprs": [
+        233,
+        233
+      ],
+      "sgprs": [
+        102,
+        102
+      ],
+      "scratch_bytes": [
+        null,
+        null
+      ],
+      "same_isa": false
+    }
+  },
+  "synth-mad24": {
+    "43e24028d4a1faef.pixel": {
+      "instructions": [
+        1741,
+        1741
+      ],
+      "vgprs": [
+        43,
+        43
+      ],
+      "sgprs": [
+        90,
+        90
+      ],
+      "scratch_bytes": [
+        null,
+        null
+      ],
+      "same_isa": true
+    },
+    "60aa3af524b8e3d4.pixel": {
+      "instructions": [
+        14686,
+        14276
+      ],
+      "vgprs": [
+        233,
+        233
+      ],
+      "sgprs": [
+        102,
+        102
+      ],
+      "scratch_bytes": [
+        null,
+        null
+      ],
+      "same_isa": false
+    }
+  }
+}
