@@ -1,6 +1,6 @@
 //! The GPU experiment laboratory's portable half: specs, plans, statistics, workload
 //! generators, the machine-code checker and the result records. The D3D12 half is
-//! `bench` and `experiment` (Windows). See `docs/viper/lab/laboratoire-gpu.md`.
+//! `bench` and `experiment` (Windows).
 
 pub mod analysis;
 pub mod builtin;

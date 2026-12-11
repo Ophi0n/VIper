@@ -87,7 +87,7 @@ fn shape(mode: Mode, dispatch: bool) -> Result<Shape, String> {
         (Mode::Chained { n, barrier }, true) => Ok(Shape::Chained { n, barrier }),
         (Mode::Restored { .. }, true) => Err("restored:N requires a replay package".to_owned()),
         (Mode::ShaderClock, true) => Err(
-            "shader-clock needs AMD GPU Services' clock intrinsics, which this tool does not load (docs/viper/lab/laboratoire-gpu.md)"
+            "shader-clock requires AMD GPU Services clock intrinsics"
                 .to_owned(),
         ),
     }

@@ -593,7 +593,7 @@ pub fn markdown(report: &Json, top: usize, comparison: Option<&Comparison>) -> S
         writeln!(
             md,
             "## Partition invariance\n\nWhether what a program stores depends on how its invocations are grouped \
-             into waves (`docs/viper/13-flot-par-wave.md`): proven invariant, a dependence on the wave's lanes \
+             into waves: proven invariant, a dependence on the wave's lanes \
              reaches a store (needs console waves), or not proven, each by its first reason. Regions are those of \
              branches on a lane mask; wide, those the whole wave may take (`LARP_WAVE_FLOW=proven`); wave scalars, \
              the scalars written under a lane mask and read outside it. GPU ms are the card's where a `play.log` \

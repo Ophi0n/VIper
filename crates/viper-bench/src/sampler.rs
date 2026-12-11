@@ -1,8 +1,7 @@
 //! A draw's look at a sampler slot, as `larp-gpu` makes it (`descriptor/host.rs`), std
 //! only: `HostHeap::sampler_stands`, two atomic loads and the record read under its
 //! sequence lock, against the first lines of `HostHeap::make_from`, the slot's stripe
-//! lock, the record read and a copy of the view under the global views lock. From
-//! `scripts/bench/sampler_stands.rs`; `docs/viper/lab/mesures-workflow.md`, 10.3.
+//! lock, the record read and a copy of the view under the global views lock.
 //!
 //! Known gap: on x86-64 the record is read as four 32-bit loads here, as one 16-byte load
 //! in `larp-gpu`, from the same line.

@@ -319,7 +319,7 @@ pub const ZONE: &str = "game.card.zone";
 /// The time between a queue's lists: idle, outside the queues' sums, its
 /// parts nested in the whole; no component of the frame's work.
 pub const GAP: &str = "game.card.between_lists";
-/// In-game numbers are noisy: δ of 3 % (`recherche-mesure.md`, 8.5).
+/// A 3% practical threshold for noisy in-game measurements.
 const GAME_THRESHOLD_PCT: f64 = 3.0;
 
 /// The definitions of the game's bench ids.

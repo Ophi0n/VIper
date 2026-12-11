@@ -21,20 +21,20 @@ pub const SCHEMA: &str = "viper.isa/1";
 
 /// The confidence levels, each held on its own with its evidence.
 pub const LEVELS: [(&str, &str); 9] = [
-    ("non_implemente", "non implémenté"),
-    ("implemente_non_verifie", "implémenté non vérifié"),
-    ("verifie_par_tests", "vérifié par tests"),
+    ("non_implemente", "unimplemented"),
+    ("implemente_non_verifie", "implemented, unverified"),
+    ("verifie_par_tests", "verified by tests"),
     (
         "verifie_par_reference_independante",
-        "vérifié par une référence indépendante",
+        "verified by an independent reference",
     ),
-    ("prouve_dans_un_modele", "prouvé dans un modèle"),
-    ("valide_materiel_hote", "validé sur le matériel hôte"),
-    ("valide_console", "validé sur la console"),
-    ("refute_par_contre_exemple", "réfuté par un contre-exemple"),
+    ("prouve_dans_un_modele", "proved in a model"),
+    ("valide_materiel_hote", "validated on host hardware"),
+    ("valide_console", "validated on the console"),
+    ("refute_par_contre_exemple", "refuted by a counterexample"),
     (
         "indetermine",
-        "comportement indéterminé ou insuffisamment documenté",
+        "undetermined or insufficiently documented behaviour",
     ),
 ];
 

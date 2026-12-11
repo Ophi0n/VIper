@@ -1,7 +1,5 @@
 //! A bench's catalogue id as Criterion's group name. `viper-lab results import criterion`
-//! names a run `cpu.` and the group (`docs/viper/lab/resultats.md`), with the benchmark's
-//! function and value as its parameters `function` and `value`: the group is the id
-//! without `cpu.`.
+//! prefixes the group with `cpu.` and records its Criterion function and value.
 
 use criterion::measurement::WallTime;
 use criterion::{BenchmarkGroup, Criterion};

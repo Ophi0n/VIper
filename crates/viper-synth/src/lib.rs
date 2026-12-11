@@ -5,7 +5,7 @@
 //! behaviour on a growing set of inputs, and asks z3 whether a candidate equals the
 //! specification for every input (CEGIS). What each operation means is stated twice, as
 //! numbers ([`eval`]) and in SMT-LIB ([`encode`]), and the tests hold the two against each
-//! other. `docs/viper/nuit/synth.md` has the design and the results.
+//! other.
 
 pub mod campaign;
 pub mod cost;

@@ -1,5 +1,4 @@
-//! `viper-probe`: small compute shaders run on a D3D12 adapter, to decide what VIper
-//! cannot settle on paper (`docs/viper/vir-design.md`, section 6). See `README.md`.
+//! Run shader probes, timed experiments and capture replays on a D3D12 adapter.
 //!
 //! Windows only where it touches D3D12 (`gpu`, `commands`); the command line, the text
 //! formats, the wave-layout predicate and the comparison with the table build and are

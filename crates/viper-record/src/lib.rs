@@ -1,5 +1,4 @@
-//! `viper-record`: what the laboratory's tools share
-//! (`docs/viper/lab/architecture.md`). The record formats `viper.bench/1`,
+//! `viper-record`: the record formats `viper.bench/1`,
 //! `viper.run/1`, `viper.comparison/1`, and the plans `viper.plan/1` and
 //! their journal `viper.task/1`; a JSON Lines store; the host and its
 //! environment fingerprint; the statistics, comparisons, change points and

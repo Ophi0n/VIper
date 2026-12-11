@@ -1,5 +1,5 @@
-//! Dispatch and draw packages for VIper's level-A replay
-//! (`docs/viper/lab/capture-niveau-a.md`): one compute dispatch or one draw with
+//! Dispatch and draw packages for VIper's replay (`docs/viper/lab/autolab.md`):
+//! one compute dispatch or one draw with
 //! everything it reads, as a directory holding a JSON manifest (`viper.dispatch/1` or
 //! `viper.draw/1`, [`manifest`], [`draw`]) and content-addressed blobs. The layer writes
 //! them on the owner's PC (`larp-gpu`'s pass recorder), `viper-probe replay` replays them

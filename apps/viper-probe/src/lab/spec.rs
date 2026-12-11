@@ -1,5 +1,5 @@
 //! An experiment's description: the workload, its axes and variants, how it is timed and
-//! when it stops. A small JSON document (`docs/viper/lab/laboratoire-gpu.md`).
+//! when it stops. A small JSON document.
 
 use std::collections::BTreeMap;
 

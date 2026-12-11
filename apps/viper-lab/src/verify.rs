@@ -2,7 +2,7 @@
 //! specification gives them (`spec.rs`), each form (`forms.rs`) held against every layer
 //! of VIper: the decoder (`decoder.rs`), the translator and the IR (`probe.rs`), the
 //! test-only layers read as text (`sources.rs`), translation validation (`tv.rs`), and
-//! weighted by the title's use (`usage.rs`). `docs/viper/nuit/catalogue.md`.
+//! weighted by the title's use (`usage.rs`).
 
 mod bits;
 mod catalog;

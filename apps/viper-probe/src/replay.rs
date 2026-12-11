@@ -118,7 +118,7 @@ pub struct Replay {
 fn timing_mode(text: &str) -> Result<Mode, String> {
     match Mode::parse(text)? {
         Mode::ShaderClock => {
-            Err("shader-clock is not implemented (docs/viper/lab/laboratoire-gpu.md)".to_owned())
+            Err("shader-clock is not implemented".to_owned())
         }
         mode => Ok(mode),
     }

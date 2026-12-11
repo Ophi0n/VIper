@@ -1,6 +1,5 @@
 //! The ratio B/A of a candidate to its reference with its confidence
-//! interval, and the verdict against the practical threshold δ
-//! (`recherche-mesure.md`, 8.6).
+//! interval, and the verdict against the practical threshold δ.
 
 use serde::{Deserialize, Serialize};
 

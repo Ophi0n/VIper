@@ -223,7 +223,7 @@ fn the_decoder_names_the_vop3_f32_interpolations() {
 /// The specification's reading of the SDWA forms of the carry operations: SDST and SD in
 /// bits 40 to 47 of the extension. The decoder reads them as `dst_sel`, `dst_unused`,
 /// `clamp` and `omod`, as LLVM does (`VOP2_SDWA9Ae`, `gfx10_asm_vop2.s`); which the
-/// console runs is open (docs/viper/nuit/catalogue.md, « Corrections du décodeur »).
+/// console runs is open.
 #[test]
 #[ignore = "contested: AMD's XML reads bits 40-47 of the VOP2 SDWA carry forms as SDST/SD, LLVM and the decoder as dst_sel, dst_unused, clamp"]
 fn the_decoder_reads_the_sdst_of_the_sdwa_carry_forms() {
@@ -462,5 +462,5 @@ fn the_catalogue_holds_levels_with_their_evidence() {
     };
     assert_eq!(read(true)["forms"].as_array().map(Vec::len), Some(1887));
     assert!(read(false)["forms"].is_null() && read(false)["gaps"]["absent"].is_array());
-    assert!(page::markdown(&c, 5).contains("| prouvé dans un modèle |"));
+    assert!(page::markdown(&c, 5).contains("| proved in a model |"));
 }

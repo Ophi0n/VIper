@@ -1,5 +1,5 @@
 //! `viper-lab synth`: campaigns of VIper-Synth, the synthesis of verified rewrites over
-//! DXIL-level primitives (`crates/viper-synth`, `docs/viper/nuit/synth.md`). A campaign
+//! DXIL-level primitives (`crates/viper-synth`). A campaign
 //! needs z3 and nothing else; it resumes from its journal when run again with the same
 //! settings.
 

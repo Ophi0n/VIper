@@ -1,5 +1,4 @@
-//! The records of `docs/viper/lab/architecture.md`, "Formats (schéma 1)":
-//! JSON, one object a line, a `schema` field that a reader checks before
+//! JSON records, one object a line, with a `schema` field that a reader checks before
 //! anything else. A schema it does not know is refused, never guessed;
 //! fields it does not know inside a known schema are ignored, so that a
 //! field can be added without a new schema.
