@@ -317,7 +317,6 @@ fn ask_kernel(j: &mut Journal, first: usize, last: usize) -> bool {
             written.insert(page, now);
         }
     }
-    crate::tracecount::found(&found[..count]);
     true
 }
 
@@ -429,8 +428,6 @@ pub(crate) fn writes(start: usize, end: usize) -> Option<(u64, Vec<(usize, u64)>
             written.insert(page, now);
         }
     }
-    crate::tracecount::found(&found[..count]);
-    crate::tracecount::found_blocks(&guarded);
     for page in guarded {
         written.insert(page, now);
     }
@@ -1106,7 +1103,6 @@ fn write_told(at: usize, len: usize) {
 /// the copies that took the block before it keep the old bytes. Either
 /// way for good: the block stays clean.
 pub(crate) fn our_write<R>(at: usize, len: usize, write: impl FnOnce() -> R) -> R {
-    crate::tracecount::layer_wrote(len);
     // What shaders wrote, put back: not final any longer
     // (`crate::finals`; a title copy done here was told so already).
     crate::finals::written(at, len, true);

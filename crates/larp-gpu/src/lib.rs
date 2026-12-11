@@ -129,7 +129,6 @@ pub mod planes;
 mod stall;
 pub mod streamed;
 pub mod tablefill;
-mod tracecount;
 mod vmcalls;
 mod watch;
 pub mod wcheap;
@@ -140,7 +139,6 @@ mod writers;
 pub use host::{alt_enter, ask_borderless, borderless_status, on_every_report, on_failure, on_frame_thread, on_report};
 pub use hostmem::title_wc_heap;
 pub use titleviews::title_memory_view;
-pub use tracecount::{TraceKind, count as trace_count, on as trace_on};
 /// For the runtime's changes of mapping (`larp-hle` xmem): `f`, a call
 /// that maps (`unmap` false) or takes away (true) a view of title memory,
 /// timed with our own memory-map calls in diagnostics builds.
