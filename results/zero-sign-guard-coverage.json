@@ -1,0 +1,475 @@
+{
+  "schema": "viper.corpus-opportunity/1",
+  "scope": {
+    "programs": 19070,
+    "decode_failures": 0,
+    "facts": "Finite inputs from literal constants, integer-to-f32 conversions, whole-dword moves of known finite SSA values, or a bit mask clearing an exponent bit. Local facts require identical EXEC.",
+    "consumers": "Floating ordered/unordered comparisons that do not classify signed zero, explicit absolute operand modifiers, and whole-dword AND with a sign-bit clear mask. Adjacent means contiguous native bytes.",
+    "all_uses": "No phi or unknown use, same basic block and verified identical EXEC. Ignore an old destination read only for a known full-dword VALU overwrite with no explicit dependency. Conservative static upper bound before existing DXIL proof/CSE, RGA, and hardware replay.",
+    "b1_ms": "Whole-shader sum for covered programs in the 39 retained B-1 reports. No site timing or FPS gain claimed."
+  },
+  "verification": {
+    "proved": [
+      "One finite input licenses omitting the other input's legacy zero guard when every use erases signed zero.",
+      "Two finite inputs permit removing both guards for an absolute consumer.",
+      "The one-sided replacement preserves fixed-console-mode ordered less-than and equality."
+    ],
+    "refuted": [
+      "Removing a guard unconditionally, with infinity/NaN remaining possible.",
+      "Dropping zero sign for arbitrary consumers even when both inputs are finite."
+    ],
+    "solver_queries": "zero-sign-guards.smt2"
+  },
+  "counts": {
+    "observed_finite": {
+      "programs": 5074,
+      "sites": 30423,
+      "b1_programs": 39,
+      "b1_sites": 357,
+      "covered_whole_shader_ms_per_frame": 4.009,
+      "b1_candidates": [
+        {
+          "program": "19acd330dacc8f32.pixel",
+          "sites": 32,
+          "whole_shader_ms_per_frame": 0.227,
+          "capture_status": "draw_coverage_unresolved"
+        },
+        {
+          "program": "3b8e20bfbc47af72.pixel",
+          "sites": 32,
+          "whole_shader_ms_per_frame": 0.209,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 16,
+          "whole_shader_ms_per_frame": 0.279,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "a53a7977fe762268.compute",
+          "sites": 10,
+          "whole_shader_ms_per_frame": 0.285,
+          "capture_status": "retry_after_recorder_fixes"
+        },
+        {
+          "program": "a5dcdb5ab74beaeb.compute",
+          "sites": 44,
+          "whole_shader_ms_per_frame": 0.058,
+          "capture_status": "structural_blocker"
+        },
+        {
+          "program": "4b3d2c8f7a15e7a1.pixel",
+          "sites": 48,
+          "whole_shader_ms_per_frame": 0.047,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "39f0e9aeb156a61c.compute",
+          "sites": 4,
+          "whole_shader_ms_per_frame": 0.476,
+          "capture_status": "retry_after_recorder_fixes"
+        },
+        {
+          "program": "2af15279e972b948.pixel",
+          "sites": 32,
+          "whole_shader_ms_per_frame": 0.04,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "60aa3af524b8e3d4.pixel",
+          "sites": 4,
+          "whole_shader_ms_per_frame": 0.225,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "191ecaed66eea3b1.compute",
+          "sites": 4,
+          "whole_shader_ms_per_frame": 0.223,
+          "capture_status": "needs_replacement_check"
+        },
+        {
+          "program": "d4f7cbbbf181e452.pixel",
+          "sites": 4,
+          "whole_shader_ms_per_frame": 0.214,
+          "capture_status": "draw_coverage_unresolved"
+        },
+        {
+          "program": "2dc364df5d3278b8.compute",
+          "sites": 3,
+          "whole_shader_ms_per_frame": 0.208,
+          "capture_status": "pilot_eligible"
+        }
+      ]
+    },
+    "observed_both_finite": {
+      "programs": 3949,
+      "sites": 18305,
+      "b1_programs": 27,
+      "b1_sites": 251,
+      "covered_whole_shader_ms_per_frame": 3.02,
+      "b1_candidates": [
+        {
+          "program": "19acd330dacc8f32.pixel",
+          "sites": 30,
+          "whole_shader_ms_per_frame": 0.227,
+          "capture_status": "draw_coverage_unresolved"
+        },
+        {
+          "program": "3b8e20bfbc47af72.pixel",
+          "sites": 30,
+          "whole_shader_ms_per_frame": 0.209,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "4b3d2c8f7a15e7a1.pixel",
+          "sites": 45,
+          "whole_shader_ms_per_frame": 0.047,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "a5dcdb5ab74beaeb.compute",
+          "sites": 34,
+          "whole_shader_ms_per_frame": 0.058,
+          "capture_status": "structural_blocker"
+        },
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 5,
+          "whole_shader_ms_per_frame": 0.279,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "2af15279e972b948.pixel",
+          "sites": 30,
+          "whole_shader_ms_per_frame": 0.04,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "39f0e9aeb156a61c.compute",
+          "sites": 2,
+          "whole_shader_ms_per_frame": 0.476,
+          "capture_status": "retry_after_recorder_fixes"
+        },
+        {
+          "program": "191ecaed66eea3b1.compute",
+          "sites": 4,
+          "whole_shader_ms_per_frame": 0.223,
+          "capture_status": "needs_replacement_check"
+        },
+        {
+          "program": "2dc364df5d3278b8.compute",
+          "sites": 3,
+          "whole_shader_ms_per_frame": 0.208,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "a53a7977fe762268.compute",
+          "sites": 2,
+          "whole_shader_ms_per_frame": 0.285,
+          "capture_status": "retry_after_recorder_fixes"
+        },
+        {
+          "program": "60aa3af524b8e3d4.pixel",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.225,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "940c2635dc1312f4.compute",
+          "sites": 3,
+          "whole_shader_ms_per_frame": 0.069,
+          "capture_status": "pilot_eligible"
+        }
+      ]
+    },
+    "observed_adjacent": {
+      "programs": 2165,
+      "sites": 4016,
+      "b1_programs": 15,
+      "b1_sites": 32,
+      "covered_whole_shader_ms_per_frame": 1.451,
+      "b1_candidates": [
+        {
+          "program": "19acd330dacc8f32.pixel",
+          "sites": 4,
+          "whole_shader_ms_per_frame": 0.227,
+          "capture_status": "draw_coverage_unresolved"
+        },
+        {
+          "program": "3b8e20bfbc47af72.pixel",
+          "sites": 4,
+          "whole_shader_ms_per_frame": 0.209,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "a53a7977fe762268.compute",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.285,
+          "capture_status": "retry_after_recorder_fixes"
+        },
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.279,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "4b3d2c8f7a15e7a1.pixel",
+          "sites": 4,
+          "whole_shader_ms_per_frame": 0.047,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "a5dcdb5ab74beaeb.compute",
+          "sites": 3,
+          "whole_shader_ms_per_frame": 0.058,
+          "capture_status": "structural_blocker"
+        },
+        {
+          "program": "2af15279e972b948.pixel",
+          "sites": 4,
+          "whole_shader_ms_per_frame": 0.04,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "573d1857e903fab5.pixel",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.094,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "4a399c417a239bc8.pixel",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.087,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "940c2635dc1312f4.compute",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.069,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "5a51983c7d66607b.compute",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.042,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "3711fdad456538a1.pixel",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.008,
+          "capture_status": "pilot_eligible"
+        }
+      ]
+    },
+    "all_uses": {
+      "programs": 2083,
+      "sites": 7342,
+      "b1_programs": 16,
+      "b1_sites": 50,
+      "covered_whole_shader_ms_per_frame": 1.819,
+      "b1_candidates": [
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 9,
+          "whole_shader_ms_per_frame": 0.279,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "19acd330dacc8f32.pixel",
+          "sites": 5,
+          "whole_shader_ms_per_frame": 0.227,
+          "capture_status": "draw_coverage_unresolved"
+        },
+        {
+          "program": "a53a7977fe762268.compute",
+          "sites": 3,
+          "whole_shader_ms_per_frame": 0.285,
+          "capture_status": "retry_after_recorder_fixes"
+        },
+        {
+          "program": "3b8e20bfbc47af72.pixel",
+          "sites": 4,
+          "whole_shader_ms_per_frame": 0.209,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "60aa3af524b8e3d4.pixel",
+          "sites": 2,
+          "whole_shader_ms_per_frame": 0.225,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "a5dcdb5ab74beaeb.compute",
+          "sites": 7,
+          "whole_shader_ms_per_frame": 0.058,
+          "capture_status": "structural_blocker"
+        },
+        {
+          "program": "4b3d2c8f7a15e7a1.pixel",
+          "sites": 4,
+          "whole_shader_ms_per_frame": 0.047,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "59b1ba494f18c894.pixel",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.186,
+          "capture_status": "draw_coverage_unresolved"
+        },
+        {
+          "program": "2af15279e972b948.pixel",
+          "sites": 4,
+          "whole_shader_ms_per_frame": 0.04,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "1cd9bc634417a981.pixel",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.122,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "a9a0b814cd938ec0.pixel",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.084,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "5a51983c7d66607b.compute",
+          "sites": 2,
+          "whole_shader_ms_per_frame": 0.042,
+          "capture_status": "pilot_eligible"
+        }
+      ]
+    },
+    "all_uses_both_finite": {
+      "programs": 1326,
+      "sites": 3876,
+      "b1_programs": 9,
+      "b1_sites": 32,
+      "covered_whole_shader_ms_per_frame": 1.189,
+      "b1_candidates": [
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 5,
+          "whole_shader_ms_per_frame": 0.279,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "19acd330dacc8f32.pixel",
+          "sites": 5,
+          "whole_shader_ms_per_frame": 0.227,
+          "capture_status": "draw_coverage_unresolved"
+        },
+        {
+          "program": "3b8e20bfbc47af72.pixel",
+          "sites": 4,
+          "whole_shader_ms_per_frame": 0.209,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "a53a7977fe762268.compute",
+          "sites": 2,
+          "whole_shader_ms_per_frame": 0.285,
+          "capture_status": "retry_after_recorder_fixes"
+        },
+        {
+          "program": "4b3d2c8f7a15e7a1.pixel",
+          "sites": 4,
+          "whole_shader_ms_per_frame": 0.047,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "a5dcdb5ab74beaeb.compute",
+          "sites": 3,
+          "whole_shader_ms_per_frame": 0.058,
+          "capture_status": "structural_blocker"
+        },
+        {
+          "program": "2af15279e972b948.pixel",
+          "sites": 4,
+          "whole_shader_ms_per_frame": 0.04,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "5a51983c7d66607b.compute",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.042,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "74d016634e50b80e.pixel",
+          "sites": 4,
+          "whole_shader_ms_per_frame": 0.002,
+          "capture_status": "pilot_eligible"
+        }
+      ]
+    },
+    "all_uses_adjacent": {
+      "programs": 917,
+      "sites": 934,
+      "b1_programs": 9,
+      "b1_sites": 9,
+      "covered_whole_shader_ms_per_frame": 1.189,
+      "b1_candidates": [
+        {
+          "program": "a53a7977fe762268.compute",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.285,
+          "capture_status": "retry_after_recorder_fixes"
+        },
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.279,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "19acd330dacc8f32.pixel",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.227,
+          "capture_status": "draw_coverage_unresolved"
+        },
+        {
+          "program": "3b8e20bfbc47af72.pixel",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.209,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "a5dcdb5ab74beaeb.compute",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.058,
+          "capture_status": "structural_blocker"
+        },
+        {
+          "program": "4b3d2c8f7a15e7a1.pixel",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.047,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "5a51983c7d66607b.compute",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.042,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "2af15279e972b948.pixel",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.04,
+          "capture_status": "pilot_eligible"
+        },
+        {
+          "program": "74d016634e50b80e.pixel",
+          "sites": 1,
+          "whole_shader_ms_per_frame": 0.002,
+          "capture_status": "pilot_eligible"
+        }
+      ]
+    }
+  }
+}
