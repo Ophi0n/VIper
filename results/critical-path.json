@@ -33,6 +33,15 @@
         "median_fps": 25.0,
         "median_draws_per_frame": 7901.5,
         "peak_commit_gib": 29.076
+      },
+      "descriptor_native_query": {
+        "build": "48479a950f6e6272787eecab25b14b125db24ffc",
+        "steady_windows": 11,
+        "median_frame_ms": 39.6,
+        "median_fps": 25.2,
+        "median_draws_per_frame": 7863.0,
+        "peak_commit_gib": 29.422,
+        "promoted": false
       }
     }
   },
@@ -65,7 +74,22 @@
       "descriptor::stage::quick",
       "descriptor::shape_number",
       "descriptor::create_placed_srv"
-    ]
+    ],
+    "tracy_cpu_stage_medians_ms_per_frame": {
+      "complete_frames": 1061,
+      "small_send": 3.7534,
+      "execute_and_signal": 3.7302,
+      "make_waiting": 1.2032,
+      "card_before_exclusive": 0.9334,
+      "texture_send": 0.6608,
+      "plan_card_order": 0.0344
+    },
+    "touch_of_sampled_cpu": {
+      "aligned_frames": 84,
+      "explicit_inline_samples": 42,
+      "weighted_ms_per_frame": 0.497,
+      "scope": "Matched WPA samples and inlined function names from the exact f55 PDB, aligned with Tracy. CPU time does not imply a corresponding frame-time recovery."
+    }
   },
   "pix": {
     "independent_timing_capture": true,
@@ -83,6 +107,24 @@
     "submit_to_start_ms": 6.09758,
     "complete_command_buffer_ms": 3.24184,
     "wave_tracing": true,
-    "hardware_counters": false
+    "hardware_counters": false,
+    "instruction_capture": {
+      "scope": "Separate RGP dispatch capture with instruction tracing, peak clocks, and validated replay outputs.",
+      "dispatch_groups": [
+        700,
+        1,
+        1
+      ],
+      "dispatch_us": 444.568,
+      "vgprs": 256,
+      "sgprs_used": 104,
+      "sgprs_allocated": 128,
+      "lds_bytes": 1024,
+      "waves_per_simd": 4,
+      "physical_waves_per_simd": 16,
+      "total_wavefronts": 700,
+      "lanes_per_wave": 32,
+      "signal_wait_events_available": false
+    }
   }
 }
