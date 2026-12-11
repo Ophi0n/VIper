@@ -1,0 +1,689 @@
+{
+  "scope": "Offline gfx1031 driver code generation; same rootsigs and native min/max host mode. Baseline uses minabs; trial uses OR exclusively where a native unchanged SSA register is an operand of each of three contiguous, unmodified legacy products with the same EXEC. No timing inference.",
+  "host": {
+    "LAB_HOST_AMD": 1,
+    "LAB_HOST_RDNA2": 1,
+    "LAB_HOST_RDNA4": 0,
+    "LAB_NATIVE_HALF": 0,
+    "LAB_NATIVE_HALF_OPS": 0,
+    "LAB_NATIVE_MIN_MAX": 1,
+    "LAB_UNIFORM_READONLY_LOADS": 1,
+    "LARP_HOST_MAX_WAVE": 64,
+    "LARP_VIEW_HEAP_LIMIT": 999999,
+    "LARP_VIEW_TITLE_LIMIT": 606782
+  },
+  "compiler": {
+    "amdxc_blake3": "d7662f9a9640edc2",
+    "amdxc_bytes": 82423096,
+    "mode": "amdxc",
+    "rga_args": [
+      "--all-model",
+      "6_6"
+    ]
+  },
+  "programs": {
+    "2fe078146e7045ff.compute": {
+      "instructions": [
+        65707,
+        66235
+      ],
+      "vgprs": [
+        145,
+        146
+      ],
+      "sgprs": [
+        100,
+        103
+      ],
+      "scratch_bytes": [
+        0,
+        0
+      ],
+      "vgpr_spills": [
+        0,
+        0
+      ],
+      "code_bytes": [
+        383232,
+        384624
+      ],
+      "dxil_instructions": [
+        42023,
+        41274
+      ],
+      "dxil_live_vector": [
+        125,
+        121
+      ]
+    },
+    "60aa3af524b8e3d4.pixel": {
+      "instructions": [
+        14686,
+        14822
+      ],
+      "vgprs": [
+        233,
+        233
+      ],
+      "sgprs": [
+        102,
+        102
+      ],
+      "scratch_bytes": [
+        null,
+        null
+      ],
+      "vgpr_spills": [
+        0,
+        0
+      ],
+      "code_bytes": [
+        85512,
+        86112
+      ],
+      "dxil_instructions": [
+        17040,
+        16900
+      ],
+      "dxil_live_vector": [
+        226,
+        223
+      ]
+    },
+    "6539386abadf88c7.pixel": {
+      "instructions": [
+        3256,
+        3266
+      ],
+      "vgprs": [
+        53,
+        53
+      ],
+      "sgprs": [
+        72,
+        72
+      ],
+      "scratch_bytes": [
+        null,
+        null
+      ],
+      "vgpr_spills": [
+        0,
+        0
+      ],
+      "code_bytes": [
+        17468,
+        17436
+      ],
+      "dxil_instructions": [
+        1655,
+        1623
+      ],
+      "dxil_live_vector": [
+        53,
+        53
+      ]
+    },
+    "90f66a7ce8cd6085.compute": {
+      "instructions": [
+        7345,
+        7417
+      ],
+      "vgprs": [
+        183,
+        183
+      ],
+      "sgprs": [
+        103,
+        100
+      ],
+      "scratch_bytes": [
+        0,
+        0
+      ],
+      "vgpr_spills": [
+        0,
+        0
+      ],
+      "code_bytes": [
+        43396,
+        43480
+      ],
+      "dxil_instructions": [
+        8437,
+        8288
+      ],
+      "dxil_live_vector": [
+        168,
+        163
+      ]
+    },
+    "a53a7977fe762268.compute": {
+      "instructions": [
+        53449,
+        50753
+      ],
+      "vgprs": [
+        154,
+        158
+      ],
+      "sgprs": [
+        96,
+        101
+      ],
+      "scratch_bytes": [
+        0,
+        0
+      ],
+      "vgpr_spills": [
+        0,
+        0
+      ],
+      "code_bytes": [
+        312468,
+        294792
+      ],
+      "dxil_instructions": [
+        36551,
+        35903
+      ],
+      "dxil_live_vector": [
+        125,
+        121
+      ]
+    },
+    "d4f7cbbbf181e452.pixel": {
+      "instructions": [
+        11611,
+        11751
+      ],
+      "vgprs": [
+        122,
+        123
+      ],
+      "sgprs": [
+        102,
+        98
+      ],
+      "scratch_bytes": [
+        null,
+        null
+      ],
+      "vgpr_spills": [
+        0,
+        0
+      ],
+      "code_bytes": [
+        68072,
+        68800
+      ],
+      "dxil_instructions": [
+        13450,
+        13295
+      ],
+      "dxil_live_vector": [
+        151,
+        148
+      ]
+    },
+    "df3aef23e6df0b24.compute": {
+      "instructions": [
+        6690,
+        6725
+      ],
+      "vgprs": [
+        177,
+        178
+      ],
+      "sgprs": [
+        100,
+        103
+      ],
+      "scratch_bytes": [
+        0,
+        0
+      ],
+      "vgpr_spills": [
+        0,
+        0
+      ],
+      "code_bytes": [
+        39668,
+        39436
+      ],
+      "dxil_instructions": [
+        7434,
+        7313
+      ],
+      "dxil_live_vector": [
+        164,
+        159
+      ]
+    }
+  },
+  "totals": {
+    "instructions": [
+      162744,
+      160969
+    ],
+    "dxil_instructions": [
+      126590,
+      124596
+    ]
+  },
+  "delta": {
+    "instructions": {
+      "increased": 6,
+      "unchanged": 0,
+      "reduced": 1
+    },
+    "vgprs": {
+      "increased": 4,
+      "unchanged": 3,
+      "reduced": 0
+    },
+    "sgprs": {
+      "increased": 3,
+      "unchanged": 2,
+      "reduced": 2
+    }
+  },
+  "extension": {
+    "order": [
+      "base",
+      "global OR",
+      "fanout OR"
+    ],
+    "selection": "Highest density among measured uniform fanout and independent pair patterns with archived root layout; excludes original seven",
+    "programs": {
+      "7c649c422f6208e4.pixel": {
+        "status": "matched",
+        "selection": {
+          "program": "7c649c422f6208e4.pixel",
+          "sites": 8,
+          "native_instructions": 1028,
+          "ms_per_frame": 0.307,
+          "reports_listed": 39,
+          "capture_status": "needs_replacement_check",
+          "density_score": 0.0023891
+        },
+        "instructions": [
+          2468,
+          2528,
+          2476
+        ],
+        "vgprs": [
+          38,
+          38,
+          38
+        ],
+        "sgprs": [
+          74,
+          78,
+          74
+        ],
+        "scratch_bytes": [
+          null,
+          null,
+          null
+        ],
+        "vgpr_spills": [
+          0,
+          0,
+          0
+        ],
+        "code_bytes": [
+          14016,
+          14356,
+          14044
+        ],
+        "dxil_instructions": [
+          2528,
+          2431,
+          2501
+        ]
+      },
+      "8cb27ccf2d50c606.compute": {
+        "status": "matched",
+        "selection": {
+          "program": "8cb27ccf2d50c606.compute",
+          "sites": 15,
+          "native_instructions": 1442,
+          "ms_per_frame": 0.139,
+          "reports_listed": 30,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0014459
+        },
+        "instructions": [
+          4281,
+          4519,
+          4439
+        ],
+        "vgprs": [
+          80,
+          80,
+          80
+        ],
+        "sgprs": [
+          103,
+          103,
+          103
+        ],
+        "scratch_bytes": [
+          0,
+          0,
+          0
+        ],
+        "vgpr_spills": [
+          0,
+          0,
+          0
+        ],
+        "code_bytes": [
+          22944,
+          24140,
+          23964
+        ],
+        "dxil_instructions": [
+          3304,
+          3116,
+          3234
+        ]
+      },
+      "43fc2af1f70920f1.pixel": {
+        "status": "matched",
+        "selection": {
+          "program": "43fc2af1f70920f1.pixel",
+          "sites": 1,
+          "native_instructions": 399,
+          "ms_per_frame": 0.281,
+          "reports_listed": 34,
+          "capture_status": "draw_coverage_unresolved",
+          "density_score": 0.0007043
+        },
+        "instructions": [
+          1027,
+          1044,
+          1029
+        ],
+        "vgprs": [
+          37,
+          38,
+          37
+        ],
+        "sgprs": [
+          66,
+          66,
+          66
+        ],
+        "scratch_bytes": [
+          null,
+          null,
+          null
+        ],
+        "vgpr_spills": [
+          0,
+          0,
+          0
+        ],
+        "code_bytes": [
+          5992,
+          6072,
+          6008
+        ],
+        "dxil_instructions": [
+          1038,
+          1010,
+          1032
+        ]
+      },
+      "d9fcb8a4425fc59b.pixel": {
+        "status": "matched",
+        "selection": {
+          "program": "d9fcb8a4425fc59b.pixel",
+          "sites": 1,
+          "native_instructions": 399,
+          "ms_per_frame": 0.273,
+          "reports_listed": 36,
+          "capture_status": "draw_coverage_unresolved",
+          "density_score": 0.0006842
+        },
+        "instructions": [
+          1130,
+          1147,
+          1132
+        ],
+        "vgprs": [
+          58,
+          58,
+          58
+        ],
+        "sgprs": [
+          45,
+          45,
+          45
+        ],
+        "scratch_bytes": [
+          null,
+          null,
+          null
+        ],
+        "vgpr_spills": [
+          0,
+          0,
+          0
+        ],
+        "code_bytes": [
+          6652,
+          6720,
+          6656
+        ],
+        "dxil_instructions": [
+          1124,
+          1096,
+          1118
+        ]
+      },
+      "1cd9bc634417a981.pixel": {
+        "status": "matched",
+        "selection": {
+          "program": "1cd9bc634417a981.pixel",
+          "sites": 15,
+          "native_instructions": 3642,
+          "ms_per_frame": 0.122,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0005025
+        },
+        "instructions": [
+          8284,
+          8629,
+          8297
+        ],
+        "vgprs": [
+          185,
+          202,
+          210
+        ],
+        "sgprs": [
+          102,
+          100,
+          102
+        ],
+        "scratch_bytes": [
+          null,
+          null,
+          null
+        ],
+        "vgpr_spills": [
+          0,
+          0,
+          0
+        ],
+        "code_bytes": [
+          48300,
+          49996,
+          48288
+        ],
+        "dxil_instructions": [
+          9202,
+          8655,
+          9078
+        ]
+      },
+      "64ea0f3428db6a24.pixel": {
+        "status": "matched",
+        "selection": {
+          "program": "64ea0f3428db6a24.pixel",
+          "sites": 23,
+          "native_instructions": 692,
+          "ms_per_frame": 0.295,
+          "reports_listed": 34,
+          "capture_status": "draw_coverage_unresolved",
+          "density_score": 0.0098049
+        },
+        "instructions": [
+          3256,
+          3301,
+          3266
+        ],
+        "vgprs": [
+          53,
+          53,
+          53
+        ],
+        "sgprs": [
+          72,
+          74,
+          72
+        ],
+        "scratch_bytes": [
+          null,
+          null,
+          null
+        ],
+        "vgpr_spills": [
+          0,
+          0,
+          0
+        ],
+        "code_bytes": [
+          17468,
+          17592,
+          17436
+        ],
+        "dxil_instructions": [
+          1655,
+          1580,
+          1623
+        ]
+      },
+      "43e24028d4a1faef.pixel": {
+        "status": "matched",
+        "selection": {
+          "program": "43e24028d4a1faef.pixel",
+          "sites": 15,
+          "native_instructions": 762,
+          "ms_per_frame": 0.323,
+          "reports_listed": 39,
+          "capture_status": "draw_coverage_unresolved",
+          "density_score": 0.0063583
+        },
+        "instructions": [
+          1741,
+          1784,
+          1746
+        ],
+        "vgprs": [
+          43,
+          43,
+          42
+        ],
+        "sgprs": [
+          90,
+          90,
+          90
+        ],
+        "scratch_bytes": [
+          null,
+          null,
+          null
+        ],
+        "vgpr_spills": [
+          0,
+          0,
+          0
+        ],
+        "code_bytes": [
+          10656,
+          10828,
+          10668
+        ],
+        "dxil_instructions": [
+          1984,
+          1921,
+          1969
+        ]
+      },
+      "2dc364df5d3278b8.compute": {
+        "status": "matched",
+        "selection": {
+          "program": "2dc364df5d3278b8.compute",
+          "sites": 50,
+          "native_instructions": 1901,
+          "ms_per_frame": 0.208,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0054708
+        },
+        "instructions": [
+          4298,
+          4398,
+          4313
+        ],
+        "vgprs": [
+          75,
+          75,
+          74
+        ],
+        "sgprs": [
+          96,
+          96,
+          96
+        ],
+        "scratch_bytes": [
+          0,
+          0,
+          0
+        ],
+        "vgpr_spills": [
+          0,
+          0,
+          0
+        ],
+        "code_bytes": [
+          24644,
+          24860,
+          24652
+        ],
+        "dxil_instructions": [
+          4293,
+          4099,
+          4250
+        ]
+      },
+      "19acd330dacc8f32.pixel": {
+        "status": "no driver listing returned for any variant",
+        "selection": {
+          "program": "19acd330dacc8f32.pixel",
+          "sites": 111,
+          "native_instructions": 5472,
+          "ms_per_frame": 0.227,
+          "reports_listed": 31,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0046047
+        }
+      }
+    }
+  }
+}
