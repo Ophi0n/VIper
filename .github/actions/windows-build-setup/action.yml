@@ -1,0 +1,44 @@
+name: Set up a Windows build
+description: Select the Rust toolchain and cache the HLSL replacement shaders.
+
+runs:
+  using: composite
+  steps:
+    - name: Install the pinned Rust toolchain
+      shell: pwsh
+      run: |
+        rustup toolchain install
+        rustc -Vv
+
+    - name: Locate dxc.exe
+      id: dxc
+      shell: pwsh
+      run: |
+        $kits = 'C:\Program Files (x86)\Windows Kits\10\bin'
+        $sdk = Get-ChildItem $kits -Directory -Filter '10.*' -ErrorAction SilentlyContinue |
+          Where-Object { Test-Path (Join-Path $_.FullName 'x64\dxc.exe') } |
+          Sort-Object { [version]$_.Name } | Select-Object -Last 1
+        if (-not $sdk) {
+          throw "No Windows SDK with dxc.exe under $kits. The replacement shaders require DXC."
+        }
+        $dxc = Join-Path $sdk.FullName 'x64\dxc.exe'
+        Write-Host "dxc: $dxc ($((Get-Item $dxc).VersionInfo.ProductVersion))"
+        "DXC=$dxc" >> $env:GITHUB_ENV
+        "sdk=$($sdk.Name)" >> $env:GITHUB_OUTPUT
+
+    - uses: Swatinem/rust-cache@v2
+      with:
+        save-if: ${{ github.event_name != 'pull_request' }}
+
+    - name: Cache the compiled replacement shaders
+      id: shaders
+      uses: actions/cache@v5
+      with:
+        path: target/shader-replace
+        key: shader-replace-${{ steps.dxc.outputs.sdk }}-${{ hashFiles('shaders/**', 'apps/larp/build.rs') }}
+
+    # A checkout resets source timestamps. A cache hit already establishes that their contents match.
+    - name: Mark the cached shaders as up to date
+      if: steps.shaders.outputs.cache-hit == 'true'
+      shell: pwsh
+      run: Get-ChildItem target/shader-replace -Recurse -File | ForEach-Object { $_.LastWriteTime = Get-Date }

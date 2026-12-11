@@ -1,0 +1,47 @@
+name: Package larp
+description: Upload the bin folder of a Windows runner package.
+
+inputs:
+  variant:
+    description: The completed build variant (release, capture, or diag).
+    required: true
+
+runs:
+  using: composite
+  steps:
+    - name: Assemble the package
+      shell: pwsh
+      env:
+        VARIANT: ${{ inputs.variant }}
+        COMMIT: ${{ github.event.pull_request.head.sha || github.sha }}
+        BRANCH: ${{ github.head_ref || github.ref_name }}
+      run: |
+        $profile, $description = switch ($env:VARIANT) {
+          'release' { 'release', 'release (cargo build --release -p larp)' }
+          'capture' { 'release', 'release with capture (cargo build --release -p larp --features capture)' }
+          'diag' { 'diag', 'diag (cargo build --profile diag -p larp --features diagnostics)' }
+          default { throw "Unknown package variant: $env:VARIANT" }
+        }
+        $out = Join-Path 'dist' $env:VARIANT
+        $bin = Join-Path 'target' $profile
+        New-Item -ItemType Directory -Force $out | Out-Null
+        Copy-Item (Join-Path $bin 'larp.exe') $out
+        $symbols = Join-Path $bin 'larp.pdb'
+        if (Test-Path -LiteralPath $symbols) { Copy-Item $symbols $out }
+        Copy-Item target/shader-replace $out -Recurse
+        @(
+          "commit:  $env:COMMIT"
+          "built:   $env:GITHUB_SHA ($env:GITHUB_REF; on a pull request, its merge into the base)"
+          "branch:  $env:BRANCH"
+          "date:    $((Get-Date).ToUniversalTime().ToString('yyyy-MM-dd HH:mm:ss')) UTC"
+          "rustc:   $(rustc -V)"
+          "profile: $description"
+          "dxc:     $env:DXC"
+        ) | Set-Content (Join-Path $out 'BUILD-INFO.txt')
+
+    - uses: actions/upload-artifact@v6
+      with:
+        name: larp-${{ inputs.variant }}
+        path: dist/${{ inputs.variant }}
+        if-no-files-found: error
+        retention-days: 14

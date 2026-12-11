@@ -6,7 +6,7 @@ name: Oracles
 on:
   workflow_dispatch:
   push:
-    branches: [viper/night, 'viper/verify-*']
+    branches: [viper/consolidated, viper/night, 'viper/verify-*']
 
 concurrency:
   group: ${{ github.workflow }}-${{ github.ref }}
