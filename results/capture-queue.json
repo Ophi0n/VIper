@@ -1,0 +1,4503 @@
+{
+  "schema": "viper.capture-scout/1",
+  "baseline_sources": [
+    "card-times/B-1"
+  ],
+  "exploratory_sources": [
+    "card-times/B-2",
+    "card-times/B-3"
+  ],
+  "baseline_reports": 39,
+  "all_reports_analyzed": 198,
+  "synth_corpus_entries": 13157,
+  "counts": {
+    "retry_after_recorder_fixes": 4,
+    "structural_blocker": 24,
+    "draw_coverage_unresolved": 4,
+    "needs_replacement_check": 3,
+    "pilot_eligible": 142,
+    "replay_available": 1
+  },
+  "selection_notes": [
+    "Primary rank is the accepted B-1 lower-bound cost. B-2 and B-3 each contained one compiling pipeline and B-2 had a reported route incident. Those runs nominate only an explicitly exploratory batch slot.",
+    "Capture-diagnostics runs contribute peak context only. The older pkg-night duplicate is excluded from the supplied Core input.",
+    "A static stage pass cannot prove pipeline companions, live resource copyability or successful capture. Known transient refusals remain a controlled retry lane.",
+    "Each default batch chooses previously unrefused compute/draw targets; known refusals are deduplicated by historical cause into a separate retry queue. Never-hooked programs are held for a draw-coverage probe. Synth coverage prioritizes candidates."
+  ],
+  "batches": [
+    [
+      "2fe078146e7045ff",
+      "a76402b7158613cf",
+      "19acd330dacc8f32",
+      "2dc364df5d3278b8"
+    ],
+    [
+      "481d8caa494c661c",
+      "60aa3af524b8e3d4",
+      "8cb27ccf2d50c606"
+    ],
+    [
+      "542cf11d9113c8ad",
+      "3b8e20bfbc47af72"
+    ]
+  ],
+  "retry_probes": [
+    "90f66a7ce8cd6085",
+    "df3aef23e6df0b24"
+  ],
+  "programs": [
+    {
+      "shader": "90f66a7ce8cd6085",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.926,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.926,
+      "baseline_reports_listed": 37,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "retry_after_recorder_fixes",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 2,
+        "never_hooked_runs": 0,
+        "plans": 4189,
+        "written": 0,
+        "reasons": {
+          "texture_origin": 3840,
+          "copy_layout": 349
+        }
+      }
+    },
+    {
+      "shader": "39f0e9aeb156a61c",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.476,
+      "peak_exploratory_ms": 0.483,
+      "peak_any_run_ms": 1.415,
+      "baseline_reports_listed": 39,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 14,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 12,
+        "r-798b52f5ca6fd253": 2
+      },
+      "dumped": true,
+      "capture_status": "retry_after_recorder_fixes",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 5,
+        "never_hooked_runs": 1,
+        "plans": 5820,
+        "written": 0,
+        "reasons": {
+          "texture_origin": 4847,
+          "copy_layout": 973
+        }
+      }
+    },
+    {
+      "shader": "df3aef23e6df0b24",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.388,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.388,
+      "baseline_reports_listed": 22,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "retry_after_recorder_fixes",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 1,
+        "never_hooked_runs": 0,
+        "plans": 3840,
+        "written": 0,
+        "reasons": {
+          "texture_origin": 3840
+        }
+      }
+    },
+    {
+      "shader": "6d7fe7745ab9c6d8",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.355,
+      "peak_exploratory_ms": 0.39,
+      "peak_any_run_ms": 0.75,
+      "baseline_reports_listed": 39,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 186,
+      "synth_families": {
+        "r-47943f5a309021cb": 16,
+        "r-4eabd9491b287e8c": 28,
+        "r-73c114154e2f38d9": 21,
+        "r-748a5004485e2094": 72,
+        "r-9f0854ba0c1fa8bf": 49
+      },
+      "dumped": true,
+      "capture_status": "structural_blocker",
+      "stage_gate": "title_memory_or_rtas",
+      "indexed_roots": 0,
+      "has_replacement": true,
+      "historical_capture": {
+        "runs": 1,
+        "never_hooked_runs": 0,
+        "plans": 11307,
+        "written": 0,
+        "reasons": {
+          "title_memory_or_rtas": 11307
+        }
+      }
+    },
+    {
+      "shader": "43e24028d4a1faef",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.323,
+      "peak_exploratory_ms": 0.346,
+      "peak_any_run_ms": 0.521,
+      "baseline_reports_listed": 39,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-748a5004485e2094": 3
+      },
+      "dumped": true,
+      "capture_status": "draw_coverage_unresolved",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 1,
+        "never_hooked_runs": 1,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "7c649c422f6208e4",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.307,
+      "peak_exploratory_ms": 0.31,
+      "peak_any_run_ms": 0.31,
+      "baseline_reports_listed": 39,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "needs_replacement_check",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": true,
+      "historical_capture": {
+        "runs": 1,
+        "never_hooked_runs": 0,
+        "plans": 3840,
+        "written": 0,
+        "reasons": {
+          "texture_origin": 3840
+        }
+      }
+    },
+    {
+      "shader": "64ea0f3428db6a24",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.295,
+      "peak_exploratory_ms": 0.311,
+      "peak_any_run_ms": 1.066,
+      "baseline_reports_listed": 34,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "draw_coverage_unresolved",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 1,
+        "never_hooked_runs": 1,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "a53a7977fe762268",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.285,
+      "peak_exploratory_ms": 0.299,
+      "peak_any_run_ms": 0.509,
+      "baseline_reports_listed": 39,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 106,
+      "synth_families": {
+        "r-47943f5a309021cb": 21,
+        "r-4eabd9491b287e8c": 25,
+        "r-748a5004485e2094": 30,
+        "r-798b52f5ca6fd253": 30
+      },
+      "dumped": true,
+      "capture_status": "retry_after_recorder_fixes",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 1,
+        "never_hooked_runs": 0,
+        "plans": 7678,
+        "written": 0,
+        "reasons": {
+          "texture_origin": 7678
+        }
+      }
+    },
+    {
+      "shader": "43fc2af1f70920f1",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.281,
+      "peak_exploratory_ms": 0.265,
+      "peak_any_run_ms": 0.283,
+      "baseline_reports_listed": 34,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "draw_coverage_unresolved",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 1,
+        "never_hooked_runs": 1,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "2fe078146e7045ff",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.279,
+      "peak_exploratory_ms": 0.285,
+      "peak_any_run_ms": 0.348,
+      "baseline_reports_listed": 34,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 143,
+      "synth_families": {
+        "r-47943f5a309021cb": 27,
+        "r-4eabd9491b287e8c": 52,
+        "r-748a5004485e2094": 28,
+        "r-798b52f5ca6fd253": 36
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "d9fcb8a4425fc59b",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.273,
+      "peak_exploratory_ms": 0.3,
+      "peak_any_run_ms": 0.425,
+      "baseline_reports_listed": 36,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "draw_coverage_unresolved",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 1,
+        "never_hooked_runs": 1,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "19acd330dacc8f32",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.227,
+      "peak_exploratory_ms": 0.28,
+      "peak_any_run_ms": 1.113,
+      "baseline_reports_listed": 31,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 153,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 150,
+        "r-748a5004485e2094": 3
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "6539386abadf88c7",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.227,
+      "peak_exploratory_ms": 0.235,
+      "peak_any_run_ms": 0.864,
+      "baseline_reports_listed": 35,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "60aa3af524b8e3d4",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.225,
+      "peak_exploratory_ms": 0.221,
+      "peak_any_run_ms": 0.225,
+      "baseline_reports_listed": 35,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 261,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 251,
+        "r-748a5004485e2094": 10
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "191ecaed66eea3b1",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.223,
+      "peak_exploratory_ms": 0.237,
+      "peak_any_run_ms": 0.263,
+      "baseline_reports_listed": 9,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 22,
+      "synth_families": {
+        "r-748a5004485e2094": 18,
+        "r-798b52f5ca6fd253": 4
+      },
+      "dumped": true,
+      "capture_status": "needs_replacement_check",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": true,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "d4f7cbbbf181e452",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.214,
+      "peak_exploratory_ms": 0.208,
+      "peak_any_run_ms": 0.29,
+      "baseline_reports_listed": 35,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 14,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 8,
+        "r-748a5004485e2094": 6
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "3b8e20bfbc47af72",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.209,
+      "peak_exploratory_ms": 0.252,
+      "peak_any_run_ms": 0.252,
+      "baseline_reports_listed": 30,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 153,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 150,
+        "r-748a5004485e2094": 3
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "2dc364df5d3278b8",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.208,
+      "peak_exploratory_ms": 0.206,
+      "peak_any_run_ms": 0.208,
+      "baseline_reports_listed": 35,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 23,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 9,
+        "r-748a5004485e2094": 8,
+        "r-798b52f5ca6fd253": 6
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "3084ebdc38f9b9ec",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.202,
+      "peak_exploratory_ms": 0.232,
+      "peak_any_run_ms": 0.52,
+      "baseline_reports_listed": 36,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "59b1ba494f18c894",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.186,
+      "peak_exploratory_ms": 0.181,
+      "peak_any_run_ms": 0.186,
+      "baseline_reports_listed": 29,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 1,
+      "synth_families": {
+        "r-748a5004485e2094": 1
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "659fe9cae59dbd88",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.181,
+      "peak_exploratory_ms": 0.192,
+      "peak_any_run_ms": 0.345,
+      "baseline_reports_listed": 35,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 1,
+      "synth_families": {
+        "r-748a5004485e2094": 1
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "e8acddeb40f14cdf",
+      "stage": "mesh",
+      "ms_per_frame_lower_bound": 0.173,
+      "peak_exploratory_ms": 0.165,
+      "peak_any_run_ms": 0.173,
+      "baseline_reports_listed": 23,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 9,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 3,
+        "r-748a5004485e2094": 6
+      },
+      "dumped": true,
+      "capture_status": "structural_blocker",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "3592426e3e9142d8",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.161,
+      "peak_exploratory_ms": 0.178,
+      "peak_any_run_ms": 0.601,
+      "baseline_reports_listed": 22,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 153,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 14,
+        "r-73c114154e2f38d9": 24,
+        "r-748a5004485e2094": 59,
+        "r-9f0854ba0c1fa8bf": 56
+      },
+      "dumped": true,
+      "capture_status": "structural_blocker",
+      "stage_gate": "title_memory_or_rtas",
+      "indexed_roots": 0,
+      "has_replacement": true,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "7115e46a79c78f98",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.154,
+      "peak_exploratory_ms": 0.154,
+      "peak_any_run_ms": 0.399,
+      "baseline_reports_listed": 37,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 1,
+      "synth_families": {
+        "r-748a5004485e2094": 1
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "b58eb3ca6ee46427",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.143,
+      "peak_exploratory_ms": 0.173,
+      "peak_any_run_ms": 0.412,
+      "baseline_reports_listed": 25,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 156,
+      "synth_families": {
+        "r-47943f5a309021cb": 3,
+        "r-4eabd9491b287e8c": 14,
+        "r-73c114154e2f38d9": 24,
+        "r-748a5004485e2094": 59,
+        "r-9f0854ba0c1fa8bf": 56
+      },
+      "dumped": true,
+      "capture_status": "structural_blocker",
+      "stage_gate": "title_memory_or_rtas",
+      "indexed_roots": 0,
+      "has_replacement": true,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "1d4d2029c33ad76f",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.139,
+      "peak_exploratory_ms": 0.194,
+      "peak_any_run_ms": 0.448,
+      "baseline_reports_listed": 39,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "8cb27ccf2d50c606",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.139,
+      "peak_exploratory_ms": 0.111,
+      "peak_any_run_ms": 0.139,
+      "baseline_reports_listed": 30,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "271a87c54ac648a5",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.132,
+      "peak_exploratory_ms": 0.139,
+      "peak_any_run_ms": 0.167,
+      "baseline_reports_listed": 34,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "89069e131eabee03",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.125,
+      "peak_exploratory_ms": 0.131,
+      "peak_any_run_ms": 0.131,
+      "baseline_reports_listed": 31,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "1cd9bc634417a981",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.122,
+      "peak_exploratory_ms": 0.135,
+      "peak_any_run_ms": 0.135,
+      "baseline_reports_listed": 35,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 11,
+      "synth_families": {
+        "r-748a5004485e2094": 11
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "84fa3f0e36ec63f4",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.115,
+      "peak_exploratory_ms": 0.116,
+      "peak_any_run_ms": 0.116,
+      "baseline_reports_listed": 28,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "eea21ef295437d8e",
+      "stage": "mesh",
+      "ms_per_frame_lower_bound": 0.108,
+      "peak_exploratory_ms": 0.122,
+      "peak_any_run_ms": 0.205,
+      "baseline_reports_listed": 31,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 8,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 2,
+        "r-748a5004485e2094": 6
+      },
+      "dumped": true,
+      "capture_status": "structural_blocker",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "9b330a4c15bc3e97",
+      "stage": "mesh",
+      "ms_per_frame_lower_bound": 0.107,
+      "peak_exploratory_ms": 0.113,
+      "peak_any_run_ms": 0.167,
+      "baseline_reports_listed": 32,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 56,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 51,
+        "r-748a5004485e2094": 5
+      },
+      "dumped": true,
+      "capture_status": "structural_blocker",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "26319e68357cef57",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.106,
+      "peak_exploratory_ms": 0.095,
+      "peak_any_run_ms": 0.136,
+      "baseline_reports_listed": 20,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 6,
+      "synth_families": {
+        "r-748a5004485e2094": 6
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "573d1857e903fab5",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.094,
+      "peak_exploratory_ms": 0.118,
+      "peak_any_run_ms": 0.524,
+      "baseline_reports_listed": 19,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-748a5004485e2094": 3
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "ea8689d4263d085e",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.094,
+      "peak_exploratory_ms": 0.093,
+      "peak_any_run_ms": 0.195,
+      "baseline_reports_listed": 23,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 2,
+      "synth_families": {
+        "r-748a5004485e2094": 2
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "4a399c417a239bc8",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.087,
+      "peak_exploratory_ms": 0.118,
+      "peak_any_run_ms": 0.184,
+      "baseline_reports_listed": 20,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 1,
+      "synth_families": {
+        "r-748a5004485e2094": 1
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "4cde906781d9b043",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.087,
+      "peak_exploratory_ms": 0.113,
+      "peak_any_run_ms": 0.113,
+      "baseline_reports_listed": 24,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 5,
+      "synth_families": {
+        "r-748a5004485e2094": 3,
+        "r-798b52f5ca6fd253": 1,
+        "r-ae1116dad96e3a7c": 1
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "a9a0b814cd938ec0",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.084,
+      "peak_exploratory_ms": 0.109,
+      "peak_any_run_ms": 0.115,
+      "baseline_reports_listed": 25,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 12,
+      "synth_families": {
+        "r-748a5004485e2094": 12
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "47ec43235084505f",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.08,
+      "peak_exploratory_ms": 0.082,
+      "peak_any_run_ms": 0.428,
+      "baseline_reports_listed": 25,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-748a5004485e2094": 3
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "30332cf87c4e0eae",
+      "stage": "mesh",
+      "ms_per_frame_lower_bound": 0.08,
+      "peak_exploratory_ms": 0.128,
+      "peak_any_run_ms": 0.128,
+      "baseline_reports_listed": 23,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 1,
+        "r-748a5004485e2094": 2
+      },
+      "dumped": true,
+      "capture_status": "structural_blocker",
+      "stage_gate": "whole_heap",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "b37565055f2f7d3b",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.08,
+      "peak_exploratory_ms": 0.083,
+      "peak_any_run_ms": 0.127,
+      "baseline_reports_listed": 23,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 17,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 8,
+        "r-748a5004485e2094": 7,
+        "r-798b52f5ca6fd253": 1,
+        "r-ae1116dad96e3a7c": 1
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "940c2635dc1312f4",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.069,
+      "peak_exploratory_ms": 0.098,
+      "peak_any_run_ms": 0.098,
+      "baseline_reports_listed": 14,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 35,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 9,
+        "r-748a5004485e2094": 20,
+        "r-798b52f5ca6fd253": 6
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "397891dd39597b0b",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.065,
+      "peak_exploratory_ms": 0.067,
+      "peak_any_run_ms": 0.072,
+      "baseline_reports_listed": 24,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-748a5004485e2094": 3
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "a0a6aca8ba3ec7b4",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.064,
+      "peak_exploratory_ms": 0.094,
+      "peak_any_run_ms": 0.094,
+      "baseline_reports_listed": 14,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "a5dcdb5ab74beaeb",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.058,
+      "peak_exploratory_ms": 0.054,
+      "peak_any_run_ms": 0.065,
+      "baseline_reports_listed": 13,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 184,
+      "synth_families": {
+        "r-47943f5a309021cb": 22,
+        "r-4eabd9491b287e8c": 75,
+        "r-748a5004485e2094": 57,
+        "r-798b52f5ca6fd253": 30
+      },
+      "dumped": true,
+      "capture_status": "structural_blocker",
+      "stage_gate": "whole_heap",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "fd46520032208bed",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.056,
+      "peak_exploratory_ms": 0.068,
+      "peak_any_run_ms": 0.068,
+      "baseline_reports_listed": 13,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "db875f50a166bd91",
+      "stage": "mesh",
+      "ms_per_frame_lower_bound": 0.054,
+      "peak_exploratory_ms": 0.07,
+      "peak_any_run_ms": 0.27,
+      "baseline_reports_listed": 16,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 1,
+        "r-748a5004485e2094": 2
+      },
+      "dumped": true,
+      "capture_status": "structural_blocker",
+      "stage_gate": "whole_heap",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "c5d4ff74b695d1f2",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.053,
+      "peak_exploratory_ms": 0.056,
+      "peak_any_run_ms": 0.056,
+      "baseline_reports_listed": 14,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 5,
+      "synth_families": {
+        "r-748a5004485e2094": 3,
+        "r-798b52f5ca6fd253": 1,
+        "r-ae1116dad96e3a7c": 1
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "b0e293b1b8fa5a77",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.051,
+      "peak_exploratory_ms": 0.05,
+      "peak_any_run_ms": 0.346,
+      "baseline_reports_listed": 15,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-748a5004485e2094": 3
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "4b3d2c8f7a15e7a1",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.047,
+      "peak_exploratory_ms": 0.06,
+      "peak_any_run_ms": 0.519,
+      "baseline_reports_listed": 15,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 153,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 150,
+        "r-748a5004485e2094": 3
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "5a51983c7d66607b",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.042,
+      "peak_exploratory_ms": 0.029,
+      "peak_any_run_ms": 0.068,
+      "baseline_reports_listed": 10,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 115,
+      "synth_families": {
+        "r-47943f5a309021cb": 23,
+        "r-4eabd9491b287e8c": 32,
+        "r-748a5004485e2094": 30,
+        "r-798b52f5ca6fd253": 30
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "2af15279e972b948",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.04,
+      "peak_exploratory_ms": 0.045,
+      "peak_any_run_ms": 0.704,
+      "baseline_reports_listed": 7,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 153,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 150,
+        "r-748a5004485e2094": 3
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "7933d968ca095766",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.037,
+      "peak_exploratory_ms": 0.037,
+      "peak_any_run_ms": 0.037,
+      "baseline_reports_listed": 11,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "4adfa13bea1c556a",
+      "stage": "mesh",
+      "ms_per_frame_lower_bound": 0.035,
+      "peak_exploratory_ms": 0.066,
+      "peak_any_run_ms": 0.075,
+      "baseline_reports_listed": 12,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 4,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 2,
+        "r-748a5004485e2094": 2
+      },
+      "dumped": true,
+      "capture_status": "structural_blocker",
+      "stage_gate": "whole_heap",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "36f04a4ed0ad1d9b",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.029,
+      "peak_exploratory_ms": 0.03,
+      "peak_any_run_ms": 0.248,
+      "baseline_reports_listed": 7,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 77,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 6,
+        "r-73c114154e2f38d9": 12,
+        "r-748a5004485e2094": 31,
+        "r-9f0854ba0c1fa8bf": 28
+      },
+      "dumped": true,
+      "capture_status": "structural_blocker",
+      "stage_gate": "title_memory_or_rtas",
+      "indexed_roots": 0,
+      "has_replacement": true,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "f8425d3c03df62a0",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.025,
+      "peak_exploratory_ms": 0.037,
+      "peak_any_run_ms": 0.041,
+      "baseline_reports_listed": 2,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "replay_available",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 1,
+        "never_hooked_runs": 0,
+        "plans": 1,
+        "written": 1,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "a09dcf112c9345a7",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.023,
+      "peak_exploratory_ms": 0.024,
+      "peak_any_run_ms": 0.024,
+      "baseline_reports_listed": 7,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "1b76a3859a228436",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.021,
+      "peak_exploratory_ms": 0.019,
+      "peak_any_run_ms": 0.021,
+      "baseline_reports_listed": 7,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "6590393ed93ff071",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.02,
+      "peak_exploratory_ms": 0.023,
+      "peak_any_run_ms": 0.133,
+      "baseline_reports_listed": 8,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-748a5004485e2094": 3
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "939cfeb940ab3530",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.02,
+      "peak_exploratory_ms": 0.025,
+      "peak_any_run_ms": 0.076,
+      "baseline_reports_listed": 5,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 14,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 8,
+        "r-748a5004485e2094": 6
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "34fb51b8a0312e82",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.016,
+      "peak_exploratory_ms": 0.017,
+      "peak_any_run_ms": 0.017,
+      "baseline_reports_listed": 4,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 10,
+      "synth_families": {
+        "r-748a5004485e2094": 10
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "8563c39d693b36d0",
+      "stage": "mesh",
+      "ms_per_frame_lower_bound": 0.014,
+      "peak_exploratory_ms": 0.028,
+      "peak_any_run_ms": 0.038,
+      "baseline_reports_listed": 6,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 1,
+        "r-748a5004485e2094": 2
+      },
+      "dumped": true,
+      "capture_status": "structural_blocker",
+      "stage_gate": "whole_heap",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "0f875cb82084eaae",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.014,
+      "peak_exploratory_ms": 0.017,
+      "peak_any_run_ms": 0.018,
+      "baseline_reports_listed": 5,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 14,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 8,
+        "r-748a5004485e2094": 6
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "899ef7a2932ae6c1",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.014,
+      "peak_exploratory_ms": 0.009,
+      "peak_any_run_ms": 0.014,
+      "baseline_reports_listed": 5,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-748a5004485e2094": 3
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "7d85c9cab3c80721",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.012,
+      "peak_exploratory_ms": 0.011,
+      "peak_any_run_ms": 0.034,
+      "baseline_reports_listed": 4,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "3f1c61d954b46f31",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.01,
+      "peak_exploratory_ms": 0.002,
+      "peak_any_run_ms": 0.01,
+      "baseline_reports_listed": 4,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 8,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 7,
+        "r-748a5004485e2094": 1
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "af0cbb33fc5c402f",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.01,
+      "peak_exploratory_ms": 0.005,
+      "peak_any_run_ms": 0.01,
+      "baseline_reports_listed": 4,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "a2a7199b20d1ae04",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.009,
+      "peak_exploratory_ms": 0.009,
+      "peak_any_run_ms": 0.019,
+      "baseline_reports_listed": 3,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "3711fdad456538a1",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.008,
+      "peak_exploratory_ms": 0.012,
+      "peak_any_run_ms": 0.08,
+      "baseline_reports_listed": 2,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 6,
+      "synth_families": {
+        "r-748a5004485e2094": 6
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "aa0f728a4bcb972e",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.008,
+      "peak_exploratory_ms": 0.008,
+      "peak_any_run_ms": 0.033,
+      "baseline_reports_listed": 2,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "a64f464c720ebaed",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.007,
+      "peak_exploratory_ms": 0.058,
+      "peak_any_run_ms": 0.058,
+      "baseline_reports_listed": 2,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "d2e683031b764939",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.007,
+      "peak_exploratory_ms": 0.011,
+      "peak_any_run_ms": 0.011,
+      "baseline_reports_listed": 3,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "64d9a8c65c927eaf",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.007,
+      "peak_exploratory_ms": 0.007,
+      "peak_any_run_ms": 0.007,
+      "baseline_reports_listed": 3,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 14,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 8,
+        "r-748a5004485e2094": 6
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "e5e9af2bbd2c006a",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.007,
+      "peak_exploratory_ms": 0.006,
+      "peak_any_run_ms": 0.007,
+      "baseline_reports_listed": 3,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-748a5004485e2094": 3
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "9c09f73eb0e9d75a",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.006,
+      "peak_exploratory_ms": 0.007,
+      "peak_any_run_ms": 0.036,
+      "baseline_reports_listed": 2,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "9a326171ff144fc9",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.006,
+      "peak_exploratory_ms": 0.006,
+      "peak_any_run_ms": 0.006,
+      "baseline_reports_listed": 2,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 8,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 7,
+        "r-748a5004485e2094": 1
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "d3bf7d8dc468a3d7",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.005,
+      "peak_exploratory_ms": 0.036,
+      "peak_any_run_ms": 0.078,
+      "baseline_reports_listed": 2,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "5ad3a82b1c3cc63a",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.005,
+      "peak_exploratory_ms": 0.005,
+      "peak_any_run_ms": 0.047,
+      "baseline_reports_listed": 2,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 18,
+      "synth_families": {
+        "r-47943f5a309021cb": 4,
+        "r-748a5004485e2094": 14
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "4fb416369fc50b6e",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.005,
+      "peak_exploratory_ms": 0.032,
+      "peak_any_run_ms": 0.032,
+      "baseline_reports_listed": 1,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 2,
+      "synth_families": {
+        "r-748a5004485e2094": 2
+      },
+      "dumped": false,
+      "capture_status": "structural_blocker",
+      "stage_gate": "whole_heap",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "63051e97862e7dad",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.005,
+      "peak_exploratory_ms": 0.006,
+      "peak_any_run_ms": 0.009,
+      "baseline_reports_listed": 2,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-748a5004485e2094": 3
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "b5640b1075483a54",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.004,
+      "peak_exploratory_ms": 0.006,
+      "peak_any_run_ms": 0.068,
+      "baseline_reports_listed": 2,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-748a5004485e2094": 3
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "2561af9577c47289",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.004,
+      "peak_exploratory_ms": 0.038,
+      "peak_any_run_ms": 0.038,
+      "baseline_reports_listed": 1,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 15,
+      "synth_families": {
+        "r-748a5004485e2094": 9,
+        "r-798b52f5ca6fd253": 1,
+        "r-ae1116dad96e3a7c": 5
+      },
+      "dumped": false,
+      "capture_status": "needs_replacement_check",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": true,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "3b471c122be79b3e",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.004,
+      "peak_exploratory_ms": 0.005,
+      "peak_any_run_ms": 0.013,
+      "baseline_reports_listed": 1,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 2,
+      "synth_families": {
+        "r-748a5004485e2094": 2
+      },
+      "dumped": true,
+      "capture_status": "structural_blocker",
+      "stage_gate": "whole_heap",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "48e74d16cbfa45e3",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.004,
+      "peak_exploratory_ms": 0.004,
+      "peak_any_run_ms": 0.012,
+      "baseline_reports_listed": 1,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 11,
+      "synth_families": {
+        "r-748a5004485e2094": 11
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "98bd9f9ae5f9c7e3",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.004,
+      "peak_exploratory_ms": 0.005,
+      "peak_any_run_ms": 0.005,
+      "baseline_reports_listed": 2,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "71883e40620a567a",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.004,
+      "peak_exploratory_ms": 0.004,
+      "peak_any_run_ms": 0.004,
+      "baseline_reports_listed": 1,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 9,
+      "synth_families": {
+        "r-748a5004485e2094": 9
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "2d0cace65bc05bb2",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.004,
+      "peak_exploratory_ms": 0.002,
+      "peak_any_run_ms": 0.004,
+      "baseline_reports_listed": 2,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "488b335d556ef168",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.003,
+      "peak_exploratory_ms": 0.003,
+      "peak_any_run_ms": 0.051,
+      "baseline_reports_listed": 1,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "5d54808fb5099d57",
+      "stage": "mesh",
+      "ms_per_frame_lower_bound": 0.003,
+      "peak_exploratory_ms": 0.012,
+      "peak_any_run_ms": 0.015,
+      "baseline_reports_listed": 1,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 10,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 7,
+        "r-748a5004485e2094": 3
+      },
+      "dumped": true,
+      "capture_status": "structural_blocker",
+      "stage_gate": "whole_heap",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "7684dd778f02c82f",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.003,
+      "peak_exploratory_ms": 0.007,
+      "peak_any_run_ms": 0.007,
+      "baseline_reports_listed": 1,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "5630e9f88a7bf24d",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.003,
+      "peak_exploratory_ms": 0.004,
+      "peak_any_run_ms": 0.005,
+      "baseline_reports_listed": 1,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 14,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 8,
+        "r-748a5004485e2094": 4,
+        "r-798b52f5ca6fd253": 1,
+        "r-ae1116dad96e3a7c": 1
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "8a5351822b1a4929",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.003,
+      "peak_exploratory_ms": 0.003,
+      "peak_any_run_ms": 0.003,
+      "baseline_reports_listed": 1,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-748a5004485e2094": 3
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "5e69b507ec27b789",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.002,
+      "peak_exploratory_ms": 0.014,
+      "peak_any_run_ms": 0.014,
+      "baseline_reports_listed": 1,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 44,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 42,
+        "r-748a5004485e2094": 2
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "74d016634e50b80e",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.002,
+      "peak_exploratory_ms": 0.003,
+      "peak_any_run_ms": 0.005,
+      "baseline_reports_listed": 1,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 153,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 150,
+        "r-748a5004485e2094": 3
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "29c858db8053e16c",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.002,
+      "peak_exploratory_ms": 0.005,
+      "peak_any_run_ms": 0.005,
+      "baseline_reports_listed": 1,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "fef8be53b868d7db",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.002,
+      "peak_exploratory_ms": 0.004,
+      "peak_any_run_ms": 0.004,
+      "baseline_reports_listed": 1,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 4,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 3,
+        "r-748a5004485e2094": 1
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "c4a269f4eeba3cac",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.002,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.002,
+      "baseline_reports_listed": 1,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 17,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 8,
+        "r-748a5004485e2094": 7,
+        "r-798b52f5ca6fd253": 1,
+        "r-ae1116dad96e3a7c": 1
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "8ba01719b71d1d35",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.002,
+      "peak_exploratory_ms": 0.002,
+      "peak_any_run_ms": 0.002,
+      "baseline_reports_listed": 1,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 10,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 7,
+        "r-748a5004485e2094": 3
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "c9443dc523f51e29",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.002,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.002,
+      "baseline_reports_listed": 1,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 9,
+      "synth_families": {
+        "r-748a5004485e2094": 9
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "4a45195a99ac14f7",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.002,
+      "peak_exploratory_ms": 0.002,
+      "peak_any_run_ms": 0.002,
+      "baseline_reports_listed": 1,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-748a5004485e2094": 3
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "ee78da6862364ddd",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.002,
+      "peak_exploratory_ms": 0.002,
+      "peak_any_run_ms": 0.002,
+      "baseline_reports_listed": 1,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-748a5004485e2094": 3
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "a76402b7158613cf",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.775,
+      "peak_any_run_ms": 0.775,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "87df99711607dd60",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.092,
+      "peak_any_run_ms": 0.625,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "915ed81ea580a276",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.569,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "481d8caa494c661c",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.533,
+      "peak_any_run_ms": 0.533,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "0908c3a85098c08c",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.046,
+      "peak_any_run_ms": 0.46,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "b22a16a178976e1b",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.03,
+      "peak_any_run_ms": 0.427,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "f0c91b4d2578f5bf",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.413,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 11,
+      "synth_families": {
+        "r-748a5004485e2094": 11
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "776d835da5ffa646",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.033,
+      "peak_any_run_ms": 0.395,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "f22a76fcb967ee59",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.005,
+      "peak_any_run_ms": 0.265,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 87,
+      "synth_families": {
+        "r-73c114154e2f38d9": 15,
+        "r-748a5004485e2094": 37,
+        "r-9f0854ba0c1fa8bf": 35
+      },
+      "dumped": true,
+      "capture_status": "structural_blocker",
+      "stage_gate": "title_memory_or_rtas",
+      "indexed_roots": 0,
+      "has_replacement": true,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "9938c251a313fe28",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.014,
+      "peak_any_run_ms": 0.189,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 7,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 7
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "6578e6455aa7bedc",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.005,
+      "peak_any_run_ms": 0.144,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 5,
+      "synth_families": {
+        "r-748a5004485e2094": 5
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "660814153af43185",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.14,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 128,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 69,
+        "r-748a5004485e2094": 59
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "d42a2d8a9d2c954a",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.003,
+      "peak_any_run_ms": 0.12,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "8bbcbda6008eaa37",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.11,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "a25ed0e3d4d521ba",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.004,
+      "peak_any_run_ms": 0.1,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "b8df138593588098",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.008,
+      "peak_any_run_ms": 0.085,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-748a5004485e2094": 3
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "94d281151ca58b4f",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.005,
+      "peak_any_run_ms": 0.082,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "983a4ff5b7f5e8b6",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.07,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 4,
+      "synth_families": {
+        "r-748a5004485e2094": 4
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "811d22a5c9d794db",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.012,
+      "peak_any_run_ms": 0.056,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "8866d7d19733564c",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.049,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 153,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 150,
+        "r-748a5004485e2094": 3
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "398971d1222d8f95",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.045,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 113,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 100,
+        "r-748a5004485e2094": 13
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "d1991e2e80101115",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.042,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "26b8bbb2e7ae4dc6",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.032,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "e6194b7e8d9c145c",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.031,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "06295fb1d1aefb78",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.03,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "b3d05023ed08e15e",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.026,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 153,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 150,
+        "r-748a5004485e2094": 3
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "f64bac83df2ea939",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.026,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 39,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 36,
+        "r-748a5004485e2094": 3
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "ab5455fc6abb804f",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.025,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 22,
+      "synth_families": {
+        "r-748a5004485e2094": 18,
+        "r-798b52f5ca6fd253": 4
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "7bdefdfde461f6e3",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.024,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 9,
+      "synth_families": {
+        "r-748a5004485e2094": 9
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "9146291b38ea9ce1",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.022,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "ddff4833d895caf0",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.018,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "fb93cb23cbe58dc0",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.014,
+      "peak_any_run_ms": 0.014,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 153,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 150,
+        "r-748a5004485e2094": 3
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "764ca63daec9c616",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.014,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 2,
+      "synth_families": {
+        "r-748a5004485e2094": 2
+      },
+      "dumped": true,
+      "capture_status": "structural_blocker",
+      "stage_gate": "whole_heap",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "c7e1d6e5307bc44f",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.014,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 1,
+      "synth_families": {
+        "r-748a5004485e2094": 1
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "43fba4644854c38e",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.012,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 14,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 8,
+        "r-748a5004485e2094": 6
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "922e1d0ee1e19a85",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.011,
+      "peak_any_run_ms": 0.011,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 42,
+      "synth_families": {
+        "r-748a5004485e2094": 36,
+        "r-798b52f5ca6fd253": 6
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "87558b78c7580ac2",
+      "stage": "mesh",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.011,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 10,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 5,
+        "r-748a5004485e2094": 5
+      },
+      "dumped": false,
+      "capture_status": "structural_blocker",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "8ded0d53f8c51e1f",
+      "stage": "mesh",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.011,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 9,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 3,
+        "r-748a5004485e2094": 6
+      },
+      "dumped": false,
+      "capture_status": "structural_blocker",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "6a17862db2c70793",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.01,
+      "peak_any_run_ms": 0.01,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 25,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 15,
+        "r-748a5004485e2094": 3,
+        "r-ae1116dad96e3a7c": 7
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "e12296813da21b07",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.005,
+      "peak_any_run_ms": 0.01,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-748a5004485e2094": 3
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "be6ce5d849d51127",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.009,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 42,
+      "synth_families": {
+        "r-748a5004485e2094": 36,
+        "r-798b52f5ca6fd253": 6
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "85ed05c1914e0874",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.009,
+      "peak_any_run_ms": 0.009,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 31,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 22,
+        "r-748a5004485e2094": 2,
+        "r-ae1116dad96e3a7c": 7
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "c98d45f9c0757861",
+      "stage": "mesh",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.009,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 10,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 3,
+        "r-748a5004485e2094": 7
+      },
+      "dumped": false,
+      "capture_status": "structural_blocker",
+      "stage_gate": "whole_heap",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "fa746ce8f67dac96",
+      "stage": "mesh",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.009,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 6,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 4,
+        "r-748a5004485e2094": 2
+      },
+      "dumped": false,
+      "capture_status": "structural_blocker",
+      "stage_gate": "whole_heap",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "41a3abc010f0e04d",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.008,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "8429a5ab281af82a",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.007,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 16,
+      "synth_families": {
+        "r-748a5004485e2094": 15,
+        "r-798b52f5ca6fd253": 1
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "542cf11d9113c8ad",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.007,
+      "peak_any_run_ms": 0.007,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "f2d1a68dd8578797",
+      "stage": "mesh",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.006,
+      "peak_any_run_ms": 0.006,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 8,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 2,
+        "r-748a5004485e2094": 6
+      },
+      "dumped": false,
+      "capture_status": "structural_blocker",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "edd1598d58e33e4f",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.006,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-748a5004485e2094": 3
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "11f05e25425baf60",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.005,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 153,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 150,
+        "r-748a5004485e2094": 3
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "a663584ca5993a5d",
+      "stage": "mesh",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.005,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 13,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 8,
+        "r-748a5004485e2094": 5
+      },
+      "dumped": false,
+      "capture_status": "structural_blocker",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "9bd8ee867331df96",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.005,
+      "peak_any_run_ms": 0.005,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 10,
+      "synth_families": {
+        "r-748a5004485e2094": 3,
+        "r-798b52f5ca6fd253": 1,
+        "r-ae1116dad96e3a7c": 6
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "04be1ad677ff1627",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.005,
+      "peak_any_run_ms": 0.005,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "659101061154b1f0",
+      "stage": "mesh",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.004,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 10,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 3,
+        "r-748a5004485e2094": 7
+      },
+      "dumped": false,
+      "capture_status": "structural_blocker",
+      "stage_gate": "whole_heap",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "e68b2e2f2fdebf24",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.004,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 6,
+      "synth_families": {
+        "r-748a5004485e2094": 6
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "794198ca2f7c9b67",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.004,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-748a5004485e2094": 3
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "a6e15c9b7799fbf5",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.004,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 1,
+      "synth_families": {
+        "r-748a5004485e2094": 1
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "3bfe730f7e24ee1a",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.004,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "428832e0a62f137f",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.004,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "a78d088fa55aa495",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.004,
+      "peak_any_run_ms": 0.004,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 2,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "a29ef015ff98409c",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.003,
+      "peak_any_run_ms": 0.003,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 29,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 15,
+        "r-748a5004485e2094": 5,
+        "r-798b52f5ca6fd253": 1,
+        "r-ae1116dad96e3a7c": 8
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "9f14b72117e2abec",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.003,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "87e1b24c2ba5f304",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.002,
+      "peak_any_run_ms": 0.002,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 81,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 76,
+        "r-748a5004485e2094": 5
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "8b2cc3b9953f7d3a",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.002,
+      "peak_any_run_ms": 0.002,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 30,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 15,
+        "r-748a5004485e2094": 5,
+        "r-798b52f5ca6fd253": 1,
+        "r-ae1116dad96e3a7c": 9
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "d4a26c61d22bc186",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.002,
+      "peak_any_run_ms": 0.002,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 14,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 8,
+        "r-748a5004485e2094": 6
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "d45b2b89640bf050",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.002,
+      "peak_any_run_ms": 0.002,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 12,
+      "synth_families": {
+        "r-748a5004485e2094": 12
+      },
+      "dumped": true,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "49adec105943fef3",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.002,
+      "peak_any_run_ms": 0.002,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 11,
+      "synth_families": {
+        "r-4eabd9491b287e8c": 8,
+        "r-748a5004485e2094": 3
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "f0aebcdb9d8ceaee",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.002,
+      "peak_any_run_ms": 0.002,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 9,
+      "synth_families": {
+        "r-748a5004485e2094": 9
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "fa28a0f2f9d20fde",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.002,
+      "peak_any_run_ms": 0.002,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 9,
+      "synth_families": {
+        "r-748a5004485e2094": 9
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "659fd97066bea4fc",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.002,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 6,
+      "synth_families": {
+        "r-748a5004485e2094": 6
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "3fc3a49cf5294684",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.002,
+      "peak_any_run_ms": 0.002,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 5,
+      "synth_families": {
+        "r-748a5004485e2094": 5
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "b8e4a3f98d0d271e",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.002,
+      "peak_any_run_ms": 0.002,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-748a5004485e2094": 3
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "c10e7d95d8266d2a",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.002,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 3,
+      "synth_families": {
+        "r-748a5004485e2094": 3
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "84115dd138edbac6",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.002,
+      "peak_any_run_ms": 0.002,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 2,
+      "synth_families": {
+        "r-ae1116dad96e3a7c": 2
+      },
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "3c62430c3db42328",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0,
+      "peak_any_run_ms": 0.002,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 0,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    },
+    {
+      "shader": "d7330af4fc37b18b",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0,
+      "peak_exploratory_ms": 0.002,
+      "peak_any_run_ms": 0.002,
+      "baseline_reports_listed": 0,
+      "exploratory_runs_listed": 1,
+      "synth_sites": 0,
+      "synth_families": {},
+      "dumped": false,
+      "capture_status": "pilot_eligible",
+      "stage_gate": "passes_stage_static_gates",
+      "indexed_roots": 0,
+      "has_replacement": false,
+      "historical_capture": {
+        "runs": 0,
+        "never_hooked_runs": 0,
+        "plans": 0,
+        "written": 0,
+        "reasons": {}
+      }
+    }
+  ]
+}
