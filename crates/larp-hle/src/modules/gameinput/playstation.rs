@@ -789,7 +789,7 @@ pub(super) fn rumble_report_with_lightbar(
 }
 
 #[cfg(windows)]
-pub(super) use host::{hid_paths, pads, rumble, stop_rumble};
+pub(super) use host::{hid_paths, pads, rumble};
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 pub(super) enum Mode {
@@ -850,42 +850,6 @@ pub(super) fn hid_for_slot(
         .find(|(id, _)| *id == current)
         .or_else(|| pads.iter().find(|(id, _)| !(0..super::PADS).any(|i| owner(i) == *id)))
         .copied()
-}
-
-/// XInput does not identify the corresponding physical HID device. Prefer
-/// it in automatic mode. If both sources are requested, retain the slot of
-/// every connected HID pad unless that slot has been claimed by XInput.
-pub(super) fn slots(
-    mode: Mode,
-    mut xinput: [Option<PadState>; super::PADS],
-    assigned: &mut [Option<u64>; super::PADS],
-    hid: impl FnOnce() -> Vec<(u64, PadState)>,
-) -> [Option<PadState>; super::PADS] {
-    if mode == Mode::Off || mode == Mode::Auto && xinput.iter().any(Option::is_some) {
-        assigned.fill(None);
-        return xinput;
-    }
-    let pads = hid();
-    for (slot, owner) in xinput.iter_mut().zip(assigned.iter_mut()) {
-        if slot.is_none()
-            && let Some((_, state)) = pads.iter().find(|(id, _)| Some(*id) == *owner)
-        {
-            *slot = Some(*state);
-        } else {
-            *owner = None;
-        }
-    }
-    for (id, state) in pads {
-        if assigned.contains(&Some(id)) {
-            continue;
-        }
-        let Some(slot) = xinput.iter().position(Option::is_none) else {
-            break;
-        };
-        xinput[slot] = Some(state);
-        assigned[slot] = Some(id);
-    }
-    xinput
 }
 
 #[cfg(windows)]
@@ -987,18 +951,6 @@ mod host {
         if let Some(pad) = lock().iter_mut().find(|pad| pad.id == id) {
             pad.rumble = (low, high);
         }
-    }
-
-    /// Asks every open pad to stop its motors (the game is ending: a pad
-    /// left rumbling would run on until it is switched off). Their readers
-    /// send it with their next report, within a few milliseconds.
-    pub(in super::super) fn stop_rumble() -> bool {
-        let mut pads = lock();
-        let any = pads.iter().any(|pad| pad.rumble != (0, 0));
-        for pad in pads.iter_mut() {
-            pad.rumble = (0, 0);
-        }
-        any
     }
 
     /// Windows sizes each report buffer for its top-level HID collection.
@@ -1494,40 +1446,6 @@ mod tests {
     use super::*;
 
     #[test]
-    fn automatic_input_prefers_the_remapper_in_any_slot_and_falls_back_to_hid() {
-        let physical = PadState {
-            buttons: A,
-            ..PadState::default()
-        };
-        let remapped = PadState {
-            buttons: Y,
-            ..PadState::default()
-        };
-        let mut assigned = [None; super::super::PADS];
-        let none = [None; super::super::PADS];
-        let xinput = [None, None, Some(remapped), None];
-
-        assert_eq!(
-            slots(Mode::Auto, none, &mut assigned, || vec![(1, physical)])[0],
-            Some(physical)
-        );
-        assert_eq!(
-            slots(Mode::Auto, xinput, &mut assigned, || panic!(
-                "HID not needed"
-            )),
-            xinput
-        );
-        assert_eq!(
-            slots(Mode::Off, none, &mut assigned, || panic!("HID disabled")),
-            none
-        );
-        assert_eq!(
-            slots(Mode::Auto, none, &mut assigned, || vec![(2, physical)])[0],
-            Some(physical)
-        );
-    }
-
-    #[test]
     fn native_hid_slots_keep_rumble_owners_when_a_lower_slot_disconnects() {
         let mut owners = [u64::MAX; super::super::PADS];
         let a = PadState { buttons: A, ..PadState::default() };
@@ -1545,36 +1463,6 @@ mod tests {
         assert_eq!(poll(&mut owners, &[(8, b)]), [u64::MAX, u64::MAX, 8, u64::MAX]);
         assert_eq!(poll(&mut owners, &[(8, b), (9, a)]), [u64::MAX, 9, 8, u64::MAX]);
         assert_eq!(poll(&mut owners, &[(9, a), (8, b)]), [u64::MAX, 9, 8, u64::MAX]);
-    }
-
-    #[test]
-    fn a_surviving_hid_pad_keeps_its_slot_through_disconnect_and_reconnect() {
-        let a = PadState {
-            buttons: A,
-            ..PadState::default()
-        };
-        let b = PadState {
-            buttons: B,
-            ..PadState::default()
-        };
-        let x = PadState {
-            buttons: X,
-            ..PadState::default()
-        };
-        let xinput = [None, Some(x), None, None];
-        let mut assigned = [None; super::super::PADS];
-        assert_eq!(
-            slots(Mode::Both, xinput, &mut assigned, || vec![(7, a), (8, b)]),
-            [Some(a), Some(x), Some(b), None]
-        );
-        assert_eq!(
-            slots(Mode::Both, xinput, &mut assigned, || vec![(8, b)]),
-            [None, Some(x), Some(b), None]
-        );
-        assert_eq!(
-            slots(Mode::Both, xinput, &mut assigned, || vec![(8, b), (9, a)]),
-            [Some(a), Some(x), Some(b), None]
-        );
     }
 
     #[test]
