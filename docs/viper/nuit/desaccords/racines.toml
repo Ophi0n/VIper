@@ -1,47 +1,47 @@
-# Racines des sources citées par le registre (docs/viper/nuit/references-isa.md, section 2.3,
-# sur la branche viper/night). On compte les racines, pas les citations : deux sources de la
-# même racine, ou dont l'une dérive de l'autre, ne sont pas indépendantes. `derive_de` dit
-# de quelles racines une racine tient tout ou partie de ce qu'elle affirme.
+# Roots of the sources cited in the registry (docs/viper/nuit/references-isa.md, section 2.3,
+# on the viper/night branch). Count distinct roots to assess independence. Two sources
+# that share a root or derive from one another contribute dependent evidence.
+# `derive_de` lists the roots on which some or all of a root's claims depend.
 
 [[racine]]
 id = "R1"
 nom = "Documentation AMD"
-membres = ["guide ISA RDNA 2 (PDF, 30 novembre 2020)", "XML MR-ISA RDNA 2 (MIT, ROCm/rocm-systems@097bd950)", "descriptions de gem5", "pseudo-code du guide RDNA 3"]
+membres = ["RDNA 2 ISA guide (PDF, 30 November 2020)", "RDNA 2 MR-ISA XML (MIT, ROCm/rocm-systems@097bd950)", "gem5 descriptions", "RDNA 3 guide pseudocode"]
 nature = "document"
 derive_de = []
 
 [[racine]]
 id = "R2"
-nom = "Compilateur AMD : LLVM AMDGPU"
-membres = ["TableGen et désassembleur (llvm-mc)", "repli de constantes", "InstCombine", "SIFoldOperands"]
+nom = "AMD compiler (LLVM AMDGPU)"
+membres = ["TableGen and disassembler (llvm-mc)", "constant folding", "InstCombine", "SIFoldOperands"]
 nature = "modele-de-compilateur"
 derive_de = ["R1"]
 
 [[racine]]
 id = "R3"
-nom = "rocjitsu, modèles hérités (non calibrés)"
-membres = ["rj-arith, entrées non qualifiées", "décodeurs générés depuis le XML"]
+nom = "rocjitsu legacy models (uncalibrated)"
+membres = ["rj-arith, unqualified entries", "decoders generated from the XML"]
 nature = "emulateur"
 derive_de = ["R1", "R2"]
 
 [[racine]]
 id = "R4"
-nom = "Compilateur tiers : Mesa ACO et NIR"
-membres = ["aco_opcodes.py", "aco_optimizer.cpp", "nir_opcodes.py", "README-ISA.md (errata mesurés)"]
+nom = "Third-party compiler (Mesa ACO and NIR)"
+membres = ["aco_opcodes.py", "aco_optimizer.cpp", "nir_opcodes.py", "README-ISA.md (measured errata)"]
 nature = "modele-de-compilateur"
 derive_de = ["R1", "R2"]
 
 [[racine]]
 id = "H-gfx1010"
-nom = "Captures RX 5700 XT (RDNA 1) publiées par rocjitsu"
-membres = ["vecteurs de separately_rounded_mad_test.cpp", "interp_gfx10_test.cpp", "valu_fp_mode_test.cpp"]
+nom = "RX 5700 XT (RDNA 1) captures published by rocjitsu"
+membres = ["vectors from separately_rounded_mad_test.cpp", "interp_gfx10_test.cpp", "valu_fp_mode_test.cpp"]
 nature = "capture-materielle"
 appareil = "gfx1010, AMD Radeon RX 5700 XT"
 derive_de = []
 
 [[racine]]
 id = "H-gfx1030"
-nom = "Captures RX 6800 XT (RDNA 2) publiées par rocjitsu"
+nom = "RX 6800 XT (RDNA 2) captures published by rocjitsu"
 membres = ["interp_gfx10_test.cpp", "dot2_test.cpp", "valu_fp_mode_test.cpp", "legacy_minmax_test.cpp"]
 nature = "capture-materielle"
 appareil = "gfx1030, AMD Radeon RX 6800 XT"
@@ -49,22 +49,22 @@ derive_de = []
 
 [[racine]]
 id = "H-gfx1031"
-nom = "Sondes de VIper sur la RX 6700 XT"
-membres = ["vir/probes/semantic_probe.hlsl (conçues, non exécutées)"]
+nom = "VIper probes for the RX 6700 XT"
+membres = ["vir/probes/semantic_probe.hlsl (designed, unrun)"]
 nature = "capture-materielle"
 appareil = "gfx1031, AMD Radeon RX 6700 XT"
 derive_de = []
 
 [[racine]]
 id = "Z"
-nom = "Norme IEEE 754 seule"
-membres = ["z3 (théorie FPA)", "Berkeley SoftFloat"]
+nom = "IEEE 754 standard alone"
+membres = ["z3 (FPA theory)", "Berkeley SoftFloat"]
 nature = "document"
 derive_de = []
 
 [[racine]]
 id = "V"
-nom = "VIper lui-même"
-membres = ["vir/table.rs", "difftest/console.rs", "la traduction (src/emit)"]
+nom = "VIper itself"
+membres = ["vir/table.rs", "difftest/console.rs", "the translation (src/emit)"]
 nature = "modele-de-compilateur"
 derive_de = ["R1", "R2", "R4"]

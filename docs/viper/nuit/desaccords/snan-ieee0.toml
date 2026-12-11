@@ -1,56 +1,56 @@
 id = "snan-ieee0"
-question = "Avec MODE.IEEE = 0, un NaN signalant en opérande ressort-il tel quel (bit silencieux à 0) ou rendu silencieux ?"
+question = "With MODE.IEEE = 0, does a signaling NaN operand pass through unchanged (quiet bit 0), or is it quieted?"
 etat = "ouverte"
 vecteurs = ["mad1010-009", "mad1010-012", "mad1010-015", "mad1010-018", "mad1010-020", "mad1010-025", "mad1010-059", "interp1030-014"]
-independance = "Le champ IEEE du guide RDNA 3 (R1) et les captures RDNA 1 (H-gfx1010, MAD) et RDNA 2 (H-gfx1030, interpolation) disent « tel quel » ; les deux captures sont indépendantes entre elles et de R1. Le modèle hérité du produit legacy de rocjitsu (R3) rend tout NaN silencieux, sans mesure. VIper suit le NaN de l'interpréteur DXIL, sans source AMD."
+independance = "The IEEE field in the RDNA 3 guide (R1) and the RDNA 1 (H-gfx1010, MAD) and RDNA 2 (H-gfx1030, interpolation) captures all show passthrough. Each capture is independent of the other and of R1. The inherited rocjitsu model for legacy multiplication (R3) quiets all NaNs without supporting measurements. VIper follows the DXIL interpreter's NaN behavior without an AMD source."
 
 [[lecture]]
 nom = "PassThrough"
-enonce = "IEEE = 0 : le sNaN ressort avec ses bits, bit silencieux à 0 (0x7f800001 reste 0x7f800001)."
+enonce = "When IEEE = 0, the sNaN retains its original bits, including quiet bit 0 (0x7f800001 stays 0x7f800001)."
 
 [[lecture]]
 nom = "Quiet"
-enonce = "Le premier NaN opérande ressort rendu silencieux (0x7f800001 devient 0x7fc00001), quel que soit IEEE."
+enonce = "The first NaN operand is quieted regardless of IEEE (0x7f800001 becomes 0x7fc00001)."
 
 [[source]]
-nom = "Guide RDNA 3, champ IEEE de MODE : « pass signaling NaN » quand IEEE = 0"
+nom = "RDNA 3 guide, IEEE field of MODE ('pass signaling NaN' when IEEE = 0)"
 racine = "R1"
 nature = "document"
 lieu = "kuhar/amdgpu-isa-manuals rdna3/README.md (MODE.IEEE)"
 lecture = "PassThrough"
 
 [[source]]
-nom = "rocjitsu, produit legacy hérité : NaN toujours rendu silencieux"
+nom = "rocjitsu inherited model for legacy multiplication always quiets NaNs"
 racine = "R3"
 nature = "emulateur"
 lieu = "emulation/rocjitsu/lib/arith/src/fp/legacy_mul.cpp ; COVERAGE.md:453-458"
 lecture = "Quiet"
 
 [[source]]
-nom = "Captures RX 5700 XT : v_mad_f32 / v_mad_legacy_f32 avec un sNaN, IEEE = 0 : sNaN conservé ; IEEE = 1 : rendu silencieux"
+nom = "RX 5700 XT captures show v_mad_f32 / v_mad_legacy_f32 preserve an sNaN when IEEE = 0 and quiet it when IEEE = 1"
 racine = "H-gfx1010"
 nature = "capture-materielle"
 appareil = "gfx1010, AMD Radeon RX 5700 XT"
-lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (mad1010-009 à -021, -025, -059)"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (mad1010-009 through -021, -025, -059)"
 lecture = "PassThrough"
 
 [[source]]
-nom = "Capture RX 6800 XT : v_interp_p1_f32 sNaN, IEEE = 0, f32 vidés : 0x7f800001"
+nom = "RX 6800 XT capture returns 0x7f800001 for a v_interp_p1_f32 sNaN with IEEE = 0 and f32 flushing"
 racine = "H-gfx1030"
 nature = "capture-materielle"
 appareil = "gfx1030, AMD Radeon RX 6800 XT"
-lieu = "emulation/rocjitsu/lib/arith/tests/graphics/interp_gfx10_test.cpp:558-560 (vecteur interp1030-014)"
+lieu = "emulation/rocjitsu/lib/arith/tests/graphics/interp_gfx10_test.cpp:558-560 (vector interp1030-014)"
 lecture = "PassThrough"
 
 [[source]]
-nom = "rj-arith sous le routage rdna2 : avec IEEE = 0, v_add/sub/mul/fma_f32 rendent le sNaN tel quel (45 à 656 cas par opcode) ; avec IEEE = 1, v_cvt_f32_f16 rend silencieux un sNaN f16 (6 cas) que l'interpréteur dérivé de VIper passe tel quel"
+nom = "On the rj-arith rdna2 path, v_add/sub/mul/fma_f32 preserve the sNaN when IEEE = 0 (45 to 656 cases per opcode). With IEEE = 1, v_cvt_f32_f16 quiets an f16 sNaN (6 cases), while VIper's derived interpreter passes it through unchanged."
 racine = "R3"
 nature = "emulateur"
-lieu = "scripts/oracles/rj_arith (oracles.yml, run archived, artefact rj-arith-report)"
+lieu = "scripts/oracles/rj_arith (oracles.yml, run archived, artifact rj-arith-report)"
 lecture = "PassThrough"
 
 [[source]]
-nom = "VIper : premier NaN opérande rendu silencieux (spec.rs, interp.rs, nan_of de dxil.rs)"
+nom = "VIper quiets the first NaN operand (spec.rs, interp.rs, nan_of in dxil.rs)"
 racine = "V"
 nature = "modele-de-compilateur"
 lieu = "crates/larp-shader/vir/spec.rs:13 ; vir/interp.rs:26-31"
@@ -59,11 +59,11 @@ lecture = "Quiet"
 [test_materiel]
 appareil = "RX 6700 XT (gfx1031)"
 voie = "HIP"
-d3d12 = "Partiel : le bit IEEE d'un shader graphique est fixé par le pilote (à lire dans RGA, SPI_SHADER_PGM_RSRC1) et le compilateur peut canoniser un NaN chargé de mémoire ; seule une sonde HIP fixe IEEE à 0 et à 1 à coup sûr."
-protocole = "Sous IEEE = 0 puis 1 (s_setreg), v_add_f32, v_mul_f32, v_fma_f32, v_mul_legacy_f32 avec 0x7f800001 et 1.0 ; lire les bits."
+d3d12 = "Partial. The driver fixes the IEEE bit of a graphics shader (read SPI_SHADER_PGM_RSRC1 in RGA), and the compiler can canonicalize a NaN loaded from memory. Only a HIP probe can reliably set IEEE to both 0 and 1."
+protocole = "Set IEEE = 0 and then 1 with s_setreg. Run v_add_f32, v_mul_f32, v_fma_f32, v_mul_legacy_f32 with 0x7f800001 and 1.0, then read the result bits."
 
 [viper]
-choix = "Quiet dans les deux interpréteurs et dans l'interpréteur DXIL pour l'arithmétique ; la traduction rend ce que l'hôte fait d'un sNaN (D3D12 n'en garantit rien). L'interpréteur dérivé ne suit pas une seule lecture : son v_cvt_f32_f16 passe le sNaN (IEEE = 0) quand son arithmétique le rend silencieux (IEEE = 1), ce que rj-arith a relevé."
+choix = "Both interpreters and the DXIL interpreter use Quiet for arithmetic. The translation returns the host's sNaN result, which D3D12 leaves unspecified. rj-arith found differing behavior in the derived interpreter: its v_cvt_f32_f16 passes the sNaN through (IEEE = 0), while its arithmetic quiets it (IEEE = 1)."
 lieu = "crates/larp-shader/vir/interp.rs (float) ; difftest/dxil.rs (nan_of)"
-risque = "Faible pour l'image ; réel pour l'égalité bit à bit si le titre tourne en IEEE = 0 (probable pour les programmes graphiques, à lire dans RSRC1 des enregistrements du titre) et manipule des sNaN (asuint, données empaquetées dans des flottants)."
-correction_proposee = "spec.rs et interp.rs : hypothèse SnanIeee0::{PassThrough, Quiet}, PassThrough par défaut pour IEEE = 0 sur la foi de mad1010-009/-012/-015/-018/-020/-025 (gfx1010) et interp1030-014 (gfx1030) ; lire IEEE dans RSRC1 du titre avant d'en faire la politique de VIper."
+risque = "Low for visuals. Bit-for-bit equality may be affected if the title runs with IEEE = 0 (likely for graphics programs, to be checked in RSRC1 in the title's records) and handles sNaNs (asuint, data packed into floats)."
+correction_proposee = "Add the SnanIeee0::{PassThrough, Quiet} hypothesis to spec.rs and interp.rs. Default to PassThrough for IEEE = 0 based on mad1010-009/-012/-015/-018/-020/-025 (gfx1010) and interp1030-014 (gfx1030). Read IEEE from the title's RSRC1 before adopting this as VIper's policy."

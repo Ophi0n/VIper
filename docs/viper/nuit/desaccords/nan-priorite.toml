@@ -1,23 +1,23 @@
 id = "nan-priorite"
-question = "Quand une opération à plusieurs sources voit plusieurs NaN, ou un produit invalide (0 × inf) avec un NaN en C, quel NaN rend-elle ?"
+question = "Which NaN does a multi-source operation return when it receives multiple NaNs, or when it has an invalid product (0 × inf) with a NaN in C?"
 etat = "ouverte"
 vecteurs = ["interp1030-012", "interp1030-013"]
-independance = "La capture RX 6800 XT de l'interpolation fusionnée (H-gfx1030) et le modèle de FMA de rocjitsu (R3) disent que le produit invalide l'emporte sur le NaN de C ; ils ne sont pas indépendants pour le modèle (rocjitsu calibre son interpolation sur cette capture) mais la capture l'est. Le modèle hérité du produit legacy de rocjitsu (R3, non calibré) rend le NaN de src1. Aucun document ne fixe l'ordre. VIper prend le premier NaN des sources, sans source."
+independance = "The RX 6800 XT fused interpolation capture (H-gfx1030) and rocjitsu's FMA model (R3) both put the invalid product ahead of the NaN in C. The hardware capture is independent evidence. rocjitsu uses it to calibrate its interpolation model. rocjitsu's inherited legacy multiplication model (R3, uncalibrated) returns the NaN from src1. The source order remains unspecified in the documentation. VIper takes the first NaN from the operands by convention."
 
 [[lecture]]
 nom = "FirstNan"
-enonce = "Le premier opérande NaN (src0, puis src1, puis src2), rendu silencieux ; un NaN par défaut seulement si aucune source n'est un NaN."
+enonce = "Return the first NaN operand in src0, src1, src2 order after quieting it. Use the default NaN only when no source is a NaN."
 
 [[lecture]]
 nom = "InvalidFirst"
-enonce = "Un produit invalide (0 × inf) rend le NaN par défaut avant tout NaN de C ; entre NaN sources, A puis B puis C."
+enonce = "An invalid product (0 × inf) returns the default NaN ahead of any NaN in C. Among NaN inputs, the order is A, B, then C."
 
 [[lecture]]
 nom = "Src1"
-enonce = "Entre deux NaN sources d'un produit, celui de src1."
+enonce = "When both inputs to a product are NaNs, return the NaN from src1."
 
 [[source]]
-nom = "Capture RX 6800 XT : v_interp_p2_f32 0 × inf + 0xffc00001 donne 0xffc00000 ; « A > B > C NaN »"
+nom = "RX 6800 XT capture of v_interp_p2_f32 shows 0 × inf + 0xffc00001 returning 0xffc00000, with NaN precedence A > B > C"
 racine = "H-gfx1030"
 nature = "capture-materielle"
 appareil = "gfx1030, AMD Radeon RX 6800 XT"
@@ -25,21 +25,21 @@ lieu = "emulation/rocjitsu/lib/arith/tests/graphics/interp_gfx10_test.cpp:553-55
 lecture = "InvalidFirst"
 
 [[source]]
-nom = "rj-arith, rj_arith_v_fma_f32 sous le routage rdna2 : v_fma_f32(0, inf, 0x7f800001) donne 0xffc00000 (8 cas sur 4 288 par valeur d'IEEE)"
+nom = "rj-arith, rj_arith_v_fma_f32 with rdna2 routing, returns 0xffc00000 for v_fma_f32(0, inf, 0x7f800001) (8 of 4 288 cases per IEEE setting)"
 racine = "R3"
 nature = "emulateur"
 lieu = "scripts/oracles/rj_arith (oracles.yml, run archived, artefact rj-arith-report)"
 lecture = "InvalidFirst"
 
 [[source]]
-nom = "rj-arith, produit legacy hérité : v_mul_legacy_f32(0x7fc00000, 0xffc12345) donne 0xffc12345 (18 cas sur 832 par valeur d'IEEE)"
+nom = "rj-arith's inherited legacy multiply returns 0xffc12345 for v_mul_legacy_f32(0x7fc00000, 0xffc12345) (18 of 832 cases per IEEE setting)"
 racine = "R3"
 nature = "emulateur"
 lieu = "emulation/rocjitsu/lib/arith/src/fp/legacy_mul.cpp ; run archived"
 lecture = "Src1"
 
 [[source]]
-nom = "VIper : le premier NaN des sources, rendu silencieux (Bin, Tri de l'interpréteur dérivé ; nan_of de l'interpréteur DXIL)"
+nom = "VIper quiets and returns the first NaN operand (Bin and Tri in the derived interpreter, nan_of in the DXIL interpreter)"
 racine = "V"
 nature = "modele-de-compilateur"
 lieu = "crates/larp-shader/vir/interp.rs:26-31 ; vir/spec.rs:13"
@@ -48,11 +48,11 @@ lecture = "FirstNan"
 [test_materiel]
 appareil = "RX 6700 XT (gfx1031)"
 voie = "HIP"
-d3d12 = "Non : le compilateur du pilote peut réordonner les sources d'un FMA ou d'un produit, et la charge d'un NaN n'est pas garantie par D3D12."
-protocole = "v_fma_f32(0, +inf, 0x7fc00123) et v_fma_f32(0x7fc00001, 0x7fc00002, 0x7fc00003), v_mul_legacy_f32(0x7fc00001, 0x7fc00002), v_add_f32(0x7fc00001, 0x7fc00002), IEEE = 0 puis 1 ; lire les bits."
+d3d12 = "The driver compiler may reorder the operands of an FMA or a multiplication. D3D12 leaves the NaN payload unspecified."
+protocole = "Run v_fma_f32(0, +inf, 0x7fc00123), v_fma_f32(0x7fc00001, 0x7fc00002, 0x7fc00003), v_mul_legacy_f32(0x7fc00001, 0x7fc00002) and v_add_f32(0x7fc00001, 0x7fc00002) with IEEE = 0 and then 1. Read the result bits."
 
 [viper]
-choix = "FirstNan : un produit invalide avec un NaN en C rend le NaN de C ; deux NaN rendent le premier."
+choix = "Under FirstNan, an invalid product with a NaN in C returns the NaN from C. With two NaN inputs, the first is returned."
 lieu = "crates/larp-shader/vir/interp.rs (float) ; difftest/dxil.rs (nan_of)"
-risque = "Faible : seuls la charge et le signe d'un NaN changent ; ils ne comptent que pour un programme qui lit les bits d'un NaN."
-correction_proposee = "Spec : faire passer le NaN d'un produit invalide avant celui de C dans Tri::Fma et les formes legacy à trois sources, sur la foi de interp1030-012 (gfx1030) ; garder l'ordre entre NaN sources en hypothèse tant qu'une sonde ne l'a pas fixé."
+risque = "Low. The difference is in the NaN payload and sign, which matter to programs that inspect the result bits."
+correction_proposee = "Give the NaN from an invalid product precedence over the NaN from C in Tri::Fma and three-source legacy forms, based on interp1030-012 (gfx1030). Treat the order among NaN operands as a hypothesis until a probe confirms it."

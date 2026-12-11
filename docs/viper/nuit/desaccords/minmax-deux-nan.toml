@@ -1,33 +1,33 @@
 id = "minmax-deux-nan"
-question = "v_min_f32 / v_max_f32 avec deux NaN (IEEE = 0) : le résultat est-il src0 ou src1 ?"
+question = "Do v_min_f32 and v_max_f32 return src0 or src1 when both inputs are NaNs and IEEE = 0?"
 etat = "ouverte"
 vecteurs = []
-independance = "Le pseudo-code du guide (R1) donne src1 ; rocjitsu déclare src0 « sur le matériel RDNA 1 à 3 » sans publier les captures : une affirmation [D] dont la racine matérielle n'est pas vérifiable, mais indépendante de R1. La sonde N2 de VIper (0x7f800001 observé) est compatible avec les deux selon le placement des registres."
+independance = "The guide's pseudocode (R1) returns src1. rocjitsu reports src0 on RDNA 1 through 3 hardware. This [D] claim is independent of R1 and its hardware basis remains unverified because the captures are unpublished. VIper's N2 probe observed 0x7f800001, which fits either interpretation depending on register assignment."
 
 [[lecture]]
 nom = "Src0"
-enonce = "Deux NaN : le résultat est src0 (rendu silencieux seulement si IEEE = 1)."
+enonce = "With two NaNs, the result is src0. It is quieted only if IEEE = 1."
 
 [[lecture]]
 nom = "Src1"
-enonce = "Deux NaN : le résultat est src1, comme le pseudo-code du guide."
+enonce = "With two NaNs, the result is src1, as in the guide's pseudocode."
 
 [[source]]
-nom = "Guide ISA RDNA 2, 12.7, pseudo-code de V_MIN_F32 / V_MAX_F32"
+nom = "RDNA 2 ISA guide, 12.7, V_MIN_F32 / V_MAX_F32 pseudocode"
 racine = "R1"
 nature = "document"
 lieu = "rdna2-shader-instruction-set-architecture.pdf, 12.7"
 lecture = "Src1"
 
 [[source]]
-nom = "rocjitsu : « RDNA1-3 hardware prefers src0 when both sources are NaN » (captures non publiées)"
+nom = "rocjitsu reports that “RDNA1-3 hardware prefers src0 when both sources are NaN” (unpublished captures)"
 racine = "R3"
 nature = "emulateur"
 lieu = "emulation/rocjitsu/tests/legacy_minmax_test.cpp:681 ; lib/arith/src/fp/minmax_impl.h:43-44"
 lecture = "Src0"
 
 [[source]]
-nom = "VIper : Bin::FMin/FMax rendent b quand a est un NaN"
+nom = "VIper's Bin::FMin/FMax return b when a is a NaN"
 racine = "V"
 nature = "modele-de-compilateur"
 lieu = "crates/larp-shader/vir/interp.rs:100-101 ; difftest/console.rs (min_max : nan_of des deux)"
@@ -36,11 +36,11 @@ lecture = "Src1"
 [test_materiel]
 appareil = "RX 6700 XT (gfx1031)"
 voie = "D3D12"
-d3d12 = "Partiel : min(a, b) en HLSL devient v_min_f32 si RGA le montre, mais le compilateur choisit l'ordre des registres et IEEE ; lire la liste RGA pour savoir lequel est src0. HIP le tranche sans ambiguïté."
-protocole = "a = 0x7f800001, b = 0x7fc00002 lus en mémoire, puis inversés ; écrire asuint(min(a, b)) et asuint(max(a, b)) ; noter src0/src1 depuis RGA."
+d3d12 = "Partial coverage. RGA can confirm that HLSL min(a, b) lowers to v_min_f32. The compiler chooses register order and IEEE, so use the RGA listing to identify src0. HIP can resolve the question directly."
+protocole = "Load a = 0x7f800001 and b = 0x7fc00002 from memory and write asuint(min(a, b)) and asuint(max(a, b)). Repeat with the inputs swapped. Record src0/src1 from RGA."
 
 [viper]
-choix = "Pas de règle écrite : à la lecture du code, vir/interp.rs rend src1 brut (Bin::FMin/FMax, premier test sur src0), difftest/console.rs rend le premier NaN rendu silencieux (min_max puis nan_of). L'entrée de la table est marquée dépendante de MODE."
+choix = "The code has two behaviours. vir/interp.rs returns raw src1 (Bin::FMin/FMax test src0 first). difftest/console.rs returns the first NaN after quieting it (min_max followed by nan_of). The table marks the instruction as MODE-dependent."
 lieu = "crates/larp-shader/vir/interp.rs:100-101 ; vir/table.rs (minmax)"
-risque = "Faible : deux NaN en entrée de min/max sont rares dans un shader graphique ; l'écart touche le signe et la charge du NaN rendu."
-correction_proposee = "Hypothèse TwoNan::{Src0, Src1} dans spec.rs, Src0 proposé sur la foi de rocjitsu (déclaré, non publié) ; aucune correction avant une capture gfx103x."
+risque = "Low. Graphics shaders rarely pass two NaNs to min/max. The difference affects the sign and payload of the returned NaN."
+correction_proposee = "Model both possibilities in spec.rs as TwoNan::{Src0, Src1}. rocjitsu's report suggests Src0. Wait for a gfx103x capture before making a correction."

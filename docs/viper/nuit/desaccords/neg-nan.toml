@@ -1,19 +1,19 @@
 id = "neg-nan"
-question = "Le modificateur d'entrée NEG retourne-t-il le bit de signe d'un NaN avant l'opération (puis passage ou mise en silence selon IEEE) ?"
+question = "Does the NEG input modifier flip a NaN's sign bit before the operation, after which IEEE determines whether the result is passed through or quieted?"
 etat = "convergente"
 vecteurs = ["mad1010-116", "mad1010-117", "mad1010-118", "mad1010-119"]
-independance = "Les captures RX 5700 XT (MAD f32 et legacy) et RX 6800 XT (DOT2, NEG_LO) disent oui et sont indépendantes entre elles ; aucun document AMD ne se prononce. La traduction de VIper rend NEG par une soustraction DXIL, qui ne retourne pas le signe d'un NaN sur l'interpréteur DXIL."
+independance = "Independent captures on the RX 5700 XT (MAD f32 and legacy) and RX 6800 XT (DOT2, NEG_LO) show the sign flipping. AMD documentation leaves the behaviour unspecified. VIper translates NEG as DXIL subtraction, which preserves the NaN sign in the DXIL interpreter."
 
 [[lecture]]
 nom = "SignFlipped"
-enonce = "NEG est un retournement du bit 31 avant l'opération : 0xffb983cb devient 0x7fb983cb, qui ressort tel quel (IEEE = 0) ou rendu silencieux 0x7ff983cb (IEEE = 1)."
+enonce = "NEG flips bit 31 before the operation. The input 0xffb983cb becomes 0x7fb983cb, which is returned directly with IEEE = 0 or quieted to 0x7ff983cb with IEEE = 1."
 
 [[lecture]]
 nom = "Arithmetic"
-enonce = "NEG est une soustraction 0 - x (ou -0 - x) : un NaN garde son signe."
+enonce = "NEG is subtraction, 0 - x (or -0 - x). A NaN keeps its sign."
 
 [[source]]
-nom = "Captures RX 5700 XT : v_mad_f32 / v_mad_legacy_f32 avec neg sur src0 = 0xffb983cb"
+nom = "RX 5700 XT captures of v_mad_f32 / v_mad_legacy_f32 with neg on src0 = 0xffb983cb"
 racine = "H-gfx1010"
 nature = "capture-materielle"
 appareil = "gfx1010, AMD Radeon RX 5700 XT"
@@ -21,7 +21,7 @@ lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp (v
 lecture = "SignFlipped"
 
 [[source]]
-nom = "Captures RX 6800 XT : V_DOT2_F32_F16, NEG_LO retourne le signe du NaN avant l'élargissement"
+nom = "RX 6800 XT captures of V_DOT2_F32_F16 show NEG_LO flipping the NaN sign before widening"
 racine = "H-gfx1030"
 nature = "capture-materielle"
 appareil = "gfx1030, AMD Radeon RX 6800 XT"
@@ -29,14 +29,14 @@ lieu = "emulation/rocjitsu/lib/arith/tests/dot/dot2_test.cpp:402-405"
 lecture = "SignFlipped"
 
 [[source]]
-nom = "rj-arith sous le routage rdna2 : v_sub_f32 est a + (-b), un NaN en b ressort de signe retourné (76 cas avec IEEE = 0, 95 avec IEEE = 1, sur 832) ; l'interpréteur dérivé de VIper garde le signe"
+nom = "With rdna2 routing, rj-arith evaluates v_sub_f32 as a + (-b) and flips the sign of a NaN in b (76 cases with IEEE = 0 and 95 with IEEE = 1 out of 832). VIper's derived interpreter preserves the sign"
 racine = "R3"
 nature = "emulateur"
 lieu = "scripts/oracles/rj_arith (oracles.yml, run archived, artefact rj-arith-report)"
 lecture = "SignFlipped"
 
 [[source]]
-nom = "Traduction de VIper sur l'interpréteur DXIL : 0xfff983cb (signe d'origine, rendu silencieux)"
+nom = "VIper's translation returns 0xfff983cb in the DXIL interpreter (original sign, quieted)"
 racine = "V"
 nature = "modele-de-compilateur"
 lieu = "crates/larp-shader/src/emit/lower.rs (modificateur neg) ; difftest/dxil.rs"
@@ -45,11 +45,11 @@ lecture = "Arithmetic"
 [test_materiel]
 appareil = "RX 6700 XT (gfx1031)"
 voie = "HIP"
-d3d12 = "Partiel : -x en HLSL donne un modificateur NEG si le compilateur le choisit, mais on ne contrôle pas IEEE ni la canonisation ; HIP fixe les deux."
-protocole = "v_add_f32 avec neg sur 0xffb983cb et +0, IEEE = 0 puis 1 ; attendu 0x7fb983cb puis 0x7ff983cb."
+d3d12 = "Partial coverage. The HLSL compiler can lower -x to a NEG modifier and controls IEEE and canonicalization. HIP gives the probe explicit control over both."
+protocole = "Run v_add_f32 with neg on 0xffb983cb and +0, using IEEE = 0 and then 1. Expect 0x7fb983cb and then 0x7ff983cb."
 
 [viper]
-choix = "Arithmetic (de fait) : le signe d'un NaN sous NEG n'est pas retourné par la traduction telle que l'interpréteur DXIL l'exécute. Un hôte qui traduit la soustraction par un retournement de bit donnerait l'autre résultat."
+choix = "The translation exhibits Arithmetic behaviour in the DXIL interpreter, where NEG preserves the NaN sign. A host that lowers the subtraction to a bit flip would return the opposite sign."
 lieu = "crates/larp-shader/src/emit/lower.rs"
-risque = "Faible : seul le signe d'un NaN change ; visible par asuint ou par un empaquetage de bits dans un flottant."
-correction_proposee = "Spec : NEG et ABS comme opérations sur le bit de signe, sur la foi de mad1010-116 à -119 (gfx1010) et de dot2_test.cpp:402-405 (gfx1030). Traduction : un XOR du bit 31 sur l'entier là où le signe d'un NaN compte (hors de ce chantier)."
+risque = "Low. The difference affects the NaN sign, which asuint or bit packing into a float can expose."
+correction_proposee = "Model NEG and ABS as sign-bit operations, based on mad1010-116 through -119 (gfx1010) and dot2_test.cpp:402-405 (gfx1030). A future translation change could XOR bit 31 in the integer representation where the NaN sign matters."

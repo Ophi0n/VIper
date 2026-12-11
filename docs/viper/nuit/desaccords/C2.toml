@@ -1,47 +1,47 @@
 id = "C2"
-question = "Produit legacy (v_mul_legacy_f32, v_fma/fmac_legacy_f32) : le test du zéro a-t-il lieu avant ou après la mise à zéro des dénormaux d'entrée demandée par MODE ?"
+question = "For legacy multiplication (v_mul_legacy_f32, v_fma/fmac_legacy_f32), does the zero check occur before or after MODE-directed flushing of input denormals?"
 etat = "ouverte"
 vecteurs = ["mad1010-017"]
-independance = "LLVM (R2), le modèle hérité de rocjitsu (R3) et NIR (R4) disent « après » mais sont des hypothèses de compilateur ou de modèle, liées entre elles et à R1, qui est muet. La capture RDNA 1 (H-gfx1010) est indépendante de toutes, mais porte sur v_mad_legacy_f32, dont la mise à zéro est inconditionnelle sur gfx1010 : elle ne dit rien du cas RDNA 2 où MODE décide."
+independance = "LLVM (R2), rocjitsu's inherited model (R3), and NIR (R4) say after. These compiler and model assumptions are related to one another and to R1, which leaves timing unspecified. The RDNA 1 capture (H-gfx1010) is independent and covers v_mad_legacy_f32, which flushes unconditionally on gfx1010. On RDNA 2, the question concerns MODE-dependent flushing."
 
 [[lecture]]
 nom = "AfterFlush"
-enonce = "Les entrées dénormales sont d'abord vidées selon MODE ; un dénormal vidé compte donc comme un zéro et le résultat est +0."
+enonce = "Denormal inputs are flushed first according to MODE. A flushed denormal therefore counts as zero and yields +0."
 
 [[lecture]]
 nom = "BeforeFlush"
-enonce = "Le test du zéro voit l'opérande brut : un dénormal n'est pas un zéro, le produit est calculé (puis vidé)."
+enonce = "The zero check sees the raw operand. A denormal is treated as nonzero, so the product is computed and then flushed."
 
 [[source]]
-nom = "Guide ISA RDNA 2"
+nom = "RDNA 2 ISA guide"
 racine = "R1"
 nature = "document"
 lieu = "rdna2-shader-instruction-set-architecture.pdf, 6.4 (FP_DENORM) et 12.7 : muet sur l'ordre"
 lecture = "muet"
 
 [[source]]
-nom = "LLVM : un dénormal est un « zéro logique » en mode preserve-sign"
+nom = "LLVM treats a denormal as a logical zero in preserve-sign mode"
 racine = "R2"
 nature = "modele-de-compilateur"
 lieu = "llvm-project@5c0da789 llvm/lib/Target/AMDGPU/AMDGPUInstCombineIntrinsic.cpp:447-469 ; llvm/test/Transforms/InstCombine/AMDGPU/fmul_legacy.ll:111-146"
 lecture = "AfterFlush"
 
 [[source]]
-nom = "rocjitsu, produit legacy hérité : entrées vidées puis test du zéro"
+nom = "rocjitsu inherited legacy multiplication flushes inputs before the zero check"
 racine = "R3"
 nature = "emulateur"
 lieu = "emulation/rocjitsu/lib/arith/src/fp/binary.cpp:74-76 ; src/fp/legacy_mul.cpp"
 lecture = "AfterFlush"
 
 [[source]]
-nom = "NIR : le repli de constantes vide les dénormaux avant d'évaluer fmulz"
+nom = "NIR constant folding flushes denormals before evaluating fmulz"
 racine = "R4"
 nature = "modele-de-compilateur"
 lieu = "mesa@e9509d32726 src/compiler/nir/nir_constant_expressions.py:95-102"
 lecture = "AfterFlush"
 
 [[source]]
-nom = "Capture RX 5700 XT : v_mad_legacy_f32(0x00000001, 0x7f800001, 0) = 0 (dénormal × sNaN + 0 donne +0)"
+nom = "RX 5700 XT capture of v_mad_legacy_f32(0x00000001, 0x7f800001, 0) = 0 (denormal × sNaN + 0 yields +0)"
 racine = "H-gfx1010"
 nature = "capture-materielle"
 appareil = "gfx1010, AMD Radeon RX 5700 XT"
@@ -51,11 +51,11 @@ lecture = "AfterFlush"
 [test_materiel]
 appareil = "RX 6700 XT (gfx1031)"
 voie = "HIP"
-d3d12 = "Non, sauf si le pilote émet v_mul_legacy_f32 sur un idiome reconnu et que RGA montre le MODE ; un repli de constantes masquerait la réponse."
-protocole = "s_setreg MODE.FP_DENORM f32 = 0 (vidés), puis v_mul_legacy_f32 sur (0x00000001, +inf), (0x00000001, -1.0), (0x80000001, qNaN) ; AfterFlush donne +0 aux trois, BeforeFlush NaN, -0 (vidé) et NaN. Répéter v_fma_legacy_f32 avec C = 1.0."
+d3d12 = "This requires the driver to emit v_mul_legacy_f32 for a recognized idiom and RGA to show MODE. Constant folding could mask the answer."
+protocole = "Set s_setreg MODE.FP_DENORM f32 = 0 (flush), then run v_mul_legacy_f32 on (0x00000001, +inf), (0x00000001, -1.0), and (0x80000001, qNaN). AfterFlush yields +0 in all three cases. BeforeFlush yields NaN, -0 (flushed), and NaN. Repeat v_fma_legacy_f32 with C = 1.0."
 
 [viper]
-choix = "Aucune politique nommée dans l'interpréteur : il ne modélise pas MODE et garde les dénormaux, ce qui revient à BeforeFlush. Les preuves SMT instancient les deux (smt_expr::ZeroTest, Mode::TITLE). La traduction compare sur l'hôte, dont la mise à zéro f32 dépend du pilote."
+choix = "The interpreter has no named policy. It preserves denormals and does not model MODE, which amounts to BeforeFlush. The SMT proofs instantiate both (smt_expr::ZeroTest, Mode::TITLE). The translation compares on the host, whose f32 flush behavior depends on the driver."
 lieu = "crates/larp-shader/vir/interp.rs (Bin::LegacyMul) ; vir/smt_expr.rs (ZeroTest) ; src/emit/lower.rs (LegacyMul)"
-risque = "Moyen : le titre vide les dénormaux f32 (FLOAT_MODE 0xC0). Un dénormal multiplié par un infini ou un NaN donne +0 sous AfterFlush et NaN sous BeforeFlush ; la traduction sur un hôte qui garde les dénormaux produit le NaN (mad1010-017 : 0x7fc00001 au lieu de 0)."
-correction_proposee = "Interpréteur vir : vider les entrées selon le MODE du titre avant Bin::LegacyMul (AfterFlush), derrière l'interrupteur déjà prévu, une fois la sonde HIP passée ; d'ici là, garder les deux hypothèses dans les preuves. Vecteur : mad1010-017 (RDNA 1, ne tranche pas RDNA 2)."
+risque = "Medium. The title flushes f32 denormals (FLOAT_MODE 0xC0). A denormal times infinity or NaN yields +0 under AfterFlush and NaN under BeforeFlush. Translation on a host that preserves denormals produces NaN (mad1010-017: 0x7fc00001 instead of 0)."
+correction_proposee = "After a successful HIP probe, enable MODE-directed input flushing before Bin::LegacyMul (AfterFlush) in the vir interpreter using the existing switch. Keep both assumptions in the proofs until then. Vector mad1010-017 covers RDNA 1. RDNA 2 remains unresolved."
