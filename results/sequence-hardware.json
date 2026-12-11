@@ -1,0 +1,801 @@
+{
+  "scope": "Synthetic dispatches generated from corpus topologies",
+  "gpu": "RX 6700 XT",
+  "driver": "32.0.21045.29003",
+  "fixture": {
+    "parallel": "p=legacy(a,b); q=legacy(a,c)",
+    "cascade": "p=legacy(a,b); q=legacy(a,p)",
+    "recurrence": "a=a*0.5+lane step, b=p+positive bias and c=q+negative bias, 4 pairs per thread",
+    "groups": 512,
+    "threads_per_group": 128,
+    "random_seed": 7313,
+    "compiler": "DXC 1.9.2602.17, cs_6_6, IEEE strict, denorm ftz, O3",
+    "edge_triples": 8000,
+    "edge_nan_payload": "canonicalized",
+    "short": "384 iterations, isolated, VRAM, block limit 1",
+    "long": "6144 iterations, restored:4, VRAM, block limit 8"
+  },
+  "short": {
+    "groups": [
+      {
+        "aa": [
+          {
+            "median_ns": 191640.0,
+            "pairs": 1000,
+            "ratio": {
+              "estimate": 0.9983007553410135,
+              "high": 1.0023003795796566,
+              "level": 0.95,
+              "low": 0.9938510758605487,
+              "method": "percentile-bootstrap-log-ratio"
+            },
+            "status": "timeout"
+          },
+          {
+            "median_ns": 191480.0,
+            "pairs": 1000,
+            "ratio": {
+              "estimate": 1.0047644604374584,
+              "high": 1.0110108360949333,
+              "level": 0.95,
+              "low": 1.00005540425994,
+              "method": "percentile-bootstrap-log-ratio"
+            },
+            "status": "timeout"
+          }
+        ],
+        "aa_equivalent": true,
+        "base_ns": [
+          191640.0,
+          191480.0
+        ],
+        "correctness_edge": [
+          {
+            "name": "base",
+            "ok": true
+          },
+          {
+            "name": "parallel-edge-or",
+            "ok": true
+          },
+          {
+            "name": "parallel-edge-mask",
+            "ok": true
+          },
+          {
+            "name": "parallel-edge-outer",
+            "ok": true
+          }
+        ],
+        "shape": "parallel",
+        "variant_against_or": [
+          {
+            "estimate": 0.9967771480952419,
+            "high": 1.0000101953978564,
+            "level": 0.95,
+            "low": 0.9925110897132393,
+            "method": "percentile-bootstrap-log-ratio"
+          },
+          {
+            "estimate": 1.000419604907364,
+            "high": 1.0051205906362402,
+            "level": 0.95,
+            "low": 0.9960069895580571,
+            "method": "percentile-bootstrap-log-ratio"
+          }
+        ],
+        "variants": [
+          {
+            "name": "parallel-or",
+            "processes": [
+              {
+                "median_ns": 175840.0,
+                "pairs": 1000,
+                "ratio": {
+                  "estimate": 0.9169865585176484,
+                  "high": 0.921914038683201,
+                  "level": 0.95,
+                  "low": 0.9117093300636463,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "timeout"
+              },
+              {
+                "median_ns": 175720.0,
+                "pairs": 1000,
+                "ratio": {
+                  "estimate": 0.9205949437784026,
+                  "high": 0.926591294311508,
+                  "level": 0.95,
+                  "low": 0.9148255315784459,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "timeout"
+              }
+            ],
+            "verified": true,
+            "why": "below 1 - δ in every process",
+            "winner": true
+          },
+          {
+            "name": "parallel-mask",
+            "processes": [
+              {
+                "median_ns": 175880.0,
+                "pairs": 1000,
+                "ratio": {
+                  "estimate": 0.9140312466408923,
+                  "high": 0.9178908905727253,
+                  "level": 0.95,
+                  "low": 0.908885640906482,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "timeout"
+              },
+              {
+                "median_ns": 175760.0,
+                "pairs": 1000,
+                "ratio": {
+                  "estimate": 0.9209812299345064,
+                  "high": 0.9282884353727563,
+                  "level": 0.95,
+                  "low": 0.9142741377855981,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "timeout"
+              }
+            ],
+            "verified": true,
+            "why": "below 1 - δ in every process",
+            "winner": true
+          },
+          {
+            "name": "parallel-outer",
+            "processes": [
+              {
+                "median_ns": 175840.0,
+                "pairs": 1000,
+                "ratio": {
+                  "estimate": 0.9166280727352247,
+                  "high": 0.9196038743160878,
+                  "level": 0.95,
+                  "low": 0.9126780863369581,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "timeout"
+              },
+              {
+                "median_ns": 175720.0,
+                "pairs": 1000,
+                "ratio": {
+                  "estimate": 0.9207294689253607,
+                  "high": 0.9266339454354886,
+                  "level": 0.95,
+                  "low": 0.9150975524886479,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "timeout"
+              }
+            ],
+            "verified": true,
+            "why": "below 1 - δ in every process",
+            "winner": true
+          }
+        ]
+      },
+      {
+        "aa": [
+          {
+            "median_ns": 129560.0,
+            "pairs": 1000,
+            "ratio": {
+              "estimate": 1.0022967412954684,
+              "high": 1.0162940655074622,
+              "level": 0.95,
+              "low": 0.9883592664628976,
+              "method": "percentile-bootstrap-log-ratio"
+            },
+            "status": "timeout"
+          },
+          {
+            "median_ns": 129520.0,
+            "pairs": 1000,
+            "ratio": {
+              "estimate": 0.9983740006231708,
+              "high": 1.000070218256986,
+              "level": 0.95,
+              "low": 0.9950655929581346,
+              "method": "percentile-bootstrap-log-ratio"
+            },
+            "status": "timeout"
+          }
+        ],
+        "aa_equivalent": true,
+        "base_ns": [
+          129560.0,
+          129480.0
+        ],
+        "correctness_edge": [
+          {
+            "name": "base",
+            "ok": true
+          },
+          {
+            "name": "cascade-edge-or",
+            "ok": true
+          },
+          {
+            "name": "cascade-edge-mask",
+            "ok": true
+          },
+          {
+            "name": "cascade-edge-outer",
+            "ok": true
+          },
+          {
+            "name": "cascade-edge-cascade",
+            "ok": true
+          }
+        ],
+        "shape": "cascade",
+        "variant_against_or": [
+          {
+            "estimate": 0.992005531043698,
+            "high": 1.0021214306603548,
+            "level": 0.95,
+            "low": 0.9816362128117865,
+            "method": "percentile-bootstrap-log-ratio"
+          },
+          {
+            "estimate": 0.9954544085045072,
+            "high": 0.9955375768683717,
+            "level": 0.95,
+            "low": 0.9953702592453356,
+            "method": "percentile-bootstrap-log-ratio"
+          }
+        ],
+        "variants": [
+          {
+            "name": "cascade-or",
+            "processes": [
+              {
+                "median_ns": 131400.0,
+                "pairs": 1000,
+                "ratio": {
+                  "estimate": 1.019945194086548,
+                  "high": 1.0301614315512357,
+                  "level": 0.95,
+                  "low": 1.010237664428924,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "timeout"
+              },
+              {
+                "median_ns": 131360.0,
+                "pairs": 1000,
+                "ratio": {
+                  "estimate": 1.0145044455576888,
+                  "high": 1.0145874245026532,
+                  "level": 0.95,
+                  "low": 1.0144190824531727,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "timeout"
+              }
+            ],
+            "verified": true,
+            "why": "process 1: B/A 1.0199 [1.0102, 1.0302] does not lie below 1 - δ",
+            "winner": false
+          },
+          {
+            "name": "cascade-mask",
+            "processes": [
+              {
+                "median_ns": 131640.0,
+                "pairs": 1000,
+                "ratio": {
+                  "estimate": 1.024113215824825,
+                  "high": 1.0380942341304567,
+                  "level": 0.95,
+                  "low": 1.0104334726022066,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "timeout"
+              },
+              {
+                "median_ns": 131600.0,
+                "pairs": 1000,
+                "ratio": {
+                  "estimate": 1.0145470361283915,
+                  "high": 1.0162704644978222,
+                  "level": 0.95,
+                  "low": 1.011183082067044,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "timeout"
+              }
+            ],
+            "verified": true,
+            "why": "process 1: B/A 1.0241 [1.0104, 1.0381] does not lie below 1 - δ",
+            "winner": false
+          },
+          {
+            "name": "cascade-outer",
+            "processes": [
+              {
+                "median_ns": 131400.0,
+                "pairs": 1000,
+                "ratio": {
+                  "estimate": 1.0194046679611923,
+                  "high": 1.0318855418309436,
+                  "level": 0.95,
+                  "low": 1.0074540011509372,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "timeout"
+              },
+              {
+                "median_ns": 131360.0,
+                "pairs": 1000,
+                "ratio": {
+                  "estimate": 1.011726431312305,
+                  "high": 1.0145380823921333,
+                  "level": 0.95,
+                  "low": 1.007287722561467,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "timeout"
+              }
+            ],
+            "verified": true,
+            "why": "process 1: B/A 1.0194 [1.0075, 1.0319] does not lie below 1 - δ",
+            "winner": false
+          },
+          {
+            "name": "cascade-cascade",
+            "processes": [
+              {
+                "median_ns": 130840.0,
+                "pairs": 1000,
+                "ratio": {
+                  "estimate": 1.0117912738952939,
+                  "high": 1.0243198673277123,
+                  "level": 0.95,
+                  "low": 0.9991565735707432,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "timeout"
+              },
+              {
+                "median_ns": 130800.0,
+                "pairs": 1000,
+                "ratio": {
+                  "estimate": 1.0098929227778222,
+                  "high": 1.0099679382170381,
+                  "level": 0.95,
+                  "low": 1.009819223170347,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "timeout"
+              }
+            ],
+            "verified": true,
+            "why": "process 1: B/A 1.0118 [0.9992, 1.0243] does not lie below 1 - δ",
+            "winner": false
+          }
+        ]
+      }
+    ],
+    "relative_threshold": 0.02,
+    "seeds": [
+      107,
+      211
+    ]
+  },
+  "long": {
+    "groups": [
+      {
+        "aa": [
+          {
+            "median_ns": 3040265.0,
+            "pairs": 60,
+            "ratio": {
+              "estimate": 0.9995124374977308,
+              "high": 1.0042938229722373,
+              "level": 0.95,
+              "low": 0.9947439275761607,
+              "method": "percentile-bootstrap-log-ratio"
+            },
+            "status": "ok"
+          },
+          {
+            "median_ns": 3039815.0,
+            "pairs": 60,
+            "ratio": {
+              "estimate": 0.998177006524849,
+              "high": 1.0021087995174525,
+              "level": 0.95,
+              "low": 0.9941163958881566,
+              "method": "percentile-bootstrap-log-ratio"
+            },
+            "status": "ok"
+          }
+        ],
+        "aa_equivalent": true,
+        "base_ns": [
+          3039745.0,
+          3040285.0
+        ],
+        "correctness_edge": [
+          {
+            "name": "base",
+            "ok": true
+          },
+          {
+            "name": "parallel-edge-or",
+            "ok": true
+          },
+          {
+            "name": "parallel-edge-mask",
+            "ok": true
+          },
+          {
+            "name": "parallel-edge-outer",
+            "ok": true
+          }
+        ],
+        "shape": "parallel",
+        "variant_against_or": [
+          {
+            "estimate": 1.0017434778232617,
+            "high": 1.0061076948197472,
+            "level": 0.95,
+            "low": 0.9978559896348297,
+            "method": "percentile-bootstrap-log-ratio"
+          },
+          {
+            "estimate": 1.0022229650409005,
+            "high": 1.0072172533169255,
+            "level": 0.95,
+            "low": 0.9976565586999662,
+            "method": "percentile-bootstrap-log-ratio"
+          }
+        ],
+        "variants": [
+          {
+            "name": "parallel-or",
+            "processes": [
+              {
+                "median_ns": 2790330.0,
+                "pairs": 60,
+                "ratio": {
+                  "estimate": 0.9164573409298016,
+                  "high": 0.9196938025150575,
+                  "level": 0.95,
+                  "low": 0.9129154315538773,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "ok"
+              },
+              {
+                "median_ns": 2790090.0,
+                "pairs": 60,
+                "ratio": {
+                  "estimate": 0.9151682995959252,
+                  "high": 0.9196126554315223,
+                  "level": 0.95,
+                  "low": 0.9106393913795865,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "ok"
+              }
+            ],
+            "verified": true,
+            "why": "below 1 - δ in every process",
+            "winner": true
+          },
+          {
+            "name": "parallel-mask",
+            "processes": [
+              {
+                "median_ns": 2790775.0,
+                "pairs": 60,
+                "ratio": {
+                  "estimate": 0.9180551639796781,
+                  "high": 0.921245748847867,
+                  "level": 0.95,
+                  "low": 0.9149736477679948,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "ok"
+              },
+              {
+                "median_ns": 2790785.0,
+                "pairs": 60,
+                "ratio": {
+                  "estimate": 0.9172026867324672,
+                  "high": 0.9215919116954328,
+                  "level": 0.95,
+                  "low": 0.9128603546859388,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "ok"
+              }
+            ],
+            "verified": true,
+            "why": "below 1 - δ in every process",
+            "winner": true
+          }
+        ]
+      },
+      {
+        "aa": [
+          {
+            "median_ns": 2041910.0,
+            "pairs": 52,
+            "ratio": {
+              "estimate": 0.9995057521342401,
+              "high": 1.001411162407852,
+              "level": 0.95,
+              "low": 0.9974732578462842,
+              "method": "percentile-bootstrap-log-ratio"
+            },
+            "status": "ok"
+          },
+          {
+            "median_ns": 2042285.0,
+            "pairs": 52,
+            "ratio": {
+              "estimate": 1.0044854884902412,
+              "high": 1.0095543587190114,
+              "level": 0.95,
+              "low": 0.999774410347772,
+              "method": "percentile-bootstrap-log-ratio"
+            },
+            "status": "ok"
+          }
+        ],
+        "aa_equivalent": true,
+        "base_ns": [
+          2041920.0,
+          2041695.0
+        ],
+        "correctness_edge": [
+          {
+            "name": "base",
+            "ok": true
+          },
+          {
+            "name": "cascade-edge-or",
+            "ok": true
+          },
+          {
+            "name": "cascade-edge-mask",
+            "ok": true
+          },
+          {
+            "name": "cascade-edge-outer",
+            "ok": true
+          },
+          {
+            "name": "cascade-edge-cascade",
+            "ok": true
+          }
+        ],
+        "shape": "cascade",
+        "variant_against_or": [
+          {
+            "estimate": 0.9940604173751311,
+            "high": 0.9992039340883784,
+            "level": 0.95,
+            "low": 0.9893097128429448,
+            "method": "percentile-bootstrap-log-ratio"
+          },
+          {
+            "estimate": 0.9979382181940636,
+            "high": 1.002032722682672,
+            "level": 0.95,
+            "low": 0.9940547499365003,
+            "method": "percentile-bootstrap-log-ratio"
+          }
+        ],
+        "variants": [
+          {
+            "name": "cascade-or",
+            "processes": [
+              {
+                "median_ns": 2074715.0,
+                "pairs": 52,
+                "ratio": {
+                  "estimate": 1.020620028254114,
+                  "high": 1.0241070584876546,
+                  "level": 0.95,
+                  "low": 1.0173491987739491,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "ok"
+              },
+              {
+                "median_ns": 2074230.0,
+                "pairs": 52,
+                "ratio": {
+                  "estimate": 1.0150244556294612,
+                  "high": 1.0174007843299246,
+                  "level": 0.95,
+                  "low": 1.0121353149799888,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "ok"
+              }
+            ],
+            "verified": true,
+            "why": "process 1: B/A 1.0206 [1.0173, 1.0241] does not lie below 1 - δ",
+            "winner": false
+          },
+          {
+            "name": "cascade-mask",
+            "processes": [
+              {
+                "median_ns": 2075775.0,
+                "pairs": 52,
+                "ratio": {
+                  "estimate": 1.0181085628445032,
+                  "high": 1.0216047032131716,
+                  "level": 0.95,
+                  "low": 1.015088578452118,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "ok"
+              },
+              {
+                "median_ns": 2075480.0,
+                "pairs": 52,
+                "ratio": {
+                  "estimate": 1.0172916633293618,
+                  "high": 1.021260888304539,
+                  "level": 0.95,
+                  "low": 1.013450053920485,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "ok"
+              }
+            ],
+            "verified": true,
+            "why": "process 1: B/A 1.0181 [1.0151, 1.0216] does not lie below 1 - δ",
+            "winner": false
+          },
+          {
+            "name": "cascade-cascade",
+            "processes": [
+              {
+                "median_ns": 2063710.0,
+                "pairs": 52,
+                "ratio": {
+                  "estimate": 1.0145579712677026,
+                  "high": 1.0187222151917874,
+                  "level": 0.95,
+                  "low": 1.0107013750900824,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "ok"
+              },
+              {
+                "median_ns": 2063505.0,
+                "pairs": 52,
+                "ratio": {
+                  "estimate": 1.0129316966742639,
+                  "high": 1.0174411768510192,
+                  "level": 0.95,
+                  "low": 1.0085707520102751,
+                  "method": "percentile-bootstrap-log-ratio"
+                },
+                "status": "ok"
+              }
+            ],
+            "verified": true,
+            "why": "process 1: B/A 1.0146 [1.0107, 1.0187] does not lie below 1 - δ",
+            "winner": false
+          }
+        ]
+      }
+    ],
+    "relative_threshold": 0.02,
+    "seeds": [
+      313,
+      419
+    ]
+  },
+  "static_rga_amdxc": {
+    "cascade-cascade": {
+      "instructions": 116,
+      "code_bytes": 892,
+      "vgprs": 35,
+      "peak_live_vgprs": 26,
+      "allocated_vgprs": 48,
+      "sgprs": 16,
+      "scratch_bytes": 0,
+      "normalized_isa_sha256": "b7892feddcc6e18635cc5fbe5a3e65e6c324991866a2f1a2c283a3f7231e8d58"
+    },
+    "cascade-mask": {
+      "instructions": 129,
+      "code_bytes": 988,
+      "vgprs": 31,
+      "peak_live_vgprs": 26,
+      "allocated_vgprs": 32,
+      "sgprs": 16,
+      "scratch_bytes": 0,
+      "normalized_isa_sha256": "959d3c54a3353edb6ecbd17f7aabca5b11e04b153b90290ba46c05a065210311"
+    },
+    "cascade-minabs": {
+      "instructions": 120,
+      "code_bytes": 928,
+      "vgprs": 36,
+      "peak_live_vgprs": 26,
+      "allocated_vgprs": 48,
+      "sgprs": 16,
+      "scratch_bytes": 0,
+      "normalized_isa_sha256": "3094df6d08b799537080940e9c4d8641146df6dc4bdd5ba5f3d261c4d8185bea"
+    },
+    "cascade-or": {
+      "instructions": 132,
+      "code_bytes": 996,
+      "vgprs": 33,
+      "peak_live_vgprs": 26,
+      "allocated_vgprs": 48,
+      "sgprs": 16,
+      "scratch_bytes": 0,
+      "normalized_isa_sha256": "f54e296bf5f07c62ee503ac5833fdf7e2508575797b23fd1ba65c0d2e129e8bb"
+    },
+    "cascade-outer": {
+      "instructions": 132,
+      "code_bytes": 996,
+      "vgprs": 33,
+      "peak_live_vgprs": 26,
+      "allocated_vgprs": 48,
+      "sgprs": 16,
+      "scratch_bytes": 0,
+      "normalized_isa_sha256": "f54e296bf5f07c62ee503ac5833fdf7e2508575797b23fd1ba65c0d2e129e8bb"
+    },
+    "parallel-mask": {
+      "instructions": 113,
+      "code_bytes": 876,
+      "vgprs": 38,
+      "peak_live_vgprs": 26,
+      "allocated_vgprs": 48,
+      "sgprs": 16,
+      "scratch_bytes": 0,
+      "normalized_isa_sha256": "88ad403864dbd67bb62ea2d18b9488e71fdfe908d6bea191c93b6dc7c72522dd"
+    },
+    "parallel-minabs": {
+      "instructions": 109,
+      "code_bytes": 864,
+      "vgprs": 42,
+      "peak_live_vgprs": 30,
+      "allocated_vgprs": 48,
+      "sgprs": 16,
+      "scratch_bytes": 0,
+      "normalized_isa_sha256": "2b715e53b4f59937eb9ce344cd3213200687065897dcd0f6119dfc266e6c9512"
+    },
+    "parallel-or": {
+      "instructions": 113,
+      "code_bytes": 876,
+      "vgprs": 38,
+      "peak_live_vgprs": 26,
+      "allocated_vgprs": 48,
+      "sgprs": 16,
+      "scratch_bytes": 0,
+      "normalized_isa_sha256": "ebbfe7c1e81eea95887b1a075e53fe020124ecc0c21515fda474561d0442a0cc"
+    },
+    "parallel-outer": {
+      "instructions": 113,
+      "code_bytes": 876,
+      "vgprs": 38,
+      "peak_live_vgprs": 26,
+      "allocated_vgprs": 48,
+      "sgprs": 16,
+      "scratch_bytes": 0,
+      "normalized_isa_sha256": "ebbfe7c1e81eea95887b1a075e53fe020124ecc0c21515fda474561d0442a0cc"
+    }
+  },
+  "static_disassembly_scope": "Instruction counts exclude s_code_end padding. RGA code bytes reported as emitted."
+}

@@ -644,6 +644,302 @@
       "measured_program_sites": 0,
       "measured_whole_program_coverage_ms_per_frame": 0,
       "summed_density_score": 0
+    },
+    "ssa_legacy_fanout_at_least_3_within_8": {
+      "sites": 664187,
+      "programs": 15334,
+      "sites_by_stage": {
+        "compute": 289426,
+        "mesh": 159022,
+        "pixel": 203591,
+        "vertex": 12148
+      },
+      "programs_by_stage": {
+        "compute": 1967,
+        "mesh": 6255,
+        "pixel": 6446,
+        "vertex": 666
+      },
+      "measured_programs": 87,
+      "measured_program_sites": 4293,
+      "measured_whole_program_coverage_ms_per_frame": 8.666,
+      "summed_density_score": 0.121663
+    },
+    "ssa_legacy_fanout_at_least_4_within_8": {
+      "sites": 150975,
+      "programs": 10589,
+      "sites_by_stage": {
+        "compute": 61429,
+        "mesh": 61332,
+        "pixel": 23765,
+        "vertex": 4449
+      },
+      "programs_by_stage": {
+        "compute": 1377,
+        "mesh": 5379,
+        "pixel": 3249,
+        "vertex": 584
+      },
+      "measured_programs": 47,
+      "measured_program_sites": 780,
+      "measured_whole_program_coverage_ms_per_frame": 4.7,
+      "summed_density_score": 0.02301
+    },
+    "ssa_legacy_fanout_at_least_3_consecutive": {
+      "sites": 419797,
+      "programs": 14997,
+      "sites_by_stage": {
+        "compute": 196742,
+        "mesh": 84080,
+        "pixel": 131551,
+        "vertex": 7424
+      },
+      "programs_by_stage": {
+        "compute": 1924,
+        "mesh": 6024,
+        "pixel": 6400,
+        "vertex": 649
+      },
+      "measured_programs": 84,
+      "measured_program_sites": 2768,
+      "measured_whole_program_coverage_ms_per_frame": 8.356,
+      "summed_density_score": 0.079929
+    },
+    "ssa_legacy_fanout_at_least_4_consecutive": {
+      "sites": 64985,
+      "programs": 9068,
+      "sites_by_stage": {
+        "compute": 27137,
+        "mesh": 23071,
+        "pixel": 12601,
+        "vertex": 2176
+      },
+      "programs_by_stage": {
+        "compute": 1241,
+        "mesh": 4456,
+        "pixel": 2871,
+        "vertex": 500
+      },
+      "measured_programs": 40,
+      "measured_program_sites": 408,
+      "measured_whole_program_coverage_ms_per_frame": 3.906,
+      "summed_density_score": 0.013764
+    },
+    "ssa_shared_legacy_products_feed_fma": {
+      "sites": 15809,
+      "programs": 5371,
+      "sites_by_stage": {
+        "compute": 10178,
+        "mesh": 4758,
+        "pixel": 642,
+        "vertex": 231
+      },
+      "programs_by_stage": {
+        "compute": 980,
+        "mesh": 3793,
+        "pixel": 408,
+        "vertex": 190
+      },
+      "measured_programs": 20,
+      "measured_program_sites": 107,
+      "measured_whole_program_coverage_ms_per_frame": 3.665,
+      "summed_density_score": 0.002335
+    },
+    "ssa_shared_legacy_products_adjacent_feed_fma": {
+      "sites": 5623,
+      "programs": 1373,
+      "sites_by_stage": {
+        "compute": 4889,
+        "mesh": 406,
+        "pixel": 278,
+        "vertex": 50
+      },
+      "programs_by_stage": {
+        "compute": 869,
+        "mesh": 304,
+        "pixel": 150,
+        "vertex": 50
+      },
+      "measured_programs": 7,
+      "measured_program_sites": 49,
+      "measured_whole_program_coverage_ms_per_frame": 1.71,
+      "summed_density_score": 0.000658
+    },
+    "ssa_shared_legacy_products_fused_multiplicands": {
+      "sites": 8942,
+      "programs": 4463,
+      "sites_by_stage": {
+        "compute": 5274,
+        "mesh": 3490,
+        "pixel": 13,
+        "vertex": 165
+      },
+      "programs_by_stage": {
+        "compute": 822,
+        "mesh": 3467,
+        "pixel": 13,
+        "vertex": 161
+      },
+      "measured_programs": 7,
+      "measured_program_sites": 12,
+      "measured_whole_program_coverage_ms_per_frame": 1.233,
+      "summed_density_score": 0.000329
+    },
+    "ssa_shared_legacy_products_fused_multiplicand_addend": {
+      "sites": 6867,
+      "programs": 2052,
+      "sites_by_stage": {
+        "compute": 4904,
+        "mesh": 1268,
+        "pixel": 629,
+        "vertex": 66
+      },
+      "programs_by_stage": {
+        "compute": 824,
+        "mesh": 785,
+        "pixel": 397,
+        "vertex": 46
+      },
+      "measured_programs": 15,
+      "measured_program_sites": 95,
+      "measured_whole_program_coverage_ms_per_frame": 2.769,
+      "summed_density_score": 0.002006
+    },
+    "ssa_shared_legacy_products_fused_other": {
+      "sites": 0,
+      "programs": 0,
+      "sites_by_stage": {},
+      "programs_by_stage": {},
+      "measured_programs": 0,
+      "measured_program_sites": 0,
+      "measured_whole_program_coverage_ms_per_frame": 0,
+      "summed_density_score": 0
+    },
+    "ssa_shared_legacy_products_unfused_consumer": {
+      "sites": 0,
+      "programs": 0,
+      "sites_by_stage": {},
+      "programs_by_stage": {},
+      "measured_programs": 0,
+      "measured_program_sites": 0,
+      "measured_whole_program_coverage_ms_per_frame": 0,
+      "summed_density_score": 0
+    },
+    "ssa_legacy_shared_pair_has_proven_uniform_factor": {
+      "sites": 133529,
+      "programs": 11771,
+      "sites_by_stage": {
+        "compute": 71008,
+        "mesh": 22425,
+        "pixel": 38790,
+        "vertex": 1306
+      },
+      "programs_by_stage": {
+        "compute": 1572,
+        "mesh": 5354,
+        "pixel": 4556,
+        "vertex": 289
+      },
+      "measured_programs": 64,
+      "measured_program_sites": 1111,
+      "measured_whole_program_coverage_ms_per_frame": 6.822,
+      "summed_density_score": 0.029123
+    },
+    "ssa_legacy_shared_pair_has_uniform_vgpr_factor": {
+      "sites": 4122,
+      "programs": 1787,
+      "sites_by_stage": {
+        "compute": 228,
+        "mesh": 543,
+        "pixel": 3310,
+        "vertex": 41
+      },
+      "programs_by_stage": {
+        "compute": 120,
+        "mesh": 275,
+        "pixel": 1365,
+        "vertex": 27
+      },
+      "measured_programs": 16,
+      "measured_program_sites": 42,
+      "measured_whole_program_coverage_ms_per_frame": 2.537,
+      "summed_density_score": 0.000976
+    },
+    "ssa_legacy_shared_pair_no_proven_uniform_factor": {
+      "sites": 985791,
+      "programs": 15404,
+      "sites_by_stage": {
+        "compute": 422191,
+        "mesh": 190957,
+        "pixel": 356779,
+        "vertex": 15864
+      },
+      "programs_by_stage": {
+        "compute": 2022,
+        "mesh": 6299,
+        "pixel": 6412,
+        "vertex": 671
+      },
+      "measured_programs": 90,
+      "measured_program_sites": 6635,
+      "measured_whole_program_coverage_ms_per_frame": 8.739,
+      "summed_density_score": 0.177751
+    },
+    "ssa_legacy_fanout_at_least_3_has_proven_uniform_factor": {
+      "sites": 80416,
+      "programs": 5820,
+      "sites_by_stage": {
+        "compute": 48521,
+        "mesh": 8721,
+        "pixel": 22623,
+        "vertex": 551
+      },
+      "programs_by_stage": {
+        "compute": 1305,
+        "mesh": 1438,
+        "pixel": 2968,
+        "vertex": 109
+      },
+      "measured_programs": 43,
+      "measured_program_sites": 672,
+      "measured_whole_program_coverage_ms_per_frame": 5.802,
+      "summed_density_score": 0.018728
+    },
+    "ssa_legacy_fanout_at_least_4_has_proven_uniform_factor": {
+      "sites": 19318,
+      "programs": 3243,
+      "sites_by_stage": {
+        "compute": 14209,
+        "mesh": 1261,
+        "pixel": 3739,
+        "vertex": 109
+      },
+      "programs_by_stage": {
+        "compute": 859,
+        "mesh": 831,
+        "pixel": 1484,
+        "vertex": 69
+      },
+      "measured_programs": 24,
+      "measured_program_sites": 169,
+      "measured_whole_program_coverage_ms_per_frame": 3.017,
+      "summed_density_score": 0.003439
+    },
+    "ssa_select_same_condition_nested_within_8": {
+      "sites": 2785,
+      "programs": 724,
+      "sites_by_stage": {
+        "compute": 2747,
+        "pixel": 38
+      },
+      "programs_by_stage": {
+        "compute": 686,
+        "pixel": 38
+      },
+      "measured_programs": 2,
+      "measured_program_sites": 10,
+      "measured_whole_program_coverage_ms_per_frame": 0.337,
+      "summed_density_score": 0.000109
     }
   },
   "priorities": {
@@ -1934,6 +2230,1161 @@
           "reports_listed": 35,
           "capture_status": "pilot_eligible",
           "density_score": 0.0049331
+        }
+      ]
+    },
+    "ssa_legacy_fanout_at_least_3_within_8": {
+      "top": [
+        {
+          "program": "90f66a7ce8cd6085.compute",
+          "sites": 104,
+          "native_instructions": 3757,
+          "ms_per_frame": 0.926,
+          "reports_listed": 37,
+          "capture_status": "retry_after_recorder_fixes",
+          "density_score": 0.0256332
+        },
+        {
+          "program": "df3aef23e6df0b24.compute",
+          "sites": 80,
+          "native_instructions": 3399,
+          "ms_per_frame": 0.388,
+          "reports_listed": 22,
+          "capture_status": "retry_after_recorder_fixes",
+          "density_score": 0.0091321
+        },
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 418,
+          "native_instructions": 17331,
+          "ms_per_frame": 0.279,
+          "reports_listed": 34,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0067291
+        },
+        {
+          "program": "a53a7977fe762268.compute",
+          "sites": 345,
+          "native_instructions": 15551,
+          "ms_per_frame": 0.285,
+          "reports_listed": 39,
+          "capture_status": "retry_after_recorder_fixes",
+          "density_score": 0.0063227
+        },
+        {
+          "program": "64ea0f3428db6a24.pixel",
+          "sites": 12,
+          "native_instructions": 692,
+          "ms_per_frame": 0.295,
+          "reports_listed": 34,
+          "capture_status": "draw_coverage_unresolved",
+          "density_score": 0.0051156
+        },
+        {
+          "program": "8cb27ccf2d50c606.compute",
+          "sites": 45,
+          "native_instructions": 1442,
+          "ms_per_frame": 0.139,
+          "reports_listed": 30,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0043377
+        },
+        {
+          "program": "d4f7cbbbf181e452.pixel",
+          "sites": 105,
+          "native_instructions": 5591,
+          "ms_per_frame": 0.214,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.004019
+        },
+        {
+          "program": "6539386abadf88c7.pixel",
+          "sites": 12,
+          "native_instructions": 692,
+          "ms_per_frame": 0.227,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0039364
+        },
+        {
+          "program": "7c649c422f6208e4.pixel",
+          "sites": 13,
+          "native_instructions": 1028,
+          "ms_per_frame": 0.307,
+          "reports_listed": 39,
+          "capture_status": "needs_replacement_check",
+          "density_score": 0.0038823
+        },
+        {
+          "program": "2dc364df5d3278b8.compute",
+          "sites": 33,
+          "native_instructions": 1901,
+          "ms_per_frame": 0.208,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0036107
+        }
+      ],
+      "top_capture_eligible": [
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 418,
+          "native_instructions": 17331,
+          "ms_per_frame": 0.279,
+          "reports_listed": 34,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0067291
+        },
+        {
+          "program": "8cb27ccf2d50c606.compute",
+          "sites": 45,
+          "native_instructions": 1442,
+          "ms_per_frame": 0.139,
+          "reports_listed": 30,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0043377
+        },
+        {
+          "program": "d4f7cbbbf181e452.pixel",
+          "sites": 105,
+          "native_instructions": 5591,
+          "ms_per_frame": 0.214,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.004019
+        },
+        {
+          "program": "6539386abadf88c7.pixel",
+          "sites": 12,
+          "native_instructions": 692,
+          "ms_per_frame": 0.227,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0039364
+        },
+        {
+          "program": "2dc364df5d3278b8.compute",
+          "sites": 33,
+          "native_instructions": 1901,
+          "ms_per_frame": 0.208,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0036107
+        },
+        {
+          "program": "60aa3af524b8e3d4.pixel",
+          "sites": 104,
+          "native_instructions": 7252,
+          "ms_per_frame": 0.225,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0032267
+        },
+        {
+          "program": "19acd330dacc8f32.pixel",
+          "sites": 64,
+          "native_instructions": 5472,
+          "ms_per_frame": 0.227,
+          "reports_listed": 31,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.002655
+        },
+        {
+          "program": "3b8e20bfbc47af72.pixel",
+          "sites": 71,
+          "native_instructions": 6107,
+          "ms_per_frame": 0.209,
+          "reports_listed": 30,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0024298
+        }
+      ]
+    },
+    "ssa_legacy_fanout_at_least_4_within_8": {
+      "top": [
+        {
+          "program": "90f66a7ce8cd6085.compute",
+          "sites": 40,
+          "native_instructions": 3757,
+          "ms_per_frame": 0.926,
+          "reports_listed": 37,
+          "capture_status": "retry_after_recorder_fixes",
+          "density_score": 0.0098589
+        },
+        {
+          "program": "df3aef23e6df0b24.compute",
+          "sites": 24,
+          "native_instructions": 3399,
+          "ms_per_frame": 0.388,
+          "reports_listed": 22,
+          "capture_status": "retry_after_recorder_fixes",
+          "density_score": 0.0027396
+        },
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 105,
+          "native_instructions": 17331,
+          "ms_per_frame": 0.279,
+          "reports_listed": 34,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0016903
+        },
+        {
+          "program": "a53a7977fe762268.compute",
+          "sites": 75,
+          "native_instructions": 15551,
+          "ms_per_frame": 0.285,
+          "reports_listed": 39,
+          "capture_status": "retry_after_recorder_fixes",
+          "density_score": 0.0013745
+        },
+        {
+          "program": "8cb27ccf2d50c606.compute",
+          "sites": 9,
+          "native_instructions": 1442,
+          "ms_per_frame": 0.139,
+          "reports_listed": 30,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0008675
+        },
+        {
+          "program": "30332cf87c4e0eae.mesh",
+          "sites": 2,
+          "native_instructions": 226,
+          "ms_per_frame": 0.08,
+          "reports_listed": 23,
+          "capture_status": "structural_blocker",
+          "density_score": 0.000708
+        },
+        {
+          "program": "d4f7cbbbf181e452.pixel",
+          "sites": 18,
+          "native_instructions": 5591,
+          "ms_per_frame": 0.214,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.000689
+        },
+        {
+          "program": "19acd330dacc8f32.pixel",
+          "sites": 15,
+          "native_instructions": 5472,
+          "ms_per_frame": 0.227,
+          "reports_listed": 31,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0006223
+        },
+        {
+          "program": "3b8e20bfbc47af72.pixel",
+          "sites": 15,
+          "native_instructions": 6107,
+          "ms_per_frame": 0.209,
+          "reports_listed": 30,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0005133
+        },
+        {
+          "program": "60aa3af524b8e3d4.pixel",
+          "sites": 16,
+          "native_instructions": 7252,
+          "ms_per_frame": 0.225,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0004964
+        }
+      ],
+      "top_capture_eligible": [
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 105,
+          "native_instructions": 17331,
+          "ms_per_frame": 0.279,
+          "reports_listed": 34,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0016903
+        },
+        {
+          "program": "8cb27ccf2d50c606.compute",
+          "sites": 9,
+          "native_instructions": 1442,
+          "ms_per_frame": 0.139,
+          "reports_listed": 30,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0008675
+        },
+        {
+          "program": "d4f7cbbbf181e452.pixel",
+          "sites": 18,
+          "native_instructions": 5591,
+          "ms_per_frame": 0.214,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.000689
+        },
+        {
+          "program": "19acd330dacc8f32.pixel",
+          "sites": 15,
+          "native_instructions": 5472,
+          "ms_per_frame": 0.227,
+          "reports_listed": 31,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0006223
+        },
+        {
+          "program": "3b8e20bfbc47af72.pixel",
+          "sites": 15,
+          "native_instructions": 6107,
+          "ms_per_frame": 0.209,
+          "reports_listed": 30,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0005133
+        },
+        {
+          "program": "60aa3af524b8e3d4.pixel",
+          "sites": 16,
+          "native_instructions": 7252,
+          "ms_per_frame": 0.225,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0004964
+        },
+        {
+          "program": "4cde906781d9b043.pixel",
+          "sites": 17,
+          "native_instructions": 6003,
+          "ms_per_frame": 0.087,
+          "reports_listed": 24,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0002464
+        },
+        {
+          "program": "5a51983c7d66607b.compute",
+          "sites": 78,
+          "native_instructions": 15290,
+          "ms_per_frame": 0.042,
+          "reports_listed": 10,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0002143
+        }
+      ]
+    },
+    "ssa_shared_legacy_products_feed_fma": {
+      "top": [
+        {
+          "program": "90f66a7ce8cd6085.compute",
+          "sites": 3,
+          "native_instructions": 3757,
+          "ms_per_frame": 0.926,
+          "reports_listed": 37,
+          "capture_status": "retry_after_recorder_fixes",
+          "density_score": 0.0007394
+        },
+        {
+          "program": "df3aef23e6df0b24.compute",
+          "sites": 3,
+          "native_instructions": 3399,
+          "ms_per_frame": 0.388,
+          "reports_listed": 22,
+          "capture_status": "retry_after_recorder_fixes",
+          "density_score": 0.0003425
+        },
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 19,
+          "native_instructions": 17331,
+          "ms_per_frame": 0.279,
+          "reports_listed": 34,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0003059
+        },
+        {
+          "program": "a53a7977fe762268.compute",
+          "sites": 15,
+          "native_instructions": 15551,
+          "ms_per_frame": 0.285,
+          "reports_listed": 39,
+          "capture_status": "retry_after_recorder_fixes",
+          "density_score": 0.0002749
+        },
+        {
+          "program": "84fa3f0e36ec63f4.pixel",
+          "sites": 1,
+          "native_instructions": 906,
+          "ms_per_frame": 0.115,
+          "reports_listed": 28,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0001269
+        },
+        {
+          "program": "2dc364df5d3278b8.compute",
+          "sites": 1,
+          "native_instructions": 1901,
+          "ms_per_frame": 0.208,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0001094
+        },
+        {
+          "program": "8cb27ccf2d50c606.compute",
+          "sites": 1,
+          "native_instructions": 1442,
+          "ms_per_frame": 0.139,
+          "reports_listed": 30,
+          "capture_status": "pilot_eligible",
+          "density_score": 9.64e-05
+        },
+        {
+          "program": "9b330a4c15bc3e97.mesh",
+          "sites": 2,
+          "native_instructions": 2909,
+          "ms_per_frame": 0.107,
+          "reports_listed": 32,
+          "capture_status": "structural_blocker",
+          "density_score": 7.36e-05
+        },
+        {
+          "program": "940c2635dc1312f4.compute",
+          "sites": 2,
+          "native_instructions": 2591,
+          "ms_per_frame": 0.069,
+          "reports_listed": 14,
+          "capture_status": "pilot_eligible",
+          "density_score": 5.33e-05
+        },
+        {
+          "program": "5a51983c7d66607b.compute",
+          "sites": 19,
+          "native_instructions": 15290,
+          "ms_per_frame": 0.042,
+          "reports_listed": 10,
+          "capture_status": "pilot_eligible",
+          "density_score": 5.22e-05
+        }
+      ],
+      "top_capture_eligible": [
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 19,
+          "native_instructions": 17331,
+          "ms_per_frame": 0.279,
+          "reports_listed": 34,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0003059
+        },
+        {
+          "program": "84fa3f0e36ec63f4.pixel",
+          "sites": 1,
+          "native_instructions": 906,
+          "ms_per_frame": 0.115,
+          "reports_listed": 28,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0001269
+        },
+        {
+          "program": "2dc364df5d3278b8.compute",
+          "sites": 1,
+          "native_instructions": 1901,
+          "ms_per_frame": 0.208,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0001094
+        },
+        {
+          "program": "8cb27ccf2d50c606.compute",
+          "sites": 1,
+          "native_instructions": 1442,
+          "ms_per_frame": 0.139,
+          "reports_listed": 30,
+          "capture_status": "pilot_eligible",
+          "density_score": 9.64e-05
+        },
+        {
+          "program": "940c2635dc1312f4.compute",
+          "sites": 2,
+          "native_instructions": 2591,
+          "ms_per_frame": 0.069,
+          "reports_listed": 14,
+          "capture_status": "pilot_eligible",
+          "density_score": 5.33e-05
+        },
+        {
+          "program": "5a51983c7d66607b.compute",
+          "sites": 19,
+          "native_instructions": 15290,
+          "ms_per_frame": 0.042,
+          "reports_listed": 10,
+          "capture_status": "pilot_eligible",
+          "density_score": 5.22e-05
+        },
+        {
+          "program": "d4f7cbbbf181e452.pixel",
+          "sites": 1,
+          "native_instructions": 5591,
+          "ms_per_frame": 0.214,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 3.83e-05
+        },
+        {
+          "program": "60aa3af524b8e3d4.pixel",
+          "sites": 1,
+          "native_instructions": 7252,
+          "ms_per_frame": 0.225,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 3.1e-05
+        }
+      ]
+    },
+    "ssa_shared_legacy_products_fused_multiplicands": {
+      "top": [
+        {
+          "program": "2dc364df5d3278b8.compute",
+          "sites": 1,
+          "native_instructions": 1901,
+          "ms_per_frame": 0.208,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0001094
+        },
+        {
+          "program": "8cb27ccf2d50c606.compute",
+          "sites": 1,
+          "native_instructions": 1442,
+          "ms_per_frame": 0.139,
+          "reports_listed": 30,
+          "capture_status": "pilot_eligible",
+          "density_score": 9.64e-05
+        },
+        {
+          "program": "940c2635dc1312f4.compute",
+          "sites": 2,
+          "native_instructions": 2591,
+          "ms_per_frame": 0.069,
+          "reports_listed": 14,
+          "capture_status": "pilot_eligible",
+          "density_score": 5.33e-05
+        },
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 3,
+          "native_instructions": 17331,
+          "ms_per_frame": 0.279,
+          "reports_listed": 34,
+          "capture_status": "pilot_eligible",
+          "density_score": 4.83e-05
+        },
+        {
+          "program": "39f0e9aeb156a61c.compute",
+          "sites": 2,
+          "native_instructions": 74594,
+          "ms_per_frame": 0.476,
+          "reports_listed": 39,
+          "capture_status": "retry_after_recorder_fixes",
+          "density_score": 1.28e-05
+        },
+        {
+          "program": "a5dcdb5ab74beaeb.compute",
+          "sites": 2,
+          "native_instructions": 19576,
+          "ms_per_frame": 0.058,
+          "reports_listed": 13,
+          "capture_status": "structural_blocker",
+          "density_score": 5.9e-06
+        },
+        {
+          "program": "71883e40620a567a.compute",
+          "sites": 1,
+          "native_instructions": 1486,
+          "ms_per_frame": 0.004,
+          "reports_listed": 1,
+          "capture_status": "pilot_eligible",
+          "density_score": 2.7e-06
+        }
+      ],
+      "top_capture_eligible": [
+        {
+          "program": "2dc364df5d3278b8.compute",
+          "sites": 1,
+          "native_instructions": 1901,
+          "ms_per_frame": 0.208,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0001094
+        },
+        {
+          "program": "8cb27ccf2d50c606.compute",
+          "sites": 1,
+          "native_instructions": 1442,
+          "ms_per_frame": 0.139,
+          "reports_listed": 30,
+          "capture_status": "pilot_eligible",
+          "density_score": 9.64e-05
+        },
+        {
+          "program": "940c2635dc1312f4.compute",
+          "sites": 2,
+          "native_instructions": 2591,
+          "ms_per_frame": 0.069,
+          "reports_listed": 14,
+          "capture_status": "pilot_eligible",
+          "density_score": 5.33e-05
+        },
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 3,
+          "native_instructions": 17331,
+          "ms_per_frame": 0.279,
+          "reports_listed": 34,
+          "capture_status": "pilot_eligible",
+          "density_score": 4.83e-05
+        },
+        {
+          "program": "71883e40620a567a.compute",
+          "sites": 1,
+          "native_instructions": 1486,
+          "ms_per_frame": 0.004,
+          "reports_listed": 1,
+          "capture_status": "pilot_eligible",
+          "density_score": 2.7e-06
+        }
+      ]
+    },
+    "ssa_shared_legacy_products_fused_multiplicand_addend": {
+      "top": [
+        {
+          "program": "90f66a7ce8cd6085.compute",
+          "sites": 3,
+          "native_instructions": 3757,
+          "ms_per_frame": 0.926,
+          "reports_listed": 37,
+          "capture_status": "retry_after_recorder_fixes",
+          "density_score": 0.0007394
+        },
+        {
+          "program": "df3aef23e6df0b24.compute",
+          "sites": 3,
+          "native_instructions": 3399,
+          "ms_per_frame": 0.388,
+          "reports_listed": 22,
+          "capture_status": "retry_after_recorder_fixes",
+          "density_score": 0.0003425
+        },
+        {
+          "program": "a53a7977fe762268.compute",
+          "sites": 15,
+          "native_instructions": 15551,
+          "ms_per_frame": 0.285,
+          "reports_listed": 39,
+          "capture_status": "retry_after_recorder_fixes",
+          "density_score": 0.0002749
+        },
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 16,
+          "native_instructions": 17331,
+          "ms_per_frame": 0.279,
+          "reports_listed": 34,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0002576
+        },
+        {
+          "program": "84fa3f0e36ec63f4.pixel",
+          "sites": 1,
+          "native_instructions": 906,
+          "ms_per_frame": 0.115,
+          "reports_listed": 28,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0001269
+        },
+        {
+          "program": "9b330a4c15bc3e97.mesh",
+          "sites": 2,
+          "native_instructions": 2909,
+          "ms_per_frame": 0.107,
+          "reports_listed": 32,
+          "capture_status": "structural_blocker",
+          "density_score": 7.36e-05
+        },
+        {
+          "program": "5a51983c7d66607b.compute",
+          "sites": 19,
+          "native_instructions": 15290,
+          "ms_per_frame": 0.042,
+          "reports_listed": 10,
+          "capture_status": "pilot_eligible",
+          "density_score": 5.22e-05
+        },
+        {
+          "program": "d4f7cbbbf181e452.pixel",
+          "sites": 1,
+          "native_instructions": 5591,
+          "ms_per_frame": 0.214,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 3.83e-05
+        },
+        {
+          "program": "60aa3af524b8e3d4.pixel",
+          "sites": 1,
+          "native_instructions": 7252,
+          "ms_per_frame": 0.225,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 3.1e-05
+        },
+        {
+          "program": "a5dcdb5ab74beaeb.compute",
+          "sites": 10,
+          "native_instructions": 19576,
+          "ms_per_frame": 0.058,
+          "reports_listed": 13,
+          "capture_status": "structural_blocker",
+          "density_score": 2.96e-05
+        }
+      ],
+      "top_capture_eligible": [
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 16,
+          "native_instructions": 17331,
+          "ms_per_frame": 0.279,
+          "reports_listed": 34,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0002576
+        },
+        {
+          "program": "84fa3f0e36ec63f4.pixel",
+          "sites": 1,
+          "native_instructions": 906,
+          "ms_per_frame": 0.115,
+          "reports_listed": 28,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0001269
+        },
+        {
+          "program": "5a51983c7d66607b.compute",
+          "sites": 19,
+          "native_instructions": 15290,
+          "ms_per_frame": 0.042,
+          "reports_listed": 10,
+          "capture_status": "pilot_eligible",
+          "density_score": 5.22e-05
+        },
+        {
+          "program": "d4f7cbbbf181e452.pixel",
+          "sites": 1,
+          "native_instructions": 5591,
+          "ms_per_frame": 0.214,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 3.83e-05
+        },
+        {
+          "program": "60aa3af524b8e3d4.pixel",
+          "sites": 1,
+          "native_instructions": 7252,
+          "ms_per_frame": 0.225,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 3.1e-05
+        },
+        {
+          "program": "a9a0b814cd938ec0.pixel",
+          "sites": 1,
+          "native_instructions": 3876,
+          "ms_per_frame": 0.084,
+          "reports_listed": 25,
+          "capture_status": "pilot_eligible",
+          "density_score": 2.17e-05
+        },
+        {
+          "program": "5ad3a82b1c3cc63a.pixel",
+          "sites": 20,
+          "native_instructions": 8808,
+          "ms_per_frame": 0.005,
+          "reports_listed": 2,
+          "capture_status": "pilot_eligible",
+          "density_score": 1.14e-05
+        },
+        {
+          "program": "939cfeb940ab3530.pixel",
+          "sites": 1,
+          "native_instructions": 5900,
+          "ms_per_frame": 0.02,
+          "reports_listed": 5,
+          "capture_status": "pilot_eligible",
+          "density_score": 3.4e-06
+        }
+      ]
+    },
+    "ssa_legacy_shared_pair_has_proven_uniform_factor": {
+      "top": [
+        {
+          "program": "7c649c422f6208e4.pixel",
+          "sites": 15,
+          "native_instructions": 1028,
+          "ms_per_frame": 0.307,
+          "reports_listed": 39,
+          "capture_status": "needs_replacement_check",
+          "density_score": 0.0044796
+        },
+        {
+          "program": "90f66a7ce8cd6085.compute",
+          "sites": 14,
+          "native_instructions": 3757,
+          "ms_per_frame": 0.926,
+          "reports_listed": 37,
+          "capture_status": "retry_after_recorder_fixes",
+          "density_score": 0.0034506
+        },
+        {
+          "program": "8cb27ccf2d50c606.compute",
+          "sites": 27,
+          "native_instructions": 1442,
+          "ms_per_frame": 0.139,
+          "reports_listed": 30,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0026026
+        },
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 149,
+          "native_instructions": 17331,
+          "ms_per_frame": 0.279,
+          "reports_listed": 34,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0023986
+        },
+        {
+          "program": "a53a7977fe762268.compute",
+          "sites": 96,
+          "native_instructions": 15551,
+          "ms_per_frame": 0.285,
+          "reports_listed": 39,
+          "capture_status": "retry_after_recorder_fixes",
+          "density_score": 0.0017594
+        },
+        {
+          "program": "df3aef23e6df0b24.compute",
+          "sites": 14,
+          "native_instructions": 3399,
+          "ms_per_frame": 0.388,
+          "reports_listed": 22,
+          "capture_status": "retry_after_recorder_fixes",
+          "density_score": 0.0015981
+        },
+        {
+          "program": "9b330a4c15bc3e97.mesh",
+          "sites": 26,
+          "native_instructions": 2909,
+          "ms_per_frame": 0.107,
+          "reports_listed": 32,
+          "capture_status": "structural_blocker",
+          "density_score": 0.0009563
+        },
+        {
+          "program": "a09dcf112c9345a7.pixel",
+          "sites": 6,
+          "native_instructions": 149,
+          "ms_per_frame": 0.023,
+          "reports_listed": 7,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0009262
+        },
+        {
+          "program": "d4f7cbbbf181e452.pixel",
+          "sites": 23,
+          "native_instructions": 5591,
+          "ms_per_frame": 0.214,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0008803
+        },
+        {
+          "program": "1cd9bc634417a981.pixel",
+          "sites": 26,
+          "native_instructions": 3642,
+          "ms_per_frame": 0.122,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.000871
+        }
+      ],
+      "top_capture_eligible": [
+        {
+          "program": "8cb27ccf2d50c606.compute",
+          "sites": 27,
+          "native_instructions": 1442,
+          "ms_per_frame": 0.139,
+          "reports_listed": 30,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0026026
+        },
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 149,
+          "native_instructions": 17331,
+          "ms_per_frame": 0.279,
+          "reports_listed": 34,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0023986
+        },
+        {
+          "program": "a09dcf112c9345a7.pixel",
+          "sites": 6,
+          "native_instructions": 149,
+          "ms_per_frame": 0.023,
+          "reports_listed": 7,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0009262
+        },
+        {
+          "program": "d4f7cbbbf181e452.pixel",
+          "sites": 23,
+          "native_instructions": 5591,
+          "ms_per_frame": 0.214,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0008803
+        },
+        {
+          "program": "1cd9bc634417a981.pixel",
+          "sites": 26,
+          "native_instructions": 3642,
+          "ms_per_frame": 0.122,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.000871
+        },
+        {
+          "program": "2dc364df5d3278b8.compute",
+          "sites": 7,
+          "native_instructions": 1901,
+          "ms_per_frame": 0.208,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0007659
+        },
+        {
+          "program": "3b8e20bfbc47af72.pixel",
+          "sites": 18,
+          "native_instructions": 6107,
+          "ms_per_frame": 0.209,
+          "reports_listed": 30,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.000616
+        },
+        {
+          "program": "60aa3af524b8e3d4.pixel",
+          "sites": 19,
+          "native_instructions": 7252,
+          "ms_per_frame": 0.225,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0005895
+        }
+      ]
+    },
+    "ssa_legacy_fanout_at_least_3_has_proven_uniform_factor": {
+      "top": [
+        {
+          "program": "90f66a7ce8cd6085.compute",
+          "sites": 14,
+          "native_instructions": 3757,
+          "ms_per_frame": 0.926,
+          "reports_listed": 37,
+          "capture_status": "retry_after_recorder_fixes",
+          "density_score": 0.0034506
+        },
+        {
+          "program": "7c649c422f6208e4.pixel",
+          "sites": 8,
+          "native_instructions": 1028,
+          "ms_per_frame": 0.307,
+          "reports_listed": 39,
+          "capture_status": "needs_replacement_check",
+          "density_score": 0.0023891
+        },
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 107,
+          "native_instructions": 17331,
+          "ms_per_frame": 0.279,
+          "reports_listed": 34,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0017225
+        },
+        {
+          "program": "df3aef23e6df0b24.compute",
+          "sites": 14,
+          "native_instructions": 3399,
+          "ms_per_frame": 0.388,
+          "reports_listed": 22,
+          "capture_status": "retry_after_recorder_fixes",
+          "density_score": 0.0015981
+        },
+        {
+          "program": "8cb27ccf2d50c606.compute",
+          "sites": 15,
+          "native_instructions": 1442,
+          "ms_per_frame": 0.139,
+          "reports_listed": 30,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0014459
+        },
+        {
+          "program": "a53a7977fe762268.compute",
+          "sites": 65,
+          "native_instructions": 15551,
+          "ms_per_frame": 0.285,
+          "reports_listed": 39,
+          "capture_status": "retry_after_recorder_fixes",
+          "density_score": 0.0011912
+        },
+        {
+          "program": "43fc2af1f70920f1.pixel",
+          "sites": 1,
+          "native_instructions": 399,
+          "ms_per_frame": 0.281,
+          "reports_listed": 34,
+          "capture_status": "draw_coverage_unresolved",
+          "density_score": 0.0007043
+        },
+        {
+          "program": "d9fcb8a4425fc59b.pixel",
+          "sites": 1,
+          "native_instructions": 399,
+          "ms_per_frame": 0.273,
+          "reports_listed": 36,
+          "capture_status": "draw_coverage_unresolved",
+          "density_score": 0.0006842
+        },
+        {
+          "program": "9b330a4c15bc3e97.mesh",
+          "sites": 18,
+          "native_instructions": 2909,
+          "ms_per_frame": 0.107,
+          "reports_listed": 32,
+          "capture_status": "structural_blocker",
+          "density_score": 0.0006621
+        },
+        {
+          "program": "1cd9bc634417a981.pixel",
+          "sites": 15,
+          "native_instructions": 3642,
+          "ms_per_frame": 0.122,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0005025
+        }
+      ],
+      "top_capture_eligible": [
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 107,
+          "native_instructions": 17331,
+          "ms_per_frame": 0.279,
+          "reports_listed": 34,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0017225
+        },
+        {
+          "program": "8cb27ccf2d50c606.compute",
+          "sites": 15,
+          "native_instructions": 1442,
+          "ms_per_frame": 0.139,
+          "reports_listed": 30,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0014459
+        },
+        {
+          "program": "1cd9bc634417a981.pixel",
+          "sites": 15,
+          "native_instructions": 3642,
+          "ms_per_frame": 0.122,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0005025
+        },
+        {
+          "program": "a09dcf112c9345a7.pixel",
+          "sites": 3,
+          "native_instructions": 149,
+          "ms_per_frame": 0.023,
+          "reports_listed": 7,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0004631
+        },
+        {
+          "program": "d4f7cbbbf181e452.pixel",
+          "sites": 12,
+          "native_instructions": 5591,
+          "ms_per_frame": 0.214,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0004593
+        },
+        {
+          "program": "60aa3af524b8e3d4.pixel",
+          "sites": 13,
+          "native_instructions": 7252,
+          "ms_per_frame": 0.225,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0004033
+        },
+        {
+          "program": "4cde906781d9b043.pixel",
+          "sites": 23,
+          "native_instructions": 6003,
+          "ms_per_frame": 0.087,
+          "reports_listed": 24,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0003333
+        },
+        {
+          "program": "2dc364df5d3278b8.compute",
+          "sites": 3,
+          "native_instructions": 1901,
+          "ms_per_frame": 0.208,
+          "reports_listed": 35,
+          "capture_status": "pilot_eligible",
+          "density_score": 0.0003282
+        }
+      ]
+    },
+    "ssa_select_same_condition_nested_within_8": {
+      "top": [
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 6,
+          "native_instructions": 17331,
+          "ms_per_frame": 0.279,
+          "reports_listed": 34,
+          "capture_status": "pilot_eligible",
+          "density_score": 9.66e-05
+        },
+        {
+          "program": "a5dcdb5ab74beaeb.compute",
+          "sites": 4,
+          "native_instructions": 19576,
+          "ms_per_frame": 0.058,
+          "reports_listed": 13,
+          "capture_status": "structural_blocker",
+          "density_score": 1.19e-05
+        }
+      ],
+      "top_capture_eligible": [
+        {
+          "program": "2fe078146e7045ff.compute",
+          "sites": 6,
+          "native_instructions": 17331,
+          "ms_per_frame": 0.279,
+          "reports_listed": 34,
+          "capture_status": "pilot_eligible",
+          "density_score": 9.66e-05
         }
       ]
     }

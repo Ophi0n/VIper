@@ -1,0 +1,438 @@
+{
+  "scope": "Seven real shader translations, matched root signature per program, AMD gfx1031 driver RGA offline static compilation. Legacy OR and masks variants affect every eligible two-input legacy product. No in-game FPS or GPU duration is inferred.",
+  "compiler": {
+    "amdxc_blake3": "d7662f9a9640edc2",
+    "amdxc_bytes": 82423096,
+    "mode": "amdxc",
+    "rga_args": [
+      "--all-model",
+      "6_6"
+    ]
+  },
+  "host": {
+    "LAB_HOST_AMD": 1,
+    "LAB_HOST_RDNA2": 1,
+    "LAB_HOST_RDNA4": 0,
+    "LAB_NATIVE_HALF": 0,
+    "LAB_NATIVE_HALF_OPS": 0,
+    "LAB_NATIVE_MIN_MAX": 0,
+    "LAB_UNIFORM_READONLY_LOADS": 1,
+    "LARP_HOST_MAX_WAVE": 64,
+    "LARP_VIEW_HEAP_LIMIT": 999999,
+    "LARP_VIEW_TITLE_LIMIT": 606782
+  },
+  "totals": {
+    "base": {
+      "instructions": 165407,
+      "dxil_instructions": 133687,
+      "instructions_delta": {
+        "median": 0,
+        "reduced": 0,
+        "unchanged": 7,
+        "increased": 0
+      },
+      "vgprs_delta": {
+        "median": 0,
+        "reduced": 0,
+        "unchanged": 7,
+        "increased": 0
+      },
+      "sgprs_delta": {
+        "median": 0,
+        "reduced": 0,
+        "unchanged": 7,
+        "increased": 0
+      }
+    },
+    "legacy-or": {
+      "instructions": 163300,
+      "dxil_instructions": 126578,
+      "instructions_delta": {
+        "median": 352,
+        "reduced": 1,
+        "unchanged": 0,
+        "increased": 6
+      },
+      "vgprs_delta": {
+        "median": 1,
+        "reduced": 1,
+        "unchanged": 1,
+        "increased": 5
+      },
+      "sgprs_delta": {
+        "median": 0,
+        "reduced": 3,
+        "unchanged": 1,
+        "increased": 3
+      }
+    },
+    "factor-masks": {
+      "instructions": 154312,
+      "dxil_instructions": 147852,
+      "instructions_delta": {
+        "median": 286,
+        "reduced": 1,
+        "unchanged": 0,
+        "increased": 6
+      },
+      "vgprs_delta": {
+        "median": 11,
+        "reduced": 0,
+        "unchanged": 0,
+        "increased": 7
+      },
+      "sgprs_delta": {
+        "median": 2,
+        "reduced": 3,
+        "unchanged": 0,
+        "increased": 4
+      }
+    },
+    "dependent": {
+      "instructions": 165407,
+      "dxil_instructions": 133687,
+      "instructions_delta": {
+        "median": 0,
+        "reduced": 0,
+        "unchanged": 7,
+        "increased": 0
+      },
+      "vgprs_delta": {
+        "median": 0,
+        "reduced": 0,
+        "unchanged": 7,
+        "increased": 0
+      },
+      "sgprs_delta": {
+        "median": 0,
+        "reduced": 0,
+        "unchanged": 7,
+        "increased": 0
+      }
+    }
+  },
+  "programs": {
+    "2fe078146e7045ff.compute": {
+      "base": {
+        "instructions": 67223,
+        "vgprs": 146,
+        "sgprs": 102,
+        "scratch_bytes": 0,
+        "vgpr_spills": 0,
+        "code_bytes": 391152,
+        "dxil_instructions": 44204,
+        "dxil_max_live_vector": 128,
+        "dxil_blob_matches_base": true
+      },
+      "legacy-or": {
+        "instructions": 60304,
+        "vgprs": 161,
+        "sgprs": 102,
+        "scratch_bytes": 0,
+        "vgpr_spills": 0,
+        "code_bytes": 347332,
+        "dxil_instructions": 41835,
+        "dxil_max_live_vector": 114,
+        "dxil_blob_matches_base": false
+      },
+      "factor-masks": {
+        "instructions": 54082,
+        "vgprs": 161,
+        "sgprs": 100,
+        "scratch_bytes": 0,
+        "vgpr_spills": 0,
+        "code_bytes": 311944,
+        "dxil_instructions": 48859,
+        "dxil_max_live_vector": 128,
+        "dxil_blob_matches_base": false
+      },
+      "dependent": {
+        "instructions": 67223,
+        "vgprs": 146,
+        "sgprs": 102,
+        "scratch_bytes": 0,
+        "vgpr_spills": 0,
+        "code_bytes": 391152,
+        "dxil_instructions": 44204,
+        "dxil_max_live_vector": 128,
+        "dxil_blob_matches_base": true
+      }
+    },
+    "60aa3af524b8e3d4.pixel": {
+      "base": {
+        "instructions": 14942,
+        "vgprs": 233,
+        "sgprs": 102,
+        "scratch_bytes": null,
+        "vgpr_spills": 0,
+        "code_bytes": 87128,
+        "dxil_instructions": 17424,
+        "dxil_max_live_vector": 227,
+        "dxil_blob_matches_base": true
+      },
+      "legacy-or": {
+        "instructions": 15513,
+        "vgprs": 234,
+        "sgprs": 98,
+        "scratch_bytes": null,
+        "vgpr_spills": 0,
+        "code_bytes": 88912,
+        "dxil_instructions": 16522,
+        "dxil_max_live_vector": 195,
+        "dxil_blob_matches_base": false
+      },
+      "factor-masks": {
+        "instructions": 15604,
+        "vgprs": 246,
+        "sgprs": 100,
+        "scratch_bytes": null,
+        "vgpr_spills": 0,
+        "code_bytes": 89876,
+        "dxil_instructions": 19261,
+        "dxil_max_live_vector": 227,
+        "dxil_blob_matches_base": false
+      },
+      "dependent": {
+        "instructions": 14942,
+        "vgprs": 233,
+        "sgprs": 102,
+        "scratch_bytes": null,
+        "vgpr_spills": 0,
+        "code_bytes": 87128,
+        "dxil_instructions": 17424,
+        "dxil_max_live_vector": 227,
+        "dxil_blob_matches_base": true
+      }
+    },
+    "6539386abadf88c7.pixel": {
+      "base": {
+        "instructions": 3299,
+        "vgprs": 53,
+        "sgprs": 72,
+        "scratch_bytes": null,
+        "vgpr_spills": 0,
+        "code_bytes": 17704,
+        "dxil_instructions": 1724,
+        "dxil_max_live_vector": 55,
+        "dxil_blob_matches_base": true
+      },
+      "legacy-or": {
+        "instructions": 3343,
+        "vgprs": 53,
+        "sgprs": 74,
+        "scratch_bytes": null,
+        "vgpr_spills": 0,
+        "code_bytes": 17840,
+        "dxil_instructions": 1649,
+        "dxil_max_live_vector": 55,
+        "dxil_blob_matches_base": false
+      },
+      "factor-masks": {
+        "instructions": 3360,
+        "vgprs": 54,
+        "sgprs": 74,
+        "scratch_bytes": null,
+        "vgpr_spills": 0,
+        "code_bytes": 17844,
+        "dxil_instructions": 1895,
+        "dxil_max_live_vector": 55,
+        "dxil_blob_matches_base": false
+      },
+      "dependent": {
+        "instructions": 3299,
+        "vgprs": 53,
+        "sgprs": 72,
+        "scratch_bytes": null,
+        "vgpr_spills": 0,
+        "code_bytes": 17704,
+        "dxil_instructions": 1724,
+        "dxil_max_live_vector": 55,
+        "dxil_blob_matches_base": true
+      }
+    },
+    "90f66a7ce8cd6085.compute": {
+      "base": {
+        "instructions": 7982,
+        "vgprs": 182,
+        "sgprs": 103,
+        "scratch_bytes": 0,
+        "vgpr_spills": 0,
+        "code_bytes": 46460,
+        "dxil_instructions": 9304,
+        "dxil_max_live_vector": 169,
+        "dxil_blob_matches_base": true
+      },
+      "legacy-or": {
+        "instructions": 8389,
+        "vgprs": 181,
+        "sgprs": 100,
+        "scratch_bytes": 0,
+        "vgpr_spills": 0,
+        "code_bytes": 48196,
+        "dxil_instructions": 8805,
+        "dxil_max_live_vector": 147,
+        "dxil_blob_matches_base": false
+      },
+      "factor-masks": {
+        "instructions": 8401,
+        "vgprs": 193,
+        "sgprs": 100,
+        "scratch_bytes": 0,
+        "vgpr_spills": 0,
+        "code_bytes": 48320,
+        "dxil_instructions": 10296,
+        "dxil_max_live_vector": 169,
+        "dxil_blob_matches_base": false
+      },
+      "dependent": {
+        "instructions": 7982,
+        "vgprs": 182,
+        "sgprs": 103,
+        "scratch_bytes": 0,
+        "vgpr_spills": 0,
+        "code_bytes": 46460,
+        "dxil_instructions": 9304,
+        "dxil_max_live_vector": 169,
+        "dxil_blob_matches_base": true
+      }
+    },
+    "a53a7977fe762268.compute": {
+      "base": {
+        "instructions": 52438,
+        "vgprs": 159,
+        "sgprs": 96,
+        "scratch_bytes": 0,
+        "vgpr_spills": 0,
+        "code_bytes": 307312,
+        "dxil_instructions": 38681,
+        "dxil_max_live_vector": 129,
+        "dxil_blob_matches_base": true
+      },
+      "legacy-or": {
+        "instructions": 55635,
+        "vgprs": 160,
+        "sgprs": 102,
+        "scratch_bytes": 0,
+        "vgpr_spills": 0,
+        "code_bytes": 318460,
+        "dxil_instructions": 36610,
+        "dxil_max_live_vector": 113,
+        "dxil_blob_matches_base": false
+      },
+      "factor-masks": {
+        "instructions": 52558,
+        "vgprs": 162,
+        "sgprs": 102,
+        "scratch_bytes": 0,
+        "vgpr_spills": 0,
+        "code_bytes": 300452,
+        "dxil_instructions": 42773,
+        "dxil_max_live_vector": 129,
+        "dxil_blob_matches_base": false
+      },
+      "dependent": {
+        "instructions": 52438,
+        "vgprs": 159,
+        "sgprs": 96,
+        "scratch_bytes": 0,
+        "vgpr_spills": 0,
+        "code_bytes": 307312,
+        "dxil_instructions": 38681,
+        "dxil_max_live_vector": 129,
+        "dxil_blob_matches_base": true
+      }
+    },
+    "d4f7cbbbf181e452.pixel": {
+      "base": {
+        "instructions": 12136,
+        "vgprs": 123,
+        "sgprs": 98,
+        "scratch_bytes": null,
+        "vgpr_spills": 0,
+        "code_bytes": 71520,
+        "dxil_instructions": 14057,
+        "dxil_max_live_vector": 151,
+        "dxil_blob_matches_base": true
+      },
+      "legacy-or": {
+        "instructions": 12488,
+        "vgprs": 124,
+        "sgprs": 100,
+        "scratch_bytes": null,
+        "vgpr_spills": 0,
+        "code_bytes": 71836,
+        "dxil_instructions": 13309,
+        "dxil_max_live_vector": 144,
+        "dxil_blob_matches_base": false
+      },
+      "factor-masks": {
+        "instructions": 12634,
+        "vgprs": 127,
+        "sgprs": 102,
+        "scratch_bytes": null,
+        "vgpr_spills": 0,
+        "code_bytes": 72240,
+        "dxil_instructions": 15549,
+        "dxil_max_live_vector": 150,
+        "dxil_blob_matches_base": false
+      },
+      "dependent": {
+        "instructions": 12136,
+        "vgprs": 123,
+        "sgprs": 98,
+        "scratch_bytes": null,
+        "vgpr_spills": 0,
+        "code_bytes": 71520,
+        "dxil_instructions": 14057,
+        "dxil_max_live_vector": 151,
+        "dxil_blob_matches_base": true
+      }
+    },
+    "df3aef23e6df0b24.compute": {
+      "base": {
+        "instructions": 7387,
+        "vgprs": 160,
+        "sgprs": 96,
+        "scratch_bytes": 0,
+        "vgpr_spills": 0,
+        "code_bytes": 43096,
+        "dxil_instructions": 8293,
+        "dxil_max_live_vector": 165,
+        "dxil_blob_matches_base": true
+      },
+      "legacy-or": {
+        "instructions": 7628,
+        "vgprs": 178,
+        "sgprs": 92,
+        "scratch_bytes": 0,
+        "vgpr_spills": 0,
+        "code_bytes": 44016,
+        "dxil_instructions": 7848,
+        "dxil_max_live_vector": 144,
+        "dxil_blob_matches_base": false
+      },
+      "factor-masks": {
+        "instructions": 7673,
+        "vgprs": 190,
+        "sgprs": 103,
+        "scratch_bytes": 0,
+        "vgpr_spills": 0,
+        "code_bytes": 44316,
+        "dxil_instructions": 9219,
+        "dxil_max_live_vector": 165,
+        "dxil_blob_matches_base": false
+      },
+      "dependent": {
+        "instructions": 7387,
+        "vgprs": 160,
+        "sgprs": 96,
+        "scratch_bytes": 0,
+        "vgpr_spills": 0,
+        "code_bytes": 43096,
+        "dxil_instructions": 8293,
+        "dxil_max_live_vector": 165,
+        "dxil_blob_matches_base": true
+      }
+    }
+  }
+}
