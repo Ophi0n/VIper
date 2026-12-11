@@ -1,0 +1,18 @@
+{
+  "translation_status": {
+    "ok": 79,
+    "refused": 5
+  },
+  "unique_emitted_min3_sites": 1727,
+  "source_min3_site_count": 1886,
+  "raw_b_at_most_one": 0,
+  "raw_c_at_most_one": 0,
+  "phi_b_at_most_one": 0,
+  "phi_c_at_most_one": 0,
+  "ordinary_proven_a_b": 0,
+  "ordinary_proven_a_c": 0,
+  "phi_proven_a_b": 0,
+  "phi_proven_a_c": 0,
+  "phi_at_most_one_candidates": [],
+  "scope": "Production RDNA2 lowering before cleanup. Duplicate emitted contexts use max upper bound. The scratch-only Phi variant joins incoming unsigned upper bounds by max and returns unknown at the recursion limit; a uses only exact emitted constants."
+}

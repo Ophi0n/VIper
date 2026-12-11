@@ -1,0 +1,101 @@
+{
+  "programs_with_changed_guards": 74,
+  "ranked_by_sampled_coverage_times_static_share": [
+    {
+      "program": "59b1ba494f18c894.pixel",
+      "coverage_ms_per_frame_sampled": 0.186,
+      "sites": 22,
+      "guards_removed_existing": 12,
+      "guards_shortened_existing": 0,
+      "conditional_hits": 0
+    },
+    {
+      "program": "659fe9cae59dbd88.pixel",
+      "coverage_ms_per_frame_sampled": 0.181,
+      "sites": 28,
+      "guards_removed_existing": 14,
+      "guards_shortened_existing": 0,
+      "conditional_hits": 0
+    },
+    {
+      "program": "7115e46a79c78f98.pixel",
+      "coverage_ms_per_frame_sampled": 0.154,
+      "sites": 22,
+      "guards_removed_existing": 10,
+      "guards_shortened_existing": 0,
+      "conditional_hits": 0
+    },
+    {
+      "program": "4a399c417a239bc8.pixel",
+      "coverage_ms_per_frame_sampled": 0.087,
+      "sites": 21,
+      "guards_removed_existing": 14,
+      "guards_shortened_existing": 0,
+      "conditional_hits": 0
+    },
+    {
+      "program": "39f0e9aeb156a61c.compute",
+      "coverage_ms_per_frame_sampled": 0.476,
+      "sites": 128,
+      "guards_removed_existing": 12,
+      "guards_shortened_existing": 0,
+      "conditional_hits": 1
+    },
+    {
+      "program": "191ecaed66eea3b1.compute",
+      "coverage_ms_per_frame_sampled": 0.223,
+      "sites": 717,
+      "guards_removed_existing": 24,
+      "guards_shortened_existing": 94,
+      "conditional_hits": 2
+    },
+    {
+      "program": "19acd330dacc8f32.pixel",
+      "coverage_ms_per_frame_sampled": 0.227,
+      "sites": 765,
+      "guards_removed_existing": 101,
+      "guards_shortened_existing": 0,
+      "conditional_hits": 4
+    },
+    {
+      "program": "43e24028d4a1faef.pixel",
+      "coverage_ms_per_frame_sampled": 0.323,
+      "sites": 112,
+      "guards_removed_existing": 9,
+      "guards_shortened_existing": 0,
+      "conditional_hits": 1
+    },
+    {
+      "program": "3b8e20bfbc47af72.pixel",
+      "coverage_ms_per_frame_sampled": 0.209,
+      "sites": 848,
+      "guards_removed_existing": 105,
+      "guards_shortened_existing": 0,
+      "conditional_hits": 4
+    },
+    {
+      "program": "60aa3af524b8e3d4.pixel",
+      "coverage_ms_per_frame_sampled": 0.225,
+      "sites": 1297,
+      "guards_removed_existing": 109,
+      "guards_shortened_existing": 32,
+      "conditional_hits": 11
+    },
+    {
+      "program": "fd46520032208bed.compute",
+      "coverage_ms_per_frame_sampled": 0.056,
+      "sites": 79,
+      "guards_removed_existing": 32,
+      "guards_shortened_existing": 2,
+      "conditional_hits": 0
+    },
+    {
+      "program": "90f66a7ce8cd6085.compute",
+      "coverage_ms_per_frame_sampled": 0.926,
+      "sites": 615,
+      "guards_removed_existing": 6,
+      "guards_shortened_existing": 7,
+      "conditional_hits": 0
+    }
+  ]
+}

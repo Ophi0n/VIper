@@ -1,0 +1,545 @@
+{
+  "module_sites": {
+    "facts": 4675491,
+    "native_unique": 5135361,
+    "one_constant": 752345,
+    "removed": 199158,
+    "shortened": 60492,
+    "sites": 5136220,
+    "square": 460729,
+    "two_constants": 0
+  },
+  "rules": {
+    "r-348cbe6d6efbaea7": {
+      "hot_core_coverage_ms_per_frame": 3.491,
+      "hot_mathematical_hits": 108,
+      "hot_mode_eligible_hits": null,
+      "hot_most_covered": [
+        {
+          "core_coverage_ms_per_frame": 0.476,
+          "hits": 1,
+          "program": "39f0e9aeb156a61c",
+          "sites": 128,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.323,
+          "hits": 1,
+          "program": "43e24028d4a1faef",
+          "sites": 112,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.285,
+          "hits": 4,
+          "program": "a53a7977fe762268",
+          "sites": 2578,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.279,
+          "hits": 4,
+          "program": "2fe078146e7045ff",
+          "sites": 2984,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.227,
+          "hits": 4,
+          "program": "19acd330dacc8f32",
+          "sites": 765,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.225,
+          "hits": 11,
+          "program": "60aa3af524b8e3d4",
+          "sites": 1297,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.223,
+          "hits": 2,
+          "program": "191ecaed66eea3b1",
+          "sites": 717,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.209,
+          "hits": 4,
+          "program": "3b8e20bfbc47af72",
+          "sites": 848,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.161,
+          "hits": 3,
+          "program": "3592426e3e9142d8",
+          "sites": 87,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.143,
+          "hits": 3,
+          "program": "b58eb3ca6ee46427",
+          "sites": 71,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.122,
+          "hits": 6,
+          "program": "1cd9bc634417a981",
+          "sites": 754,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.094,
+          "hits": 1,
+          "program": "573d1857e903fab5",
+          "sites": 125,
+          "stage": "pixel"
+        }
+      ],
+      "hot_programs": 37,
+      "hot_static_share_weight": 0.03125,
+      "incremental_hits": 0,
+      "mathematical_hits": 12111,
+      "mathematical_unique_native_offsets": 12111,
+      "mode_eligible_hits": null,
+      "nan_not_excluded_hits": 2,
+      "programs": 3549,
+      "proven_finite_hits": 3903,
+      "subnormal_not_excluded_hits": 0
+    },
+    "r-4e18a399ba784a72": {
+      "hot_core_coverage_ms_per_frame": 3.491,
+      "hot_mathematical_hits": 108,
+      "hot_mode_eligible_hits": null,
+      "hot_most_covered": [
+        {
+          "core_coverage_ms_per_frame": 0.476,
+          "hits": 1,
+          "program": "39f0e9aeb156a61c",
+          "sites": 128,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.323,
+          "hits": 1,
+          "program": "43e24028d4a1faef",
+          "sites": 112,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.285,
+          "hits": 4,
+          "program": "a53a7977fe762268",
+          "sites": 2578,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.279,
+          "hits": 4,
+          "program": "2fe078146e7045ff",
+          "sites": 2984,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.227,
+          "hits": 4,
+          "program": "19acd330dacc8f32",
+          "sites": 765,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.225,
+          "hits": 11,
+          "program": "60aa3af524b8e3d4",
+          "sites": 1297,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.223,
+          "hits": 2,
+          "program": "191ecaed66eea3b1",
+          "sites": 717,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.209,
+          "hits": 4,
+          "program": "3b8e20bfbc47af72",
+          "sites": 848,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.161,
+          "hits": 3,
+          "program": "3592426e3e9142d8",
+          "sites": 87,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.143,
+          "hits": 3,
+          "program": "b58eb3ca6ee46427",
+          "sites": 71,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.122,
+          "hits": 6,
+          "program": "1cd9bc634417a981",
+          "sites": 754,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.094,
+          "hits": 1,
+          "program": "573d1857e903fab5",
+          "sites": 125,
+          "stage": "pixel"
+        }
+      ],
+      "hot_programs": 37,
+      "hot_static_share_weight": 0.03125,
+      "incremental_hits": 0,
+      "mathematical_hits": 12111,
+      "mathematical_unique_native_offsets": 12111,
+      "mode_eligible_hits": null,
+      "nan_not_excluded_hits": 2,
+      "programs": 3549,
+      "proven_finite_hits": 3903,
+      "subnormal_not_excluded_hits": 0
+    },
+    "r-91b06479008120c0": {
+      "hot_core_coverage_ms_per_frame": 3.491,
+      "hot_mathematical_hits": 108,
+      "hot_mode_eligible_hits": 0,
+      "hot_most_covered": [
+        {
+          "core_coverage_ms_per_frame": 0.476,
+          "hits": 1,
+          "program": "39f0e9aeb156a61c",
+          "sites": 128,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.323,
+          "hits": 1,
+          "program": "43e24028d4a1faef",
+          "sites": 112,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.285,
+          "hits": 4,
+          "program": "a53a7977fe762268",
+          "sites": 2578,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.279,
+          "hits": 4,
+          "program": "2fe078146e7045ff",
+          "sites": 2984,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.227,
+          "hits": 4,
+          "program": "19acd330dacc8f32",
+          "sites": 765,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.225,
+          "hits": 11,
+          "program": "60aa3af524b8e3d4",
+          "sites": 1297,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.223,
+          "hits": 2,
+          "program": "191ecaed66eea3b1",
+          "sites": 717,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.209,
+          "hits": 4,
+          "program": "3b8e20bfbc47af72",
+          "sites": 848,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.161,
+          "hits": 3,
+          "program": "3592426e3e9142d8",
+          "sites": 87,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.143,
+          "hits": 3,
+          "program": "b58eb3ca6ee46427",
+          "sites": 71,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.122,
+          "hits": 6,
+          "program": "1cd9bc634417a981",
+          "sites": 754,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.094,
+          "hits": 1,
+          "program": "573d1857e903fab5",
+          "sites": 125,
+          "stage": "pixel"
+        }
+      ],
+      "hot_programs": 37,
+      "hot_static_share_weight": 0.03125,
+      "incremental_hits": 0,
+      "mathematical_hits": 12111,
+      "mathematical_unique_native_offsets": 12111,
+      "mode_eligible_hits": 0,
+      "nan_not_excluded_hits": 2,
+      "programs": 3549,
+      "proven_finite_hits": 3903,
+      "subnormal_not_excluded_hits": 0
+    },
+    "r-ad52a326c70696b3": {
+      "hot_core_coverage_ms_per_frame": 3.491,
+      "hot_mathematical_hits": 108,
+      "hot_mode_eligible_hits": 0,
+      "hot_most_covered": [
+        {
+          "core_coverage_ms_per_frame": 0.476,
+          "hits": 1,
+          "program": "39f0e9aeb156a61c",
+          "sites": 128,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.323,
+          "hits": 1,
+          "program": "43e24028d4a1faef",
+          "sites": 112,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.285,
+          "hits": 4,
+          "program": "a53a7977fe762268",
+          "sites": 2578,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.279,
+          "hits": 4,
+          "program": "2fe078146e7045ff",
+          "sites": 2984,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.227,
+          "hits": 4,
+          "program": "19acd330dacc8f32",
+          "sites": 765,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.225,
+          "hits": 11,
+          "program": "60aa3af524b8e3d4",
+          "sites": 1297,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.223,
+          "hits": 2,
+          "program": "191ecaed66eea3b1",
+          "sites": 717,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.209,
+          "hits": 4,
+          "program": "3b8e20bfbc47af72",
+          "sites": 848,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.161,
+          "hits": 3,
+          "program": "3592426e3e9142d8",
+          "sites": 87,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.143,
+          "hits": 3,
+          "program": "b58eb3ca6ee46427",
+          "sites": 71,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.122,
+          "hits": 6,
+          "program": "1cd9bc634417a981",
+          "sites": 754,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.094,
+          "hits": 1,
+          "program": "573d1857e903fab5",
+          "sites": 125,
+          "stage": "pixel"
+        }
+      ],
+      "hot_programs": 37,
+      "hot_static_share_weight": 0.03125,
+      "incremental_hits": 0,
+      "mathematical_hits": 12111,
+      "mathematical_unique_native_offsets": 12111,
+      "mode_eligible_hits": 0,
+      "nan_not_excluded_hits": 2,
+      "programs": 3549,
+      "proven_finite_hits": 3903,
+      "subnormal_not_excluded_hits": 0
+    },
+    "r-d395cd0807fed068": {
+      "hot_core_coverage_ms_per_frame": 3.491,
+      "hot_mathematical_hits": 108,
+      "hot_mode_eligible_hits": 108,
+      "hot_most_covered": [
+        {
+          "core_coverage_ms_per_frame": 0.476,
+          "hits": 1,
+          "program": "39f0e9aeb156a61c",
+          "sites": 128,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.323,
+          "hits": 1,
+          "program": "43e24028d4a1faef",
+          "sites": 112,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.285,
+          "hits": 4,
+          "program": "a53a7977fe762268",
+          "sites": 2578,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.279,
+          "hits": 4,
+          "program": "2fe078146e7045ff",
+          "sites": 2984,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.227,
+          "hits": 4,
+          "program": "19acd330dacc8f32",
+          "sites": 765,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.225,
+          "hits": 11,
+          "program": "60aa3af524b8e3d4",
+          "sites": 1297,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.223,
+          "hits": 2,
+          "program": "191ecaed66eea3b1",
+          "sites": 717,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.209,
+          "hits": 4,
+          "program": "3b8e20bfbc47af72",
+          "sites": 848,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.161,
+          "hits": 3,
+          "program": "3592426e3e9142d8",
+          "sites": 87,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.143,
+          "hits": 3,
+          "program": "b58eb3ca6ee46427",
+          "sites": 71,
+          "stage": "compute"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.122,
+          "hits": 6,
+          "program": "1cd9bc634417a981",
+          "sites": 754,
+          "stage": "pixel"
+        },
+        {
+          "core_coverage_ms_per_frame": 0.094,
+          "hits": 1,
+          "program": "573d1857e903fab5",
+          "sites": 125,
+          "stage": "pixel"
+        }
+      ],
+      "hot_programs": 37,
+      "hot_static_share_weight": 0.03125,
+      "incremental_hits": 0,
+      "mathematical_hits": 12111,
+      "mathematical_unique_native_offsets": 12111,
+      "mode_eligible_hits": 12111,
+      "nan_not_excluded_hits": 2,
+      "programs": 3549,
+      "proven_finite_hits": 3903,
+      "subnormal_not_excluded_hits": 0
+    }
+  },
+  "sampled_core_shader_sites": {
+    "facts": 36247,
+    "native_unique": 40021,
+    "one_constant": 6796,
+    "removed": 1736,
+    "shortened": 544,
+    "sites": 40021,
+    "square": 3774,
+    "two_constants": 0
+  },
+  "scope": {
+    "available": 19070,
+    "core_coverage_ms_per_frame": 9.745,
+    "core_matched": 102,
+    "records": 19070
+  },
+  "scope_notes": {
+    "facts": "Only emitted legacy-product guard sites examined by existing interval analysis; no tiny operands proven.",
+    "incremental": "Rule mathematically applies and today's proof left at least one guard. Zero is expected.",
+    "mode": "A 0xc0 entry fixes f32 flushed; kept-only rules need a kept profile. Zero-test-before-flush rules require a separate semantic assumption. Mathematical predicate hits include proof-profile mismatches.",
+    "weight": "Shader coverage and opcode-share heuristics, not execution frequency or predicted gain."
+  },
+  "status_counts": {
+    "ok": 19062,
+    "translation error": 8
+  }
+}

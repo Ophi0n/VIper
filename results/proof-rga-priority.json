@@ -1,0 +1,401 @@
+{
+  "scope": "B-1 programs with actual guard removal and matching compiled AMD ISA. Score uses whole-shader coverage times a static instruction fraction and rejects higher reported register or scratch usage. It is not a GPU time estimate.",
+  "candidates": [
+    {
+      "program": "43e24028d4a1faef.pixel",
+      "coverage_ms_per_frame_sampled": 0.323,
+      "sites": 112,
+      "guards_removed_existing": 9,
+      "guards_shortened_existing": 0,
+      "conditional_hits": 1,
+      "capture_status": "draw_coverage_unresolved",
+      "amd_isa": {
+        "instructions": [
+          1741,
+          1716
+        ],
+        "vgprs": [
+          43,
+          43
+        ],
+        "sgprs": [
+          90,
+          90
+        ],
+        "scratch_bytes": [
+          null,
+          null
+        ],
+        "vgpr_spills": [
+          0,
+          0
+        ]
+      },
+      "same_isa": false,
+      "weighted_static_cost_score": 0.004638
+    },
+    {
+      "program": "60aa3af524b8e3d4.pixel",
+      "coverage_ms_per_frame_sampled": 0.225,
+      "sites": 1297,
+      "guards_removed_existing": 109,
+      "guards_shortened_existing": 32,
+      "conditional_hits": 11,
+      "capture_status": "pilot_eligible",
+      "amd_isa": {
+        "instructions": [
+          14686,
+          14476
+        ],
+        "vgprs": [
+          233,
+          233
+        ],
+        "sgprs": [
+          102,
+          102
+        ],
+        "scratch_bytes": [
+          null,
+          null
+        ],
+        "vgpr_spills": [
+          0,
+          0
+        ]
+      },
+      "same_isa": false,
+      "weighted_static_cost_score": 0.003217
+    },
+    {
+      "program": "90f66a7ce8cd6085.compute",
+      "coverage_ms_per_frame_sampled": 0.926,
+      "sites": 615,
+      "guards_removed_existing": 6,
+      "guards_shortened_existing": 7,
+      "conditional_hits": 0,
+      "capture_status": "retry_after_recorder_fixes",
+      "amd_isa": {
+        "instructions": [
+          7345,
+          7325
+        ],
+        "vgprs": [
+          183,
+          183
+        ],
+        "sgprs": [
+          103,
+          103
+        ],
+        "scratch_bytes": [
+          0,
+          0
+        ],
+        "vgpr_spills": [
+          0,
+          0
+        ]
+      },
+      "same_isa": false,
+      "weighted_static_cost_score": 0.002521
+    },
+    {
+      "program": "191ecaed66eea3b1.compute",
+      "coverage_ms_per_frame_sampled": 0.223,
+      "sites": 717,
+      "guards_removed_existing": 24,
+      "guards_shortened_existing": 94,
+      "conditional_hits": 2,
+      "capture_status": "needs_replacement_check",
+      "amd_isa": {
+        "instructions": [
+          9720,
+          9619
+        ],
+        "vgprs": [
+          72,
+          72
+        ],
+        "sgprs": [
+          102,
+          102
+        ],
+        "scratch_bytes": [
+          0,
+          0
+        ],
+        "vgpr_spills": [
+          0,
+          0
+        ]
+      },
+      "same_isa": false,
+      "weighted_static_cost_score": 0.002317
+    },
+    {
+      "program": "2fe078146e7045ff.compute",
+      "coverage_ms_per_frame_sampled": 0.279,
+      "sites": 2984,
+      "guards_removed_existing": 75,
+      "guards_shortened_existing": 39,
+      "conditional_hits": 4,
+      "capture_status": "pilot_eligible",
+      "amd_isa": {
+        "instructions": [
+          65707,
+          65301
+        ],
+        "vgprs": [
+          145,
+          145
+        ],
+        "sgprs": [
+          100,
+          100
+        ],
+        "scratch_bytes": [
+          0,
+          0
+        ],
+        "vgpr_spills": [
+          0,
+          0
+        ]
+      },
+      "same_isa": false,
+      "weighted_static_cost_score": 0.001724
+    },
+    {
+      "program": "df3aef23e6df0b24.compute",
+      "coverage_ms_per_frame_sampled": 0.388,
+      "sites": 552,
+      "guards_removed_existing": 2,
+      "guards_shortened_existing": 7,
+      "conditional_hits": 0,
+      "capture_status": "retry_after_recorder_fixes",
+      "amd_isa": {
+        "instructions": [
+          6690,
+          6670
+        ],
+        "vgprs": [
+          177,
+          177
+        ],
+        "sgprs": [
+          100,
+          100
+        ],
+        "scratch_bytes": [
+          0,
+          0
+        ],
+        "vgpr_spills": [
+          0,
+          0
+        ]
+      },
+      "same_isa": false,
+      "weighted_static_cost_score": 0.00116
+    },
+    {
+      "program": "659fe9cae59dbd88.pixel",
+      "coverage_ms_per_frame_sampled": 0.181,
+      "sites": 28,
+      "guards_removed_existing": 14,
+      "guards_shortened_existing": 0,
+      "conditional_hits": 0,
+      "capture_status": "pilot_eligible",
+      "amd_isa": {
+        "instructions": [
+          4986,
+          4958
+        ],
+        "vgprs": [
+          80,
+          80
+        ],
+        "sgprs": [
+          71,
+          71
+        ],
+        "scratch_bytes": [
+          null,
+          null
+        ],
+        "vgpr_spills": [
+          0,
+          0
+        ]
+      },
+      "same_isa": false,
+      "weighted_static_cost_score": 0.001016
+    },
+    {
+      "program": "59b1ba494f18c894.pixel",
+      "coverage_ms_per_frame_sampled": 0.186,
+      "sites": 22,
+      "guards_removed_existing": 12,
+      "guards_shortened_existing": 0,
+      "conditional_hits": 0,
+      "capture_status": "pilot_eligible",
+      "amd_isa": {
+        "instructions": [
+          4765,
+          4741
+        ],
+        "vgprs": [
+          80,
+          80
+        ],
+        "sgprs": [
+          64,
+          64
+        ],
+        "scratch_bytes": [
+          null,
+          null
+        ],
+        "vgpr_spills": [
+          0,
+          0
+        ]
+      },
+      "same_isa": false,
+      "weighted_static_cost_score": 0.000937
+    },
+    {
+      "program": "7115e46a79c78f98.pixel",
+      "coverage_ms_per_frame_sampled": 0.154,
+      "sites": 22,
+      "guards_removed_existing": 10,
+      "guards_shortened_existing": 0,
+      "conditional_hits": 0,
+      "capture_status": "pilot_eligible",
+      "amd_isa": {
+        "instructions": [
+          4471,
+          4451
+        ],
+        "vgprs": [
+          80,
+          79
+        ],
+        "sgprs": [
+          67,
+          67
+        ],
+        "scratch_bytes": [
+          null,
+          null
+        ],
+        "vgpr_spills": [
+          0,
+          0
+        ]
+      },
+      "same_isa": false,
+      "weighted_static_cost_score": 0.000689
+    },
+    {
+      "program": "39f0e9aeb156a61c.compute",
+      "coverage_ms_per_frame_sampled": 0.476,
+      "sites": 128,
+      "guards_removed_existing": 12,
+      "guards_shortened_existing": 0,
+      "conditional_hits": 1,
+      "capture_status": "retry_after_recorder_fixes",
+      "amd_isa": {
+        "instructions": [
+          101323,
+          102873
+        ],
+        "vgprs": [
+          256,
+          256
+        ],
+        "sgprs": [
+          104,
+          104
+        ],
+        "scratch_bytes": [
+          2480,
+          2480
+        ],
+        "vgpr_spills": [
+          0,
+          0
+        ]
+      },
+      "same_isa": false,
+      "weighted_static_cost_score": 0
+    },
+    {
+      "program": "2dc364df5d3278b8.compute",
+      "coverage_ms_per_frame_sampled": 0.208,
+      "sites": 285,
+      "guards_removed_existing": 13,
+      "guards_shortened_existing": 9,
+      "conditional_hits": 0,
+      "capture_status": "pilot_eligible",
+      "amd_isa": {
+        "instructions": [
+          4298,
+          4253
+        ],
+        "vgprs": [
+          75,
+          79
+        ],
+        "sgprs": [
+          96,
+          96
+        ],
+        "scratch_bytes": [
+          0,
+          0
+        ],
+        "vgpr_spills": [
+          0,
+          0
+        ]
+      },
+      "same_isa": false,
+      "weighted_static_cost_score": 0
+    },
+    {
+      "program": "a53a7977fe762268.compute",
+      "coverage_ms_per_frame_sampled": 0.285,
+      "sites": 2578,
+      "guards_removed_existing": 69,
+      "guards_shortened_existing": 53,
+      "conditional_hits": 4,
+      "capture_status": "retry_after_recorder_fixes",
+      "amd_isa": {
+        "instructions": [
+          53449,
+          53084
+        ],
+        "vgprs": [
+          154,
+          154
+        ],
+        "sgprs": [
+          96,
+          97
+        ],
+        "scratch_bytes": [
+          0,
+          0
+        ],
+        "vgpr_spills": [
+          0,
+          0
+        ]
+      },
+      "same_isa": false,
+      "weighted_static_cost_score": 0
+    }
+  ]
+}

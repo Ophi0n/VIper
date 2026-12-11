@@ -1,0 +1,18 @@
+(set-logic QF_BVFP)
+(define-sort F () (_ FloatingPoint 8 24))
+(declare-const condition Bool)
+(declare-const a F)
+(declare-const b F)
+(define-fun tiny ((x F)) Bool (or (fp.isZero x) (fp.isSubnormal x)))
+(assert (not (tiny a)))
+(assert (not (tiny b)))
+; A select or a phi edge returns one of its incoming values.
+(push)
+(assert (tiny (ite condition a b)))
+(check-sat)
+(pop)
+; fabs preserves the zero/subnormal classification.
+(push)
+(assert (tiny (fp.abs a)))
+(check-sat)
+(pop)
