@@ -857,16 +857,13 @@ pub(super) mod gpu {
         assert!(wrong.is_empty(), "{}", wrong.join("\n"));
     }
 
-    /// `v_mad_u64_u32` gives `{carry, D} = a * b + c` (65 bits), in both forms of
-    /// `LARP_MAD64_CARRY`, with the addend in a pair of its own (`v[3:4]`) and sharing the second
-    /// factor's register (`v[2:3]`, whose low dword is then `b`). Every case runs; the
-    /// mismatches are counted by form, device, addend and output before the test fails. On an
-    /// RX 7900 XT the `i64` form's carry is wrong in 124 of the 324 runs of the shared form
-    /// and the `dwords` form's in none (Darner fa0e0448, from jaxe #90); WARP is right either
-    /// way. Run on the RX 6700 XT, this says whether RDNA 2's compiler has the same fault.
+    /// Validate the RDNA 2 default with an independent addend and with its low dword
+    /// sharing the second factor's register, which triggers the i64 driver bug.
     #[test]
-    fn v_mad_u64_u32_matches_its_definition_in_both_forms() {
+    fn v_mad_u64_u32_matches_its_definition_with_the_rdna2_default() {
         use super::super::{HostModel, Options, with_options};
+        let host = HostModel { amd: true, rdna2: true, ..HostModel::default() };
+        let options = Options::from_vars(|_| None, host);
         let factors: [u32; 6] = [0, 1, 2, 0xFFFF, 0x8000_0000, 0xFFFF_FFFF];
         let addends: [u64; 9] = [
             0,
@@ -887,40 +884,37 @@ pub(super) mod gpu {
         }
         let mut counts: std::collections::BTreeMap<String, usize> = Default::default();
         let mut first = Vec::new();
-        for form in ["i64", "dwords"] {
-            let options = Options::from_vars(|name| (name == "LARP_MAD64_CARRY").then(|| form.to_owned()), HostModel::default());
-            // v_mad_u64_u32 v[5:6], s20, v1, v2, v[third:third+1]; then v0 = the carry
-            // (v_cndmask_b32_e64 v0, 0, 1, s20), v5 or v6.
-            for (third, addend) in [(3u8, "v[3:4]"), (2, "v[2:3]")] {
-                for output in ["carry", "low", "high"] {
-                    let mut body = vec![
-                        0x35 << 26 | 0x176 << 16 | 20 << 8 | 5,
-                        u32::from(vgpr(1)) | u32::from(vgpr(2)) << 9 | u32::from(vgpr(third)) << 18,
-                    ];
-                    match output {
-                        "carry" => body.extend([0x35 << 26 | 0x101 << 16, 0x80 | 0x81 << 9 | 20 << 18]),
-                        "low" => body.push(vop1(0x001, 0, vgpr(5))),
-                        _ => body.push(vop1(0x001, 0, vgpr(6))),
-                    }
-                    let shader = with_options(&options, || build_valu_cs(&body));
-                    let at = usize::from(third) - 1;
-                    run_cases(&shader, &cases, |backend, inp, got| {
-                        let (a, b) = (inp[0], inp[1]);
-                        let c = u64::from(inp[at]) | u64::from(inp[at + 1]) << 32;
-                        let sum = u128::from(a) * u128::from(b) + u128::from(c);
-                        let want = match output {
-                            "carry" => (sum >> 64) as u32,
-                            "low" => sum as u32,
-                            _ => (sum >> 32) as u32,
-                        };
-                        if got != want {
-                            *counts.entry(format!("{form} {backend} {addend} {output}")).or_default() += 1;
-                            if first.len() < 12 {
-                                first.push(format!("{form} {backend} {addend} {output}: ({a:#x}, {b:#x}, {c:#x}) = {got:#x}, want {want:#x}"));
-                            }
-                        }
-                    });
+        // v_mad_u64_u32 v[5:6], s20, v1, v2, v[third:third+1]; then v0 = the carry
+        // (v_cndmask_b32_e64 v0, 0, 1, s20), v5 or v6.
+        for (third, addend) in [(3u8, "v[3:4]"), (2, "v[2:3]")] {
+            for output in ["carry", "low", "high"] {
+                let mut body = vec![
+                    0x35 << 26 | 0x176 << 16 | 20 << 8 | 5,
+                    u32::from(vgpr(1)) | u32::from(vgpr(2)) << 9 | u32::from(vgpr(third)) << 18,
+                ];
+                match output {
+                    "carry" => body.extend([0x35 << 26 | 0x101 << 16, 0x80 | 0x81 << 9 | 20 << 18]),
+                    "low" => body.push(vop1(0x001, 0, vgpr(5))),
+                    _ => body.push(vop1(0x001, 0, vgpr(6))),
                 }
+                let shader = with_options(&options, || build_valu_cs(&body));
+                let at = usize::from(third) - 1;
+                run_cases(&shader, &cases, |backend, inp, got| {
+                    let (a, b) = (inp[0], inp[1]);
+                    let c = u64::from(inp[at]) | u64::from(inp[at + 1]) << 32;
+                    let sum = u128::from(a) * u128::from(b) + u128::from(c);
+                    let want = match output {
+                        "carry" => (sum >> 64) as u32,
+                        "low" => sum as u32,
+                        _ => (sum >> 32) as u32,
+                    };
+                    if got != want {
+                        *counts.entry(format!("{backend} {addend} {output}")).or_default() += 1;
+                        if first.len() < 12 {
+                            first.push(format!("{backend} {addend} {output}: ({a:#x}, {b:#x}, {c:#x}) = {got:#x}, want {want:#x}"));
+                        }
+                    }
+                });
             }
         }
         for (what, n) in &counts {

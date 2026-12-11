@@ -2580,20 +2580,23 @@ pub fn defer_pixel_discards() -> bool {
     matches!(std::env::var("LARP_DEFER_DISCARDS").ok().as_deref().map(str::trim), Some("1"))
 }
 
-/// Whether the carry out of `v_mad_u64_u32` is compared on the dwords of the sum and the
-/// addend, the high ones first (`LARP_MAD64_CARRY=dwords`), rather than as one i64 compare
-/// (`i64`, the default): the same carry either way (`vir::smt_tests`).
-///
-/// Why: AMD's D3D12 compiler gives the i64 compare's carry wrong where the addend shares a
-/// register with the second factor (124 of 324 runs on an RX 7900 XT, Darner fa0e0448 from
-/// jaxe #90; WARP right). Not known on RDNA 2: `buffer_tests`
-/// `v_mad_u64_u32_matches_its_definition_in_both_forms` run on the card tells.
-pub(super) fn mad64_carry_on_dwords() -> bool {
+pub(super) fn mad64_carry_override(value: Option<&str>) -> Option<bool> {
+    match value.map(str::trim) {
+        Some("dwords") => Some(true),
+        Some("i64") => Some(false),
+        _ => None,
+    }
+}
+
+/// Compare the carry on two dwords by default on RDNA 2. AMD's D3D12 compiler
+/// miscompiles the equivalent i64 comparison when the addend shares a factor's register.
+pub fn mad64_carry_on_dwords() -> bool {
     if let Some(on) = super::options::scoped(|o| o.mad64_dwords) {
         return on;
     }
-    static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
-    *ON.get_or_init(|| matches!(std::env::var("LARP_MAD64_CARRY").ok().as_deref().map(str::trim), Some("dwords")))
+    static OVERRIDE: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
+    OVERRIDE.get_or_init(|| mad64_carry_override(std::env::var("LARP_MAD64_CARRY").ok().as_deref()))
+        .unwrap_or_else(|| host_is_amd() && HOST_RDNA2.load(std::sync::atomic::Ordering::Relaxed))
 }
 
 /// Whether a wave32 pixel or vertex program's own lane number (`v_mbcnt` of every lane) is

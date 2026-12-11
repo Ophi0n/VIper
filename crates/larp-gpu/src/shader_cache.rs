@@ -116,6 +116,7 @@ fn host_values(hash: &mut blake3::Hasher) {
         u8::from(larp_shader::emit::half_convert::native_ops()),
         u8::from(larp_shader::emit::half_convert::native_min_max()),
         u8::from(larp_shader::emit::host_is_rdna4()),
+        u8::from(larp_shader::emit::mad64_carry_on_dwords()),
         u8::from(larp_shader::emit::scalar_memory()),
         u8::from(larp_shader::emit::wave_flow()),
         // (AMD's own forms of `v_med3_f32`, `v_rcp_f32` and half-float minima)

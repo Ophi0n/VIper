@@ -132,7 +132,8 @@ impl Options {
             legacy_mul_proofs: is("LARP_LEGACY_MUL_PROOFS", "1"),
             fma_form: lower::parse_fma_form(var("LARP_FMA_FORM").as_deref()),
             half_round_add: is("LARP_HALF_ROUND", "add"),
-            mad64_dwords: is("LARP_MAD64_CARRY", "dwords"),
+            mad64_dwords: lower::mad64_carry_override(var("LARP_MAD64_CARRY").as_deref())
+                .unwrap_or(host.amd && host.rdna2),
             lane32: is("LARP_LANE32", "1"),
             legacy_fma_fused: lower::parse_legacy_fma(var("LARP_LEGACY_FMA").as_deref()),
             amd_widen: lower::parse_amd_widen(&var("LARP_AMD_WIDEN").unwrap_or_default()),

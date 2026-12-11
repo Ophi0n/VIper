@@ -732,6 +732,8 @@ fn settings_name_what_is_translated() {
     assert_eq!(of(&[("LARP_SHADER_OPT", "0x7f")], plain()), of(&[], plain()));
     assert_eq!(of(&[("LARP_LOOP_EXIT", edges)], plain()), of(&[], plain()));
     assert_eq!(of(&[("LARP_BVH_FENCES", " 1 ")], rdna2()), of(&[], rdna2()));
+    assert_eq!(of(&[("LARP_MAD64_CARRY", "dwords")], rdna2()), of(&[], rdna2()));
+    assert_ne!(of(&[("LARP_MAD64_CARRY", "i64")], rdna2()), of(&[], rdna2()));
     assert_eq!(of(&[("LARP_NO_LIVE_QUADS", "nonsense")], rdna2()), of(&[], rdna2()));
     assert_eq!(of(&[], HostModel { rdna2: true, ..plain() }), of(&[], plain()));
     assert_ne!(of(&[("LARP_SHADER_OPT", "0")], plain()), of(&[], plain()));
