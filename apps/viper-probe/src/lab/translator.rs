@@ -72,96 +72,9 @@ pub fn program(legacy: bool) -> Vec<u32> {
     code
 }
 
-/// A zlib stream of `data` in stored blocks.
-fn stored(data: &[u8]) -> Vec<u8> {
-    let mut out = vec![0x78, 0x01];
-    let mut chunks = data.chunks(0xFFFF).peekable();
-    while let Some(chunk) = chunks.next() {
-        out.push(u8::from(chunks.peek().is_none()));
-        out.extend((chunk.len() as u16).to_le_bytes());
-        out.extend((!(chunk.len() as u16)).to_le_bytes());
-        out.extend(chunk);
-    }
-    let (a, b) = data.iter().fold((1u32, 0u32), |(a, b), &byte| {
-        let a = (a + u32::from(byte)) % 65521;
-        (a, (b + a) % 65521)
-    });
-    out.extend((b << 16 | a).to_be_bytes());
-    out
-}
-
-/// A console container holding the wave32 compute program `code` of 64 threads, by the
-/// layout `larp_shader::native` documents.
+/// A synthetic compute container with the translator probe's three table views.
 pub fn container(code: &[u32]) -> Vec<u8> {
-    const ABSENT: u64 = 0xDEAD_BEEF_DEAD_BEEF;
-    const RECORD: usize = 0x68;
-    const STAGE_DATA: usize = RECORD + 0x54;
-    const LAYOUT: usize = STAGE_DATA + 0x34;
-    const USED: usize = LAYOUT + 2 * 20;
-    const VIEWS: [(u8, u32); 3] = [(3, 0), (3, 8), (2, 16)];
-    const CODE: usize = USED + VIEWS.len() * 20;
-    let code: Vec<u8> = code.iter().flat_map(|w| w.to_le_bytes()).collect();
-    let mut payload = vec![0u8; CODE];
-    let put32 = |p: &mut [u8], at: usize, v: u32| p[at..at + 4].copy_from_slice(&v.to_le_bytes());
-    let put64 = |p: &mut [u8], at: usize, v: u64| p[at..at + 8].copy_from_slice(&v.to_le_bytes());
-    put64(&mut payload, 0, 6);
-    for slot in (0x08..RECORD).step_by(8) {
-        put64(
-            &mut payload,
-            slot,
-            if slot == 0x60 { RECORD as u64 } else { ABSENT },
-        );
-    }
-    put64(&mut payload, RECORD, CODE as u64);
-    put64(&mut payload, RECORD + 0x08, code.len() as u64);
-    put32(&mut payload, RECORD + 0x14, 1 << 5);
-    put64(&mut payload, RECORD + 0x28, LAYOUT as u64);
-    put64(&mut payload, RECORD + 0x30, USED as u64);
-    put32(&mut payload, RECORD + 0x38, 2);
-    put32(&mut payload, RECORD + 0x3c, VIEWS.len() as u32);
-    put32(&mut payload, RECORD + 0x50, 8);
-    put32(&mut payload, STAGE_DATA + 0x24, 5 << 1 | 1 << 7);
-    put32(&mut payload, STAGE_DATA + 0x28, 64);
-    put32(&mut payload, STAGE_DATA + 0x2c, 1);
-    put32(&mut payload, STAGE_DATA + 0x30, 1);
-    put32(&mut payload, LAYOUT + 8, 4);
-    put32(&mut payload, LAYOUT + 20, 3);
-    put32(&mut payload, LAYOUT + 20 + 8, 1);
-    payload[LAYOUT + 20 + 16] = 4;
-    payload[LAYOUT + 20 + 17] = 1;
-    for (n, (kind, offset)) in VIEWS.into_iter().enumerate() {
-        let at = USED + 20 * n;
-        payload[at..at + 2].copy_from_slice(&[kind, 3]);
-        put32(&mut payload, at + 4, offset);
-        payload[at + 16..at + 19].copy_from_slice(&[4, 4, 1]);
-    }
-    payload.extend(&code);
-    let mut fssm = b"FSSM".to_vec();
-    fssm.extend(0x101u32.to_le_bytes());
-    fssm.extend((payload.len() as u64).to_le_bytes());
-    fssm.extend(&payload);
-    let packed = stored(&fssm);
-    let mut blob = b"XBCH".to_vec();
-    blob.extend(3u32.to_le_bytes());
-    blob.extend((packed.len() as u64).to_le_bytes());
-    blob.extend((fssm.len() as u64).to_le_bytes());
-    blob.extend(&packed);
-    let mut part = vec![0u8; 0x18];
-    part.extend(b"XDAT");
-    for word in [1, 0x24, 0x0d, 0x30, blob.len() as u32] {
-        part.extend(word.to_le_bytes());
-    }
-    part.extend(&blob);
-    let mut dxbc = b"DXBC".to_vec();
-    dxbc.extend([0; 16]);
-    dxbc.extend([1, 0, 0, 0]);
-    for word in [0x24 + 8 + part.len() as u32, 1, 0x24] {
-        dxbc.extend(word.to_le_bytes());
-    }
-    dxbc.extend(b"DXIL");
-    dxbc.extend((part.len() as u32).to_le_bytes());
-    dxbc.extend(&part);
-    dxbc
+    viper_capture::synthetic::console_compute(code, 0, &[(3, 0), (3, 8), (2, 16)], &[])
 }
 
 /// What `viper-lab` takes an RX 6700 XT for.
