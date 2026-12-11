@@ -1,0 +1,730 @@
+{
+  "scope": "AMD compiler disassembly from archived gfx1031 offline compilations. Counts are static, with the full instruction denominator. They do not measure scheduling or GPU performance.",
+  "programs": {
+    "90f66a7ce8cd6085.compute": {
+      "sites": 143,
+      "coverage_ms": 0.926,
+      "comparisons": {
+        "base": {
+          "instructions": 7345,
+          "valu": 4806,
+          "salu": 2461,
+          "cmp_f32": 706,
+          "condmask": 793,
+          "fmin_f32": 511,
+          "mul_f32": 628,
+          "read_first_lane": 42,
+          "notable_changes": []
+        },
+        "legacy-or": {
+          "instructions": 7702,
+          "valu": 4642,
+          "salu": 2982,
+          "cmp_f32": 936,
+          "condmask": 793,
+          "fmin_f32": 21,
+          "mul_f32": 628,
+          "read_first_lane": 42,
+          "notable_changes": [
+            {
+              "op": "v_min_f32_e64",
+              "delta": -490
+            },
+            {
+              "op": "s_nor_b32",
+              "delta": 488
+            },
+            {
+              "op": "v_cmp_eq_f32_e64",
+              "delta": 449
+            },
+            {
+              "op": "v_cmp_neq_f32_e32",
+              "delta": -376
+            },
+            {
+              "op": "v_cmp_eq_f32_e32",
+              "delta": 274
+            },
+            {
+              "op": "v_cmp_neq_f32_e64",
+              "delta": -117
+            },
+            {
+              "op": "v_readlane_b32",
+              "delta": 62
+            },
+            {
+              "op": "s_waitcnt",
+              "delta": 34
+            }
+          ]
+        },
+        "legacy-proofs": {
+          "instructions": 7325,
+          "valu": 4786,
+          "salu": 2461,
+          "cmp_f32": 700,
+          "condmask": 787,
+          "fmin_f32": 503,
+          "mul_f32": 628,
+          "read_first_lane": 42,
+          "notable_changes": [
+            {
+              "op": "v_min_f32_e64",
+              "delta": -8
+            },
+            {
+              "op": "v_cmp_neq_f32_e32",
+              "delta": -5
+            },
+            {
+              "op": "v_cndmask_b32_e32",
+              "delta": -5
+            },
+            {
+              "op": "v_cmp_neq_f32_e64",
+              "delta": -1
+            },
+            {
+              "op": "v_cndmask_b32_e64",
+              "delta": -1
+            }
+          ]
+        },
+        "legacy-or-proofs": {
+          "instructions": 7667,
+          "valu": 4610,
+          "salu": 2979,
+          "cmp_f32": 926,
+          "condmask": 787,
+          "fmin_f32": 21,
+          "mul_f32": 628,
+          "read_first_lane": 42,
+          "notable_changes": [
+            {
+              "op": "v_min_f32_e64",
+              "delta": -490
+            },
+            {
+              "op": "s_nor_b32",
+              "delta": 480
+            },
+            {
+              "op": "v_cmp_eq_f32_e64",
+              "delta": 439
+            },
+            {
+              "op": "v_cmp_neq_f32_e32",
+              "delta": -378
+            },
+            {
+              "op": "v_cmp_eq_f32_e32",
+              "delta": 272
+            },
+            {
+              "op": "v_cmp_neq_f32_e64",
+              "delta": -113
+            },
+            {
+              "op": "v_readlane_b32",
+              "delta": 62
+            },
+            {
+              "op": "s_waitcnt",
+              "delta": 33
+            }
+          ]
+        }
+      }
+    },
+    "df3aef23e6df0b24.compute": {
+      "sites": 119,
+      "coverage_ms": 0.388,
+      "comparisons": {
+        "base": {
+          "instructions": 6690,
+          "valu": 4310,
+          "salu": 2308,
+          "cmp_f32": 641,
+          "condmask": 721,
+          "fmin_f32": 455,
+          "mul_f32": 565,
+          "read_first_lane": 28,
+          "notable_changes": []
+        },
+        "legacy-or": {
+          "instructions": 6990,
+          "valu": 4166,
+          "salu": 2752,
+          "cmp_f32": 860,
+          "condmask": 721,
+          "fmin_f32": 19,
+          "mul_f32": 565,
+          "read_first_lane": 28,
+          "notable_changes": [
+            {
+              "op": "v_min_f32_e64",
+              "delta": -436
+            },
+            {
+              "op": "s_nor_b32",
+              "delta": 434
+            },
+            {
+              "op": "v_cmp_eq_f32_e64",
+              "delta": 416
+            },
+            {
+              "op": "v_cmp_neq_f32_e32",
+              "delta": -336
+            },
+            {
+              "op": "v_cmp_eq_f32_e32",
+              "delta": 242
+            },
+            {
+              "op": "v_cmp_neq_f32_e64",
+              "delta": -103
+            },
+            {
+              "op": "v_readlane_b32",
+              "delta": 37
+            },
+            {
+              "op": "v_writelane_b32",
+              "delta": 29
+            }
+          ]
+        },
+        "legacy-proofs": {
+          "instructions": 6670,
+          "valu": 4298,
+          "salu": 2300,
+          "cmp_f32": 639,
+          "condmask": 719,
+          "fmin_f32": 447,
+          "mul_f32": 565,
+          "read_first_lane": 28,
+          "notable_changes": [
+            {
+              "op": "s_nop",
+              "delta": -8
+            },
+            {
+              "op": "v_min_f32_e64",
+              "delta": -8
+            },
+            {
+              "op": "v_cmp_neq_f32_e32",
+              "delta": -1
+            },
+            {
+              "op": "v_cmp_neq_f32_e64",
+              "delta": -1
+            },
+            {
+              "op": "v_cndmask_b32_e32",
+              "delta": -1
+            },
+            {
+              "op": "v_cndmask_b32_e64",
+              "delta": -1
+            }
+          ]
+        },
+        "legacy-or-proofs": {
+          "instructions": 6968,
+          "valu": 4158,
+          "salu": 2738,
+          "cmp_f32": 854,
+          "condmask": 719,
+          "fmin_f32": 19,
+          "mul_f32": 565,
+          "read_first_lane": 28,
+          "notable_changes": [
+            {
+              "op": "v_min_f32_e64",
+              "delta": -436
+            },
+            {
+              "op": "s_nor_b32",
+              "delta": 426
+            },
+            {
+              "op": "v_cmp_eq_f32_e64",
+              "delta": 406
+            },
+            {
+              "op": "v_cmp_neq_f32_e32",
+              "delta": -334
+            },
+            {
+              "op": "v_cmp_eq_f32_e32",
+              "delta": 240
+            },
+            {
+              "op": "v_cmp_neq_f32_e64",
+              "delta": -99
+            },
+            {
+              "op": "v_readlane_b32",
+              "delta": 37
+            },
+            {
+              "op": "v_writelane_b32",
+              "delta": 29
+            }
+          ]
+        }
+      }
+    },
+    "2fe078146e7045ff.compute": {
+      "sites": 696,
+      "coverage_ms": 0.279,
+      "comparisons": {
+        "base": {
+          "instructions": 65707,
+          "valu": 48203,
+          "salu": 17142,
+          "cmp_f32": 6545,
+          "condmask": 8245,
+          "fmin_f32": 5136,
+          "mul_f32": 6646,
+          "read_first_lane": 906,
+          "notable_changes": []
+        },
+        "legacy-or": {
+          "instructions": 64530,
+          "valu": 43028,
+          "salu": 21142,
+          "cmp_f32": 8335,
+          "condmask": 7894,
+          "fmin_f32": 151,
+          "mul_f32": 6259,
+          "read_first_lane": 829,
+          "notable_changes": [
+            {
+              "op": "v_cmp_eq_f32_e64",
+              "delta": 5313
+            },
+            {
+              "op": "v_min_f32_e64",
+              "delta": -4981
+            },
+            {
+              "op": "s_nor_b32",
+              "delta": 4615
+            },
+            {
+              "op": "v_cmp_neq_f32_e32",
+              "delta": -2911
+            },
+            {
+              "op": "v_cmp_neq_f32_e64",
+              "delta": -2079
+            },
+            {
+              "op": "v_cmp_eq_f32_e32",
+              "delta": 1497
+            },
+            {
+              "op": "v_mov_b32_e32",
+              "delta": -584
+            },
+            {
+              "op": "v_cndmask_b32_e32",
+              "delta": -519
+            }
+          ]
+        },
+        "legacy-proofs": {
+          "instructions": 65301,
+          "valu": 47779,
+          "salu": 17160,
+          "cmp_f32": 6390,
+          "condmask": 8099,
+          "fmin_f32": 5019,
+          "mul_f32": 6646,
+          "read_first_lane": 914,
+          "notable_changes": [
+            {
+              "op": "v_cmp_neq_f32_e32",
+              "delta": -126
+            },
+            {
+              "op": "v_cndmask_b32_e32",
+              "delta": -122
+            },
+            {
+              "op": "v_min_f32_e64",
+              "delta": -117
+            },
+            {
+              "op": "v_mov_b32_e32",
+              "delta": -48
+            },
+            {
+              "op": "v_swap_b32",
+              "delta": 34
+            },
+            {
+              "op": "v_cmp_neq_f32_e64",
+              "delta": -32
+            },
+            {
+              "op": "v_cndmask_b32_e64",
+              "delta": -24
+            },
+            {
+              "op": "v_cmp_lt_f32_e64",
+              "delta": 13
+            }
+          ]
+        },
+        "legacy-or-proofs": {
+          "instructions": 64632,
+          "valu": 43295,
+          "salu": 20977,
+          "cmp_f32": 8098,
+          "condmask": 7751,
+          "fmin_f32": 151,
+          "mul_f32": 6259,
+          "read_first_lane": 837,
+          "notable_changes": [
+            {
+              "op": "v_cmp_eq_f32_e64",
+              "delta": 5191
+            },
+            {
+              "op": "v_min_f32_e64",
+              "delta": -4981
+            },
+            {
+              "op": "s_nor_b32",
+              "delta": 4503
+            },
+            {
+              "op": "v_cmp_neq_f32_e32",
+              "delta": -2931
+            },
+            {
+              "op": "v_cmp_neq_f32_e64",
+              "delta": -2101
+            },
+            {
+              "op": "v_cmp_eq_f32_e32",
+              "delta": 1424
+            },
+            {
+              "op": "v_readlane_b32",
+              "delta": 1077
+            },
+            {
+              "op": "v_cndmask_b32_e32",
+              "delta": -633
+            }
+          ]
+        }
+      }
+    },
+    "a53a7977fe762268.compute": {
+      "sites": 586,
+      "coverage_ms": 0.285,
+      "comparisons": {
+        "base": {
+          "instructions": 53449,
+          "valu": 37234,
+          "salu": 15914,
+          "cmp_f32": 5296,
+          "condmask": 6492,
+          "fmin_f32": 4185,
+          "mul_f32": 5359,
+          "read_first_lane": 148,
+          "notable_changes": []
+        },
+        "legacy-or": {
+          "instructions": 53287,
+          "valu": 32978,
+          "salu": 20010,
+          "cmp_f32": 6732,
+          "condmask": 6144,
+          "fmin_f32": 137,
+          "mul_f32": 4972,
+          "read_first_lane": 151,
+          "notable_changes": [
+            {
+              "op": "v_cmp_eq_f32_e64",
+              "delta": 4094
+            },
+            {
+              "op": "v_min_f32_e64",
+              "delta": -4044
+            },
+            {
+              "op": "s_nor_b64",
+              "delta": 3718
+            },
+            {
+              "op": "v_cmp_neq_f32_e32",
+              "delta": -2531
+            },
+            {
+              "op": "v_cmp_neq_f32_e64",
+              "delta": -1530
+            },
+            {
+              "op": "v_cmp_eq_f32_e32",
+              "delta": 1433
+            },
+            {
+              "op": "v_mul_f32_e32",
+              "delta": -373
+            },
+            {
+              "op": "v_cndmask_b32_e32",
+              "delta": -359
+            }
+          ]
+        },
+        "legacy-proofs": {
+          "instructions": 53084,
+          "valu": 36842,
+          "salu": 15941,
+          "cmp_f32": 5146,
+          "condmask": 6375,
+          "fmin_f32": 4065,
+          "mul_f32": 5359,
+          "read_first_lane": 148,
+          "notable_changes": [
+            {
+              "op": "v_cmp_neq_f32_e32",
+              "delta": -159
+            },
+            {
+              "op": "v_cndmask_b32_e32",
+              "delta": -135
+            },
+            {
+              "op": "v_min_f32_e64",
+              "delta": -120
+            },
+            {
+              "op": "v_cmp_gt_f32_e32",
+              "delta": 23
+            },
+            {
+              "op": "v_cmp_lt_f32_e64",
+              "delta": -23
+            },
+            {
+              "op": "v_cndmask_b32_e64",
+              "delta": 18
+            },
+            {
+              "op": "s_waitcnt",
+              "delta": 14
+            },
+            {
+              "op": "v_writelane_b32",
+              "delta": 14
+            }
+          ]
+        },
+        "legacy-or-proofs": {
+          "instructions": 52880,
+          "valu": 32716,
+          "salu": 19865,
+          "cmp_f32": 6514,
+          "condmask": 6030,
+          "fmin_f32": 137,
+          "mul_f32": 4972,
+          "read_first_lane": 151,
+          "notable_changes": [
+            {
+              "op": "v_min_f32_e64",
+              "delta": -4044
+            },
+            {
+              "op": "v_cmp_eq_f32_e64",
+              "delta": 3970
+            },
+            {
+              "op": "s_nor_b64",
+              "delta": 3603
+            },
+            {
+              "op": "v_cmp_neq_f32_e32",
+              "delta": -2551
+            },
+            {
+              "op": "v_cmp_neq_f32_e64",
+              "delta": -1542
+            },
+            {
+              "op": "v_cmp_eq_f32_e32",
+              "delta": 1371
+            },
+            {
+              "op": "v_cndmask_b32_e32",
+              "delta": -450
+            },
+            {
+              "op": "v_mul_f32_e32",
+              "delta": -374
+            }
+          ]
+        }
+      }
+    },
+    "2dc364df5d3278b8.compute": {
+      "sites": 50,
+      "coverage_ms": 0.208,
+      "comparisons": {
+        "base": {
+          "instructions": 4298,
+          "valu": 3053,
+          "salu": 1179,
+          "cmp_f32": 405,
+          "condmask": 518,
+          "fmin_f32": 269,
+          "mul_f32": 382,
+          "read_first_lane": 19,
+          "notable_changes": []
+        },
+        "legacy-or": {
+          "instructions": 4398,
+          "valu": 2905,
+          "salu": 1427,
+          "cmp_f32": 498,
+          "condmask": 518,
+          "fmin_f32": 28,
+          "mul_f32": 382,
+          "read_first_lane": 19,
+          "notable_changes": [
+            {
+              "op": "v_cmp_eq_f32_e64",
+              "delta": 248
+            },
+            {
+              "op": "v_min_f32_e64",
+              "delta": -241
+            },
+            {
+              "op": "s_nor_b32",
+              "delta": 236
+            },
+            {
+              "op": "v_cmp_neq_f32_e32",
+              "delta": -173
+            },
+            {
+              "op": "v_cmp_eq_f32_e32",
+              "delta": 90
+            },
+            {
+              "op": "v_cmp_neq_f32_e64",
+              "delta": -72
+            },
+            {
+              "op": "v_cndmask_b32_e32",
+              "delta": -24
+            },
+            {
+              "op": "v_cndmask_b32_e64",
+              "delta": 24
+            }
+          ]
+        },
+        "legacy-proofs": {
+          "instructions": 4253,
+          "valu": 2994,
+          "salu": 1193,
+          "cmp_f32": 383,
+          "condmask": 502,
+          "fmin_f32": 251,
+          "mul_f32": 382,
+          "read_first_lane": 19,
+          "notable_changes": [
+            {
+              "op": "v_min_f32_e64",
+              "delta": -18
+            },
+            {
+              "op": "s_nop",
+              "delta": 16
+            },
+            {
+              "op": "v_cndmask_b32_e32",
+              "delta": -16
+            },
+            {
+              "op": "v_cmp_neq_f32_e32",
+              "delta": -15
+            },
+            {
+              "op": "v_cmp_neq_f32_e64",
+              "delta": -9
+            },
+            {
+              "op": "v_cmp_gt_f32_e64",
+              "delta": -3
+            },
+            {
+              "op": "v_cmp_lt_f32_e32",
+              "delta": 3
+            },
+            {
+              "op": "v_max_f32_e64",
+              "delta": -3
+            }
+          ]
+        },
+        "legacy-or-proofs": {
+          "instructions": 4315,
+          "valu": 2856,
+          "salu": 1393,
+          "cmp_f32": 468,
+          "condmask": 502,
+          "fmin_f32": 28,
+          "mul_f32": 382,
+          "read_first_lane": 19,
+          "notable_changes": [
+            {
+              "op": "v_min_f32_e64",
+              "delta": -241
+            },
+            {
+              "op": "v_cmp_eq_f32_e64",
+              "delta": 228
+            },
+            {
+              "op": "s_nor_b32",
+              "delta": 218
+            },
+            {
+              "op": "v_cmp_neq_f32_e32",
+              "delta": -172
+            },
+            {
+              "op": "v_cmp_eq_f32_e32",
+              "delta": 86
+            },
+            {
+              "op": "v_cmp_neq_f32_e64",
+              "delta": -79
+            },
+            {
+              "op": "v_cndmask_b32_e32",
+              "delta": -34
+            },
+            {
+              "op": "v_cndmask_b32_e64",
+              "delta": 18
+            }
+          ]
+        }
+      }
+    }
+  }
+}
