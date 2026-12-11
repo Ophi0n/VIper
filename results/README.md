@@ -29,3 +29,11 @@ The RX 6700 XT throughput probe times the exact guards at 15,928 ns per iteratio
 Hardware replays reproduced outputs for the indirect and depth fixtures. Autolab processed the title and synthetic packets together. The title program passed A/A at 2% in both processes and none of its seven variants won. The short synthetic program failed A/A equivalence in one process. A separate restored-eight run gave equal 705 ns medians with 9.06% residual noise, so it remains inconclusive.
 
 [Conditional Synth rules](conditional-rules.jsonl) retains all seven proved records and their preconditions. Selection requires static proof of the predicates at the relevant sites and evidence of incremental hardware benefit.
+
+## Conditional rule coverage
+
+The [min3 scan](min3-summary.json) uses the existing native decoder and SSA IR over all 19,070 unique shaders. It finds 1,886 reachable `v_min3_u32` sites in 84 programs with zero decode or selected SSA failures. Neither `r-c4f70e94b2519838` nor `r-6bf997ef3a73bc39` has a proven site under immediate values and same-block SSA with identical EXEC. No site even proves the small-operand bound, before asking whether the other operand is nonzero. The four carriers in accepted CardTimes B-1 account for 0.688 ms per frame for the whole shaders. Their archived gfx1031 output already uses native `v_min3_u32`. Cross-block facts may increase the lower bound. The current evidence gives no priority to adding a pass for these guards.
+
+For the five legacy predicates, [three Z3 queries](conditional-guard-implications.smt2) establish that the conditional target operands reduce to the ordinary multiply when both input facts exclude zero and denormals. The ordered predicate additionally excludes NaN on its first operand. The existing `LARP_LEGACY_MUL_PROOFS` pass already emits the ordinary multiply for those facts. The conditional record adds no incremental DXIL rewrite at such a site.
+
+The limited-occupancy L4 control also failed the noise threshold. A separate restored-eight A/A probe produced 705 ns on both sides, with 9.06% residual noise. The run store rejected both sides as an accepted comparison. Increasing the repeated work helped reduce noise from the single-wave scale but did not make the short replay conclusive.

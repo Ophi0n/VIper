@@ -1,0 +1,58 @@
+{
+  "scope": "original native program, reachable instruction, RDNA2 inline encodings, same-block SSA with identical EXEC for vector facts",
+  "counts": {
+    "archive_union_unique_shaders": 19070,
+    "decode_fail": 0,
+    "min3_ir_fail": 0,
+    "min3_programs": 84,
+    "occurrences": 1886,
+    "plain_sites": 1886,
+    "immediate_b": 0,
+    "immediate_c": 0,
+    "immediate_either": 0,
+    "proven_b": 0,
+    "proven_c": 0,
+    "proven_either": 0,
+    "proven_zero": 0,
+    "proven_one": 0,
+    "unknown_a": 0,
+    "bounded_bc": 0
+  },
+  "rule_ids": {
+    "proven_b": "r-c4f70e94b2519838",
+    "proven_c": "r-6bf997ef3a73bc39"
+  },
+  "authoritative_core": "campaign 18 CardTimes B-1",
+  "timed_shader_count": 4,
+  "timed_shader_ms_per_frame_sum": 0.688,
+  "timed_programs": [
+    {
+      "program": "6d7fe7745ab9c6d8.compute",
+      "ms_per_frame_lower_bound": 0.355,
+      "occurrences": 21,
+      "proven_sites": 0
+    },
+    {
+      "program": "3592426e3e9142d8.compute",
+      "ms_per_frame_lower_bound": 0.161,
+      "occurrences": 24,
+      "proven_sites": 0
+    },
+    {
+      "program": "b58eb3ca6ee46427.compute",
+      "ms_per_frame_lower_bound": 0.143,
+      "occurrences": 24,
+      "proven_sites": 0
+    },
+    {
+      "program": "36f04a4ed0ad1d9b.compute",
+      "ms_per_frame_lower_bound": 0.029,
+      "occurrences": 12,
+      "proven_sites": 0
+    }
+  ],
+  "limitations": [
+    "Zero is the verified lower bound, not a proof of absence under data-dependent branch guards, cross-block facts or possible stronger analysis.",
+    "Core timings cover the complete shaders that contain an opcode; these times are not attributable to min3."
+  ]
+}
