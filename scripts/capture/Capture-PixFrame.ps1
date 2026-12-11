@@ -3,8 +3,8 @@
 UNTESTED. Level-B capture of one translated frame with PIX, then its events timed by pixtool.
 
 .DESCRIPTION
-Never run yet: written from PIX's documentation (docs/viper/lab/recherche-capture-rejeu.md,
-section 4.2) and the protocol of docs/viper/lab/capture-niveau-c.md, section "Niveau B".
+The protocol is preserved in the archive/viper-before-consolidation-2026-12-11 tag,
+docs/viper/lab/capture-niveau-c.md, section "Niveau B".
 
 Starts a release package's launcher with LARP_PIX=1 (PIX's capture libraries loaded before
 the device, so PIX can attach) and LARP_MARKERS=1 (a marker naming the title's programs before

@@ -1,6 +1,6 @@
 <#
 .SYNOPSIS
-Runs the A/B/A/B benchmark of docs/viper/07-protocole-de-mesure.md, step 4.
+Runs paired benchmark rounds with the game's launcher.
 
 .DESCRIPTION
 Starts a release package's launcher once per run, -Runs rounds of A and B, with each side's
@@ -8,8 +8,8 @@ LARP_* variables set for that run only. You load the save and drive the route.
 
 Within each round the sides run in an order drawn from -Seed (-Order random, the default),
 or A then B (-Order fixed); the seed, the round and the position are kept in run.json. Three
-rounds can never give an exact rank test below p = 0.10: six is the floor, eight to ten is
-better (docs/viper/lab/recherche-mesure.md). -Sides A or -Sides B runs one side only.
+rounds can never give an exact rank test below p = 0.10. See scripts/bench/README.md for
+the runner and reporting workflow. -Sides A or -Sides B runs one side only.
 
 A run ends when larp.exe exits, or -Seconds after the world is on screen; the game is then
 closed. The source has no log line for "the world is running" ("the title gets its input"

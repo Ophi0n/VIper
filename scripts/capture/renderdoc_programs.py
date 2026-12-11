@@ -1,8 +1,8 @@
 """UNTESTED. GPU time per title program in a RenderDoc capture, and with DXIL substituted.
 
-Never run: written from RenderDoc's Python API documentation (FetchCounters, BuildTargetShader,
-ReplaceResource, RemoveReplacement), see docs/viper/lab/capture-niveau-c.md, "Niveau B". Runs in
-RenderDoc's own Python (qrenderdoc's shell, or a Python with the renderdoc module on its path).
+Runs in RenderDoc's own Python (qrenderdoc's shell, or a Python with the renderdoc module
+on its path). The experimental protocol is in docs/viper/lab/capture-niveau-c.md,
+"Niveau B", at the archive/viper-before-consolidation-2026-12-11 tag.
 
 The capture is of a release build with LARP_MARKERS=1: a marker "<kind> [<stage> <hash>, ...]"
 before every draw and dispatch names the title's programs. Each draw or dispatch is charged to

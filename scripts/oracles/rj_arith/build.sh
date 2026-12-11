@@ -4,8 +4,8 @@
 #
 #   scripts/oracles/rj_arith/build.sh <work dir> [<cases file> <results file>]
 #
-# For CI Linux (.github/workflows/oracles.yml): it fetches ROCm/rocm-systems at the revision
-# docs/viper/nuit/references-isa.md read, only emulation/rocjitsu/{cmake,lib/cpu,lib/arith}.
+# For the Oracles workflow. Fetches the pinned ROCm revision and checks out only the
+# rocjitsu parts needed by the harness. See docs/viper/nuit/oracles.md.
 set -euo pipefail
 
 rev=097bd950cf42bda05ab0b10711c150a1839e9f09
