@@ -1,0 +1,72 @@
+{
+  "synth-fma": {
+    "problems": 14,
+    "candidates": 15398,
+    "classes": 553,
+    "verifications": 88,
+    "counterexamples": 2,
+    "elapsed_ms": 339862,
+    "proved_rules": 5,
+    "rules_not_in_registry": 0,
+    "new_problem_ids": [],
+    "records_by_status": {
+      "refuted": 10,
+      "negative": 19,
+      "proved": 7,
+      "unknown": 2
+    }
+  },
+  "synth-integer": {
+    "problems": 16,
+    "candidates": 33384929,
+    "classes": 2111058,
+    "verifications": 54,
+    "counterexamples": 0,
+    "elapsed_ms": 40323,
+    "proved_rules": 26,
+    "rules_not_in_registry": 2,
+    "new_problem_ids": [
+      "int/min3-u32"
+    ],
+    "records_by_status": {
+      "proved": 41,
+      "negative": 6
+    }
+  },
+  "synth-legacy": {
+    "problems": 11,
+    "candidates": 30174424,
+    "classes": 629364,
+    "verifications": 626,
+    "counterexamples": 3,
+    "elapsed_ms": 873820,
+    "proved_rules": 31,
+    "rules_not_in_registry": 5,
+    "new_problem_ids": [
+      "legacy-mul/kept",
+      "legacy-mul/kept/integer-tests",
+      "legacy-mul/title-test-before-flush",
+      "legacy-mul/title-test-before-flush/integer-tests",
+      "legacy-mul/title/integer-tests"
+    ],
+    "records_by_status": {
+      "proved": 34,
+      "negative": 18,
+      "refuted": 9
+    }
+  },
+  "synth-sequences": {
+    "problems": 2,
+    "candidates": 134873,
+    "classes": 73009,
+    "verifications": 4,
+    "counterexamples": 0,
+    "elapsed_ms": 735,
+    "proved_rules": 2,
+    "rules_not_in_registry": 0,
+    "new_problem_ids": [],
+    "records_by_status": {
+      "proved": 4
+    }
+  }
+}

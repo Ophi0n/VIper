@@ -1,0 +1,50 @@
+{
+  "scope": {
+    "unique_console_containers": 19050,
+    "source_instructions": 37777079,
+    "decode_failures": 0,
+    "stages": {"vertex": 1163, "mesh": 6685, "pixel": 8520, "compute": 2682},
+    "old_dump_programs": 19045,
+    "new_archive_only": 5
+  },
+  "full_dump_classes": {
+    "v_mul_legacy_f32_all_encodings": {"instructions": 5117186, "programs": 17840},
+    "scalar_loads": {"instructions": 2276742, "programs": 18669},
+    "scalar_moves": {"instructions": 1834804, "programs": 18719},
+    "vector_moves": {"instructions": 1869235, "programs": 18078},
+    "lane_operations": {"instructions": 384643, "programs": 14819}
+  },
+  "verify": {
+    "legacy_cpu_differential_and_fact_tests_passed": 13,
+    "amd_form_matches_on_old_full_dump_pct": 99.0646
+  },
+  "synth": {
+    "registered_sites_on_old_full_dump": 351838,
+    "programs_with_sites_on_old_full_dump": 13157,
+    "registered_sites_on_new_five": 15,
+    "unsigned_bfe_sites_on_old_full_dump": 123755,
+    "mad24_sites_on_old_full_dump": 185258
+  },
+  "historic_amd_compiler_cross_check": {
+    "matched_listings": 80,
+    "compute_listings": 24,
+    "compute_vgpr_model_spearman": 0.585,
+    "pixel_listings": 56,
+    "pixel_vgpr_model_spearman": 0.983,
+    "all_synth_families_isa_identical": 39,
+    "programs": {
+      "39f0e9aeb156a61c": {
+        "predicted_live_vectors": 30,
+        "vgpr": 256,
+        "scratch_bytes": 2480,
+        "isa_instructions": 101323,
+        "dxil_wave_read_first_lane": 463,
+        "isa_wave_read_first_lane": 19276,
+        "core_sample_ms_per_frame": 0.476
+      },
+      "90f66a7ce8cd6085": {"vgpr": 183, "scratch_bytes": 0, "core_sample_ms_per_frame": 0.926},
+      "df3aef23e6df0b24": {"vgpr": 177, "scratch_bytes": 0, "core_sample_ms_per_frame": 0.388},
+      "60aa3af524b8e3d4": {"vgpr": 233, "scratch_bytes": 0, "core_sample_ms_per_frame": 0.225}
+    }
+  }
+}
