@@ -15,7 +15,6 @@ mod isa;
 mod json;
 mod modes;
 mod report;
-mod research;
 mod results;
 mod rga;
 mod strategy;
@@ -210,12 +209,6 @@ enum Command {
         #[command(subcommand)]
         command: synth::Command,
     },
-    /// The autonomous research loop: finds what to work on, runs the lab's tools within a
-    /// budget, keeps what it learns in a journal, and plans the hardware work for Codex.
-    Research {
-        #[command(subcommand)]
-        command: research::Command,
-    },
     /// One strategy of `translate`, in this process's environment.
     #[command(hide = true)]
     Worker {
@@ -407,7 +400,6 @@ fn main() -> Result<()> {
         Command::Autolab { command } => autolab::run_command(command),
         Command::Verify { command } => verify::run(command),
         Command::Synth { command } => synth::run_command(command),
-        Command::Research { command } => research::run_command(command),
         Command::Worker {
             paths,
             out,
