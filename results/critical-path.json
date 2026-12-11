@@ -1,0 +1,88 @@
+{
+  "baseline_commit": "dbeb7201c2ec8e059b333211d538dea44f73a0e4",
+  "hardware": {
+    "cpu": "Ryzen 5 5600G",
+    "gpu": "Radeon RX 6700 XT",
+    "physical_ram_gib": 16,
+    "graphics_driver": "32.0.21045.29003"
+  },
+  "native": {
+    "settings": "Series S, 1920x1080, FSR balanced, 60 FPS ceiling, frame generation off",
+    "reference_late_queue_cap": 64,
+    "reference_recorder_workers": 8,
+    "capture_enabled": false,
+    "window": "35 through 95 seconds from world setup, with at least 2500 draws per frame and zero pipelines being made",
+    "runs": {
+      "reference": {
+        "steady_windows": 10,
+        "median_frame_ms": 38.55,
+        "median_fps": 25.95,
+        "median_draws_per_frame": 7844.0,
+        "peak_commit_gib": 28.555
+      },
+      "five_recorders_async_compute": {
+        "steady_windows": 11,
+        "median_frame_ms": 40.8,
+        "median_fps": 24.5,
+        "median_draws_per_frame": 7872.0,
+        "peak_commit_gib": 29.231
+      },
+      "late_queue_cap_256": {
+        "steady_windows": 12,
+        "median_frame_ms": 39.95,
+        "median_fps": 25.0,
+        "median_draws_per_frame": 7901.5,
+        "peak_commit_gib": 29.076
+      }
+    }
+  },
+  "critical_path": {
+    "scope": "Instrumented f55, calibrated Tracy GPU intervals joined to WPR context switches and readier stacks",
+    "duration_s": 9.5,
+    "outer_intervals": 465,
+    "etw_events_lost": 0,
+    "unsent_time_ms": 1600.46,
+    "sender_state_ms": {
+      "blocked": 1134.24,
+      "running": 453.67,
+      "ready": 12.44,
+      "unclassified": 0.11
+    },
+    "sender_waker_ms": {
+      "recorder_coordinator": 931.775,
+      "submission_relay": 140.766
+    },
+    "recording_peers_running_for_coordinator_ms": 775.955,
+    "coordinator_peer_wait_ms": 865.545,
+    "peer_sample_share_percent": {
+      "viper": 51.3,
+      "title": 25.2,
+      "amd_d3d12_compiler_module": 12.2,
+      "d3d12": 3.8
+    },
+    "viper_functions": [
+      "descriptor::host::make",
+      "descriptor::stage::quick",
+      "descriptor::shape_number",
+      "descriptor::create_placed_srv"
+    ]
+  },
+  "pix": {
+    "independent_timing_capture": true,
+    "sampled_present_frames": 21,
+    "submission_cap_wait_ms": 647.176,
+    "synchronous_shader_and_pso_cache_reads_ms": 96.45,
+    "other_pipeline_waits_ms": 24.0,
+    "global_descriptor_table_mutex_wait_ms": 36.748,
+    "scope": "CPU wait overlap. Submission cap includes required GPU work. Cache stalls cluster in a few frames. Use calibrated Tracy for the GPU intervals."
+  },
+  "radeon": {
+    "scope": "Official RGP offline D3D12 replay. Peak clocks. One profiled universal queue submission, including work around the sampled dispatch.",
+    "program": "39f0e9aeb156a61c",
+    "outputs_verified": true,
+    "submit_to_start_ms": 6.09758,
+    "complete_command_buffer_ms": 3.24184,
+    "wave_tracing": true,
+    "hardware_counters": false
+  }
+}
