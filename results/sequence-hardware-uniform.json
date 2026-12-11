@@ -1,0 +1,402 @@
+{
+  "groups": [
+    {
+      "aa": [
+        {
+          "median_ns": 1288890.0,
+          "pairs": 345,
+          "ratio": {
+            "estimate": 1.0005759396504577,
+            "high": 1.0021807602292634,
+            "level": 0.95,
+            "low": 0.9989368281509998,
+            "method": "percentile-bootstrap-log-ratio"
+          },
+          "status": "timeout"
+        },
+        {
+          "median_ns": 1289245.0,
+          "pairs": 345,
+          "ratio": {
+            "estimate": 0.9992427686415042,
+            "high": 1.001403791209921,
+            "level": 0.95,
+            "low": 0.9971092360714487,
+            "method": "percentile-bootstrap-log-ratio"
+          },
+          "status": "timeout"
+        }
+      ],
+      "aa_equivalent": true,
+      "base_ns": [
+        1288870.0,
+        1289250.0
+      ],
+      "correctness": [
+        {
+          "name": "base",
+          "ok": true
+        },
+        {
+          "name": "fanout-or",
+          "ok": true
+        },
+        {
+          "name": "fanout-branch",
+          "ok": true
+        },
+        {
+          "name": "fanout-integer",
+          "ok": true
+        }
+      ],
+      "shape": "mixed",
+      "variant_against_or": [
+        {
+          "estimate": 1.1991382945235616,
+          "high": 1.2016227318367163,
+          "level": 0.95,
+          "low": 1.1967154441865822,
+          "method": "percentile-bootstrap-log-ratio"
+        },
+        {
+          "estimate": 1.2010922929571652,
+          "high": 1.2036638628972243,
+          "level": 0.95,
+          "low": 1.19854362693175,
+          "method": "percentile-bootstrap-log-ratio"
+        }
+      ],
+      "variants": [
+        {
+          "name": "fanout-or",
+          "processes": [
+            {
+              "median_ns": 1105260.0,
+              "pairs": 345,
+              "ratio": {
+                "estimate": 0.8641949827042742,
+                "high": 0.8658619942662494,
+                "level": 0.95,
+                "low": 0.8625693717937215,
+                "method": "percentile-bootstrap-log-ratio"
+              },
+              "status": "timeout"
+            },
+            {
+              "median_ns": 1106260.0,
+              "pairs": 345,
+              "ratio": {
+                "estimate": 0.861994538880636,
+                "high": 0.864194657146327,
+                "level": 0.95,
+                "low": 0.8598319767819032,
+                "method": "percentile-bootstrap-log-ratio"
+              },
+              "status": "timeout"
+            }
+          ],
+          "verified": true,
+          "why": "below 1 - δ in every process",
+          "winner": true
+        },
+        {
+          "name": "fanout-branch",
+          "processes": [
+            {
+              "median_ns": 1132020.0,
+              "pairs": 345,
+              "ratio": {
+                "estimate": 0.8868660280696345,
+                "high": 0.8891963745989563,
+                "level": 0.95,
+                "low": 0.8845969572217823,
+                "method": "percentile-bootstrap-log-ratio"
+              },
+              "status": "timeout"
+            },
+            {
+              "median_ns": 1133055.0,
+              "pairs": 345,
+              "ratio": {
+                "estimate": 0.8858380119347211,
+                "high": 0.888451750633052,
+                "level": 0.95,
+                "low": 0.8833870110225878,
+                "method": "percentile-bootstrap-log-ratio"
+              },
+              "status": "timeout"
+            }
+          ],
+          "verified": true,
+          "why": "below 1 - δ in every process",
+          "winner": true
+        },
+        {
+          "name": "fanout-integer",
+          "processes": [
+            {
+              "median_ns": 1334335.0,
+              "pairs": 334,
+              "ratio": {
+                "estimate": 1.0364767327597928,
+                "high": 1.0381124471058423,
+                "level": 0.95,
+                "low": 1.034870781408846,
+                "method": "percentile-bootstrap-log-ratio"
+              },
+              "status": "timeout"
+            },
+            {
+              "median_ns": 1334895.0,
+              "pairs": 334,
+              "ratio": {
+                "estimate": 1.0352678874378742,
+                "high": 1.0375286394786973,
+                "level": 0.95,
+                "low": 1.0329206504360426,
+                "method": "percentile-bootstrap-log-ratio"
+              },
+              "status": "timeout"
+            }
+          ],
+          "verified": true,
+          "why": "process 1: B/A 1.0365 [1.0349, 1.0381] does not lie below 1 - δ",
+          "winner": false
+        }
+      ]
+    },
+    {
+      "aa": [
+        {
+          "median_ns": 1290540.0,
+          "pairs": 346,
+          "ratio": {
+            "estimate": 1.0014379509912272,
+            "high": 1.0028867674696307,
+            "level": 0.95,
+            "low": 0.9999904513487581,
+            "method": "percentile-bootstrap-log-ratio"
+          },
+          "status": "timeout"
+        },
+        {
+          "median_ns": 1290555.0,
+          "pairs": 346,
+          "ratio": {
+            "estimate": 0.9997179250063318,
+            "high": 1.0011245039867485,
+            "level": 0.95,
+            "low": 0.9982864746691938,
+            "method": "percentile-bootstrap-log-ratio"
+          },
+          "status": "timeout"
+        }
+      ],
+      "aa_equivalent": true,
+      "base_ns": [
+        1290415.0,
+        1290720.0
+      ],
+      "correctness": [
+        {
+          "name": "base",
+          "ok": true
+        },
+        {
+          "name": "fanout-or",
+          "ok": true
+        },
+        {
+          "name": "fanout-branch",
+          "ok": true
+        },
+        {
+          "name": "fanout-integer",
+          "ok": true
+        }
+      ],
+      "shape": "nonzero",
+      "variant_against_or": [
+        {
+          "estimate": 1.200032209393817,
+          "high": 1.2022124104075582,
+          "level": 0.95,
+          "low": 1.1978542883643097,
+          "method": "percentile-bootstrap-log-ratio"
+        },
+        {
+          "estimate": 1.2006209997635442,
+          "high": 1.2028507798891077,
+          "level": 0.95,
+          "low": 1.1983566883547871,
+          "method": "percentile-bootstrap-log-ratio"
+        }
+      ],
+      "variants": [
+        {
+          "name": "fanout-or",
+          "processes": [
+            {
+              "median_ns": 1106030.0,
+              "pairs": 346,
+              "ratio": {
+                "estimate": 0.8625324849499337,
+                "high": 0.8639831410405487,
+                "level": 0.95,
+                "low": 0.861103702164767,
+                "method": "percentile-bootstrap-log-ratio"
+              },
+              "status": "timeout"
+            },
+            {
+              "median_ns": 1107335.0,
+              "pairs": 346,
+              "ratio": {
+                "estimate": 0.8630663795678666,
+                "high": 0.864703461399069,
+                "level": 0.95,
+                "low": 0.8614757148426696,
+                "method": "percentile-bootstrap-log-ratio"
+              },
+              "status": "timeout"
+            }
+          ],
+          "verified": true,
+          "why": "below 1 - δ in every process",
+          "winner": true
+        },
+        {
+          "name": "fanout-branch",
+          "processes": [
+            {
+              "median_ns": 1137770.0,
+              "pairs": 346,
+              "ratio": {
+                "estimate": 0.8859233988132136,
+                "high": 0.8873388473605491,
+                "level": 0.95,
+                "low": 0.8845389519787454,
+                "method": "percentile-bootstrap-log-ratio"
+              },
+              "status": "timeout"
+            },
+            {
+              "median_ns": 1139185.0,
+              "pairs": 346,
+              "ratio": {
+                "estimate": 0.8861180366815641,
+                "high": 0.887656668686831,
+                "level": 0.95,
+                "low": 0.8845887284526849,
+                "method": "percentile-bootstrap-log-ratio"
+              },
+              "status": "timeout"
+            }
+          ],
+          "verified": true,
+          "why": "below 1 - δ in every process",
+          "winner": true
+        },
+        {
+          "name": "fanout-integer",
+          "processes": [
+            {
+              "median_ns": 1335140.0,
+              "pairs": 335,
+              "ratio": {
+                "estimate": 1.0353034884846979,
+                "high": 1.036774284212627,
+                "level": 0.95,
+                "low": 1.0338355231959249,
+                "method": "percentile-bootstrap-log-ratio"
+              },
+              "status": "timeout"
+            },
+            {
+              "median_ns": 1336135.0,
+              "pairs": 335,
+              "ratio": {
+                "estimate": 1.0357861169604166,
+                "high": 1.0373742793735465,
+                "level": 0.95,
+                "low": 1.0341820329582634,
+                "method": "percentile-bootstrap-log-ratio"
+              },
+              "status": "timeout"
+            }
+          ],
+          "verified": true,
+          "why": "process 1: B/A 1.0353 [1.0338, 1.0368] does not lie below 1 - δ",
+          "winner": false
+        }
+      ]
+    }
+  ],
+  "relative_threshold": 0.02,
+  "seeds": [
+    521,
+    613
+  ],
+  "scope": "Synthetic four-output guard shape; shared input is uniform per 128-thread workgroup. Actual title dispatch time is unmeasured.",
+  "fixture": {
+    "groups": 512,
+    "threads_per_group": 128,
+    "iterations": 6144,
+    "modes": "restored:4, vram, block limit 8",
+    "mixed_zero_workgroups_pct": 25,
+    "nonzero_zero_workgroups_pct": 0,
+    "variants": {
+      "base": "Floating min-abs per product",
+      "or": "One reusable floating zero compare",
+      "branch": "One uniform floating branch, with independent other-operand checks",
+      "integer": "Per-factor integer exponent test and output bit masks"
+    }
+  },
+  "static_rga_amdxc": {
+    "branch": {
+      "instructions": 56,
+      "vgprs": 9,
+      "peak_live_vgprs": 8,
+      "allocated_vgprs": 16,
+      "sgprs": 16,
+      "code_bytes": 576,
+      "vector_compares": 5,
+      "scalar_compares": 2,
+      "scalar_branches": 3
+    },
+    "integer": {
+      "instructions": 57,
+      "vgprs": 13,
+      "peak_live_vgprs": 10,
+      "allocated_vgprs": 16,
+      "sgprs": 16,
+      "code_bytes": 592,
+      "vector_compares": 5,
+      "scalar_compares": 2,
+      "scalar_branches": 2
+    },
+    "minabs": {
+      "instructions": 53,
+      "vgprs": 13,
+      "peak_live_vgprs": 10,
+      "allocated_vgprs": 16,
+      "sgprs": 16,
+      "code_bytes": 552,
+      "vector_compares": 4,
+      "scalar_compares": 2,
+      "scalar_branches": 2
+    },
+    "or": {
+      "instructions": 59,
+      "vgprs": 9,
+      "peak_live_vgprs": 6,
+      "allocated_vgprs": 16,
+      "sgprs": 16,
+      "code_bytes": 580,
+      "vector_compares": 5,
+      "scalar_compares": 2,
+      "scalar_branches": 2
+    }
+  }
+}

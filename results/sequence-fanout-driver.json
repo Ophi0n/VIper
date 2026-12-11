@@ -685,5 +685,45 @@
         }
       }
     }
+  },
+  "liveness_checks": {
+    "a53a7977fe762268.compute": {
+      "variants": [
+        "base",
+        "fanout OR"
+      ],
+      "vgprs_requested": [
+        154,
+        158
+      ],
+      "vgprs_peak_live": [
+        137,
+        136
+      ],
+      "vgprs_hardware_allocated": [
+        160,
+        160
+      ],
+      "vgpr_granularity": 8
+    },
+    "2fe078146e7045ff.compute": {
+      "variants": [
+        "base",
+        "global OR"
+      ],
+      "vgprs_requested": [
+        145,
+        161
+      ],
+      "vgprs_peak_live": [
+        143,
+        144
+      ],
+      "vgprs_hardware_allocated": [
+        160,
+        176
+      ],
+      "vgpr_granularity": 16
+    }
   }
 }
