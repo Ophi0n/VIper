@@ -467,25 +467,6 @@ impl Op {
         matches!(self, Op::UMad | Op::Fma | Op::FMad)
     }
 
-    /// A console operation, or one DXIL does not have for f32: a specification may use it,
-    /// a target may not.
-    pub fn console_only(self) -> bool {
-        matches!(
-            self,
-            Op::Fma
-                | Op::LegacyMul
-                | Op::CFMin
-                | Op::CFMax
-                | Op::CShl
-                | Op::CLShr
-                | Op::CAShr
-                | Op::CBfeU
-                | Op::CBfeI
-                | Op::Mul24U
-                | Op::Mul24I
-        )
-    }
-
     /// The `dx.op` opcode of an intrinsic (a specialised operation).
     pub fn dx_op(self) -> Option<u32> {
         Some(match self {
