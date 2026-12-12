@@ -146,7 +146,7 @@ pub fn change(name: &str, before: f64, after: f64) -> String {
 }
 
 /// What a candidate is beside its state: its exactness, the caveats of its values,
-/// whether the game can take it for one program, and its DXIL counts (no ranking).
+/// and its DXIL counts.
 fn notes(space: &Space, c: &Candidate, base: Option<&Outcome>) -> Vec<String> {
     let point = &space.points[c.points[0]];
     let mut notes = Vec::new();
@@ -154,13 +154,6 @@ fn notes(space: &Space, c: &Candidate, base: Option<&Outcome>) -> Vec<String> {
         notes.push("inexact: a study only, never a default".to_owned());
     }
     notes.extend(space.notes(point));
-    if c.points[0] != 0 && c.translation.feasible() {
-        notes.push(if space.per_program(point) {
-            "the game takes it for this program alone".to_owned()
-        } else {
-            "global in the game: every program takes it".to_owned()
-        });
-    }
     let dxil = |o: &Outcome| o.counter("instructions");
     if let (Some(base), Some(after)) = (base.and_then(dxil), dxil(&c.translation))
         && c.points[0] != 0

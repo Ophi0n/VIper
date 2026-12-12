@@ -3,7 +3,7 @@
 
 use std::path::Path;
 
-use anyhow::{Context, Result, bail};
+use anyhow::{Context, Result, bail, ensure};
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Strategy {
@@ -72,10 +72,16 @@ pub fn resolve(names: &[String], file: Option<&Path>) -> Result<Vec<Strategy>> {
         .iter()
         .map(|name| {
             let found = known.iter().find(|s| s.name == *name).cloned();
-            found.with_context(|| {
+            let strategy = found.with_context(|| {
                 let all: Vec<&str> = known.iter().map(|s| s.name.as_str()).collect();
                 format!("no strategy `{name}` (known: {})", all.join(", "))
-            })
+            })?;
+            for (key, _) in &strategy.env {
+                let host = crate::translate::HOST.iter().any(|(name, _)| name == key);
+                ensure!(host || crate::translate::switches().any(|name| name == key),
+                    "strategy `{}` names unsupported setting `{key}`", strategy.name);
+            }
+            Ok(strategy)
         })
         .collect()
 }

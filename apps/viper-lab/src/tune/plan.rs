@@ -1,9 +1,8 @@
 //! L3, the card's time in the game: a measurement request and the import of its
 //! results. The scarce unit is the game pass, which times every program of the scene
 //! at once: a comparison is two sides (environments) run in alternation, each side a
-//! point of the space for the whole game, or for one list of programs where the switch
-//! takes one (`LARP_AMD_WIDEN`, crossed: each half of the programs the other's
-//! control). Each side is worth the sum over the programs it changes of their time ×
+//! point of the space for the whole game. A side is worth the sum over the programs
+//! it changes of their time ×
 //! predicted gain × chance of detection; programs too light to show alone count as
 //! groups (stage and candidate) on the sum of their times, and only where the
 //! candidate is no worse than base in any ISA count. The comparisons go out as
@@ -103,7 +102,7 @@ struct Target {
     gain: f64,
     detect: f64,
     held_out: bool,
-    /// The side its candidate is on: `B`, or `A` in a crossed comparison.
+    /// The side that applies the candidate.
     side: &'static str,
     label: String,
     reasons: Vec<String>,
@@ -222,24 +221,8 @@ fn with_card_times(env: &[(String, String)]) -> Vec<(String, String)> {
     all
 }
 
-/// The hashes of `LARP_AMD_WIDEN`'s default list.
-fn default_widen(variants: &[crate::translate::Variant]) -> BTreeSet<String> {
-    variants[0]
-        .options
-        .settings()
-        .into_iter()
-        .find(|(k, _)| *k == "LARP_AMD_WIDEN")
-        .map(|(_, v)| {
-            v.split(',')
-                .filter(|h| *h != "none")
-                .map(str::to_owned)
-                .collect()
-        })
-        .unwrap_or_default()
-}
-
 pub fn plan(args: &PlanArgs) -> Result<()> {
-    let (space, variants, digests) = space_of(&args.space);
+    let (space, _, digests) = space_of(&args.space);
     let journal = Journal::open(&args.out)?;
     let known = rank::known(&journal.entries(), &digests);
     let weights = weights(&args.card_times)?;
@@ -333,7 +316,6 @@ pub fn plan(args: &PlanArgs) -> Result<()> {
             why: "the most worth",
         })
         .collect();
-    proposals.extend(crossed(&space, &variants, &by_point));
     proposals.retain(|p| !p.targets.is_empty());
     proposals.sort_by(|a, b| {
         b.value()
@@ -377,66 +359,6 @@ fn groups(targets: &[Target], args: &PlanArgs) -> Vec<(String, usize, f64, f64, 
             )
         })
         .collect()
-}
-
-/// The per-program candidates the game takes by list (every switch they move takes
-/// one), crossed: the programs in priority order dealt to A and B in turn, each side
-/// the default list with its programs' own choice.
-fn crossed(
-    space: &Space,
-    variants: &[crate::translate::Variant],
-    by_point: &BTreeMap<usize, Vec<Target>>,
-) -> Option<Proposal> {
-    let mut targets: Vec<(Target, String)> = by_point
-        .iter()
-        .filter(|(n, _)| **n != 0 && space.per_program(&space.points[**n]))
-        .flat_map(|(n, ts)| {
-            ts.iter().map(|t| {
-                (
-                    t.clone(),
-                    space.value(&space.points[*n], "LARP_AMD_WIDEN").to_owned(),
-                )
-            })
-        })
-        .collect();
-    targets.sort_by(|a, b| {
-        b.0.priority()
-            .total_cmp(&a.0.priority())
-            .then(a.0.program.cmp(&b.0.program))
-    });
-    let mut seen = BTreeSet::new();
-    targets.retain(|(t, _)| seen.insert(t.program.clone()));
-    if targets.len() < 2 {
-        return None;
-    }
-    let default = default_widen(variants);
-    let mut lists = [default.clone(), default];
-    for (n, (t, value)) in targets.iter_mut().enumerate() {
-        let hash = t.program.split('.').next().unwrap_or_default().to_owned();
-        match value.as_str() {
-            "off" => lists[n % 2].remove(&hash),
-            _ => lists[n % 2].insert(hash),
-        };
-        t.side = if n % 2 == 0 { "A" } else { "B" };
-    }
-    let side = |name: &str, list: &BTreeSet<String>| Side {
-        label: format!("{name}: LARP_AMD_WIDEN by program"),
-        env: vec![(
-            "LARP_AMD_WIDEN".to_owned(),
-            if list.is_empty() {
-                "off".to_owned()
-            } else {
-                list.iter().cloned().collect::<Vec<_>>().join(",")
-            },
-        )],
-    };
-    Some(Proposal {
-        a: side("A", &lists[0]),
-        b: side("B", &lists[1]),
-        targets: targets.into_iter().map(|(t, _)| t).collect(),
-        groups: Vec::new(),
-        why: "per program, crossed",
-    })
 }
 
 /// The comparisons to run: the most worth first, a share drawn at random among the

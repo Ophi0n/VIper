@@ -64,7 +64,7 @@ pub struct RunArgs {
     #[arg(long = "variant", value_name = "CHANGES", value_parser = change)]
     pub variants: Vec<String>,
     /// A change asked for its cost, such as an exactness fix whose output differs from
-    /// the capture (`LARP_FMA_FORM=exact`): timed even then, never a winner, its B/A in
+    /// the capture: timed even then, never a winner, its B/A in
     /// the cost of exactness; again for another.
     #[arg(long = "cost-of", value_name = "CHANGES", value_parser = change)]
     pub cost_of: Vec<String>,

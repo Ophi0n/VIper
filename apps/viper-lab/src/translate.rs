@@ -279,8 +279,9 @@ fn summary(name: &str, dir: &Path) -> Result<()> {
     Ok(())
 }
 
-fn switches() -> impl Iterator<Item = &'static str> {
-    SWITCHES.iter().copied().chain(["LARP_HOST_FLOAT", "LARP_NO_LIVE_QUADS"])
+pub(crate) fn switches() -> impl Iterator<Item = &'static str> {
+    SWITCHES.iter().copied().filter(|name| *name != "LARP_HOST_WAVE")
+        .chain(["LARP_HOST_FLOAT", "LARP_NO_LIVE_QUADS"])
 }
 
 /// The translator's switches set in the shell, which no strategy takes.

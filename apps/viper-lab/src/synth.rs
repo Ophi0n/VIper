@@ -175,7 +175,7 @@ fn applies(paths: &[PathBuf], out: Option<&Path>) -> Result<()> {
     let total = |k: usize| found.iter().map(|s| s.sites[k]).sum::<u64>();
     let reached = |k: usize| found.iter().filter(|s| s.sites[k] > 0).count() as u64;
     println!(
-        "{} programs decoded, {undecoded} not; rules of LARP_SYNTH_RULES, each over every input",
+        "{} programs decoded, {undecoded} not; candidate sites from the prior VIper proof catalog",
         found.len()
     );
     println!("{:<20} {:<7} {:<28} {:>8} {:>9}", "rule", "family", "opcodes", "sites", "programs");

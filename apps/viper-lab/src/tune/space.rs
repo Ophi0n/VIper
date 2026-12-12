@@ -31,8 +31,6 @@ pub struct Value {
 pub struct Switch {
     pub name: &'static str,
     pub role: Role,
-    /// The game can take a value for some programs alone (a list of hashes).
-    pub per_program: bool,
     /// The first is the default, written by leaving the variable unset.
     pub values: &'static [Value],
     pub why: &'static str,
@@ -60,7 +58,6 @@ const fn kept(name: &'static str, role: Role, why: &'static str) -> Switch {
     Switch {
         name,
         role,
-        per_program: false,
         values: DEFAULT_ONLY,
         why,
     }
@@ -70,7 +67,6 @@ const fn lever(name: &'static str, values: &'static [Value], why: &'static str) 
     Switch {
         name,
         role: Role::Lever,
-        per_program: false,
         values,
         why,
     }
@@ -112,6 +108,7 @@ pub const SWITCHES: [Switch; 14] = [
     ),
 ];
 
+#[cfg(test)]
 fn default_of(name: &str) -> &'static str {
     SWITCHES
         .iter()
@@ -183,6 +180,7 @@ impl Space {
     }
 
     /// The text of switch `name` at `point`: its default where it is not searched.
+    #[cfg(test)]
     pub fn value(&self, point: &Point, name: &str) -> &'static str {
         let dim = self.dims.iter().position(|d| d.switch.name == name);
         match dim {
@@ -232,14 +230,6 @@ impl Space {
             .filter(|(_, v)| !v.note.is_empty())
             .map(|(name, v)| format!("{name}={}: {}", v.text, v.note))
             .collect()
-    }
-
-    /// Whether the game can take `point` for one program alone: every switch it
-    /// moves takes a list of programs.
-    pub fn per_program(&self, point: &Point) -> bool {
-        self.changed(point)
-            .iter()
-            .all(|&d| self.dims[d].switch.per_program)
     }
 
     /// The points that move one switch from its default, in the dimensions' order.
