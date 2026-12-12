@@ -21,9 +21,6 @@
 
 use crate::object::This;
 
-/// Number of target groups for a large submission (2 groups -> single cut at 50%
-/// weight, balancing CPU/GPU overlap against per-group pre-submission overhead).
-const PARTS: usize = 2;
 /// Minimum total submission weight before splitting is worthwhile.
 const MIN_WEIGHT: u64 = 96;
 /// Maximum failed cut checks before sending the remainder as one group.
@@ -143,11 +140,13 @@ struct Prefix {
 }
 
 impl Prefix {
-    fn take(&mut self, s: &Summary) {
-        super::join_ranges(&mut self.written, s.writes.iter().map(|&(_, a, b)| (a, b)));
-        super::join_copy_ranges(&mut self.by_copy, s.writes.iter().copied());
-        super::join_ranges(&mut self.read, s.reads.iter().map(|&(_, a, b, _)| (a, b)));
-        for &copy in &s.non_carded_refreshes {
+    fn take(&mut self, sums: &[Summary]) {
+        let writes = sums.iter().flat_map(|s| s.writes.iter().copied());
+        super::join_ranges(&mut self.written, writes.clone().map(|(_, a, b)| (a, b)));
+        super::join_copy_ranges(&mut self.by_copy, writes);
+        let reads = sums.iter().flat_map(|s| &s.reads);
+        super::join_ranges(&mut self.read, reads.map(|&(_, a, b, _)| (a, b)));
+        for &copy in sums.iter().flat_map(|s| &s.non_carded_refreshes) {
             if !self.non_carded_refreshes.contains(&copy) {
                 self.non_carded_refreshes.push(copy);
             }
@@ -234,32 +233,28 @@ fn plan_bounds(sums: &[Summary]) -> Vec<usize> {
     if total < MIN_WEIGHT {
         return vec![0, n];
     }
-    let targets: [u64; PARTS - 1] = [total >> 1];
-    let mut bounds = vec![0];
-    let mut t = 0;
-    let mut weight = 0u64;
+    // One cut, at or just beyond half the weight. Range union is associative:
+    // join the prefix once per candidate, only extending it on a failed cut.
+    let mut weight = 0;
     let mut prefix = Prefix::default();
+    let mut joined = 0;
     let mut tries = 0;
     for j in 1..n {
         weight += sums[j - 1].weight;
-        prefix.take(&sums[j - 1]);
-        if t >= targets.len() || weight < targets[t] {
+        if weight < total >> 1 {
             continue;
         }
+        prefix.take(&sums[joined..j]);
+        joined = j;
         if is_cut_safe(&prefix, &sums[j..]) {
-            bounds.push(j);
-            while t < targets.len() && weight >= targets[t] {
-                t += 1;
-            }
-        } else {
-            tries += 1;
-            if tries >= MAX_TRIES {
-                break;
-            }
+            return vec![0, j, n];
+        }
+        tries += 1;
+        if tries == MAX_TRIES {
+            break;
         }
     }
-    bounds.push(n);
-    bounds
+    vec![0, n]
 }
 
 /// Cheap zero-allocation weight pre-check: returns `true` only if `hosts`
@@ -336,6 +331,15 @@ mod tests {
     }
 
     #[test]
+    fn only_the_first_four_cuts_at_or_after_half_weight_are_considered() {
+        let mut sums: Vec<Summary> = (0..10).map(|_| Summary { weight: 20, ..Default::default() }).collect();
+        sums[7].run = true;
+        assert_eq!(plan_bounds(&sums), [0, 8, 10]);
+        sums[8].run = true;
+        assert_eq!(plan_bounds(&sums), [0, 10]);
+    }
+
+    #[test]
     fn refuses_cut_when_suffix_has_run_or_overlapping_write() {
         // Suffix with `Step::Run` blocks all cuts before it.
         let mut sums: Vec<Summary> = (0..8)
@@ -395,10 +399,10 @@ mod tests {
         sums[2].reads.push((0xAAA, 0x60000, 0x61000, K_REFRESH));
 
         let mut p1 = super::Prefix::default();
-        p1.take(&sums[0]);
+        p1.take(&sums[..1]);
         assert!(!super::is_cut_safe(&p1, &sums[1..]));
 
-        p1.take(&sums[1]);
+        p1.take(&sums[1..2]);
         assert!(!super::is_cut_safe(&p1, &sums[2..]));
         assert_eq!(plan_bounds(&sums), vec![0, 3]);
 
