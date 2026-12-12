@@ -5839,11 +5839,34 @@ impl State {
                 &selected[..]
             };
             let reads = Reads { named: &table_plan.named, bits: &table_plan.named_bits, picks };
-            let lent = self.lent.take().unwrap_or_default();
-            let mut built = std::mem::replace(self.built_mut(compute, at), lent);
-            let stood = self.stand(list, host, heap, heap_key, staged_here, (table, first, described), now, reads, &mut built);
-            self.lent = Some(std::mem::replace(self.built_mut(compute, at), built));
-            stood?;
+            let part = self.part;
+            let lent = self.lent.take();
+            let built = self.built_mut(compute, at);
+            let writes = match described {
+                Described::Persistent(i) => crate::tablefill::writes(i),
+                _ => 0,
+            };
+            let stands = built.made
+                && built.part == part
+                && built.list == list.id()
+                && built.live == live
+                && built.heap == heap_key
+                && built.writes == writes;
+            if stands && built.counts == now && built.covers(reads) {
+                use crate::tablefill::{self, N};
+                tablefill::add(N::Found, 1);
+                if built.owed == 0 {
+                    tablefill::add(N::Skipped, 1);
+                }
+                self.lent = lent;
+            } else {
+                let mut built = std::mem::replace(built, lent.unwrap_or_default());
+                let source = (table, first, described);
+                let state = (built.as_mut(), stands, writes);
+                let stood = self.stand(list, host, heap, heap_key, staged_here, source, now, reads, state);
+                self.lent = Some(std::mem::replace(self.built_mut(compute, at), built));
+                stood?;
+            }
             let reach = (table_plan.named.len() as u32).max(picks.last().map_or(0, |&k| k + 1));
             // The entries at which the shader is shown the unsigned twin of
             // a 16-bit float or signed view (`crate::halves`).
@@ -6049,19 +6072,9 @@ impl State {
         (table, first, described): (u64, u32, Described),
         now: Counts,
         reads: Reads<'_>,
-        built: &mut Built,
+        (built, stands, writes): (&mut Built, bool, u64),
     ) -> Option<()> {
         use crate::tablefill::{self, N};
-        let writes = match described {
-            Described::Persistent(i) => tablefill::writes(i),
-            _ => 0,
-        };
-        let stands = built.made
-            && built.part == self.part
-            && built.list == list.id()
-            && built.live == self.live.serial()
-            && built.heap == heap_key
-            && built.writes == writes;
         // The entries with a record: those in the heap ([`entries_in`]).
         let in_heap = entries_in(heap, table);
         let title = |k: u32| (k < in_heap).then_some(first + k);
@@ -7936,6 +7949,14 @@ impl Built {
         }
     }
 
+    /// Work owed to another stage does not require taking the list out
+    /// of its slot. Per-stage remaps and capture still run after this check.
+    fn covers(&self, reads: Reads<'_>) -> bool {
+        let mut words = self.owing.iter().zip(reads.bits);
+        self.found.is_empty()
+            && (self.owed == 0 || (words.all(|(owed, used)| owed & used == 0) && reads.picks.iter().all(|&k| !self.owes(k))))
+    }
+
     /// Whether the entry at slot `k` of the table is owed.
     fn owes(&self, k: u32) -> bool {
         self.owing.get(k as usize / 64).is_some_and(|w| w & 1 << (k % 64) != 0)
@@ -8607,6 +8628,22 @@ fn package_root_views<'a>(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn standing_list_checks_only_the_entries_this_stage_reads() {
+        let mut built = Built { owed: 1, owing: vec![0, 2], ..Built::default() };
+        let fixed = Reads { named: &[Some(ResourceType::Srv)], bits: &[1], picks: &[12, 64, 128] };
+        assert!(built.covers(fixed));
+        assert!(!built.covers(Reads { picks: &[65], ..fixed }));
+        built.owing[0] = 1;
+        built.owed = 2;
+        assert!(!built.covers(fixed));
+        built.owed = 0;
+        built.owing.fill(0);
+        assert!(built.covers(fixed));
+        built.found.push(1);
+        assert!(!built.covers(fixed));
+    }
 
     #[cfg(feature = "capture")]
     #[test]
