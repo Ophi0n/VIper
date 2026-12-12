@@ -1,0 +1,73 @@
+id = "omod"
+question = "Does the OMOD output modifier (mul:2, mul:4, div:2) always apply, apply only with IEEE = 0, or require both IEEE = 0 and flushing of output denormals for the result type?"
+etat = "ouverte"
+vecteurs = ["mad1010-061", "mad1010-062", "mad1010-063", "mad1010-072", "mad1010-082", "mad1010-093", "mad1010-112", "f16omod-013", "f16omod-015", "f16omod-017", "f16omod-019", "f16omod-021", "cvt1030-009", "cvt1030-010", "cvt1030-011", "cvt1030-012", "sdwa1030-004", "sdwa1030-005", "sdwa1030-006", "sdwa1030-007", "sdwa1030-008", "mad1010-055", "mad1010-066", "mad1010-087", "mad1010-097", "mad1010-130"]
+independance = "The guide (R1, 6.2.2), LLVM (R2, SIFoldOperands), and ACO (R4) say OMOD is ignored if IEEE = 1 or output denormals are enabled. R2 and R4 follow R1. The independent RX 6800 XT captures (H-gfx1030: conversions, f16 LDEXP/FRACT in SDWA and VOP3, f16 MUL/ADD) confirm this for RDNA 2. The RX 5700 XT captures (H-gfx1010) show that f32 MAD is gated by IEEE alone on RDNA 1, which cannot establish the behavior on RDNA 2."
+
+[[lecture]]
+nom = "IeeeAndFlushedOutput"
+enonce = "OMOD requires both IEEE = 0 and flushing of output denormals for the result type (FP_DENORM). In every other case, it is ignored."
+
+[[lecture]]
+nom = "IeeeOnly"
+enonce = "OMOD applies whenever IEEE = 0, regardless of denormal handling (f32 MAD on RDNA 1)."
+
+[[lecture]]
+nom = "Always"
+enonce = "OMOD always applies, which is what the VIper translation does."
+
+[[source]]
+nom = "RDNA 2 ISA guide, 6.2.2 (OMOD is ignored if output denormals are enabled or IEEE = 1)"
+racine = "R1"
+nature = "document"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, 6.2.2"
+lecture = "IeeeAndFlushedOutput"
+
+[[source]]
+nom = "LLVM ('If output denormals are enabled, omod is ignored', 'omod is ignored by hardware if IEEE bit is enabled')"
+racine = "R2"
+nature = "modele-de-compilateur"
+lieu = "llvm-project@5c0da789 llvm/lib/Target/AMDGPU/SIFoldOperands.cpp:2602, 3280"
+lecture = "IeeeAndFlushedOutput"
+
+[[source]]
+nom = "ACO applies OMOD only if denormals are flushed"
+racine = "R4"
+nature = "modele-de-compilateur"
+lieu = "mesa@e9509d32726 src/amd/compiler/aco_optimizer.cpp:3263-3270"
+lecture = "IeeeAndFlushedOutput"
+
+[[source]]
+nom = "RX 6800 XT captures show OMOD is ignored with IEEE = 1 or preserved output denormals (conversions, f16, SDWA)"
+racine = "H-gfx1030"
+nature = "capture-materielle"
+appareil = "gfx1030, AMD Radeon RX 6800 XT"
+lieu = "emulation/rocjitsu/tests/valu_fp_mode_test.cpp:2448-2504, 3455-3462, 3951-3993"
+lecture = "IeeeAndFlushedOutput"
+
+[[source]]
+nom = "RX 5700 XT captures show OMOD applies to f32 MAD with preserved denormals and IEEE = 0"
+racine = "H-gfx1010"
+nature = "capture-materielle"
+appareil = "gfx1010, AMD Radeon RX 5700 XT"
+lieu = "emulation/rocjitsu/lib/arith/COVERAGE.md:553-569 ; lib/arith/tests/fp/separately_rounded_mad_test.cpp:354-397"
+lecture = "IeeeOnly"
+
+[[source]]
+nom = "VIper translation since viper/mode-bits implements the guide's rule using the program's MODE bits (FLOAT_MODE at +0x44 of the record and IEEE if supplied, otherwise assumed clear). Under the title's MODE, it scales f32 results and leaves f16 results intact, as it has since viper/verify-fixes. LARP_OMOD=always restores the previous rule."
+racine = "V"
+nature = "modele-de-compilateur"
+lieu = "crates/larp-shader/src/emit/lower.rs (OmodRule, omod_applies) and crates/larp-shader/src/native.rs (ModeBits). Vectors f16omod-013 through -022, cvt1030-009, -013, sdwa1030-005, -006 have agreed since viper/verify-fixes. When replayed under their own MODE (vir/oracle/hardware.rs), sdwa1030-004, cvt1030-010, -014 and mad1010-061 through -064, -072 through -075, -082 through -085, -093 through -095, -103 through -105, -112 through -114 (IEEE = 1) now agree."
+lecture = "IeeeAndFlushedOutput"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "HIP"
+d3d12 = "No. The driver compiler decides whether to emit OMOD and emits it only when it knows OMOD is active, so the ignored case cannot be forced."
+protocole = "Use s_setreg MODE (FP_DENORM for f32 and f16/f64, IEEE). Run v_mul_f32 and v_mul_f16 with mul:2 and div:2 on 1.0 and the smallest normal. Test four MODE settings (flush, IEEE 0), (preserve, IEEE 0), (flush, IEEE 1), and (f32 flush, f16 preserve = title's MODE)."
+
+[viper]
+choix = "Use IeeeAndFlushedOutput with each program's MODE bits (viper/mode-bits). Read FLOAT_MODE at +0x44 of the record and assume IEEE is clear because no known field provides it (ASSUMED_IEEE). The title's MODE (FLOAT_MODE 0xC0) retains the existing behavior: OMOD applies to f32 results and returns +0 for zero, while f16 results pass through. The result also passes through when IEEE is explicitly set or the result type's output denormals are preserved. With a FLOAT_MODE that flushes f16 output denormals, scale the f16 result after rounding to half precision. The model proves the f32 behavior. The f16 forms are outside the vir table and are covered by numerical tests and vectors."
+lieu = "crates/larp-shader/src/emit/lower.rs"
+risque = "Low if the title runs with IEEE clear, as LLVM assumes for graphics programs. No decoded field supplies IEEE. A title program that sets it would incorrectly get OMOD, and the rule misses any MODE write during execution. When replayed under their own MODE, the following RDNA 1 vectors now disagree where they specify IEEE 0 with f32 output denormals preserved. RDNA 1 applies OMOD (IeeeOnly) and the translation follows the RDNA 2 rule. Affected vectors are mad1010-055 through -058, -066 through -069, -079, -080, -087 through -089, -097 through -099, -109, -130, -134, -135. The remaining IEEE = 1 disagreements concern other records (mode-arrondi, mode-fp16-ovfl, mode-denormaux-f16, denormaux-f32)."
+correction_proposee = "The translation is implemented (viper/verify-fixes, then viper/mode-bits to use the program's bits). Locating IEEE in the title's containers remains open. The campaign 18 inventory (viper-lab console --mode-bits, step 2e of docs/viper/18-campagne-nuit.md) looks for a complete RSRC1 and counts programs whose code writes IEEE."

@@ -1,0 +1,61 @@
+id = "C2"
+question = "For legacy multiplication (v_mul_legacy_f32, v_fma/fmac_legacy_f32), does the zero check occur before or after MODE-directed flushing of input denormals?"
+etat = "ouverte"
+vecteurs = ["mad1010-017"]
+independance = "LLVM (R2), rocjitsu's inherited model (R3), and NIR (R4) say after. These compiler and model assumptions are related to one another and to R1, which leaves timing unspecified. The RDNA 1 capture (H-gfx1010) is independent and covers v_mad_legacy_f32, which flushes unconditionally on gfx1010. On RDNA 2, the question concerns MODE-dependent flushing."
+
+[[lecture]]
+nom = "AfterFlush"
+enonce = "Denormal inputs are flushed first according to MODE. A flushed denormal therefore counts as zero and yields +0."
+
+[[lecture]]
+nom = "BeforeFlush"
+enonce = "The zero check sees the raw operand. A denormal is treated as nonzero, so the product is computed and then flushed."
+
+[[source]]
+nom = "RDNA 2 ISA guide"
+racine = "R1"
+nature = "document"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, 6.4 (FP_DENORM) et 12.7 : muet sur l'ordre"
+lecture = "muet"
+
+[[source]]
+nom = "LLVM treats a denormal as a logical zero in preserve-sign mode"
+racine = "R2"
+nature = "modele-de-compilateur"
+lieu = "llvm-project@5c0da789 llvm/lib/Target/AMDGPU/AMDGPUInstCombineIntrinsic.cpp:447-469 ; llvm/test/Transforms/InstCombine/AMDGPU/fmul_legacy.ll:111-146"
+lecture = "AfterFlush"
+
+[[source]]
+nom = "rocjitsu inherited legacy multiplication flushes inputs before the zero check"
+racine = "R3"
+nature = "emulateur"
+lieu = "emulation/rocjitsu/lib/arith/src/fp/binary.cpp:74-76 ; src/fp/legacy_mul.cpp"
+lecture = "AfterFlush"
+
+[[source]]
+nom = "NIR constant folding flushes denormals before evaluating fmulz"
+racine = "R4"
+nature = "modele-de-compilateur"
+lieu = "mesa@e9509d32726 src/compiler/nir/nir_constant_expressions.py:95-102"
+lecture = "AfterFlush"
+
+[[source]]
+nom = "RX 5700 XT capture of v_mad_legacy_f32(0x00000001, 0x7f800001, 0) = 0 (denormal × sNaN + 0 yields +0)"
+racine = "H-gfx1010"
+nature = "capture-materielle"
+appareil = "gfx1010, AMD Radeon RX 5700 XT"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (vecteur mad1010-017)"
+lecture = "AfterFlush"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "HIP"
+d3d12 = "This requires the driver to emit v_mul_legacy_f32 for a recognized idiom and RGA to show MODE. Constant folding could mask the answer."
+protocole = "Set s_setreg MODE.FP_DENORM f32 = 0 (flush), then run v_mul_legacy_f32 on (0x00000001, +inf), (0x00000001, -1.0), and (0x80000001, qNaN). AfterFlush yields +0 in all three cases. BeforeFlush yields NaN, -0 (flushed), and NaN. Repeat v_fma_legacy_f32 with C = 1.0."
+
+[viper]
+choix = "The interpreter has no named policy. It preserves denormals and does not model MODE, which amounts to BeforeFlush. The SMT proofs instantiate both (smt_expr::ZeroTest, Mode::TITLE). The translation compares on the host, whose f32 flush behavior depends on the driver."
+lieu = "crates/larp-shader/vir/interp.rs (Bin::LegacyMul) ; vir/smt_expr.rs (ZeroTest) ; src/emit/lower.rs (LegacyMul)"
+risque = "Medium. The title flushes f32 denormals (FLOAT_MODE 0xC0). A denormal times infinity or NaN yields +0 under AfterFlush and NaN under BeforeFlush. Translation on a host that preserves denormals produces NaN (mad1010-017: 0x7fc00001 instead of 0)."
+correction_proposee = "After a successful HIP probe, enable MODE-directed input flushing before Bin::LegacyMul (AfterFlush) in the vir interpreter using the existing switch. Keep both assumptions in the proofs until then. Vector mad1010-017 covers RDNA 1. RDNA 2 remains unresolved."

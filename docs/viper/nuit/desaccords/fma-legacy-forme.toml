@@ -1,0 +1,60 @@
+id = "fma-legacy-forme"
+question = "For the three-operand legacy form (v_fma_legacy_f32, v_mad_legacy_f32), does a zero factor give +0 + C or return C unchanged?"
+etat = "convergente"
+vecteurs = ["mad1010-008", "mad1010-025", "mad1010-028"]
+independance = "LLVM (R2), rocjitsu (R3), and NIR (R4) add C. The RDNA 3 pseudocode (R1) writes D = S2. The independent RDNA 1 capture (H-gfx1010) shows addition ((-0) × 1 + (-0) yields +0) on the GFX10.1 opcode."
+
+[[lecture]]
+nom = "AddC"
+enonce = "The legacy product is +0, then +0 + C is evaluated. With -0 in C the result is +0."
+
+[[lecture]]
+nom = "PassC"
+enonce = "C is returned unchanged. With -0 in C the result is -0."
+
+[[source]]
+nom = "RDNA 3 guide pseudocode (V_FMA_DX9_ZERO_F32): D0.f = S2.f"
+racine = "R1"
+nature = "document"
+lieu = "kuhar/amdgpu-isa-manuals rdna3/README.md"
+lecture = "PassC"
+
+[[source]]
+nom = "LLVM constant folding for fma_legacy rejects return C3 because of -0"
+racine = "R2"
+nature = "modele-de-compilateur"
+lieu = "llvm-project@5c0da789 llvm/lib/Analysis/ConstantFolding.cpp:4353-4360"
+lecture = "AddC"
+
+[[source]]
+nom = "rocjitsu rj_arith_v_fma_dx9_zero_f32 uses the product +0 × 1 followed by fused addition"
+racine = "R3"
+nature = "emulateur"
+lieu = "emulation/rocjitsu/lib/arith/src/fp/fma_scalar.h ; codegen/execute/rj_arith_float.py:299"
+lecture = "AddC"
+
+[[source]]
+nom = "NIR ffmaz evaluates 0.0 + src2"
+racine = "R4"
+nature = "modele-de-compilateur"
+lieu = "mesa@e9509d32726 src/compiler/nir/nir_opcodes.py:1228-1241"
+lecture = "AddC"
+
+[[source]]
+nom = "RX 5700 XT capture of v_mad_legacy_f32(-0, 1, -0) = +0"
+racine = "H-gfx1010"
+nature = "capture-materielle"
+appareil = "gfx1010, AMD Radeon RX 5700 XT"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (vecteur mad1010-028)"
+lecture = "AddC"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "HIP"
+d3d12 = "The driver cannot emit v_fma_legacy_f32 on demand."
+protocole = "Run v_fma_legacy_f32 (VOP3 0x140) on (0, 1, -0), (0, +inf, -0), and (-0, 1, -0). In all three cases AddC yields +0 and PassC yields -0."
+
+[viper]
+choix = "AddC. The table and translation emit Bin::FAdd(Bin::LegacyMul(a, b), c). Vectors mad1010-008 and -028 agree with the translation."
+lieu = "crates/larp-shader/vir/table.rs (v_mac_legacy_f32) ; src/emit/lower.rs"
+risque = "Low. Only one written source (RDNA 3 pseudocode) gives PassC, and the RDNA 1 measurement gives AddC."

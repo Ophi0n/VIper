@@ -1,0 +1,269 @@
+{
+ "instructions": 37775593,
+ "kind": "opcodes",
+ "not_decoded": 0,
+ "opcodes": [
+  {
+   "class": "VOP2",
+   "count": 4707910,
+   "mnemonic": "v_mul_legacy_f32",
+   "opcode": 7,
+   "share_pct": 12.463
+  },
+  {
+   "class": "VOP2",
+   "count": 3103672,
+   "mnemonic": "v_fmac_f32",
+   "opcode": 43,
+   "share_pct": 8.216
+  },
+  {
+   "class": "SOPP",
+   "count": 2116103,
+   "mnemonic": "s_waitcnt",
+   "opcode": 12,
+   "share_pct": 5.602
+  },
+  {
+   "class": "VOP3",
+   "count": 2052527,
+   "mnemonic": "v_fma_f32",
+   "opcode": 331,
+   "share_pct": 5.433
+  },
+  {
+   "class": "VOP1",
+   "count": 1868843,
+   "mnemonic": "v_mov_b32",
+   "opcode": 1,
+   "share_pct": 4.947
+  },
+  {
+   "class": "SOP1",
+   "count": 1241037,
+   "mnemonic": "s_mov_b32",
+   "opcode": 3,
+   "share_pct": 3.285
+  },
+  {
+   "class": "VOP2",
+   "count": 1010354,
+   "mnemonic": "v_sub_f32",
+   "opcode": 4,
+   "share_pct": 2.675
+  },
+  {
+   "class": "VOP2",
+   "count": 962091,
+   "mnemonic": "v_add_f32",
+   "opcode": 3,
+   "share_pct": 2.547
+  },
+  {
+   "class": "VOP3",
+   "count": 929623,
+   "mnemonic": "v_cndmask_b32",
+   "opcode": 257,
+   "share_pct": 2.461
+  },
+  {
+   "class": "SMEM",
+   "count": 805686,
+   "mnemonic": "s_load_dwordx4",
+   "opcode": 2,
+   "share_pct": 2.133
+  },
+  {
+   "class": "SOPP",
+   "count": 576963,
+   "mnemonic": "s_nop",
+   "opcode": 0,
+   "share_pct": 1.527
+  },
+  {
+   "class": "VOP2",
+   "count": 552854,
+   "mnemonic": "v_and_b32",
+   "opcode": 27,
+   "share_pct": 1.464
+  },
+  {
+   "class": "SOPP",
+   "count": 536837,
+   "mnemonic": "s_cbranch_execz",
+   "opcode": 8,
+   "share_pct": 1.421
+  },
+  {
+   "class": "SMEM",
+   "count": 525239,
+   "mnemonic": "s_buffer_load_dword",
+   "opcode": 8,
+   "share_pct": 1.39
+  },
+  {
+   "class": "SOP2",
+   "count": 484679,
+   "mnemonic": "s_and_b32",
+   "opcode": 14,
+   "share_pct": 1.283
+  },
+  {
+   "class": "SOP1",
+   "count": 484125,
+   "mnemonic": "s_mov_b64",
+   "opcode": 4,
+   "share_pct": 1.282
+  },
+  {
+   "class": "SOP2",
+   "count": 446636,
+   "mnemonic": "s_add_i32",
+   "opcode": 2,
+   "share_pct": 1.182
+  },
+  {
+   "class": "VOP3P",
+   "count": 416795,
+   "mnemonic": "v_fma_mix_f32",
+   "opcode": 32,
+   "share_pct": 1.103
+  },
+  {
+   "class": "VOP3",
+   "count": 409272,
+   "mnemonic": "v_mul_legacy_f32",
+   "opcode": 263,
+   "share_pct": 1.083
+  },
+  {
+   "class": "SMEM",
+   "count": 374743,
+   "mnemonic": "s_buffer_load_dwordx4",
+   "opcode": 10,
+   "share_pct": 0.992
+  },
+  {
+   "class": "VOP1",
+   "count": 349531,
+   "mnemonic": "v_rcp_f32",
+   "opcode": 42,
+   "share_pct": 0.925
+  },
+  {
+   "class": "VOP2",
+   "count": 345202,
+   "mnemonic": "v_cndmask_b32",
+   "opcode": 1,
+   "share_pct": 0.914
+  },
+  {
+   "class": "VOP3",
+   "count": 334055,
+   "mnemonic": "v_fmac_f32",
+   "opcode": 299,
+   "share_pct": 0.884
+  },
+  {
+   "class": "VOP2",
+   "count": 326760,
+   "mnemonic": "v_mul_f32",
+   "opcode": 8,
+   "share_pct": 0.865
+  },
+  {
+   "class": "VOP2",
+   "count": 306176,
+   "mnemonic": "v_add_nc_u32",
+   "opcode": 37,
+   "share_pct": 0.811
+  },
+  {
+   "class": "SMEM",
+   "count": 291070,
+   "mnemonic": "s_load_dwordx8",
+   "opcode": 3,
+   "share_pct": 0.771
+  },
+  {
+   "class": "VOP1",
+   "count": 259926,
+   "mnemonic": "v_cvt_f32_u32",
+   "opcode": 6,
+   "share_pct": 0.688
+  },
+  {
+   "class": "MUBUF",
+   "count": 246920,
+   "mnemonic": "buffer_load_dword",
+   "opcode": 12,
+   "share_pct": 0.654
+  },
+  {
+   "class": "VOP2",
+   "count": 246544,
+   "mnemonic": "v_lshrrev_b32",
+   "opcode": 22,
+   "share_pct": 0.653
+  },
+  {
+   "class": "VOP2",
+   "count": 235409,
+   "mnemonic": "v_max_f32",
+   "opcode": 16,
+   "share_pct": 0.623
+  },
+  {
+   "class": "VOP3",
+   "count": 112819,
+   "mnemonic": "v_max_f32",
+   "opcode": 272,
+   "share_pct": 0.299
+  },
+  {
+   "class": "VOP2",
+   "count": 80573,
+   "mnemonic": "v_min_f32",
+   "opcode": 15,
+   "share_pct": 0.213
+  },
+  {
+   "class": "VOP3",
+   "count": 22823,
+   "mnemonic": "v_mad_legacy_f32",
+   "opcode": 320,
+   "share_pct": 0.06
+  },
+  {
+   "class": "VOP3",
+   "count": 17192,
+   "mnemonic": "v_min_f32",
+   "opcode": 271,
+   "share_pct": 0.046
+  },
+  {
+   "class": "VOP2",
+   "count": 0,
+   "mnemonic": "v_mac_legacy_f32",
+   "opcode": 6,
+   "share_pct": 0.0
+  },
+  {
+   "class": "VOP3",
+   "count": 0,
+   "mnemonic": "v_mac_legacy_f32",
+   "opcode": 262,
+   "share_pct": 0.0
+  },
+  {
+   "class": "VOP3",
+   "count": 0,
+   "mnemonic": "v_div_fmas_f32",
+   "opcode": 367,
+   "share_pct": 0.0
+  }
+ ],
+ "partial": true,
+ "programs": 19045,
+ "source": "results/06-opcodes.md of viper/results/2026-12-09-rx6700xt (commit 47d3fa2d): its thirty most frequent opcodes and the tracked ones, counts only"
+}

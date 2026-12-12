@@ -1,0 +1,82 @@
+id = "T3-C4"
+question = "On GFX10.3, do VOP2 6, VOP3 0x106, and VOP3 0x140 encode v_fmac_legacy_f32 / v_fma_legacy_f32 (fused, one rounding) or v_mac_legacy_f32 / v_mad_legacy_f32 (rounded product and rounded sum on GFX10.1)?"
+etat = "convergente"
+vecteurs = ["mad1010-001", "mad1010-002"]
+independance = "The PDF and XML (R1), LLVM (R2), and rocjitsu (R3) describe gfx103x as fused. R2 and R3 derive their encodings from R1. The llvm-mc decoder cross-check (oracles.yml) and the XML comparison against the LLVM tests (references-isa.md 2.1) show the same GFX10.1/GFX10.3 boundary. ACO (R4) has one gfx10 column for both generations and probably explains VIper's reading, so it provides no independent evidence for that reading. There is no published RDNA 2 capture of v_fma_legacy_f32. RDNA 1 captures (H-gfx1010) confirm the GFX10.1 interpretation only."
+
+[[lecture]]
+nom = "Fused"
+enonce = "On GFX10.3, VOP2 6 = V_FMAC_LEGACY_F32, VOP3 0x106 = its VOP3 form, and VOP3 0x140 = V_FMA_LEGACY_F32. The legacy product is +0 if a factor is zero. The product and addition are fused with one rounding."
+
+[[lecture]]
+nom = "SeparatelyRounded"
+enonce = "The same slots retain their GFX10.1 meaning, V_MAC_LEGACY_F32 / V_MAD_LEGACY_F32, with a rounded product followed by a rounded sum."
+
+[[source]]
+nom = "RDNA 2 and RDNA 1 MR-ISA XML, the only slots reinterpreted between these generations"
+racine = "R1"
+nature = "document"
+lieu = "ROCm/rocm-systems@097bd950 shared/machine-readable-isa/isa/amdgpu_isa_rdna2.xml (V_FMAC_LEGACY_F32 VOP2 6, V_FMA_LEGACY_F32 VOP3 320)"
+lecture = "Fused"
+
+[[source]]
+nom = "RDNA 2 ISA guide, 12.7 and 12.12"
+racine = "R1"
+nature = "document"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, 12.7 (VOP2 6), 12.12 (VOP3 320)"
+lecture = "Fused"
+
+[[source]]
+nom = "LLVM limits FeatureMadMacF32Insts to GFX10.1. gfx1030_new.s encodes v_fma_legacy_f32 as VOP3 0x140"
+racine = "R2"
+nature = "modele-de-compilateur"
+lieu = "llvm-project@5c0da789 llvm/lib/Target/AMDGPU/GCNFeatures.td:1283, 2279-2287 ; llvm/test/MC/AMDGPU/gfx1030_new.s"
+lecture = "Fused"
+
+[[source]]
+nom = "llvm-mc-18 -mcpu=gfx1030 decoder cross-check on the VIper corpus"
+racine = "R2"
+nature = "genere-du-document"
+lieu = "crates/larp-shader/vir/oracle/llvm.rs ; .github/workflows/oracles.yml ; écarts connus dans vir/oracle/llvm_known.toml"
+lecture = "Fused"
+
+[[source]]
+nom = "rocjitsu routes GFX10_LEGACY_FMA to rj_arith_v_fma_dx9_zero_f32"
+racine = "R3"
+nature = "emulateur"
+lieu = "emulation/rocjitsu/lib/python/amdisa/codegen/execute/rj_arith_float.py:299, 2726"
+lecture = "Fused"
+
+[[source]]
+nom = "rj-arith versus the derived interpreter on VOP2 6. Of 4 288 cases per IEEE value, 1 041 differ because DX9 forms require flushing and 6 normal results differ by one ULP (one rounding versus two, for example 0x81b3ac98 × 0x703a0788 + 0x29a8e24d gives 0xb2829085 fused and 0xb2829086 in VIper)"
+racine = "R3"
+nature = "emulateur"
+lieu = "scripts/oracles/rj_arith (oracles.yml, run archived, artefact rj-arith-report)"
+lecture = "Fused"
+
+[[source]]
+nom = "Mesa ACO allows collisions in one gfx10 column shared by GFX10.1 and GFX10.3"
+racine = "R4"
+nature = "modele-de-compilateur"
+lieu = "mesa@e9509d32726 src/amd/compiler/aco_opcodes.py:941-943, 1303-1304, 2104-2108"
+lecture = "muet"
+
+[[source]]
+nom = "RX 5700 XT captures show two roundings for v_mad_legacy_f32 (0x3f800001 × 0x3f7ffffe - 1 = 0)"
+racine = "H-gfx1010"
+nature = "capture-materielle"
+appareil = "gfx1010, AMD Radeon RX 5700 XT"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:194 (vecteurs mad1010-001, -002)"
+lecture = "SeparatelyRounded"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "HIP"
+d3d12 = "The card is gfx10.3 and the driver cannot emit these opcodes on demand. A HIP probe can confirm the gfx103x meaning. For the console, the title's code census is the evidence available. Absence of v_mac_f32 / v_mad_f32 in a title that flushes f32 denormals points to an ISA without MAD/MAC."
+protocole = "Assemble words VOP3 0x140 and VOP2 6 and run (0x3f800001, 0x3f7ffffe, 0xbf800000). Fused yields 0xa8800000 (-2^-46, the exact residual). SeparatelyRounded yields 0."
+
+[viper]
+choix = "SeparatelyRounded. The decoder (Mesa 22.3 table, gfx10 column) calls these slots v_mac_legacy_f32 and v_mad_legacy_f32. The vir table and the translation round twice. The RDNA 1 vectors mad1010-001 and -002 agree with the translation, confirming that it follows GFX10.1."
+lieu = "crates/larp-shader/src/gfx10/opcodes.rs (VOP2 0x006, VOP3 0x140) ; vir/table.rs (v_mac_legacy_f32) ; src/emit/lower.rs"
+risque = "High if the console is GFX10.3. The title has 22 823 VOP3 0x140 instructions, each rounded once too often. The llvm-mc decoder cross-check reports the three slots as known mnemonic differences."
+correction_proposee = "Describe VOP2 6 / VOP3 0x106 / 0x140 as Fused (legacy product then Tri::Fma) in the vir table under a named LegacyFma::{Fused, SeparatelyRounded} assumption. Cite the RDNA 1 vectors as evidence for the GFX10.1 interpretation only. Keep the decoder outside this change because it affects the shader cache."

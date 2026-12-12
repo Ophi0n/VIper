@@ -1,0 +1,62 @@
+id = "nan-defaut"
+question = "Which NaN does a floating-point operation produce from non-NaN operands (0 × inf, inf - inf or the square root of a negative number), 0xFFC00000 or 0x7FC00000?"
+etat = "ouverte"
+vecteurs = ["mad1010-007", "mad1010-024", "interp1030-007"]
+independance = "The guide's examples (R1) and the captures (H-gfx1010 for MAD, H-gfx1030 for interpolation and DOT2) independently support 0xFFC00000. The DXIL interpreter and Rust choose 0x7FC00000 as their canonical NaN for convenience."
+
+[[lecture]]
+nom = "NegFFC00000"
+enonce = "The default NaN is 0xFFC00000 (negative sign, quiet bit set, zero payload)."
+
+[[lecture]]
+nom = "Pos7FC00000"
+enonce = "The default NaN is 0x7FC00000."
+
+[[source]]
+nom = "RDNA 2 ISA guide, 12.8, examples for v_log, v_rsq, v_sqrt and v_sin"
+racine = "R1"
+nature = "document"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, 12.8"
+lecture = "NegFFC00000"
+
+[[source]]
+nom = "rocjitsu's models return 0xffc00000 for 0 × inf"
+racine = "R3"
+nature = "emulateur"
+lieu = "emulation/rocjitsu/lib/arith/COVERAGE.md:254-260"
+lecture = "NegFFC00000"
+
+[[source]]
+nom = "RX 5700 XT captures show v_mad_f32(0, inf, 1) = 0xffc00000"
+racine = "H-gfx1010"
+nature = "capture-materielle"
+appareil = "gfx1010, AMD Radeon RX 5700 XT"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (vecteurs mad1010-007, -024)"
+lecture = "NegFFC00000"
+
+[[source]]
+nom = "RX 6800 XT captures show v_interp_p1_f32 0x00000001 × +inf = 0xffc00000 under flush-to-zero, and DOT2 0 × inf"
+racine = "H-gfx1030"
+nature = "capture-materielle"
+appareil = "gfx1030, AMD Radeon RX 6800 XT"
+lieu = "emulation/rocjitsu/lib/arith/tests/graphics/interp_gfx10_test.cpp:542-560 (vecteur interp1030-007) ; lib/arith/tests/dot/dot2_test.cpp"
+lecture = "NegFFC00000"
+
+[[source]]
+nom = "VIper's spec.rs and interp.rs use 0x7FC0_0000"
+racine = "V"
+nature = "modele-de-compilateur"
+lieu = "crates/larp-shader/vir/spec.rs:13 ; vir/interp.rs:30 ; difftest/dxil.rs (nan_of)"
+lecture = "Pos7FC00000"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "D3D12"
+d3d12 = "Partial coverage. A shader can compute 0 × inf from inputs loaded from memory to prevent constant folding. The test shows the card's NaN if RGA confirms v_mul_f32 and rules out canonicalization. HIP can check the result independently of the driver compiler."
+protocole = "Load a = 0 and b = +inf from a buffer and write asuint(a * b). Repeat for inf - inf and sqrt(-1). Compare against 0xFFC00000."
+
+[viper]
+choix = "Both interpreters use Pos7FC00000. The translation returns the host's result."
+lieu = "crates/larp-shader/vir/spec.rs ; vir/interp.rs ; difftest/console.rs (nan_of de dxil.rs)"
+risque = "Low visual risk. Bit-for-bit oracle comparisons and game code that checks the sign of a NaN with asuint can observe the difference. Discrepancies were observed for mad1010-007 and mad1010-024 across the derived interpreter, console interpreter and translation."
+correction_proposee = "Use 0xFFC0_0000 in spec.rs and interp.rs when no operand is a NaN (the DefaultNan::NegFFC00000 hypothesis), based on gfx1010 and gfx1030 captures. Confirm it on gfx1031 with the D3D12 probe above."

@@ -1,0 +1,47 @@
+id = "omod-ordre"
+question = "When OMOD applies to an f16 result or a conversion to a narrower format, does it run before or after rounding to the destination format, with output flushing last?"
+etat = "ouverte"
+vecteurs = ["f16omod-001", "f16omod-003", "cvt1030-007", "cvt1030-008", "cvtu16-001", "sdwa1030-001", "sdwa1030-004"]
+independance = "Only the captures address the order (H-gfx1030 for f16, conversions, and SDWA, and H-gfx1010 for f16 MUL/ADD depending on the test). They are independent of the documentation, which does not specify the order. VIper's sole basis for its order is its own translation, which computes in f32 and then converts."
+
+[[lecture]]
+nom = "RoundThenScale"
+enonce = "First round the result to the destination format, overflowing to infinity and flushing denormals according to MODE, then apply OMOD. In f16, 1.5 × 65504 with div:2 yields +inf."
+
+[[lecture]]
+nom = "ScaleThenRound"
+enonce = "Apply OMOD to the exact or intermediate result, then round to the destination format. The calculation 1.5 × 65504 / 2 = 49128 yields 0x79ff."
+
+[[source]]
+nom = "RDNA 2 ISA guide, 6.2.2"
+racine = "R1"
+nature = "document"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, 6.2.2 (does not specify the order)"
+lecture = "muet"
+
+[[source]]
+nom = "RX 6800 XT captures say 'these GPUs scale after rounding to half'. v_cvt_f16_u16 SDWA div:2 on 65535 yields 0x7c00."
+racine = "H-gfx1030"
+nature = "capture-materielle"
+appareil = "gfx1030, AMD Radeon RX 6800 XT"
+lieu = "emulation/rocjitsu/tests/valu_fp_mode_test.cpp:2448-2456, 3951-3993 ; tests/instruction_execution_harness_test.cpp:13074-13075"
+lecture = "RoundThenScale"
+
+[[source]]
+nom = "Since viper/verify-fixes, VIper scales an f32 result after rounding and leaves an f16 result unscaled (ScaleThenRound under LARP_OMOD=always)."
+racine = "V"
+nature = "modele-de-compilateur"
+lieu = "crates/larp-shader/src/emit/lower.rs (vectors f16omod-001 through -004 returned 0x79ff with 0x7c00 expected, cvt1030-007/-008, cvtu16-001 returned 0x7800 with 0x7c00 expected)."
+lecture = "RoundThenScale"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "HIP"
+d3d12 = "No. HLSL cannot express OMOD. The driver emits it only if it can prove equivalence."
+protocole = "Set MODE to flush f16 denormals and set IEEE = 0. Run v_mul_f16 div:2 on (1.5, 65504), v_cvt_f16_f32 mul:2 on 0xb87fe800, and v_cvt_f32_f64 mul:2 on 0xb80fffffe8000000. RoundThenScale yields 0x7c00, +0, +0."
+
+[viper]
+choix = "Under the title's MODE, viper/verify-fixes removes scaling from f16 results and scales f32 results after rounding (f16omod-001 through -004 and cvtu16-001 now agree). The order remains ScaleThenRound under LARP_OMOD=always."
+lieu = "crates/larp-shader/src/emit/lower.rs (OMOD for f16 operations and conversions)"
+risque = "Low to moderate. The difference arises at boundaries such as f16 overflow and denormals. Under the title's MODE, which preserves f16 denormals, RDNA 2 would ignore OMOD on an f16 result (see omod)."
+correction_proposee = "In the specification, apply OMOD after rounding to the result format and before output flushing, based on f16omod-001/-003, cvt1030-007/-008, and cvtu16-001 (gfx1030)."

@@ -1,0 +1,60 @@
+id = "C1"
+question = "What does v_mul_legacy_f32 return when a factor is zero, including when the other factor is infinity or NaN?"
+etat = "convergente"
+vecteurs = ["mad1010-008", "mad1010-011", "mad1010-014", "mad1010-028"]
+independance = "The documentation (R1), LLVM (R2), rocjitsu's inherited model (R3), and NIR/ACO (R4) give +0. R2 through R4 derive partly from R1, so the written evidence has one independent root. The only hardware measurement (H-gfx1010) covers the related RDNA 1 opcode v_mad_legacy_f32. There is no published RDNA 2 capture of v_mul_legacy_f32."
+
+[[lecture]]
+nom = "PlusZero"
+enonce = "+0 whenever either factor is zero with either sign, regardless of the other factor, including infinity and NaN."
+
+[[lecture]]
+nom = "ZeroSigne"
+enonce = "The sign of the zero follows the product of the signs (-0 for -0 × 1)."
+
+[[source]]
+nom = "RDNA 2 ISA guide, section 12.7 (V_MUL_LEGACY_F32) and RDNA 3 guide, pseudocode 0.0F"
+racine = "R1"
+nature = "document"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, 12.7 ; kuhar/amdgpu-isa-manuals rdna3/README.md"
+lecture = "PlusZero"
+
+[[source]]
+nom = "LLVM constant folding of amdgcn_fmul_legacy"
+racine = "R2"
+nature = "modele-de-compilateur"
+lieu = "llvm-project@5c0da789 llvm/lib/Analysis/ConstantFolding.cpp:3879-3884"
+lecture = "PlusZero"
+
+[[source]]
+nom = "Legacy multiply inherited by rocjitsu rj-arith"
+racine = "R3"
+nature = "emulateur"
+lieu = "ROCm/rocm-systems@097bd950 emulation/rocjitsu/lib/arith/src/fp/legacy_mul.cpp ; COVERAGE.md:453-458"
+lecture = "PlusZero"
+
+[[source]]
+nom = "Mesa NIR fmulz, ACO"
+racine = "R4"
+nature = "modele-de-compilateur"
+lieu = "mesa@e9509d32726 src/compiler/nir/nir_opcodes.py:780-790 ; src/amd/compiler/aco_optimizer.cpp:3010-3025"
+lecture = "PlusZero"
+
+[[source]]
+nom = "RX 5700 XT legacy MAD captures show +0 for (-0) × 1 + (-0) and for 0 × sNaN + 0"
+racine = "H-gfx1010"
+nature = "capture-materielle"
+appareil = "gfx1010, AMD Radeon RX 5700 XT"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (vecteurs mad1010-011, -014, -028)"
+lecture = "PlusZero"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "HIP"
+d3d12 = "The driver compiler emits v_mul_legacy_f32 only if it recognizes an idiom, which can be checked in RGA. It may also fold constants."
+protocole = "Run v_mul_legacy_f32 in inline assembly on (+0, -1), (-0, 1), (0, +inf), (0, qNaN), and (0, sNaN). Test MODE with f32 denormals preserved and then flushed. Read the result bits."
+
+[viper]
+choix = "PlusZero. Bin::LegacyMul returns 0 when either x == 0.0 or y == 0.0 (vir/interp.rs). The translation does the same (LARP_LEGACY_MUL_FORM, default Or form)."
+lieu = "crates/larp-shader/vir/table.rs (v_mul_legacy_f32) ; crates/larp-shader/src/emit/lower.rs (LegacyMul)"
+risque = "Low. All evidence roots converge. The Masked and Fast translation forms produce -0 where the console produces +0 and are documented as inexact."

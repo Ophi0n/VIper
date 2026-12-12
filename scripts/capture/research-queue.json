@@ -1,0 +1,355 @@
+{
+  "schema": "viper.capture-scout/1",
+  "baseline_sources": [
+    "card-times/B-1"
+  ],
+  "baseline_reports": 39,
+  "source_reference": "https://github.com/Ophi0n/VIper/tree/b8ad0971bab4eefb486860777883afae777602de/results",
+  "selection_notes": [
+    "Accepted B-1 work and known exact candidates prioritize targets. B-2 and B-3 each have 39 exploratory reports and supply scene-specific targets separately.",
+    "Fresh compute programs have priority. Try one historical capture refusal per session and use existing packages for a53 and 2fe.",
+    "The RDNA 2 translation sweep selects variants that change generated code. Cases without such a candidate enter baseline replay first.",
+    "Companion observations come from 39 retained B-1 reports on December 10, 2026, 19:57:10–20:00:30 UTC. Mesh-only in this sample does not rule out conventional draws in another scene."
+  ],
+  "batches": [
+    [
+      "a76402b7158613cf",
+      "481d8caa494c661c",
+      "2dc364df5d3278b8",
+      "8cb27ccf2d50c606",
+      "940c2635dc1312f4",
+      "a5dcdb5ab74beaeb",
+      "fd46520032208bed",
+      "87df99711607dd60",
+      "0908c3a85098c08c",
+      "660814153af43185"
+    ],
+    [
+      "60aa3af524b8e3d4",
+      "3b8e20bfbc47af72",
+      "7c649c422f6208e4"
+    ],
+    [
+      "659fe9cae59dbd88",
+      "7115e46a79c78f98"
+    ]
+  ],
+  "retry_probes": [
+    "90f66a7ce8cd6085",
+    "39f0e9aeb156a61c",
+    "df3aef23e6df0b24"
+  ],
+  "programs": [
+    {
+      "shader": "a76402b7158613cf",
+      "stage": "compute",
+      "exploratory_ms_per_frame": { "B-2": 0.769, "B-3": 0.775 },
+      "capture_status": "pilot_eligible",
+      "reason": "Passed static capture gates. Seen in 33 B-2 and 30 B-3 reports. Proof removes 32 translated DXIL instructions."
+    },
+    {
+      "shader": "481d8caa494c661c",
+      "stage": "compute",
+      "exploratory_ms_per_frame": { "B-2": 0.533, "B-3": 0.411 },
+      "capture_status": "pilot_eligible",
+      "reason": "Passed static capture gates. Seen in 29 B-2 and 27 B-3 reports. Proof removes 24 translated DXIL instructions."
+    },
+    {
+      "shader": "940c2635dc1312f4",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.069,
+      "exploratory_ms_per_frame": { "B-2": 0.098, "B-3": 0.051 },
+      "capture_status": "pilot_eligible",
+      "reason": "Passed static capture gates in a program seen across three scenes. Proof plus MAD24 removes 71 translated DXIL instructions."
+    },
+    {
+      "shader": "a5dcdb5ab74beaeb",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.058,
+      "baseline_reports_listed": 13,
+      "capture_status": "descriptor_feedback_candidate",
+      "reason": "85 memory-derived title heap accesses without dynamic remapped tables. Proof plus MAD24 removes 533 translated DXIL instructions."
+    },
+    {
+      "shader": "fd46520032208bed",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.056,
+      "exploratory_ms_per_frame": { "B-2": 0.039, "B-3": 0.068 },
+      "capture_status": "pilot_eligible",
+      "reason": "Passed static capture gates. Proof removes 70 translated DXIL instructions."
+    },
+    {
+      "shader": "87df99711607dd60",
+      "stage": "compute",
+      "exploratory_ms_per_frame": { "B-3": 0.092 },
+      "capture_status": "pilot_eligible",
+      "reason": "Passed static capture gates. Seen in six B-3 reports. Proof removes 32 translated DXIL instructions."
+    },
+    {
+      "shader": "0908c3a85098c08c",
+      "stage": "compute",
+      "exploratory_ms_per_frame": { "B-3": 0.046 },
+      "capture_status": "pilot_eligible",
+      "reason": "Passed static capture gates. Proof removes nine translated DXIL instructions."
+    },
+    {
+      "shader": "660814153af43185",
+      "stage": "compute",
+      "capture_status": "descriptor_feedback_candidate",
+      "reason": "One memory-derived texture access. Proof plus MAD24 removes 309 translated DXIL instructions at unchanged vector liveness. Observed in a diagnostic scene."
+    },
+    {
+      "shader": "a53a7977fe762268",
+      "stage": "compute",
+      "package_mib": 128,
+      "ms_per_frame_lower_bound": 0.285,
+      "baseline_reports_listed": 39,
+      "capture_status": "feedback_replayed",
+      "reason": "Hardware replay matched both outputs with 41 verified dynamic descriptors. Autolab retained a sub-threshold proof plus MAD24 signal."
+    },
+    {
+      "shader": "2fe078146e7045ff",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.279,
+      "baseline_reports_listed": 34,
+      "capture_status": "feedback_replayed",
+      "reason": "Hardware replay matched both outputs with 47 verified dynamic descriptors. Reuse the package for a timing retry after an A/A failure."
+    },
+    {
+      "shader": "60aa3af524b8e3d4",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.225,
+      "baseline_reports_listed": 35,
+      "capture_status": "pilot_eligible",
+      "reason": "Two independent exact candidates, lower compiled ISA for existing guard proof and MAD24."
+    },
+    {
+      "shader": "8cb27ccf2d50c606",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.139,
+      "baseline_reports_listed": 30,
+      "capture_status": "pilot_eligible",
+      "reason": "Dense proven-uniform fanout target. Scoped OR static output grew with unchanged VGPR count."
+    },
+    {
+      "shader": "3b8e20bfbc47af72",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.209,
+      "baseline_reports_listed": 30,
+      "capture_status": "pilot_eligible",
+      "reason": "Measured pixel last-stage cost and near dependent sites. B-1 did not identify an explicit draw companion."
+    },
+    {
+      "shader": "2dc364df5d3278b8",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.208,
+      "baseline_reports_listed": 35,
+      "capture_status": "pilot_eligible",
+      "reason": "MAD24 removes 23 AMD ISA instructions at unchanged register allocation. The proof combination removes 71 translated DXIL instructions."
+    },
+    {
+      "shader": "7c649c422f6208e4",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.307,
+      "baseline_reports_listed": 39,
+      "capture_status": "needs_replacement_check",
+      "reason": "Conventional draw companions observed, including an earlier texture-origin refusal. Check replacement before the bounded retry."
+    },
+    {
+      "shader": "659fe9cae59dbd88",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.181,
+      "baseline_reports_listed": 35,
+      "capture_status": "pilot_eligible",
+      "reason": "Existing proof removes 14 guards and reduces compiled ISA by 28."
+    },
+    {
+      "shader": "7115e46a79c78f98",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.154,
+      "baseline_reports_listed": 37,
+      "capture_status": "pilot_eligible",
+      "reason": "Existing proof reduces compiled ISA by 20 and reported VGPRs by one."
+    },
+    {
+      "shader": "90f66a7ce8cd6085",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.926,
+      "baseline_reports_listed": 37,
+      "capture_status": "retry_after_recorder_fixes",
+      "reason": "Highest B-1 cost. Global OR trades vector instructions for scalar instructions. Texture-origin and copy-layout refusal history."
+    },
+    {
+      "shader": "df3aef23e6df0b24",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.388,
+      "baseline_reports_listed": 22,
+      "capture_status": "retry_after_recorder_fixes",
+      "reason": "Texture-origin refusal history. Existing proof drops 20 compiled instructions."
+    },
+    {
+      "shader": "39f0e9aeb156a61c",
+      "stage": "compute",
+      "ms_per_frame_lower_bound": 0.476,
+      "baseline_reports_listed": 39,
+      "capture_status": "retry_after_recorder_fixes",
+      "reason": "Texture-origin and copy-layout refusal history. MAD24 reduces compiled AMD ISA at unchanged register and scratch allocation."
+    },
+    {
+      "shader": "d4f7cbbbf181e452",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.214,
+      "baseline_reports_listed": 35,
+      "capture_status": "draw_coverage_unresolved",
+      "reason": "High shared-guard density and several joined consumer shapes. Scoped variant is a timing probe despite slightly larger compiled ISA."
+    },
+    {
+      "shader": "6539386abadf88c7",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.227,
+      "baseline_reports_listed": 35,
+      "capture_status": "draw_coverage_unresolved",
+      "reason": "High measured pixel cost and confirmed independent legacy pairs."
+    },
+    {
+      "shader": "19acd330dacc8f32",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.227,
+      "baseline_reports_listed": 31,
+      "capture_status": "draw_coverage_unresolved",
+      "reason": "Near dependent guard sites. RGA failed for all three variants with the archived pixel root layout."
+    },
+    {
+      "shader": "59b1ba494f18c894",
+      "stage": "pixel",
+      "ms_per_frame_lower_bound": 0.186,
+      "baseline_reports_listed": 29,
+      "capture_status": "draw_coverage_unresolved",
+      "reason": "Existing proof removes 12 guards and reduces compiled ISA by 24."
+    }
+  ],
+  "research_variants": {
+    "a76402b7158613cf": [
+      "LARP_LEGACY_MUL_PROOFS=1"
+    ],
+    "481d8caa494c661c": [
+      "LARP_LEGACY_MUL_PROOFS=1"
+    ],
+    "87df99711607dd60": [
+      "LARP_LEGACY_MUL_PROOFS=1"
+    ],
+    "0908c3a85098c08c": [
+      "LARP_LEGACY_MUL_PROOFS=1"
+    ],
+    "660814153af43185": [
+      "LARP_LEGACY_MUL_PROOFS=1,LARP_SYNTH_RULES=mad24"
+    ],
+    "a53a7977fe762268": [
+      "LARP_LEGACY_MUL_FORM=fanout-or",
+      "LARP_LEGACY_MUL_PROOFS=1",
+      "LARP_LEGACY_MUL_PROOFS=1,LARP_SYNTH_RULES=mad24"
+    ],
+    "2fe078146e7045ff": [
+      "LARP_LEGACY_MUL_PROOFS=1",
+      "LARP_LEGACY_MUL_PROOFS=1,LARP_SYNTH_RULES=mad24"
+    ],
+    "d4f7cbbbf181e452": [
+      "LARP_LEGACY_MUL_FORM=fanout-or",
+      "LARP_LEGACY_MUL_PROOFS=1"
+    ],
+    "60aa3af524b8e3d4": [
+      "LARP_LEGACY_MUL_PROOFS=1",
+      "LARP_SYNTH_RULES=mad24"
+    ],
+    "3b8e20bfbc47af72": [
+      "LARP_LEGACY_MUL_PROOFS=1",
+      "LARP_LEGACY_MUL_FORM=fanout-or"
+    ],
+    "2dc364df5d3278b8": [
+      "LARP_SYNTH_RULES=mad24",
+      "LARP_LEGACY_MUL_PROOFS=1,LARP_SYNTH_RULES=mad24"
+    ],
+    "8cb27ccf2d50c606": [
+      "LARP_LEGACY_MUL_PROOFS=1"
+    ],
+    "940c2635dc1312f4": [
+      "LARP_LEGACY_MUL_PROOFS=1",
+      "LARP_LEGACY_MUL_PROOFS=1,LARP_SYNTH_RULES=mad24"
+    ],
+    "a5dcdb5ab74beaeb": [
+      "LARP_LEGACY_MUL_PROOFS=1",
+      "LARP_LEGACY_MUL_PROOFS=1,LARP_SYNTH_RULES=mad24"
+    ],
+    "fd46520032208bed": [
+      "LARP_LEGACY_MUL_PROOFS=1"
+    ],
+    "6539386abadf88c7": [
+      "LARP_LEGACY_MUL_PROOFS=1",
+      "LARP_LEGACY_MUL_FORM=fanout-or"
+    ],
+    "19acd330dacc8f32": [
+      "LARP_LEGACY_MUL_PROOFS=1",
+      "LARP_LEGACY_MUL_FORM=fanout-or"
+    ],
+    "59b1ba494f18c894": [
+      "LARP_LEGACY_MUL_PROOFS=1"
+    ],
+    "659fe9cae59dbd88": [
+      "LARP_LEGACY_MUL_PROOFS=1"
+    ],
+    "7115e46a79c78f98": [
+      "LARP_LEGACY_MUL_PROOFS=1"
+    ],
+    "90f66a7ce8cd6085": [
+      "LARP_LEGACY_MUL_PROOFS=1"
+    ],
+    "df3aef23e6df0b24": [
+      "LARP_LEGACY_MUL_PROOFS=1"
+    ],
+    "39f0e9aeb156a61c": [
+      "LARP_SYNTH_RULES=mad24"
+    ],
+    "7c649c422f6208e4": [
+      "LARP_LEGACY_MUL_PROOFS=1",
+      "LARP_LEGACY_MUL_FORM=fanout-or"
+    ]
+  },
+  "research_deferrals": {
+    "43e24028d4a1faef": "Draw coverage remains unresolved.",
+    "6d7fe7745ab9c6d8": "Static recorder preflight blocks the program.",
+    "f8425d3c03df62a0": "Existing title capture is a low-cost negative control for the shared-guard work.",
+    "dependent-legacy-guard": "Retain proof and coverage. The emitted inactive-lane select blocks the current prototype and the measured synthetic shape regressed.",
+    "integer-mask-and-global-or-defaults": "Selective comparisons only. Existing Radeon and compiler evidence rules out another blanket sweep.",
+    "d4f7cbbbf181e452": "Observed only with mesh companions in accepted B-1. Retain the timing and candidate options for mesh draw support or a future conventional draw.",
+    "6539386abadf88c7": "Observed only with mesh companions in accepted B-1. Retain the timing and candidate options for mesh draw support or a future conventional draw.",
+    "19acd330dacc8f32": "Observed only with mesh companions in accepted B-1. Retain the timing and candidate options for mesh draw support or a future conventional draw.",
+    "7c649c422f6208e4": "A conventional companion was explicit in all 39 B-1 reports. Check any active translation replacement before entering the bounded retry lane.",
+    "59b1ba494f18c894": "B-1 listed mesh companions in 21 reports and no explicit conventional companion. Retain the timing and candidate until draw coverage opens."
+  },
+  "coverage_priorities": [
+    {
+      "scope": "Observed texture-origin refusal cohort",
+      "programs": [
+        "90f66a7ce8cd6085",
+        "39f0e9aeb156a61c",
+        "df3aef23e6df0b24",
+        "a53a7977fe762268"
+      ],
+      "whole_shader_ms_per_frame": 2.075
+    },
+    {
+      "scope": "Observed mesh-only companions in retained B-1",
+      "programs": [
+        "d4f7cbbbf181e452",
+        "6539386abadf88c7",
+        "19acd330dacc8f32",
+        "59b1ba494f18c894",
+        "43e24028d4a1faef",
+        "64ea0f3428db6a24",
+        "43fc2af1f70920f1",
+        "d9fcb8a4425fc59b"
+      ],
+      "whole_shader_ms_per_frame": 2.0260000000000002
+    }
+  ]
+}

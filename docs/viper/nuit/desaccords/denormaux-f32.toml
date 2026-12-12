@@ -1,0 +1,55 @@
+id = "denormaux-f32"
+question = "Do the title's f32 operations flush denormal inputs and outputs as specified by FLOAT_MODE 0xC0, and should VIper reproduce that behavior?"
+etat = "convergente"
+vecteurs = ["mad1010-003", "mad1010-004", "mad1010-005", "mad1010-006", "mad1010-029", "mad1010-031", "mad1010-077", "interp1030-005"]
+independance = "The guide (R1, 6.4) describes FP_DENORM and LLVM and ACO honor it. Captures on the RX 6800 XT (interpolation, which follows MODE on gfx1030) and RX 5700 XT (MAD, which flushes unconditionally on gfx1010) independently show flushing. The evidence agrees. The question concerns how VIper models this behavior because it preserves denormals."
+
+[[lecture]]
+nom = "Flush"
+enonce = "Under FLOAT_MODE 0xC0, a denormal f32 input is read as zero with the same sign and a denormal result is written as zero."
+
+[[lecture]]
+nom = "Keep"
+enonce = "f32 denormals are preserved (full IEEE 754), as in VIper's interpreters."
+
+[[source]]
+nom = "RDNA 2 ISA guide, 6.4, MODE field FP_DENORM"
+racine = "R1"
+nature = "document"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, 6.4"
+lecture = "Flush"
+
+[[source]]
+nom = "RX 6800 XT captures show that v_interp_p1_f32 follows MODE.FP_DENORM (0x00000001 × 0x4b8c5f5a + 0x00800001 yields 0x00800001 with flushing)"
+racine = "H-gfx1030"
+nature = "capture-materielle"
+appareil = "gfx1030, AMD Radeon RX 6800 XT"
+lieu = "emulation/rocjitsu/lib/arith/tests/graphics/interp_gfx10_test.cpp:542-560 (vecteurs interp1030-004, -005)"
+lecture = "Flush"
+
+[[source]]
+nom = "RX 5700 XT captures show that f32 MAD flushes the inputs, product, and output regardless of MODE"
+racine = "H-gfx1010"
+nature = "capture-materielle"
+appareil = "gfx1010, AMD Radeon RX 5700 XT"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (mad1010-003 à -006, -029 à -032, -077, -078)"
+lecture = "Flush"
+
+[[source]]
+nom = "VIper's interpreters preserve denormals. console.rs identifies this case (Console::denormals)"
+racine = "V"
+nature = "modele-de-compilateur"
+lieu = "crates/larp-shader/vir/interp.rs:7-8 ; difftest/console.rs:14-17"
+lecture = "Keep"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "D3D12"
+d3d12 = "D3D12 can check the general behavior. A DXIL shader without an f32 denormal flag runs with flushing on AMD, as D3D12 permits, and RGA shows the MODE. Use HIP to test the exact boundary (tininess before or after rounding)."
+protocole = "Load 0x00000001, 0x00800000, and 0x3f000000 from memory. Write asuint(a * 1.0) and asuint(0x00800000 * 0.5). Compare to 0 and 0x00400000."
+
+[viper]
+choix = "Keep in both interpreters. The translation inherits the host mode (DXIL f32 denormals are set to any, and most GPUs flush them)."
+lieu = "crates/larp-shader/vir/interp.rs ; difftest/console.rs ; difftest/dxil.rs"
+risque = "Medium for oracles because the denormal bits they compare differ from the console's. Low for the image because the host flushes in practice. Related to C2, where a flushed denormal becomes zero for legacy multiplication."
+correction_proposee = "Add Mode::TITLE to the vir interpreter alongside the existing IEEE mode. Flush f32 inputs and outputs and preserve f16/f64, as the SMT proofs already do (smt_expr::Mode). Use interp1030-005 (gfx1030) as the evidence. The gfx1010 vectors cover RDNA 1 only."

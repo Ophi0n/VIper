@@ -1,0 +1,69 @@
+id = "dx10-clamp"
+question = "Does the clamp modifier return 0 for NaN (MODE.DX10_CLAMP set) or preserve it (DX10_CLAMP clear), and what value does the title set for that bit?"
+etat = "ouverte"
+vecteurs = ["mad1010-120", "mad1010-123", "mad1010-124", "mad1010-125", "mad1010-128", "mad1010-129", "cvt1030-001", "cvt1030-002", "cvt1030-003", "cvt1030-004", "interp1030-016"]
+independance = "The guide's DX10_CLAMP field (R1) and the rocjitsu model (R3, RJ_ARITH_FP_DX10_CLAMP_OFF) agree. RX 6800 XT captures (H-gfx1030, clamped conversions and interpolation) independently confirm it, as do the RX 5700 XT MAD captures (H-gfx1010, inferred evidence). The semantics are settled. The open question is the bit's value in the title's programs (SPI_SHADER_PGM_RSRC1, bit 21), which VIper does not read."
+
+[[lecture]]
+nom = "Set"
+enonce = "With DX10_CLAMP set, clamp returns +0 for NaN, as DXIL Saturate does."
+
+[[lecture]]
+nom = "Clear"
+enonce = "With DX10_CLAMP clear, clamp preserves NaN and quiets it if IEEE = 1."
+
+[[source]]
+nom = "RDNA 2 ISA guide, MODE register, DX10_CLAMP bit 8. When set, NaN yields 0. When clear, NaN passes through. It documents both values and leaves the title's setting unspecified"
+racine = "R1"
+nature = "document"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, table du registre MODE (kuhar/amdgpu-isa-manuals rdna2/README.md, champ DX10_CLAMP)"
+lecture = "muet"
+
+[[source]]
+nom = "LLVM defaults .amdhsa_dx10_clamp to 1 (GFX6 through GFX11), ENABLE_DX10_CLAMP in RSRC1"
+racine = "R2"
+nature = "modele-de-compilateur"
+lieu = "llvm-project@5c0da789 llvm/docs/AMDGPUUsage.md:7655-7662, 17993-17996"
+lecture = "Set"
+
+[[source]]
+nom = "rocjitsu RJ_ARITH_FP_DX10_CLAMP_OFF preserves NaNs instead of replacing them with +0"
+racine = "R3"
+nature = "emulateur"
+lieu = "emulation/rocjitsu/lib/arith/include/rj_arith/detail/rj_arith_common.h:43-46"
+lecture = "muet"
+
+[[source]]
+nom = "RX 6800 XT captures of v_cvt_f16_f32 / v_cvt_f32_f64 with clamp applied to NaN retain NaN when DX10_CLAMP is clear and return 0 when set. v_interp_p1_f32 with clamp and DX10_CLAMP clear retains qNaN"
+racine = "H-gfx1030"
+nature = "capture-materielle"
+appareil = "gfx1030, AMD Radeon RX 6800 XT"
+lieu = "emulation/rocjitsu/tests/valu_fp_mode_test.cpp:3455-3462 (cvt1030-001 à -004) ; lib/arith/tests/graphics/interp_gfx10_test.cpp:560 (interp1030-016)"
+lecture = "muet"
+
+[[source]]
+nom = "RX 5700 XT clamped MAD vectors (evidence inferred from the check_gfx1010 block)"
+racine = "H-gfx1010"
+nature = "capture-materielle"
+appareil = "gfx1010, AMD Radeon RX 5700 XT"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp (mad1010-120 à -129)"
+lecture = "muet"
+
+[[source]]
+nom = "Since viper/mode-bits, VIper translation follows the program's DX10_CLAMP. If set or unspecified (all of the title's programs, since no field supplies it), clamp uses Saturate and NaN yields +0. When DX10_CLAMP is clear, the translation uses Clear and NaN passes through"
+racine = "V"
+nature = "modele-de-compilateur"
+lieu = "crates/larp-shader/src/emit/lower.rs (clamped, clamp_passes_nan, ASSUMED_DX10_CLAMP) ; crates/larp-shader/vir/spec.rs:32 ; docs/viper/nuit/validation-traductions.md 8.4 ; docs/viper/nuit/corrections-traducteur.md 11"
+lecture = "Set"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "D3D12"
+d3d12 = "On the card, RGA shows the driver's DX10_CLAMP setting in RSRC1. Read saturate(NaN) from memory to determine host behavior. For the title, inspect the bit in the program records."
+protocole = "Count bit 21 of SPI_SHADER_PGM_RSRC1 in the title's records. On the card, check asuint(saturate(asfloat(0x7fc00001))) and the shader's RGA listing."
+
+[viper]
+choix = "Set is assumed for each title program because no record field provides the bit (ASSUMED_DX10_CLAMP). Clear is honored where a program supplies its bits (viper/mode-bits, where NaN passes through clamp). Vectors with the bit set agree (mad1010-120, -125, cvt1030-002, -004). Of the six clear-bit vectors replayed with their MODE, four now agree (mad1010-124, -129, cvt1030-001, -003). mad1010-123 and -128 (gfx1010, IEEE 0) now differ only in whether sNaN is quieted (snan-ieee0)."
+lieu = "crates/larp-shader/src/emit/lower.rs (clamped, clamp_passes_nan) ; vir/spec.rs (Un::Clamp)"
+risque = "Low if the title sets DX10_CLAMP, as LLVM does by default and as the console compiler probably does. No decoded field supplies the bit, so the assumption applies to every title program. A NaN becomes 0 wherever a program clears the bit and uses clamp. Reading 0xC0 at +0x44 as a MODE image or as RSRC1 shifted by 12 would imply DX10_CLAMP is clear. Neither reading is established or used."
+correction_proposee = "Use the campaign 18 census (viper-lab console --mode-bits, step 2e of docs/viper/18-campagne-nuit.md) to locate a complete RSRC1 in the record and stage data (FLOAT_MODE in bits 19:12, and the count with bit 21 set) and find programs that write DX10_CLAMP in code. The translation already follows the bit when the program supplies it. Until the bit is read, the proofs retain both interpretations (smt_tests.rs proves clamp with both bit settings, and smt_forms.rs reports DX10_CLAMP clear outside the verdict)."

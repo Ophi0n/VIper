@@ -1,0 +1,70 @@
+# Roots of the sources cited in the registry (docs/viper/nuit/references-isa.md, section 2.3,
+# on the viper/night branch). Count distinct roots to assess independence. Two sources
+# that share a root or derive from one another contribute dependent evidence.
+# `derive_de` lists the roots on which some or all of a root's claims depend.
+
+[[racine]]
+id = "R1"
+nom = "Documentation AMD"
+membres = ["RDNA 2 ISA guide (PDF, 30 November 2020)", "RDNA 2 MR-ISA XML (MIT, ROCm/rocm-systems@097bd950)", "gem5 descriptions", "RDNA 3 guide pseudocode"]
+nature = "document"
+derive_de = []
+
+[[racine]]
+id = "R2"
+nom = "AMD compiler (LLVM AMDGPU)"
+membres = ["TableGen and disassembler (llvm-mc)", "constant folding", "InstCombine", "SIFoldOperands"]
+nature = "modele-de-compilateur"
+derive_de = ["R1"]
+
+[[racine]]
+id = "R3"
+nom = "rocjitsu legacy models (uncalibrated)"
+membres = ["rj-arith, unqualified entries", "decoders generated from the XML"]
+nature = "emulateur"
+derive_de = ["R1", "R2"]
+
+[[racine]]
+id = "R4"
+nom = "Third-party compiler (Mesa ACO and NIR)"
+membres = ["aco_opcodes.py", "aco_optimizer.cpp", "nir_opcodes.py", "README-ISA.md (measured errata)"]
+nature = "modele-de-compilateur"
+derive_de = ["R1", "R2"]
+
+[[racine]]
+id = "H-gfx1010"
+nom = "RX 5700 XT (RDNA 1) captures published by rocjitsu"
+membres = ["vectors from separately_rounded_mad_test.cpp", "interp_gfx10_test.cpp", "valu_fp_mode_test.cpp"]
+nature = "capture-materielle"
+appareil = "gfx1010, AMD Radeon RX 5700 XT"
+derive_de = []
+
+[[racine]]
+id = "H-gfx1030"
+nom = "RX 6800 XT (RDNA 2) captures published by rocjitsu"
+membres = ["interp_gfx10_test.cpp", "dot2_test.cpp", "valu_fp_mode_test.cpp", "legacy_minmax_test.cpp"]
+nature = "capture-materielle"
+appareil = "gfx1030, AMD Radeon RX 6800 XT"
+derive_de = []
+
+[[racine]]
+id = "H-gfx1031"
+nom = "VIper probes for the RX 6700 XT"
+membres = ["vir/probes/semantic_probe.hlsl (designed, unrun)"]
+nature = "capture-materielle"
+appareil = "gfx1031, AMD Radeon RX 6700 XT"
+derive_de = []
+
+[[racine]]
+id = "Z"
+nom = "IEEE 754 standard alone"
+membres = ["z3 (FPA theory)", "Berkeley SoftFloat"]
+nature = "document"
+derive_de = []
+
+[[racine]]
+id = "V"
+nom = "VIper itself"
+membres = ["vir/table.rs", "difftest/console.rs", "the translation (src/emit)"]
+nature = "modele-de-compilateur"
+derive_de = ["R1", "R2", "R4"]

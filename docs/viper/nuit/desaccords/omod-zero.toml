@@ -1,0 +1,54 @@
+id = "omod-zero"
+question = "Does active OMOD turn -0 into +0?"
+etat = "convergente"
+vecteurs = ["mad1010-058", "mad1010-064", "mad1010-069", "mad1010-075", "mad1010-080", "mad1010-085", "mad1010-135"]
+independance = "The guide (R1, 6.2.2) and ACO (R4) both say yes, and ACO draws in part on R1. The independent RX 5700 XT capture (H-gfx1010) also says yes on RDNA 1. There is no published RDNA 2 capture."
+
+[[lecture]]
+nom = "MinusZeroToPlus"
+enonce = "With OMOD active, a -0 result becomes +0."
+
+[[lecture]]
+nom = "SignKept"
+enonce = "OMOD multiplies the result, so -0 × 2 stays -0."
+
+[[source]]
+nom = "RDNA 2 ISA guide, 6.2.2 (OMOD turns -0 into +0)"
+racine = "R1"
+nature = "document"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, 6.2.2"
+lecture = "MinusZeroToPlus"
+
+[[source]]
+nom = "ACO ('omod turn -0.0 into +0.0')"
+racine = "R4"
+nature = "modele-de-compilateur"
+lieu = "mesa@e9509d32726 src/amd/compiler/aco_optimizer.cpp:4008-4010"
+lecture = "MinusZeroToPlus"
+
+[[source]]
+nom = "RX 5700 XT capture, v_mad_f32(-0, 1, -0) mul:2 = +0 ('Active OMOD maps -0.0 -> +0.0')"
+racine = "H-gfx1010"
+nature = "capture-materielle"
+appareil = "gfx1010, AMD Radeon RX 5700 XT"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:397 (vectors mad1010-058, -069, -080)"
+lecture = "MinusZeroToPlus"
+
+[[source]]
+nom = "VIper translation since viper/verify-fixes returns +0 after scaling zero (-0 × 2 previously stayed -0 and still does under LARP_OMOD=always). Since viper/mode-bits, this applies to f32 and f16 whenever the program's MODE bits enable OMOD."
+racine = "V"
+nature = "modele-de-compilateur"
+lieu = "crates/larp-shader/src/emit/lower.rs (scaled, scaled_half, omod_applies)"
+lecture = "MinusZeroToPlus"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "HIP"
+d3d12 = "No. HLSL cannot express OMOD."
+protocole = "Use MODE with f32 flushing and IEEE = 0. Run v_add_f32 -0, -0 with mul:2, mul:4, div:2 and expect +0."
+
+[viper]
+choix = "Use MinusZeroToPlus wherever the program's MODE applies OMOD (viper/mode-bits covers an f32 result under the title's MODE and an f16 result under a FLOAT_MODE that flushes f16 output denormals). Use SignKept under LARP_OMOD=always. If IEEE is explicitly set, OMOD is ignored and -0 stays -0. Replaying under their own MODE, mad1010-064, -075, -085 (gfx1010, IEEE = 1) now agree. mad1010-058, -069, -080, -135 still agree under the MODE that flushes f32 output denormals. Under the mode that preserves them, the RDNA 1 gating rule produces a difference (the omod record). There is no decoded field for IEEE in the title's programs, so the translation assumes it is clear and returns +0."
+lieu = "crates/larp-shader/src/emit/lower.rs"
+risque = "Low. Only a downstream division or sign test reveals the difference between -0 and +0."
+correction_proposee = "Specify and translate active OMOD to return +0 for a zero result by adding +0.0 after scaling, based on mad1010-058/-069/-080 (gfx1010) and section 6.2.2 of the guide."

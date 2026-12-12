@@ -1,0 +1,47 @@
+id = "med3-zeros"
+question = "Do v_med3_f32 and v_med3_f16 order -0 below +0, or do they treat both zeros as equal as the pseudocode does with ==?"
+etat = "ouverte"
+vecteurs = ["med3-001", "med3-002", "med3-003", "med3-004", "med3-005", "med3-006", "med3-007", "med3-008", "med3-009", "med3-010"]
+independance = "The guide's pseudocode (R1) compares with ==, so comparison order determines which zero is returned. rocjitsu reports measuring -0 below +0 on gfx1010, gfx1030, gfx1100 and MI350X. The published material contains test vectors. The raw capture remains unpublished. This evidence is independent of R1."
+
+[[lecture]]
+nom = "SignedOrder"
+enonce = "With -0 < +0, med3(-0, -1, +0) = -0 and med3(-0, +0, -0) = -0."
+
+[[lecture]]
+nom = "FloatEq"
+enonce = "The zeros compare equal. The result depends on the comparison order in the pseudocode."
+
+[[source]]
+nom = "RDNA 2 ISA guide, 12.12, V_MED3_F32 pseudocode"
+racine = "R1"
+nature = "document"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, 12.12"
+lecture = "FloatEq"
+
+[[source]]
+nom = "rocjitsu reports measuring -0 < +0 on gfx1010, gfx1030, gfx1100 and MI350X"
+racine = "H-gfx1030"
+nature = "capture-materielle"
+appareil = "gfx1030, AMD Radeon RX 6800 XT (et gfx1010)"
+lieu = "emulation/rocjitsu/tests/legacy_minmax_test.cpp:338-397 (vecteurs med3-001 à med3-020)"
+lecture = "SignedOrder"
+
+[[source]]
+nom = "VIper's DXIL interpreter leaves the minimum of opposite-signed zeros to the host"
+racine = "V"
+nature = "modele-de-compilateur"
+lieu = "crates/larp-shader/difftest/dxil.rs:17-22"
+lecture = "FloatEq"
+
+[test_materiel]
+appareil = "RX 6700 XT (gfx1031)"
+voie = "D3D12+AGS"
+d3d12 = "With AGS, Med3F emits v_med3_f32. Without AGS, the compiler decides how to lower min(max(a, b), c)."
+protocole = "Load the zero triples in the med3-* vectors from memory, run AGSMed3F and compare the result bits."
+
+[viper]
+choix = "The translation implements v_med3_f32 with DXIL min/max, which leaves the result for opposite-signed zeros to the host. The DXIL interpreter reports that result as undefined. The vir table and console interpreter omit v_med3_f32."
+lieu = "crates/larp-shader/src/emit/lower.rs (v_med3_f32) ; difftest/dxil.rs"
+risque = "Low visual risk. The sign of zero can change a downstream division or atan2. All twenty med3 vectors (f32 and f16, gfx1030 and gfx1010) exercise this case and receive the host verdict."
+correction_proposee = "Add v_med3_f32 to the vir table with SignedOrder (vectors med3-002, -006, -010 on gfx1030). Add a lowering that orders zeros explicitly if a game shader depends on that order."
