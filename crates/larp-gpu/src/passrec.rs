@@ -23,6 +23,9 @@
 //! each name lies in them ([`write_chunks`]). Nothing here changes a texture's layout for the title: a copy takes its
 //! texture from the layout the list's last use of it needs to the copy
 //! source layout and back (`crate::barriers::read_first`).
+//!
+//! A program named with `:p` is not recorded so: its first dispatches are written as
+//! packages a replay runs again ([`package`]).
 
 use std::collections::{HashMap, VecDeque};
 use std::path::{Path, PathBuf};
@@ -36,6 +39,8 @@ use crate::descriptor::View;
 use crate::host::HostList;
 use crate::object::This;
 use crate::pipeline::host::HostPipeline;
+
+pub(crate) mod package;
 
 /// Placed footprints start on 512 bytes.
 const ALIGN: u64 = 512;
@@ -54,6 +59,14 @@ struct Watch {
     prefix: String,
     /// Textures too (no `:c` suffix).
     textures: bool,
+    package: Option<PackageMode>,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum PackageMode {
+    Capture,
+    Audit,
+    CaptureWithAudit,
 }
 
 /// Frames the ring keeps, sized to the flash detector's 4 slots (`SLOTS`): a
@@ -79,6 +92,7 @@ const CROP_MIN: u32 = 64;
 
 struct Config {
     watch: Vec<Watch>,
+    gameplay_indices: HashMap<String, usize>,
     /// Executions of a watched program recorded in full per frame.
     first: u32,
     /// Texture copies and constant ranges a frame.
@@ -105,18 +119,50 @@ fn config() -> Option<&'static Config> {
     CONFIG.get_or_init(read_config).as_ref()
 }
 
+fn gameplay_mode() -> bool {
+    static ON: OnceLock<bool> = OnceLock::new();
+    *ON.get_or_init(|| std::env::var_os("LARP_RECORD_GAMEPLAY").is_some_and(|s| s == "1"))
+}
+
+/// Whether `text` (a kind of the card's times) names a program `LARP_RECORD` watches.
+pub(crate) fn names_watched(text: &str) -> bool {
+    config().is_some_and(|c| c.watch.iter().any(|w| text.contains(w.prefix.as_str())))
+}
+
 fn read_config() -> Option<Config> {
     let list = std::env::var("LARP_RECORD").ok()?;
+    let gameplay = gameplay_mode();
     let mut watch = Vec::new();
+    let mut gameplay_indices = HashMap::new();
     for entry in list.split(',').map(str::trim).filter(|e| !e.is_empty()) {
         let (hash, mode) = entry.split_once(':').unwrap_or((entry, ""));
         let hash = hash.trim().trim_start_matches("0x").to_ascii_lowercase();
         let mode = mode.trim();
-        if !matches!(hash.len(), 8 | 16) || !hash.bytes().all(|b| b.is_ascii_hexdigit()) || !matches!(mode, "" | "c") {
-            tracing::warn!("LARP_RECORD: {entry:?} is not 8 or 16 hex digits with an optional :c; left out");
+        if !matches!(hash.len(), 8 | 16) || !hash.bytes().all(|b| b.is_ascii_hexdigit()) || !matches!(mode, "" | "c" | "p" | "a" | "pa") {
+            tracing::warn!("LARP_RECORD: {entry:?} is not 8 or 16 hex digits with an optional :c, :p, :a or :pa; left out");
             continue;
         }
-        watch.push(Watch { prefix: hash, textures: mode != "c" });
+        if !matches!(mode, "p" | "a" | "pa") && !cfg!(feature = "diagnostics") {
+            tracing::warn!("LARP_RECORD: {entry:?} records passes, which only a diagnostics build does; left out");
+            continue;
+        }
+        if gameplay && (hash.len() != 16 || mode != "p") {
+            tracing::warn!("LARP_RECORD_GAMEPLAY: {entry:?} needs an exact 16-digit :p target; left out");
+            continue;
+        }
+        if gameplay {
+            if gameplay_indices.contains_key(&hash) {
+                continue;
+            }
+            gameplay_indices.insert(hash.clone(), watch.len());
+        }
+        let package = match mode {
+            "p" => Some(PackageMode::Capture),
+            "a" => Some(PackageMode::Audit),
+            "pa" => Some(PackageMode::CaptureWithAudit),
+            _ => None,
+        };
+        watch.push(Watch { prefix: hash, textures: mode.is_empty(), package });
     }
     if watch.is_empty() {
         tracing::warn!("LARP_RECORD: names no program, the pass recorder is off");
@@ -138,6 +184,7 @@ fn read_config() -> Option<Config> {
     let mb = |name: &str, default: u64| var(name, default).max(1) << 20;
     let c = Config {
         watch,
+        gameplay_indices,
         first: var("LARP_RECORD_FIRST", 4u32).max(1),
         copies: var("LARP_RECORD_COPIES", 64u32),
         consts: var("LARP_RECORD_CONSTANTS", 512u32),
@@ -150,8 +197,7 @@ fn read_config() -> Option<Config> {
         backlog: mb("LARP_RECORD_BACKLOG_MB", 1536),
         session_cap: var("LARP_RECORD_TOGGLE_GB", 40u64).max(1) << 30,
     };
-    let watched: Vec<String> =
-        c.watch.iter().map(|w| format!("{}{}", w.prefix, if w.textures { "" } else { ":c" })).collect();
+    let watched: Vec<String> = c.watch.iter().map(label).collect();
     tracing::debug!(
         "pass recorder (LARP_RECORD): watching {}; the first {} executions of each a frame in full; {} frames kept, \
          ring {} MiB, at most {} texture copies and {} constant ranges ({} bytes each) a frame; flash detector {}; \
@@ -185,6 +231,17 @@ fn read_config() -> Option<Config> {
     Some(c)
 }
 
+fn label(w: &Watch) -> String {
+    let mode = match (w.package, w.textures) {
+        (Some(PackageMode::Audit), _) => ":a",
+        (Some(PackageMode::CaptureWithAudit), _) => ":pa",
+        (Some(PackageMode::Capture), _) => ":p",
+        (None, true) => "",
+        (None, false) => ":c",
+    };
+    format!("{}{mode}", w.prefix)
+}
+
 /// Whether the recorder is on (`LARP_RECORD` names a program).
 pub fn on() -> bool {
     config().is_some()
@@ -198,7 +255,7 @@ fn watched(p: &HostPipeline) -> Option<(usize, bool)> {
     let mut textures = false;
     for s in &p.stages {
         let hash = s.shader.hash.as_bytes();
-        for (i, w) in c.watch.iter().enumerate() {
+        for (i, w) in c.watch.iter().enumerate().filter(|(_, w)| w.package.is_none()) {
             if hash.len() >= w.prefix.len() && hash[..w.prefix.len()].eq_ignore_ascii_case(w.prefix.as_bytes()) {
                 found.get_or_insert(i);
                 textures |= w.textures;
@@ -1044,6 +1101,7 @@ pub(crate) fn submitted(list: &HostList) {
         s.1 += 1;
         s.1 - 1
     };
+    package::submitted(list, ordinal);
     let Some(mut execs) = lock(&PENDING).as_mut().and_then(|p| p.remove(&list.id())) else {
         return;
     };
@@ -1321,6 +1379,7 @@ fn write_loop(receive: &std::sync::mpsc::Receiver<Job>) {
             Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => return,
         }
         write_chunks();
+        package::write_ready();
     }
 }
 
@@ -1586,7 +1645,7 @@ fn index_text(frames: &[Frame], kind: &str, why: &str, valid: Option<&dyn Fn(u64
             config().map_or(String::new(), |c| c
                 .watch
                 .iter()
-                .map(|w| format!("{}{}", w.prefix, if w.textures { "" } else { ":c" }))
+                .map(label)
                 .collect::<Vec<_>>()
                 .join(" "))
         );

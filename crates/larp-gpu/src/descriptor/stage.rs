@@ -268,6 +268,8 @@ unsafe impl Sync for Staged {}
 impl Drop for Staged {
     fn drop(&mut self) {
         if let Some(heap) = heap() {
+            #[cfg(feature = "capture")]
+            crate::passrec::package::forget_transient([cpu(heap, self.slot)]);
             heap.free.lock().unwrap_or_else(|e| e.into_inner()).push(self.slot);
         }
         // A running submission may still read it.
@@ -472,6 +474,8 @@ impl Drop for Ended {
                 super::host::write_shift(heap.shifts.as_deref(), f.index, 0);
                 heap.framed[f.slot as usize].store(std::ptr::null_mut(), Relaxed);
             }
+            #[cfg(feature = "capture")]
+            crate::passrec::package::forget_transient(slots.iter().map(|&slot| cpu(heap, slot)));
             heap.free.lock().unwrap_or_else(|e| e.into_inner()).extend(slots);
         }
         drop(framed);
@@ -1787,6 +1791,8 @@ fn make_kept(view: View, key: u64) -> Result<Arc<Kept>, Got> {
             return Err(Got::Refused(view));
         }
     };
+    #[cfg(feature = "capture")]
+    crate::passrec::package::note_held(at, resource.as_ref());
     let range = range(&view);
     let placed = matches!(view, View::Placed(..));
     let buffer = range.is_some() && !matches!(&view, View::Placed(false, resource, _) if resource[0] != BUFFER);
@@ -2025,6 +2031,8 @@ impl Mine {
             use super::host::drawstat;
             drawstat::add(drawstat::FINDS + drawstat::FIND_KINDS - 1, 1);
         }
+        #[cfg(feature = "capture")]
+        crate::passrec::package::note_held(cpu(heap, slot), resource.as_ref());
         // As for a kept view ([`make_kept`]).
         let resolved = super::host::buffer_copy_by(&view)
             .filter(|(_, (at, len))| *at >= range.0 && at.saturating_add((*len).max(1)) <= range.1)

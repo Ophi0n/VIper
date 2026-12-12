@@ -96,6 +96,8 @@ const SYNC_COMPUTE_SHADING: u32 = 0x80;
 pub(crate) const SYNC_COPY: u32 = 0x200;
 pub(crate) const SYNC_EXECUTE_INDIRECT: u32 = 0x800;
 pub(crate) const SYNC_ALL_SHADING: u32 = 0x1000;
+#[cfg(feature = "capture")]
+const SYNC_SPLIT: u32 = 0x8000_0000;
 const SYNC_BUILD_RTAS: u32 = 0x80_0000;
 const SYNC_COPY_RTAS: u32 = 0x100_0000;
 // D3D12_BARRIER_ACCESS bits.
@@ -207,6 +209,38 @@ pub(crate) struct Texture {
     resource: *mut core::ffi::c_void,
     pub(crate) sub: [u32; 6],
     flags: u32,
+}
+
+#[cfg(feature = "capture")]
+#[derive(Clone, Copy)]
+pub(crate) enum TextureCaptureError {
+    SplitPending,
+    Inaccessible,
+}
+
+#[cfg(feature = "capture")]
+impl TextureCaptureError {
+    pub(crate) fn reason(self) -> &'static str {
+        match self {
+            Self::SplitPending => "a title texture has a pending split barrier in this list",
+            Self::Inaccessible => "a title texture has an inaccessible subresource in this list",
+        }
+    }
+}
+
+#[cfg(feature = "capture")]
+impl Texture {
+    /// What an inserted copy must not access after this barrier. A split
+    /// begins with SPLIT in SyncAfter, and ends with SPLIT in SyncBefore.
+    pub(crate) fn capture_error(&self) -> Option<TextureCaptureError> {
+        if self.sync[1] & SYNC_SPLIT != 0 {
+            Some(TextureCaptureError::SplitPending)
+        } else if self.access[1] == ACCESS_NO_ACCESS || self.layout[1] == LAYOUT_UNDEFINED {
+            Some(TextureCaptureError::Inaccessible)
+        } else {
+            None
+        }
+    }
 }
 
 /// Every subresource of a texture, as a barrier's range.
@@ -449,7 +483,7 @@ pub(crate) fn around(texture: &ID3D12Resource, sub: [u32; 6], layout: u32, acces
 /// writes the stencil plane alone, which has the depth plane in a read
 /// layout; a depth view that writes no plane and is not sampled, whose
 /// layout, DEPTH_STENCIL_READ, does not hold the copy's read.)
-#[cfg(feature = "diagnostics")]
+#[cfg(feature = "capture")]
 pub(crate) fn read_first(texture: &ID3D12Resource, last: u32, depth: bool) -> Option<[Texture; 2]> {
     let layout = match last {
         0x4 => LAYOUT_RENDER_TARGET,
@@ -1062,7 +1096,7 @@ pub(crate) enum Wait {
     /// After a copy of a ray-tracing structure.
     StructureCopyAfter,
     /// Before the byte dump's copies (`LARP_DUMP_DRAW_BYTES`).
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     Dump,
 }
 
@@ -1105,7 +1139,7 @@ impl Wait {
                 sync: [SYNC_COPY_RTAS | SYNC_BUILD_RTAS, SYNC_ALL],
                 access: [ACCESS_RTAS_WRITE, ACCESS_COMMON],
             },
-            #[cfg(feature = "diagnostics")]
+            #[cfg(feature = "capture")]
             Wait::Dump => Global { sync: [SYNC_ALL, SYNC_COPY], access: [ACCESS_COMMON, ACCESS_COMMON] },
         }
     }
@@ -1155,6 +1189,11 @@ pub(crate) fn wait(list: &HostList, wait: Wait) {
     #[cfg(feature = "diagnostics")]
     crate::passes::by(wait.site());
     record(&list.list7, &[wait.global()], &[]);
+}
+
+#[cfg(feature = "capture")]
+pub(crate) fn wait_capture_prelude(list: &ID3D12GraphicsCommandList7, wait: Wait) {
+    record(list, &[wait.global()], &[]);
 }
 
 /// One `Barrier` call of the global barriers `globals` and the texture

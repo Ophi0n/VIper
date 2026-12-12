@@ -1081,11 +1081,16 @@ pub(crate) fn report() {
         }
     }
     all.sort_by(|a, b| b.0.total_cmp(&a.0));
-    let heaviest: Vec<String> =
-        all.iter().take(40).map(|(ms, n, longest, name)| format!("{name} {ms:.3} ({n:.1}, {longest:.3})")).collect();
+    let heaviest: Vec<String> = (all.iter().enumerate())
+        .filter(|(i, (.., name))| *i < 40 || recorded(name))
+        .map(|(_, (ms, n, longest, name))| format!("{name} {ms:.3} ({n:.1}, {longest:.3})"))
+        .collect();
     let mut last_stage: Vec<(String, f64)> = last_stage.into_iter().collect();
     last_stage.sort_by(|a, b| b.1.total_cmp(&a.1));
-    let draws: Vec<String> = last_stage.iter().take(30).map(|(name, ms)| format!("{name} {ms:.3}")).collect();
+    let draws: Vec<String> = (last_stage.iter().enumerate())
+        .filter(|(i, (name, _))| *i < 30 || recorded(name))
+        .map(|(_, (name, ms))| format!("{name} {ms:.3}"))
+        .collect();
     tracing::info!(
         "the card's time by what ran (LARP_CARD_TIMES), per frame over {frames:.0} frames: graphics queue {:.2} ms in {} kinds, compute \
          queue {:.2} ms in {} kinds, {:.1} marks not taken (list full); the heaviest as ms a frame (stretches a \
@@ -1122,6 +1127,19 @@ pub(crate) fn report() {
             stood.join("; ")
         );
     }
+}
+
+/// Whether a kind of work names a program the pass recorder watches (`LARP_RECORD`,
+/// `capture` builds): reported past the heaviest, so that a watched program is in the
+/// times whenever it ran, however light.
+#[cfg(feature = "capture")]
+fn recorded(name: &str) -> bool {
+    crate::passrec::names_watched(name)
+}
+
+#[cfg(not(feature = "capture"))]
+fn recorded(_: &str) -> bool {
+    false
 }
 
 /// What the name of a graphics pipeline's work starts with ([`pipeline`];

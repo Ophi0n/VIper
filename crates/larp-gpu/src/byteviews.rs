@@ -160,11 +160,15 @@ pub(crate) fn srv(
             // SAFETY: a null view of the same kind into a slot of a heap of ours.
             unsafe { device.CreateShaderResourceView(None::<&ID3D12Resource>, Some(desc), at) };
             crate::shows::wrote(at, None, "as a null buffer view");
+            #[cfg(feature = "capture")]
+            crate::passrec::package::note_srv(at, None, Some(desc), None);
             return;
         }
         // SAFETY: a live buffer and a slot of a heap of ours.
         unsafe { device.CreateShaderResourceView(buffer, Some(desc), at) };
         crate::shows::wrote(at, Some(buffer), "as a buffer view");
+        #[cfg(feature = "capture")]
+        crate::passrec::package::note_srv(at, Some(buffer), Some(desc), None);
         return;
     };
     // SAFETY: the caller's view is a buffer's.
@@ -182,6 +186,8 @@ pub(crate) fn srv(
     let made = unsafe { (by_offset.create)(by_offset.device.as_raw(), buffer.as_raw(), &by_bytes, at) };
     if made.is_ok() {
         crate::shows::wrote(at, Some(buffer), "as a buffer view");
+        #[cfg(feature = "capture")]
+        crate::passrec::package::note_srv(at, Some(buffer), Some(desc), None);
     }
     if made.is_err() {
         static SAID: std::sync::Once = std::sync::Once::new();

@@ -1267,7 +1267,14 @@ pub(crate) struct HostTexture {
     /// `HostList::layouts_submitted`, under the submission lock). What the
     /// layer records of its own on the texture at a submission brackets
     /// from it (`crate::barriers::bracket`).
-    layouts: std::sync::Mutex<Layouts>,
+    layouts: std::sync::Mutex<Layouts<u32>>,
+    /// The title barriers actually enqueued, including whether the latest
+    /// declaration leaves the subresource inaccessible to an inserted copy.
+    #[cfg(feature = "capture")]
+    enqueued_layouts: std::sync::Mutex<Layouts<Option<EnqueuedTextureLayout>>>,
+    /// A committed depth texture without a title unordered-access twin.
+    #[cfg(feature = "capture")]
+    capture_isolated_depth: bool,
     /// Its mips, array slices (one for a volume) and planes.
     shape: [u32; 3],
     /// The bytes the host gives it.
@@ -1311,17 +1318,17 @@ pub(crate) struct HostTexture {
 /// The layouts of a host texture's subresources ([`HostTexture::layouts`]):
 /// one for all, or one each (by subresource index: mip, then slice, then
 /// plane) once the title named some apart.
-struct Layouts {
-    all: u32,
-    each: Vec<u32>,
+struct Layouts<T> {
+    all: T,
+    each: Vec<T>,
 }
 
-impl Layouts {
-    fn new(layout: u32) -> Self {
+impl<T: Copy + Eq> Layouts<T> {
+    fn new(layout: T) -> Self {
         Self { all: layout, each: Vec::new() }
     }
 
-    fn ranges(&self) -> Vec<([u32; 6], u32)> {
+    fn ranges(&self) -> Vec<([u32; 6], T)> {
         if self.each.is_empty() {
             vec![(crate::barriers::WHOLE, self.all)]
         } else {
@@ -1329,7 +1336,7 @@ impl Layouts {
         }
     }
 
-    fn stated(&mut self, shape: [u32; 3], sub: [u32; 6], layout: u32) {
+    fn stated(&mut self, shape: [u32; 3], sub: [u32; 6], layout: T) {
         if sub[1] == 0 && sub[0] == u32::MAX {
             self.all = layout;
             self.each.clear();
@@ -1397,6 +1404,23 @@ impl Layouts {
             self.each.clear();
         }
     }
+}
+
+#[cfg(feature = "capture")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct TextureSubmission {
+    pub(crate) submission: u64,
+    pub(crate) list_index: usize,
+    pub(crate) queue: usize,
+    pub(crate) fence: u64,
+}
+
+#[cfg(feature = "capture")]
+#[derive(Clone, Copy, Debug, Eq, PartialEq)]
+pub(crate) struct EnqueuedTextureLayout {
+    pub(crate) layout: u32,
+    pub(crate) unavailable: Option<&'static str>,
+    pub(crate) submitted: TextureSubmission,
 }
 
 /// What a title texture has on the host: its host copy and, for a depth
@@ -1780,7 +1804,7 @@ fn hosted(this: This, make: bool) -> Option<Made> {
             Backing::Address(at) if !r.host.placed.load(Relaxed) => at as usize,
             _ => 0,
         };
-        let Some((texture, casts)) = host_texture(&r.desc, layout, clear, Some(&r.host.casts), at) else {
+        let Some((texture, casts, committed)) = host_texture(&r.desc, layout, clear, Some(&r.host.casts), at) else {
             r.host.refused.store(true, Relaxed);
             return None;
         };
@@ -1809,6 +1833,10 @@ fn hosted(this: This, make: bool) -> Option<Made> {
             );
         }
         let mut host = HostTexture::new(texture, layout);
+        #[cfg(feature = "capture")]
+        { host.capture_isolated_depth = committed && r.desc.flags & 6 == 2 && twin.is_none(); }
+        #[cfg(not(feature = "capture"))]
+        let _ = committed;
         host.filled = fills(&r.desc);
         if !casts.is_empty() {
             use crate::formatviews::{N, add};
@@ -2101,6 +2129,10 @@ impl HostTexture {
         HOST_TEXTURES[1].fetch_add(bytes, Relaxed);
         HostTexture {
             layouts: std::sync::Mutex::new(Layouts::new(layout)),
+            #[cfg(feature = "capture")]
+            enqueued_layouts: std::sync::Mutex::new(Layouts::new(None)),
+            #[cfg(feature = "capture")]
+            capture_isolated_depth: false,
             shape: shape_of(&texture, &desc),
             texture,
             bytes,
@@ -2135,6 +2167,31 @@ impl HostTexture {
         own
     }
 
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn loaded_capture_fixture(
+        texture: windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+        rest: u32,
+    ) -> std::sync::Arc<Self> {
+        std::sync::Arc::new(Self::at_handle(texture, rest))
+    }
+
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn capture_title_fixture(
+        texture: windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+        layout: u32,
+    ) -> std::sync::Arc<Self> {
+        use windows::Win32::Graphics::Direct3D12::{D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL, D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS};
+        let mut host = Self::new(texture, layout);
+        let relevant = D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL.0 as u32 | D3D12_RESOURCE_FLAG_ALLOW_UNORDERED_ACCESS.0 as u32;
+        host.capture_isolated_depth = host.flags & relevant == D3D12_RESOURCE_FLAG_ALLOW_DEPTH_STENCIL.0 as u32;
+        std::sync::Arc::new(host)
+    }
+
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_isolated_depth(&self) -> bool {
+        self.capture_isolated_depth
+    }
+
     /// The state it rests in, if it is a texture of the layer's own
     /// ([`HostTexture::rest`]).
     pub(crate) fn rest(&self) -> Option<u32> {
@@ -2152,6 +2209,22 @@ impl HostTexture {
     /// subresources `sub` (a barrier's range) in host layout `layout`.
     pub(crate) fn stated(&self, sub: [u32; 6], layout: u32) {
         self.layouts.lock().unwrap_or_else(|e| e.into_inner()).stated(self.shape, sub, layout);
+    }
+
+    /// Publish all declarations this list enqueued for the texture together.
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_layouts_submitted(&self, updated: impl IntoIterator<Item = ([u32; 6], EnqueuedTextureLayout)>) {
+        let mut layouts = self.enqueued_layouts.lock().unwrap_or_else(|e| e.into_inner());
+        for (sub, layout) in updated {
+            layouts.stated(self.shape, sub, Some(layout));
+        }
+    }
+
+    /// Last enqueued declarations as ranges. These observations can span host
+    /// queues and do not establish the layout at a future list's execution.
+    #[cfg(feature = "capture")]
+    pub(crate) fn enqueued_layouts(&self) -> Vec<([u32; 6], Option<EnqueuedTextureLayout>)> {
+        self.enqueued_layouts.lock().unwrap_or_else(|e| e.into_inner()).ranges()
     }
 
     /// The layout of flattened subresource `subresource` after the lists
@@ -2196,7 +2269,7 @@ impl HostTexture {
     /// Whether its contents come from title memory: the host GPU neither
     /// renders to it nor writes it (no target, depth or unordered access
     /// flag), as `crate::texture::title_written` asks the texture.
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     pub(crate) fn title_written(&self) -> bool {
         const TARGET_DEPTH_UNORDERED: u32 = 0x7;
         self.flags & TARGET_DEPTH_UNORDERED == 0
@@ -2340,6 +2413,25 @@ pub(crate) fn host_copy_made(this: This) -> Option<std::sync::Arc<HostTexture>> 
     hosted(this, false).map(|made| made.0)
 }
 
+/// The already-made host texture or twin that a view of the live title resource names.
+#[cfg(feature = "capture")]
+pub(crate) fn capture_owner(
+    this: This,
+    texture: &windows::Win32::Graphics::Direct3D12::ID3D12Resource,
+) -> Option<std::sync::Arc<HostTexture>> {
+    use windows::core::Interface;
+    let (copy, twin) = hosted(this, false)?;
+    let matches = |copy: &HostTexture| copy.texture.as_raw() == texture.as_raw();
+    if matches(&copy) {
+        return Some(copy);
+    }
+    let twin = twin?;
+    if matches(&twin.colour) {
+        return Some(twin.colour.clone());
+    }
+    twin.plane.as_ref().filter(|plane| matches(plane)).cloned()
+}
+
 /// Whether `this` is one of our resources (a pointer the title hands back).
 pub(crate) fn is_resource(this: This) -> bool {
     // SAFETY: the caller's pointer is an object of ours or null.
@@ -2393,14 +2485,15 @@ fn host_desc(desc: &ResourceDesc) -> ResourceDesc {
 /// memory is the layer's own, placed in a heap in legacy state `state`.
 /// `at`: the address of a title's object at an address (0: none): one in
 /// the alias pool is placed in the pool's heap where its host copies share
-/// memory (`crate::poolheap`), else and otherwise committed.
+/// memory (`crate::poolheap`), else and otherwise committed. The result
+/// records whether creation actually used a dedicated allocation.
 fn host_texture(
     desc: &ResourceDesc,
     state: u32,
     clear: *const c_void,
     title: Option<&[u32]>,
     at: usize,
-) -> Option<(windows::Win32::Graphics::Direct3D12::ID3D12Resource, Box<[u32]>)> {
+) -> Option<(windows::Win32::Graphics::Direct3D12::ID3D12Resource, Box<[u32]>, bool)> {
     // (The description it is made with: [`host_desc`].)
     use windows::Win32::Graphics::Direct3D12::*;
     if desc.dimension == BUFFER {
@@ -2453,7 +2546,7 @@ fn host_texture(
         let texture = crate::texheap::texture(host, (&raw const d).cast(), state)?;
         name(&texture, false);
         crate::host::note_texture(what, &texture);
-        return Some((texture, Box::default()));
+        return Some((texture, Box::default(), false));
     };
     let device = host.device10()?;
     let mut casts = crate::formatviews::casts_for(d.format, d.flags, d.sample_count, title);
@@ -2612,7 +2705,7 @@ fn host_texture(
             }
             name(&t, !casts.is_empty());
             crate::host::note_texture(what, &t);
-            Some((t, casts.into_boxed_slice()))
+            Some((t, casts.into_boxed_slice(), !pooled.get() && !in_heap.get()))
         }
         made => {
             tracing::warn!(error = ?made.err(), desc = ?d, layout = state, "no host texture");
@@ -3307,7 +3400,7 @@ pub(crate) fn placed_host_texture(desc: &[u32; 14]) -> Option<windows::Win32::Gr
     const COPY_DEST: u32 = 0x400;
     // SAFETY: 56 bytes in the description's layout.
     let d = unsafe { desc.as_ptr().cast::<ResourceDesc>().read_unaligned() };
-    host_texture(&d, COPY_DEST, std::ptr::null(), None, 0).map(|(t, _)| t)
+    host_texture(&d, COPY_DEST, std::ptr::null(), None, 0).map(|(t, _, _)| t)
 }
 
 /// Textures the title placed in its own memory and views without a

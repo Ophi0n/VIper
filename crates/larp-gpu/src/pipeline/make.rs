@@ -4431,15 +4431,7 @@ mod tests {
     }
 
     fn pending(stage: &'static str, name: &str) -> Arc<Pending> {
-        let shader = Arc::new(Shader {
-            stage,
-            hash: name.to_owned(),
-            container: Default::default(),
-            translated: OnceLock::new(),
-            quad: OnceLock::new(),
-            unreplaced: OnceLock::new(),
-            unreplaced_quad: OnceLock::new(),
-        });
+        let shader = shader(stage, name);
         Arc::new(Pending::new(vec![shader], None))
     }
 
@@ -4471,6 +4463,8 @@ mod tests {
             quad: OnceLock::new(),
             unreplaced: OnceLock::new(),
             unreplaced_quad: OnceLock::new(),
+            #[cfg(feature = "capture")]
+            capture_views: OnceLock::new(),
         })
     }
 

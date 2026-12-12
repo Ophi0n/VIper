@@ -68,6 +68,8 @@ pub(crate) struct Shader {
     unreplaced: OnceLock<Option<Translated>>,
     /// The original quad-mask translation, when that variant needs the same fallback.
     unreplaced_quad: OnceLock<Option<Translated>>,
+    #[cfg(feature = "capture")]
+    pub(crate) capture_views: OnceLock<Result<crate::passrec::package::dependencies::TitleViews, String>>,
 }
 
 impl std::fmt::Debug for Shader {
@@ -118,6 +120,8 @@ fn shader_hashed(stage: &'static str, bytes: &[u8], full: blake3::Hash) -> Arc<S
                 quad: OnceLock::new(),
                 unreplaced: OnceLock::new(),
                 unreplaced_quad: OnceLock::new(),
+                #[cfg(feature = "capture")]
+                capture_views: OnceLock::new(),
             })
         })
         .clone()
@@ -144,6 +148,12 @@ pub(crate) struct Translated {
 }
 
 impl Shader {
+    /// The console container it was made from.
+    #[cfg(feature = "capture")]
+    pub(crate) fn container(&self) -> &[u8] {
+        &self.container
+    }
+
     /// The translation, made on first use; a shader that does not
     /// translate is logged once.
     pub(crate) fn translated(&self) -> Option<&Translated> {
@@ -314,6 +324,8 @@ impl Shader {
             quad: OnceLock::new(),
             unreplaced: fallback,
             unreplaced_quad: OnceLock::new(),
+            #[cfg(feature = "capture")]
+            capture_views: OnceLock::new(),
         })
     }
 
@@ -459,6 +471,8 @@ pub(crate) fn quad_mask_stage(first: &Shader, fallback: bool) -> Option<Arc<Shad
         quad: OnceLock::new(),
         unreplaced: OnceLock::new(),
         unreplaced_quad: OnceLock::new(),
+        #[cfg(feature = "capture")]
+        capture_views: OnceLock::new(),
     }))
 }
 
@@ -1036,6 +1050,23 @@ static FUNCTIONS: Table<24> = {
     f[7] = object::parent_device as *const (); // 0x38
     Table(f)
 };
+
+#[cfg(feature = "capture")]
+pub(crate) fn compile_feedback(
+    device: &windows::Win32::Graphics::Direct3D12::ID3D12Device,
+    root: &windows::Win32::Graphics::Direct3D12::ID3D12RootSignature,
+    dxil: &[u8],
+) -> windows::core::Result<windows::Win32::Graphics::Direct3D12::ID3D12PipelineState> {
+    use windows::Win32::Graphics::Direct3D12::{D3D12_COMPUTE_PIPELINE_STATE_DESC, D3D12_SHADER_BYTECODE};
+    let desc = D3D12_COMPUTE_PIPELINE_STATE_DESC {
+        // SAFETY: the description borrows the live COM pointer during creation.
+        pRootSignature: unsafe { std::mem::transmute_copy(root) },
+        CS: D3D12_SHADER_BYTECODE { pShaderBytecode: dxil.as_ptr().cast(), BytecodeLength: dxil.len() },
+        ..Default::default()
+    };
+    // SAFETY: the signature and bytecode are borrowed for this call.
+    unsafe { device.CreateComputePipelineState(&desc) }
+}
 
 mod blobs;
 pub(crate) use blobs::{WindowsIdentity, set_windows_identity};

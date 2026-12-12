@@ -1304,15 +1304,19 @@ pub(crate) fn long_ago(moment: u64, ms: u64, frames: u64) -> bool {
     (now >> 32).saturating_sub(moment >> 32) >= frames && tenths * 100 >= ms
 }
 
-/// Available physical RAM on the host in bytes, from `GlobalMemoryStatusEx`.
-pub(crate) fn available_physical_ram() -> Option<u64> {
+/// Available physical RAM and commit on the host, in bytes.
+pub(crate) fn available_host_memory() -> Option<(u64, u64)> {
     use windows_sys::Win32::System::SystemInformation::{GlobalMemoryStatusEx, MEMORYSTATUSEX};
     // SAFETY: plain data the call fills in.
     let mut m: MEMORYSTATUSEX = unsafe { std::mem::zeroed() };
     m.dwLength = std::mem::size_of::<MEMORYSTATUSEX>() as u32;
     // SAFETY: a sized structure.
     let ok = unsafe { GlobalMemoryStatusEx(&mut m) } != 0;
-    ok.then_some(m.ullAvailPhys)
+    ok.then_some((m.ullAvailPhys, m.ullAvailPageFile))
+}
+
+pub(crate) fn available_physical_ram() -> Option<u64> {
+    available_host_memory().map(|(physical, _)| physical)
 }
 
 /// Effective idle timeout (in milliseconds) for system-RAM caches (loose
@@ -4033,6 +4037,14 @@ fn enhanced_barriers(device: &ID3D12Device) -> windows::core::Result<()> {
 /// Places of a list's `held_lately`.
 const HELD_LATELY: usize = 8;
 
+struct TextureLayoutEntry {
+    copy: std::sync::Arc<crate::resource::HostTexture>,
+    sub: [u32; 6],
+    layout: u32,
+    #[cfg(feature = "capture")]
+    capture_error: Option<crate::barriers::TextureCaptureError>,
+}
+
 /// A host command list, recorded from allocators of the threads that open
 /// it (`crate::allocators`).
 pub(crate) struct HostList {
@@ -4062,7 +4074,10 @@ pub(crate) struct HostList {
     /// recorded order: host copy, subresource range, host layout. Applied
     /// to the textures when the list is submitted
     /// ([`HostList::layouts_submitted`]).
-    entries: Mutex<Vec<(std::sync::Arc<crate::resource::HostTexture>, [u32; 6], u32)>>,
+    entries: Mutex<Vec<TextureLayoutEntry>>,
+    /// Inline capture reads that must be ordered against the other host queue.
+    #[cfg(feature = "capture")]
+    capture_brackets: Mutex<CaptureBrackets>,
     /// The textures of the layer's own that the list has out of their
     /// resting state now, each with the state it is in
     /// ([`HostList::own_use`]): back there before the list closes.
@@ -6394,19 +6409,38 @@ impl FlightTouch {
 #[derive(Default)]
 struct PreludeNotes {
     moves: Vec<usize>,
+    #[cfg(feature = "capture")]
+    capture_moves: Vec<usize>,
     read: Vec<usize>,
 }
 
 /// A texture as a submission uses it ([`Touch`]).
-#[derive(Clone, Copy)]
+#[derive(Clone, Copy, Default)]
 struct TexUse {
     /// A list writes it ([`Named`]'s); else the lists only read it or
     /// state its layout.
     write: bool,
     /// The layer takes it to a copy layout and back behind the lists, for
-    /// the copy of a texture read back (`crate::copyback::behind`): the
-    /// one layout change that is not the title's.
+    /// the copy of a texture read back (`crate::copyback::behind`).
     bracket: bool,
+    /// Capture can change layout before an unrelated title write in the
+    /// same submission. The title's ordering of that write need not cover
+    /// this move, or the other subresources the capture reads.
+    #[cfg(feature = "capture")]
+    capture_bracket: bool,
+}
+
+impl TexUse {
+    fn capture_bracket(&self) -> bool {
+        #[cfg(feature = "capture")]
+        {
+            self.capture_bracket
+        }
+        #[cfg(not(feature = "capture"))]
+        {
+            false
+        }
+    }
 }
 
 /// What a submission's lists and the layer's work in them touch, as far as
@@ -6444,6 +6478,13 @@ struct Touch {
     from: u64,
 }
 
+#[cfg(feature = "capture")]
+#[derive(Default)]
+struct CaptureBrackets {
+    title: FastMap<usize, std::sync::Arc<crate::resource::HostTexture>>,
+    loaded_mips: FastMap<usize, ID3D12Resource>,
+}
+
 impl Touch {
     /// Of the lists `runs` of a submission, with its compare `card` and
     /// what its own work did, `noted`; `from`, its host queue's fence value
@@ -6458,7 +6499,14 @@ impl Touch {
             t.rt_read |= list.rt_read.load(Ordering::Relaxed);
             t.rt_write |= list.rt_write.load(Ordering::Relaxed);
             for (&key, n) in list.named.lock().unwrap_or_else(|e| e.into_inner()).iter() {
-                t.textures.entry(key).or_insert(TexUse { write: false, bracket: false }).write |= n.write;
+                t.textures.entry(key).or_default().write |= n.write;
+            }
+            #[cfg(feature = "capture")]
+            {
+                let brackets = list.capture_brackets.lock().unwrap_or_else(|e| e.into_inner());
+                for &key in brackets.title.keys().chain(brackets.loaded_mips.keys()) {
+                    t.textures.entry(key).or_default().capture_bracket = true;
+                }
             }
             {
                 let deferred = list.deferred();
@@ -6490,7 +6538,11 @@ impl Touch {
         }
         // The layer's own: a texture taken to a copy layout and back.
         for &key in &noted.moves {
-            t.textures.entry(key).or_insert(TexUse { write: false, bracket: false }).bracket = true;
+            t.textures.entry(key).or_default().bracket = true;
+        }
+        #[cfg(feature = "capture")]
+        for &key in &noted.capture_moves {
+            t.textures.entry(key).or_default().capture_bracket = true;
         }
         t.fills.extend(noted.read.iter().copied());
         if let Some(plan) = card {
@@ -6560,7 +6612,7 @@ fn meet(a: &Touch, b: &Touch) -> Shared {
         if u.write || v.write {
             s.order = true;
             s.textures = true;
-        } else if u.bracket || v.bracket {
+        } else if u.bracket || v.bracket || u.capture_bracket() || v.capture_bracket() {
             s.order = true;
         }
     }
@@ -6595,14 +6647,18 @@ fn meet(a: &Touch, b: &Touch) -> Shared {
 /// flight of the other host queue may read through a view picked from a
 /// heap (which no [`Touch`] holds): each asks the wait for every flight of
 /// the other queue. A texture the submission writes by the title's
-/// commands is not asked about: the title orders its writes against every
-/// read on its other queues by its fences. Nor is a layout change a
-/// barrier of the title's states ([`meet`]). `newest` is the newest flight
+/// commands is exempt for the copy back because the title orders those
+/// writes against reads on its other queues. An earlier capture move
+/// needs its own ordering even when the submission writes the texture.
+/// The title handles layout changes of its own.
+/// `newest` is the newest flight
 /// of the other queue the submission is not behind yet: one that names the
 /// texture is behind every flight before it on its queue, and [`meet`]
 /// puts the submission behind it.
 fn untold(t: &Touch, newest: &Touch) -> u32 {
-    t.textures.iter().filter(|(k, u)| u.bracket && !u.write && !newest.textures.contains_key(*k)).count() as u32
+    t.textures.iter().filter(|(k, u)| {
+        (u.capture_bracket() || u.bracket && !u.write) && !newest.textures.contains_key(*k)
+    }).count() as u32
 }
 
 /// The other way round from [`untold`]: the textures flight `f` of the
@@ -6619,10 +6675,13 @@ fn untold(t: &Touch, newest: &Touch) -> u32 {
 /// use of it on its other queues behind the write by its fences, and a use
 /// behind none of `f` would meet the write on the console. One `f` does
 /// not write (a first copy into a buffer just asked for) is asked about
-/// whatever the title's waits. A texture `t` names is [`meet`]'s.
+/// whatever the title's waits, as is a texture a capture moves. A texture
+/// `t` names is [`meet`]'s.
 fn bracketed(t: &Touch, f: &Touch, floor: u64) -> u32 {
     let into = floor > f.from;
-    f.textures.iter().filter(|(k, u)| u.bracket && (into || !u.write) && !t.textures.contains_key(*k)).count() as u32
+    f.textures.iter().filter(|(k, u)| {
+        (u.capture_bracket() || u.bracket && (into || !u.write)) && !t.textures.contains_key(*k)
+    }).count() as u32
 }
 
 /// [`Host::graphics_lists`] and [`Host::compute_lists`]: submission `t` to
@@ -6675,6 +6734,62 @@ fn across(
         }
     }
     (shared, (latest > 0).then_some((latest, found)))
+}
+
+#[cfg(all(test, feature = "capture"))]
+mod capture_queue_tests {
+    use super::*;
+    use crate::queues::{COMPUTE, GRAPHICS};
+
+    #[test]
+    fn a_capture_bracket_orders_unknown_bindless_reads_in_both_directions() {
+        const TEXTURE: usize = 1;
+        const START: u64 = 7;
+        const END: u64 = 9;
+        let noted = PreludeNotes {
+            capture_moves: vec![TEXTURE],
+            ..Default::default()
+        };
+        let mut capture = Touch::of(&[], None, &noted, START);
+        // A later title write to this texture still lets the other queue
+        // sample an unrelated plane while the title's work runs.
+        capture.textures.get_mut(&TEXTURE).unwrap().write = true;
+        let unknown_bindless = Touch::default();
+        assert_eq!(
+            across(GRAPHICS, &capture, &[(END, Some(&unknown_bindless))], 0, START),
+            (0, Some((END, [1, 0]))),
+        );
+        assert_eq!(
+            across(COMPUTE, &unknown_bindless, &[(END, Some(&capture))], 0, START),
+            (0, Some((END, [0, 1]))),
+        );
+    }
+
+    #[test]
+    fn a_title_write_keeps_the_existing_copyback_exemptions() {
+        const TEXTURE: usize = 1;
+        const START: u64 = 7;
+        const END: u64 = 9;
+        let noted = PreludeNotes {
+            moves: vec![TEXTURE],
+            ..Default::default()
+        };
+        let mut copyback = Touch::of(&[], None, &noted, START);
+        copyback.textures.get_mut(&TEXTURE).unwrap().write = true;
+        let unknown_bindless = Touch::default();
+        assert_eq!(
+            across(GRAPHICS, &copyback, &[(END, Some(&unknown_bindless))], 0, START),
+            (0, None),
+        );
+        assert_eq!(
+            across(COMPUTE, &unknown_bindless, &[(END, Some(&copyback))], 0, START),
+            (0, None),
+        );
+        assert_eq!(
+            across(COMPUTE, &unknown_bindless, &[(END, Some(&copyback))], 0, START + 1),
+            (0, Some((END, [0, 1]))),
+        );
+    }
 }
 
 /// Whether `ranges` (sorted and joined, of one host copy) meet any of
@@ -8780,6 +8895,56 @@ impl Host {
         self.closed_list(crate::allocators::DIRECT)
     }
 
+    /// Optional work on its own list so capture failure cannot drop the
+    /// prelude that fills constants for the game.
+    #[cfg(feature = "capture")]
+    fn capture_prelude(
+        &self,
+        list: &HostList,
+        queue: usize,
+        previous: &[&HostList],
+        noted: &mut PreludeNotes,
+    ) -> Option<ID3D12CommandList> {
+        let prelude = crate::passrec::package::prepare_prelude(list, &self.device, queue, previous, || {
+            let other = crate::queues::other(queue);
+            let last = self.signalled[other].load(Ordering::Acquire);
+            let waited = self.waited.lock().unwrap_or_else(|e| e.into_inner())[queue];
+            // SAFETY: a plain query of our host queue's fence.
+            let completed = unsafe { self.fences[other].GetCompletedValue() };
+            if completed == u64::MAX || last > completed.max(waited) {
+                return Err("another host queue has unordered work before the capture prelude");
+            }
+            Ok(last)
+        })?;
+        let recorded = (|| {
+            // SAFETY: owned D3D interfaces, with an allocator and list held
+            // by the title list after recording succeeds.
+            unsafe {
+                let allocator: ID3D12CommandAllocator = self.device.CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)
+                    .map_err(|_| "create the capture prelude allocator")?;
+                let native: ID3D12GraphicsCommandList = self.device.CreateCommandList(
+                    0, D3D12_COMMAND_LIST_TYPE_DIRECT, &allocator, None::<&ID3D12PipelineState>,
+                ).map_err(|_| "create the capture prelude list")?;
+                prelude.record(&native)?;
+                native.Close().map_err(|_| "close the capture prelude list")?;
+                let command = native.cast::<ID3D12CommandList>().map_err(|_| "cast the capture prelude list")?;
+                Ok((allocator, native, command))
+            }
+        })();
+        match recorded {
+            Ok((allocator, native, command)) => {
+                noted.capture_moves.extend_from_slice(prelude.moves());
+                list.hold(Box::new((allocator, native)));
+                prelude.finish(Ok(()));
+                Some(command)
+            }
+            Err(why) => {
+                prelude.finish(Err(why));
+                None
+            }
+        }
+    }
+
     /// A host list, open on one of this thread's allocators or closed on
     /// none.
     fn make_list(&self, open: bool) -> windows::core::Result<HostList> {
@@ -8790,57 +8955,7 @@ impl Host {
         } else {
             (None, crate::allocators::closed_list(crate::allocators::DIRECT, &self.device)?)
         };
-        {
-            let prelude = OnceLock::new();
-            #[cfg(feature = "diagnostics")]
-            crate::passes::watch(&list);
-            let list7 = list.cast::<ID3D12GraphicsCommandList7>()?;
-            Ok(HostList {
-                list,
-                list7,
-                deferred: Mutex::default(),
-                held_lately: Default::default(),
-                scratch: Mutex::default(),
-                named: Mutex::default(),
-                entries: Mutex::default(),
-                away: Mutex::default(),
-                has_away: std::sync::atomic::AtomicBool::new(false),
-                has_barrier: std::sync::atomic::AtomicBool::new(false),
-                title: false,
-                dirty: std::sync::atomic::AtomicBool::new(lease.is_some()),
-                twins: Mutex::default(),
-                pass_state: std::sync::atomic::AtomicBool::new(false),
-                uses_changed: std::sync::atomic::AtomicU64::new(0),
-                texture_writes: std::sync::atomic::AtomicU64::new(0),
-                prelude,
-                behind: OnceLock::new(),
-                leases: Mutex::new([lease, None, None]),
-                pipelines: Mutex::default(),
-                budget: OnceLock::new(),
-                card_budget: OnceLock::new(),
-                indirect_args: Mutex::default(),
-                card_constants: Mutex::default(),
-                card_reads: Mutex::default(),
-                rt_read: std::sync::atomic::AtomicBool::new(false),
-                rt_write: std::sync::atomic::AtomicBool::new(false),
-                repeat: std::sync::atomic::AtomicU8::new(0),
-                hudless: std::sync::atomic::AtomicU64::new(0),
-                card_fills: Mutex::default(),
-                card_declared: Mutex::default(),
-                card_closed: Mutex::default(),
-                id: std::sync::atomic::AtomicU64::new(fresh_id()),
-                refresh_epoch: std::sync::atomic::AtomicU64::new(0),
-                _alive: Counted::new(),
-                queries: crate::query::OnList::default(),
-                zones: crate::cardzones::OnList::default(),
-                notes: Mutex::default(),
-                pix_depth: std::sync::atomic::AtomicU32::new(0),
-                #[cfg(feature = "diagnostics")]
-                stamps: OnceLock::new(),
-                #[cfg(feature = "diagnostics")]
-                barrier_marks: Mutex::default(),
-            })
-        }
+        HostList::from_d3d12(list, lease)
     }
 
     /// The card's clock ([`CARD_CLOCK_US`]), made at the first send.
@@ -9608,7 +9723,6 @@ impl Host {
             // (Its textures are the title's streamed ones, named by views
             // in heaps: not tracked per flight.)
             self.graphics_send(crate::queues::SEND_EVENT_TEXTURES, |_| false);
-            let read = crate::texevents::shader_read();
             let Some((lease, list)) = self.small_list() else {
                 fail(format_args!("no host list for the texture events' uploads"));
             };
@@ -9629,10 +9743,12 @@ impl Host {
             let to_copy: Vec<D3D12_RESOURCE_BARRIER> = textures
                 .iter()
                 .filter(|(h, _)| h.ready())
-                .map(|(_, texture)| transition(texture, read, D3D12_RESOURCE_STATE_COPY_DEST))
+                .map(|(h, texture)| transition(texture, h.registry_rest(), D3D12_RESOURCE_STATE_COPY_DEST))
                 .collect();
             let to_read: Vec<D3D12_RESOURCE_BARRIER> =
-                textures.iter().map(|(_, texture)| transition(texture, D3D12_RESOURCE_STATE_COPY_DEST, read)).collect();
+                textures.iter().map(|(h, texture)| transition(texture, D3D12_RESOURCE_STATE_COPY_DEST, h.registry_rest())).collect();
+            #[cfg(feature = "capture")]
+            let mut captured = Vec::new();
             // SAFETY: the list's last submission finished; live textures and
             // upload buffers (retired below, held by the drain until then),
             // footprints inside them.
@@ -9644,6 +9760,10 @@ impl Host {
                     for upload in &drained.uploads {
                         let Some((buffer, copies)) = upload.copies() else { continue };
                         let Some(texture) = upload.hosted.made() else { continue };
+                        #[cfg(feature = "capture")]
+                        if upload.hosted.full_capture_upload(&copies) {
+                            captured.push(&upload.hosted);
+                        }
                         for (subresource, footprint) in copies {
                             let to = D3D12_TEXTURE_COPY_LOCATION {
                                 pResource: std::mem::transmute_copy(texture),
@@ -9675,6 +9795,10 @@ impl Host {
             }
             for (h, _) in &textures {
                 h.set_sent(number);
+            }
+            #[cfg(feature = "capture")]
+            for h in captured {
+                h.capture_sent(number);
             }
             keep_small(number, (lease, list), Vec::new());
             self.card_sent(crate::queues::GRAPHICS);
@@ -9716,6 +9840,8 @@ impl Host {
             hosted: std::sync::Arc<Hosted>,
             texture: ID3D12Resource,
             state: D3D12_RESOURCE_STATES,
+            #[cfg(feature = "capture")]
+            coverage: crate::texevents::MipCoverage,
         }
         // (A texture the host had no memory for has no copy and no state.)
         fn find(seen: &mut Vec<Seen>, hosted: &std::sync::Arc<Hosted>) -> Option<usize> {
@@ -9724,7 +9850,13 @@ impl Host {
             }
             let texture = hosted.texture(crate::texevents::Maker::Drain)?.clone();
             let state = if hosted.ready() { hosted.rest() } else { D3D12_RESOURCE_STATE_COPY_DEST };
-            seen.push(Seen { hosted: hosted.clone(), texture, state });
+            seen.push(Seen {
+                hosted: hosted.clone(),
+                texture,
+                state,
+                #[cfg(feature = "capture")]
+                coverage: crate::texevents::MipCoverage::of(hosted),
+            });
             Some(seen.len() - 1)
         }
         fn move_to(seen: &mut [Seen], i: usize, state: D3D12_RESOURCE_STATES, barriers: &mut Vec<D3D12_RESOURCE_BARRIER>) {
@@ -9768,6 +9900,8 @@ impl Host {
                                     Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { PlacedFootprint: footprint },
                                 };
                                 list.CopyTextureRegion(&to, 0, 0, 0, &from, None);
+                                #[cfg(feature = "capture")]
+                                seen[i].coverage.set(subresource, true);
                             }
                         }
                         Op::Copy { from, into, subresources } => {
@@ -9791,6 +9925,11 @@ impl Host {
                                     Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 { SubresourceIndex: source },
                                 };
                                 list.CopyTextureRegion(&to, 0, 0, 0, &from, None);
+                                #[cfg(feature = "capture")]
+                                {
+                                    let filled = seen[f].coverage.has(source);
+                                    seen[i].coverage.set(destination, filled);
+                                }
                             }
                         }
                         Op::Shows { handle, hosted } => {
@@ -9818,8 +9957,10 @@ impl Host {
         if let Err(e) = sent {
             fail(format_args!("the mip handles' copies could not be sent ({e})"));
         }
-        for s in &seen {
+        for s in &mut seen {
             s.hosted.drained();
+            #[cfg(feature = "capture")]
+            s.hosted.capture_mip_sent(std::mem::take(&mut s.coverage), number);
         }
         for (handle, hosted) in &shows {
             hosted.set_sent(number);
@@ -11855,7 +11996,7 @@ impl Host {
         let mut touch = Touch { from, ..Touch::default() };
         if self.signalled[crate::queues::COMPUTE].load(Ordering::Acquire) > 0 {
             for key in textures {
-                touch.textures.insert(key, TexUse { write: false, bracket: true });
+                touch.textures.insert(key, TexUse { bracket: true, ..Default::default() });
             }
             self.graphics_lists(&touch, 0);
         }
@@ -12156,6 +12297,12 @@ impl Host {
         // the group its list is in.
         let mut ends: Vec<usize> = Vec::new();
         let mut groups_of: Vec<usize> = Vec::with_capacity(runs.len());
+        #[cfg(feature = "capture")]
+        let track_capture_layouts = crate::passrec::package::watching();
+        #[cfg(feature = "capture")]
+        let mut capture_runs = Vec::new();
+        #[cfg(feature = "capture")]
+        let mut capture_previous = Vec::new();
         let mut scopes = scopes::Scopes::default();
         #[cfg(feature = "diagnostics")]
         let timed = !late && timing_on();
@@ -12234,7 +12381,17 @@ impl Host {
                     scopes.title(first, named.iter().map(|(&key, n)| (key, n.none)));
                 }
                 list.layouts_submitted();
-                lists.push(list.list.cast().ok());
+                let command = list.list.cast().ok();
+                #[cfg(feature = "capture")]
+                if track_capture_layouts && command.is_some() {
+                    let physical_queue = if late { queue } else { crate::queues::GRAPHICS };
+                    if let Some(prelude) = self.capture_prelude(list, physical_queue, &capture_previous, &mut noted) {
+                        lists.push(Some(prelude));
+                    }
+                    capture_runs.push((lists.len(), i, list));
+                    capture_previous.push(list);
+                }
+                lists.push(command);
                 // Frame generation's colour without the interface: a copy this list recorded
                 // before the title's interface composite is the frame's (`crate::hudless`).
                 crate::hudless::submitted(list.take_hudless());
@@ -12423,6 +12580,16 @@ impl Host {
                 Ok(sent) => sent,
                 Err(e) => fail(format_args!("a submission sent ahead could not be followed by a signal ({e})")),
             };
+            #[cfg(feature = "capture")]
+            for (position, list_index, list) in capture_runs {
+                let group = ends.partition_point(|&end| end <= position);
+                list.publish_capture_layouts(crate::resource::TextureSubmission {
+                    submission: this_submission,
+                    list_index,
+                    queue,
+                    fence: marks.get(group).copied().unwrap_or(fence),
+                });
+            }
             let mut closed: Vec<Closed> = Vec::new();
             let mut backs: Vec<(usize, usize)> = Vec::new();
             let mut writes: Vec<(usize, crate::queue::Written, usize, u64)> = Vec::new();
@@ -12492,6 +12659,8 @@ impl Host {
         crate::vmcalls::set(crate::vmcalls::Phase::Card);
         // Behind every copy the copy queue was sent so far, as above.
         self.behind_copies(crate::queues::GRAPHICS);
+        #[cfg(feature = "capture")]
+        let mut capture_runs = capture_runs.into_iter().peekable();
         let mut base = 0;
         for (i, group) in groups.iter().enumerate() {
             let _zone = larp_tracy::zone!("synchronous submission: run and wait");
@@ -12499,6 +12668,15 @@ impl Host {
             // SAFETY: closed lists; the fence and event are ours.
             unsafe {
                 let waited = self.send_lists(&mut submitted, crate::queues::GRAPHICS, group, &scopes, base).and_then(|value| {
+                    #[cfg(feature = "capture")]
+                    while let Some((_, list_index, list)) = capture_runs.next_if(|(position, _, _)| *position < base + group.len()) {
+                        list.publish_capture_layouts(crate::resource::TextureSubmission {
+                            submission: this_submission,
+                            list_index,
+                            queue: crate::queues::GRAPHICS,
+                            fence: value,
+                        });
+                    }
                     self.card_sent(crate::queues::GRAPHICS);
                     self.fences[crate::queues::GRAPHICS].SetEventOnCompletion(value, self.event)
                 });
@@ -12929,6 +13107,63 @@ impl Host {
 }
 
 impl HostList {
+    pub(crate) fn from_d3d12(
+        list: ID3D12GraphicsCommandList,
+        lease: Option<crate::allocators::Lease>,
+    ) -> windows::core::Result<Self> {
+        let prelude = OnceLock::new();
+        #[cfg(feature = "diagnostics")]
+        crate::passes::watch(&list);
+        let list7 = list.cast::<ID3D12GraphicsCommandList7>()?;
+        Ok(HostList {
+            list,
+            list7,
+            deferred: Mutex::default(),
+            held_lately: Default::default(),
+            scratch: Mutex::default(),
+            named: Mutex::default(),
+            entries: Mutex::default(),
+            #[cfg(feature = "capture")]
+            capture_brackets: Mutex::default(),
+            away: Mutex::default(),
+            has_away: std::sync::atomic::AtomicBool::new(false),
+            has_barrier: std::sync::atomic::AtomicBool::new(false),
+            title: false,
+            dirty: std::sync::atomic::AtomicBool::new(lease.is_some()),
+            twins: Mutex::default(),
+            pass_state: std::sync::atomic::AtomicBool::new(false),
+            uses_changed: std::sync::atomic::AtomicU64::new(0),
+            texture_writes: std::sync::atomic::AtomicU64::new(0),
+            prelude,
+            behind: OnceLock::new(),
+            leases: Mutex::new([lease, None, None]),
+            pipelines: Mutex::default(),
+            budget: OnceLock::new(),
+            card_budget: OnceLock::new(),
+            indirect_args: Mutex::default(),
+            card_constants: Mutex::default(),
+            card_reads: Mutex::default(),
+            rt_read: std::sync::atomic::AtomicBool::new(false),
+            rt_write: std::sync::atomic::AtomicBool::new(false),
+            repeat: std::sync::atomic::AtomicU8::new(0),
+            hudless: std::sync::atomic::AtomicU64::new(0),
+            card_fills: Mutex::default(),
+            card_declared: Mutex::default(),
+            card_closed: Mutex::default(),
+            id: std::sync::atomic::AtomicU64::new(fresh_id()),
+            refresh_epoch: std::sync::atomic::AtomicU64::new(0),
+            _alive: Counted::new(),
+            queries: crate::query::OnList::default(),
+            zones: crate::cardzones::OnList::default(),
+            notes: Mutex::default(),
+            pix_depth: std::sync::atomic::AtomicU32::new(0),
+            #[cfg(feature = "diagnostics")]
+            stamps: OnceLock::new(),
+            #[cfg(feature = "diagnostics")]
+            barrier_marks: Mutex::default(),
+        })
+    }
+
     /// The timestamp heap and its read-back buffer (diagnostics, timing on).
     #[cfg(feature = "diagnostics")]
     fn stamps(&self) -> Option<&(ID3D12QueryHeap, ID3D12Resource)> {
@@ -13131,6 +13366,12 @@ impl HostList {
         self.zones.reset();
         self.named.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.entries.lock().unwrap_or_else(|e| e.into_inner()).clear();
+        #[cfg(feature = "capture")]
+        {
+            let mut brackets = self.capture_brackets.lock().unwrap_or_else(|e| e.into_inner());
+            brackets.title.clear();
+            brackets.loaded_mips.clear();
+        }
         self.away.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.has_away.store(false, Ordering::Relaxed);
         self.has_barrier.store(false, Ordering::Relaxed);
@@ -13250,7 +13491,7 @@ impl HostList {
 
     /// The list's last use of `copy` ([`HostList::uses`]), if it has one:
     /// for the diagnostics that read a texture inside the list.
-    #[cfg(feature = "diagnostics")]
+    #[cfg(feature = "capture")]
     pub(crate) fn last_use(&self, copy: &std::sync::Arc<crate::resource::HostTexture>) -> Option<u32> {
         let named = self.named.lock().unwrap_or_else(|e| e.into_inner());
         named.get(&(std::sync::Arc::as_ptr(copy) as usize)).map(|n| n.last).filter(|&last| last != 0)
@@ -13280,15 +13521,43 @@ impl HostList {
             n.none[0] |= barrier.sync[0] == crate::barriers::SYNC_NONE;
             n.none[1] |= terminal;
         }
-        self.entries.lock().unwrap_or_else(|e| e.into_inner()).push((copy.clone(), barrier.sub, barrier.layout[1]));
+        self.entries.lock().unwrap_or_else(|e| e.into_inner()).push(TextureLayoutEntry {
+            copy: copy.clone(),
+            sub: barrier.sub,
+            layout: barrier.layout[1],
+            #[cfg(feature = "capture")]
+            capture_error: barrier.capture_error(),
+        });
     }
 
     /// The list is submitted, in the title's order: its textures are in
     /// the layouts its barriers leave them in
     /// (`crate::resource::HostTexture::stated`).
     fn layouts_submitted(&self) {
-        for (copy, sub, layout) in self.entries.lock().unwrap_or_else(|e| e.into_inner()).iter() {
-            copy.stated(*sub, *layout);
+        for entry in self.entries.lock().unwrap_or_else(|e| e.into_inner()).iter() {
+            entry.copy.stated(entry.sub, entry.layout);
+        }
+    }
+
+    /// Publish this list's declared layouts after it was enqueued. The caller
+    /// has the submission lock and the fence behind this list's actual group.
+    #[cfg(feature = "capture")]
+    pub(crate) fn publish_capture_layouts(&self, submitted: crate::resource::TextureSubmission) {
+        use crate::resource::EnqueuedTextureLayout;
+
+        let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let mut textures = FastMap::default();
+        for entry in entries.iter() {
+            let key = std::sync::Arc::as_ptr(&entry.copy) as usize;
+            let (_, ranges) = textures.entry(key).or_insert_with(|| (&entry.copy, Vec::new()));
+            ranges.push((entry.sub, EnqueuedTextureLayout {
+                layout: entry.layout,
+                unavailable: entry.capture_error.map(|why| why.reason()),
+                submitted,
+            }));
+        }
+        for (copy, ranges) in textures.into_values() {
+            copy.capture_layouts_submitted(ranges);
         }
     }
 
@@ -13315,10 +13584,131 @@ impl HostList {
         let initial = copy.layout_of(subresource)?;
         let shape = copy.shape();
         let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
-        let relevant = entries.iter().filter_map(|(held, sub, stated)| {
-            std::sync::Arc::ptr_eq(held, copy).then_some((*sub, *stated))
+        let relevant = entries.iter().filter_map(|entry| {
+            std::sync::Arc::ptr_eq(&entry.copy, copy).then_some((entry.sub, entry.layout))
         });
         crate::barriers::resolve_subresource_layout(shape, initial, relevant, subresource)
+    }
+
+    /// The latest declaration per subresource in this list. Missing layouts
+    /// may need another proof. A pending or inactive subresource forbids copying.
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_layouts_declared(
+        &self,
+        copy: &std::sync::Arc<crate::resource::HostTexture>,
+        count: usize,
+    ) -> Result<Option<Vec<u32>>, &'static str> {
+        let shape = copy.shape();
+        let count = u32::try_from(count).map_err(|_| "too many title texture subresources")?;
+        let entries = self.entries.lock().unwrap_or_else(|e| e.into_inner());
+        let mut layouts = Vec::new();
+        for index in 0..count {
+            let latest = entries.iter().rev().find(|entry| {
+                std::sync::Arc::ptr_eq(&entry.copy, copy)
+                    && crate::barriers::subresource_in_range(shape, entry.sub, index)
+            });
+            if let Some(entry) = latest {
+                if let Some(why) = entry.capture_error {
+                    return Err(why.reason());
+                }
+                layouts.push(entry.layout);
+            }
+        }
+        Ok((layouts.len() == count as usize).then_some(layouts))
+    }
+
+    /// Proof for moving a depth input's readback to just before this list.
+    /// Called while recording the watched operation, before later commands
+    /// can change the list's known uses and barriers.
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_prefix_unchanged(&self, copy: &std::sync::Arc<crate::resource::HostTexture>) -> Result<(), &'static str> {
+        if !copy.capture_isolated_depth() {
+            return Err("a prelude depth input is not a committed texture without an unordered-access twin");
+        }
+        let resource = copy.texture.as_raw();
+        {
+            let named = self.named.lock().unwrap_or_else(|e| e.into_inner());
+            if named.values().any(|entry| entry._copy.texture.as_raw() == resource && entry.write) {
+                return Err("a prelude depth input was written before the watched call");
+            }
+            if named.get(&(std::sync::Arc::as_ptr(copy) as usize)).is_none_or(|entry| entry.last != TEXTURE_READ) {
+                return Err("a prelude depth input has no registered read before the watched call");
+            }
+        }
+        if self.entries.lock().unwrap_or_else(|e| e.into_inner()).iter().any(|entry| entry.copy.texture.as_raw() == resource) {
+            return Err("a prelude depth input has a barrier before the watched call");
+        }
+        Ok(())
+    }
+
+    /// The latest declaration per subresource at the point before this list
+    /// will execute. Earlier native lists of the current submission overlay
+    /// the registry of prior enqueued work ordered before this host queue.
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_layouts_before(
+        &self,
+        copy: &std::sync::Arc<crate::resource::HostTexture>,
+        count: usize,
+        queue: usize,
+        other_ordered_through: u64,
+        previous: &[&HostList],
+    ) -> Result<Vec<u32>, &'static str> {
+        let shape = copy.shape();
+        let resource = copy.texture.as_raw();
+        let count = u32::try_from(count).map_err(|_| "too many title texture subresources")?;
+        let mut layouts = vec![None; count as usize];
+        for list in previous.iter().rev() {
+            let entries = list.entries.lock().unwrap_or_else(|e| e.into_inner());
+            for (index, latest) in layouts.iter_mut().enumerate().filter(|(_, l)| l.is_none()) {
+                if let Some(entry) = entries.iter().rev().find(|entry| {
+                    entry.copy.texture.as_raw() == resource
+                        && crate::barriers::subresource_in_range(shape, entry.sub, index as u32)
+                }) {
+                    if !std::sync::Arc::ptr_eq(&entry.copy, copy) {
+                        return Err("a prelude depth subresource has conflicting host owners");
+                    }
+                    if let Some(error) = entry.capture_error {
+                        return Err(error.reason());
+                    }
+                    *latest = Some(entry.layout);
+                }
+            }
+        }
+        let enqueued = copy.enqueued_layouts();
+        layouts.into_iter().enumerate().map(|(index, latest)| {
+            if let Some(layout) = latest {
+                return Ok(layout);
+            }
+            let observation = enqueued.iter().find(|(sub, _)| crate::barriers::subresource_in_range(shape, *sub, index as u32))
+                .and_then(|(_, observation)| *observation)
+                .ok_or("a prelude depth subresource has no enqueued layout")?;
+            let submitted = observation.submitted;
+            if submitted.queue != queue
+                && (submitted.queue != crate::queues::other(queue) || submitted.fence > other_ordered_through)
+            {
+                return Err("a prelude depth layout belongs to another host queue");
+            }
+            if let Some(why) = observation.unavailable {
+                return Err(why);
+            }
+            Ok(observation.layout)
+        }).collect()
+    }
+
+    /// An inline package inserted a layout-changing copy. Treat it as a
+    /// bracket for queue ordering and hold one reference per resource.
+    #[cfg(feature = "capture")]
+    pub(crate) fn note_capture_bracket(&self, copy: &std::sync::Arc<crate::resource::HostTexture>) {
+        let key = std::sync::Arc::as_ptr(copy) as usize;
+        self.capture_brackets.lock().unwrap_or_else(|e| e.into_inner()).title.entry(key).or_insert_with(|| copy.clone());
+    }
+
+    /// A loaded mip is read in its resting state. A title alias may move it
+    /// on the other queue under a different wrapper, so use the native key.
+    #[cfg(feature = "capture")]
+    pub(crate) fn note_capture_mip_readback(&self, resource: &ID3D12Resource) {
+        let key = resource.as_raw() as usize;
+        self.capture_brackets.lock().unwrap_or_else(|e| e.into_inner()).loaded_mips.entry(key).or_insert_with(|| resource.clone());
     }
 
     /// A texture of the layer's own (`crate::resource::HostTexture::rest`)
@@ -13368,6 +13758,15 @@ impl HostList {
             // SAFETY: an open list and live textures (`away`).
             unsafe { self.list.ResourceBarrier(&barriers) };
         }
+    }
+
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_mip_at_rest(&self, texture: &ID3D12Resource) -> bool {
+        self.away
+            .lock()
+            .unwrap_or_else(|e| e.into_inner())
+            .iter()
+            .all(|(held, _)| held.texture.as_raw() != texture.as_raw())
     }
 
     /// The list's commands name the twin of a depth texture (a view of it,
@@ -14542,7 +14941,7 @@ impl HostList {
         };
         // Diagnostics: the pass recorder's executions on the list get their
         // submission (`crate::passrec`).
-        #[cfg(feature = "diagnostics")]
+        #[cfg(feature = "capture")]
         crate::passrec::submitted(self);
         self.card_declared.lock().unwrap_or_else(|e| e.into_inner()).clear();
         self.card_closed.lock().unwrap_or_else(|e| e.into_inner()).clear();
@@ -17611,17 +18010,17 @@ mod present_back_transitions_tests {
     #[test]
     fn present_touch_orders_compute_writes_to_presented_textures() {
         let mut present = Touch { from: 4, ..Touch::default() };
-        present.textures.insert(0x1000, TexUse { write: false, bracket: true });
-        present.textures.insert(0x2000, TexUse { write: false, bracket: true });
+        present.textures.insert(0x1000, TexUse { bracket: true, ..Default::default() });
+        present.textures.insert(0x2000, TexUse { bracket: true, ..Default::default() });
 
         let mut compute_writes_shown = Touch::default();
-        compute_writes_shown.textures.insert(0x1000, TexUse { write: true, bracket: false });
+        compute_writes_shown.textures.insert(0x1000, TexUse { write: true, ..Default::default() });
         let shared = meet(&present, &compute_writes_shown);
         assert!(shared.order);
         assert!(shared.textures);
 
         let mut compute_writes_other = Touch::default();
-        compute_writes_other.textures.insert(0x3000, TexUse { write: true, bracket: false });
+        compute_writes_other.textures.insert(0x3000, TexUse { write: true, ..Default::default() });
         let disjoint = meet(&present, &compute_writes_other);
         assert!(!disjoint.order);
         assert!(!disjoint.textures);
@@ -21306,7 +21705,7 @@ mod lazy_touch_and_submit_tests {
     #[test]
     fn flight_touch_pending_materializes_lazily_and_caches() {
         let touch = FlightTouch::Pending {
-            noted: PreludeNotes { moves: vec![11, 22], read: vec![33, 44] },
+            noted: PreludeNotes { moves: vec![11, 22], read: vec![33, 44], ..Default::default() },
             from: 42,
             built: std::sync::OnceLock::new(),
         };
@@ -21866,6 +22265,8 @@ pub(crate) mod pix_test_support {
             scratch: Mutex::default(),
             named: Mutex::default(),
             entries: Mutex::default(),
+            #[cfg(feature = "capture")]
+            capture_brackets: Mutex::default(),
             away: Mutex::default(),
             has_away: std::sync::atomic::AtomicBool::new(false),
             has_barrier: std::sync::atomic::AtomicBool::new(false),
@@ -22475,5 +22876,173 @@ mod graphics_queue_lock_tests {
         }
         assert_eq!(overlap.load(Ordering::Relaxed), 0);
         assert_eq!(compute_done.load(Ordering::Relaxed), 2000);
+    }
+}
+
+#[cfg(all(test, feature = "capture"))]
+mod capture_mip_tests {
+    use super::*;
+    use crate::resource::HostTexture;
+    use std::sync::Arc;
+
+    #[test]
+    fn loaded_mip_capture_notices_a_distinct_alias_away_from_rest() {
+        // SAFETY: the live device, list, descriptors, and all resources are held through the fence.
+        unsafe {
+            let factory: IDXGIFactory4 =
+                CreateDXGIFactory2(DXGI_CREATE_FACTORY_FLAGS(0)).expect("a DXGI factory");
+            let warp: IDXGIAdapter = factory.EnumWarpAdapter().expect("the WARP adapter");
+            let mut device: Option<ID3D12Device> = None;
+            D3D12CreateDevice(&warp, D3D_FEATURE_LEVEL_12_0, &mut device).expect("a WARP device");
+            let device = device.expect("the device");
+            let queue: ID3D12CommandQueue = device
+                .CreateCommandQueue(&D3D12_COMMAND_QUEUE_DESC {
+                    Type: D3D12_COMMAND_LIST_TYPE_DIRECT,
+                    ..Default::default()
+                })
+                .expect("a direct queue");
+            let allocator: ID3D12CommandAllocator = device
+                .CreateCommandAllocator(D3D12_COMMAND_LIST_TYPE_DIRECT)
+                .expect("a direct allocator");
+            let list: ID3D12GraphicsCommandList = device
+                .CreateCommandList(
+                    0,
+                    D3D12_COMMAND_LIST_TYPE_DIRECT,
+                    &allocator,
+                    None::<&ID3D12PipelineState>,
+                )
+                .expect("a direct list");
+            let host_list = HostList::from_d3d12(list.clone(), None).expect("the host list");
+
+            let committed = |kind, desc: &D3D12_RESOURCE_DESC, state| {
+                let mut resource: Option<ID3D12Resource> = None;
+                device
+                    .CreateCommittedResource(
+                        &D3D12_HEAP_PROPERTIES {
+                            Type: kind,
+                            CreationNodeMask: 1,
+                            VisibleNodeMask: 1,
+                            ..Default::default()
+                        },
+                        D3D12_HEAP_FLAG_NONE,
+                        desc,
+                        state,
+                        None,
+                        &mut resource,
+                    )
+                    .expect("a committed test resource");
+                resource.expect("the resource")
+            };
+            let rest = D3D12_RESOURCE_STATES(
+                D3D12_RESOURCE_STATE_PIXEL_SHADER_RESOURCE.0
+                    | D3D12_RESOURCE_STATE_NON_PIXEL_SHADER_RESOURCE.0
+                    | D3D12_RESOURCE_STATE_COPY_SOURCE.0,
+            );
+            let texture_desc = D3D12_RESOURCE_DESC {
+                Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+                Width: 1,
+                Height: 1,
+                DepthOrArraySize: 1,
+                MipLevels: 1,
+                Format: DXGI_FORMAT_R32_UINT,
+                SampleDesc: DXGI_SAMPLE_DESC {
+                    Count: 1,
+                    Quality: 0,
+                },
+                ..Default::default()
+            };
+            let texture = committed(D3D12_HEAP_TYPE_DEFAULT, &texture_desc, rest);
+            let other = committed(D3D12_HEAP_TYPE_DEFAULT, &texture_desc, rest);
+            let writable = HostTexture::loaded_capture_fixture(texture.clone(), rest.0 as u32);
+            let shown = HostTexture::loaded_capture_fixture(texture, rest.0 as u32);
+            assert!(!Arc::ptr_eq(&writable, &shown));
+            assert_eq!(writable.texture.as_raw(), shown.texture.as_raw());
+            assert!(host_list.capture_mip_at_rest(&shown.texture));
+
+            let mut footprint = D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default();
+            device.GetCopyableFootprints(
+                &texture_desc,
+                0,
+                1,
+                0,
+                Some(&mut footprint),
+                None,
+                None,
+                None,
+            );
+            let mut buffer_desc =
+                crate::poolheap::buffer_desc(u64::from(footprint.Footprint.RowPitch));
+            buffer_desc.Flags = D3D12_RESOURCE_FLAG_NONE;
+            let upload = committed(
+                D3D12_HEAP_TYPE_UPLOAD,
+                &buffer_desc,
+                D3D12_RESOURCE_STATE_GENERIC_READ,
+            );
+            let readback = committed(
+                D3D12_HEAP_TYPE_READBACK,
+                &buffer_desc,
+                D3D12_RESOURCE_STATE_COPY_DEST,
+            );
+            let mut mapped = std::ptr::null_mut();
+            let word = 0xc018_5187u32;
+            upload
+                .Map(0, Some(&D3D12_RANGE::default()), Some(&mut mapped))
+                .expect("map upload");
+            mapped.cast::<u32>().write_unaligned(word);
+            upload.Unmap(0, None);
+
+            let buffer_location = |buffer: &ID3D12Resource| D3D12_TEXTURE_COPY_LOCATION {
+                pResource: std::mem::transmute_copy(buffer),
+                Type: D3D12_TEXTURE_COPY_TYPE_PLACED_FOOTPRINT,
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                    PlacedFootprint: footprint,
+                },
+            };
+            let subresource = D3D12_TEXTURE_COPY_LOCATION {
+                pResource: std::mem::transmute_copy(&shown.texture),
+                Type: D3D12_TEXTURE_COPY_TYPE_SUBRESOURCE_INDEX,
+                Anonymous: D3D12_TEXTURE_COPY_LOCATION_0 {
+                    SubresourceIndex: 0,
+                },
+            };
+            host_list.own_use(&writable, D3D12_RESOURCE_STATE_COPY_DEST.0 as u32);
+            assert!(!host_list.capture_mip_at_rest(&shown.texture));
+            assert!(host_list.capture_mip_at_rest(&other));
+
+            list.CopyTextureRegion(&subresource, 0, 0, 0, &buffer_location(&upload), None);
+            host_list.own_back();
+            assert!(host_list.capture_mip_at_rest(&shown.texture));
+            host_list.note_capture_mip_readback(&shown.texture);
+            let capture = Touch::of(&[&host_list], None, &PreludeNotes::default(), 0);
+            assert!(capture.textures[&(shown.texture.as_raw() as usize)].capture_bracket());
+            let mut alias = Touch::default();
+            alias.textures.entry(Arc::as_ptr(&writable) as usize).or_default().write = true;
+            assert_eq!(across(crate::queues::COMPUTE, &capture, &[(1, Some(&alias))], 0, 0), (0, Some((1, [1, 0]))));
+            assert_eq!(across(crate::queues::GRAPHICS, &alias, &[(1, Some(&capture))], 0, 0), (0, Some((1, [0, 1]))));
+            list.CopyTextureRegion(&buffer_location(&readback), 0, 0, 0, &subresource, None);
+            list.Close().expect("close the list");
+            let fence: ID3D12Fence = device
+                .CreateFence(0, D3D12_FENCE_FLAG_NONE)
+                .expect("a fence");
+            queue.ExecuteCommandLists(&[Some(list.cast().expect("a base command list"))]);
+            queue.Signal(&fence, 1).expect("signal the copy");
+            fence
+                .SetEventOnCompletion(1, HANDLE::default())
+                .expect("wait for the copy");
+            device
+                .GetDeviceRemovedReason()
+                .expect("the device remains available");
+
+            readback
+                .Map(
+                    0,
+                    Some(&D3D12_RANGE { Begin: 0, End: 4 }),
+                    Some(&mut mapped),
+                )
+                .expect("map readback");
+            let actual = mapped.cast::<u32>().read_unaligned();
+            readback.Unmap(0, Some(&D3D12_RANGE::default()));
+            assert_eq!(actual, word);
+        }
     }
 }

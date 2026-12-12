@@ -438,6 +438,10 @@ pub(crate) struct State {
     /// ([`State::note_views`]).
     #[cfg(feature = "diagnostics")]
     views: Views,
+    /// While a program is watched for packages: the words of every stage's
+    /// table lists at the last bind (`crate::passrec::package`).
+    #[cfg(feature = "capture")]
+    package_words: Vec<u32>,
     /// What the host list has: pipeline, root signature, heaps.
     host_pipeline: usize,
     /// Graphics, compute.
@@ -1030,6 +1034,11 @@ impl Reads<'_> {
 
     fn has(&self, k: u32) -> bool {
         self.names(k) || self.picks.binary_search(&k).is_ok()
+    }
+
+    #[cfg(feature = "capture")]
+    fn package_words(&self, words: &[u32]) -> Vec<u32> {
+        words.iter().enumerate().filter_map(|(k, &word)| self.has(k as u32).then(|| strip_table_word_shift(word))).collect()
     }
 }
 
@@ -2620,6 +2629,8 @@ impl State {
             quad_unused,
             #[cfg(feature = "diagnostics")]
             views,
+            #[cfg(feature = "capture")]
+            package_words,
             host_pipeline,
             host_roots,
             sent: _,
@@ -2683,6 +2694,8 @@ impl State {
         }
         #[cfg(feature = "diagnostics")]
         views.reuse();
+        #[cfg(feature = "capture")]
+        package_words.clear();
         *host_pipeline = 0;
         *host_roots = [0; 2];
         *host_heaps = [0; 2];
@@ -3610,6 +3623,8 @@ impl State {
         CAST_USE.with_borrow_mut(CastUse::clear);
         #[cfg(feature = "diagnostics")]
         self.watch_picks(p, compute);
+        #[cfg(feature = "capture")]
+        self.package_words.clear();
         // Heaps first: a root signature with directly indexed heaps must be
         // set after them.
         if self.host_heaps != self.heaps {
@@ -4554,6 +4569,10 @@ impl State {
         }
         if !self.bind(list, p, true) {
             DROPPED.fetch_add(1, Ordering::Relaxed);
+            #[cfg(feature = "capture")]
+            if crate::passrec::package::noting() {
+                crate::passrec::package::dropped(p, false, "its bind failed");
+            }
             return;
         }
         let asked = [x, y, z];
@@ -4569,8 +4588,11 @@ impl State {
         list.note_program(|| self.program_text("dispatch"));
         #[cfg(feature = "diagnostics")]
         let recorded = self.record_before(list, true, || format!("dispatch {x}x{y}x{z}"));
-        match group_base(p) {
-            Some((param, dword)) if x > crate::indirect::PART => {
+        let parts = group_base(p).filter(|_| x > crate::indirect::PART);
+        #[cfg(feature = "capture")]
+        let packaged = self.package_before(list, p, direct_package_call([x, y, z], parts.is_some()));
+        match parts {
+            Some((param, dword)) => {
                 // More than the host runs in one dimension: in parts.
                 // SAFETY: an open list with everything set; the parameter
                 // and dword are the pipeline's.
@@ -4590,6 +4612,8 @@ impl State {
         }
         #[cfg(feature = "diagnostics")]
         crate::passrec::after(list, recorded);
+        #[cfg(feature = "capture")]
+        crate::passrec::package::after(list, packaged);
         #[cfg(feature = "diagnostics")]
         self.note_views(list, true, None);
         DISPATCHED.fetch_add(1, Ordering::Relaxed);
@@ -4608,6 +4632,144 @@ impl State {
         let (targets, depth): (&[usize], _) =
             if compute { (&[], None) } else { (&self.targets, Some((self.depth, self.depth_state != DEPTH_READ))) };
         crate::passrec::before(list, p, what, || self.record_views(p, compute), targets, depth)
+    }
+
+    /// With a program watched for dispatch packages (`crate::passrec::package`), before a
+    /// dispatch of `p` called as `call`: its package's plan and copies.
+    #[cfg(feature = "capture")]
+    fn package_before(
+        &self,
+        list: &HostList,
+        p: &HostPipeline,
+        call: crate::passrec::package::Call,
+    ) -> Option<crate::passrec::package::Token> {
+        if !crate::passrec::package::noting() {
+            return None;
+        }
+        crate::passrec::package::before(list, p, call, || self.package_bound(p, None))
+    }
+
+    /// What the compute bind just made of `p`: the root arguments the host list has, the
+    /// words of the stage's table lists, the heaps, and the buffers its root views lie in.
+    #[cfg(feature = "capture")]
+    fn package_bound(&self, p: &HostPipeline, draw: Option<viper_capture::Call>) -> crate::passrec::package::Bound<'_> {
+        use crate::passrec::package::{Bound, Root as Had};
+        let compute = draw.is_none();
+        let roots = self.sent.had[usize::from(compute)]
+            .iter()
+            .map(|h| match h.kind {
+                k if k == Arg::Constants as u8 => Had::Constants(h.words.clone()),
+                k if k == Arg::Srv as u8 => Had::Srv(h.value),
+                k if k == Arg::Cbv as u8 => Had::Cbv(h.value),
+                k if k == Arg::Uav as u8 => Had::Uav(h.value),
+                k if k == Arg::Table as u8 => Had::Table(h.value),
+                _ => Had::Unknown,
+            })
+            .collect();
+        let heaps: Vec<&crate::descriptor::Heap> =
+            self.heaps.iter().filter(|&&h| h != 0).map(|&h| crate::descriptor::heap(h as This)).collect();
+        let views = heaps.iter().find(|h| !h.samplers()).and_then(|h| h.host());
+        let samplers = heaps.iter().find(|h| h.samplers()).and_then(|h| h.host());
+        let mut buffers = Vec::new();
+        for stage in &p.stages {
+            let roots = package_root_views(self.roots_ref(compute), &stage.root_srvs, &stage.root_cbvs, &stage.root_uavs);
+            for (address, size) in roots {
+                if let Some(s) = crate::shadow::find(address, 1) {
+                    buffers.push((s.buffer.clone(), s.gpu(address), size));
+                }
+            }
+        }
+        if let Some(shifts) = views.and_then(|h| h.shifts_buffer()) {
+            buffers.push((shifts.clone(), 0, 0));
+        }
+        let draw = draw.map(|call| self.draw_bound(p, call));
+        Bound { roots, words: self.package_words.clone(), views, samplers, buffers, draw }
+    }
+
+    /// What a draw packaged by `crate::passrec::package` has besides its bindings: its
+    /// call, the topology, the vertex and index buffers' host copies, the targets and the
+    /// depth target as the host list has them, the viewports, scissors, blend factor and
+    /// stencil reference.
+    #[cfg(feature = "capture")]
+    fn draw_bound(&self, p: &HostPipeline, call: viper_capture::Call) -> crate::passrec::package::DrawBound {
+        use crate::passrec::package::{Attached, DrawBound};
+        let copy = |address: u64, size: u32| -> Option<(ID3D12Resource, u64)> {
+            let s = crate::shadow::find(address, u64::from(size))?;
+            // SAFETY: a live buffer.
+            let start = unsafe { s.buffer.GetGPUVirtualAddress() };
+            Some((s.buffer.clone(), s.gpu(address) - start))
+        };
+        let vertex = (0..32u32)
+            .filter(|slot| p.slots & 1 << slot != 0)
+            .filter_map(|slot| {
+                let v = self.vertex[slot as usize];
+                let (buffer, at) = copy(v.address, v.size).filter(|_| v.size != 0)?;
+                Some((slot, buffer, at, v.size, v.stride))
+            })
+            .collect();
+        let i = self.index;
+        let index = call.indexed.then(|| copy(i.address, i.size)).flatten().map(|(b, at)| (b, at, i.size, i.format));
+        let mut refused = None;
+        let mut targets = Vec::new();
+        for record in &self.target_views {
+            let desc = record.desc();
+            let Some(texture) = crate::resource::host_resource(record.resource) else {
+                // As `targets_viewed` has it: a typed null view, or no slot at all.
+                if desc.is_some_and(|d| d.Format.0 != 0 && d.ViewDimension.0 != 0) {
+                    targets.push(Attached { texture: None, desc });
+                }
+                continue;
+            };
+            let inside = desc.is_none_or(|d| {
+                crate::descriptor::host::in_texture(texture, &crate::descriptor::host::view_words(&d), 2, true)
+            });
+            let copy = crate::resource::host_copy_made(record.resource).filter(|c| c.texture.as_raw() == texture.as_raw());
+            if inside && copy.is_none() {
+                refused = Some("a render target that is not its title texture's host copy");
+            }
+            targets.push(Attached { texture: copy.filter(|_| inside), desc });
+        }
+        let depth = self.depth_view.and_then(|record| {
+            let texture = crate::resource::host_resource(record.resource)?;
+            let copy = crate::resource::host_copy_made(record.resource).filter(|c| c.texture.as_raw() == texture.as_raw());
+            if copy.is_none() {
+                refused = Some("a depth target that is not its title texture's host copy");
+            }
+            Some(Attached { texture: copy, desc: record.depth_desc() })
+        });
+        DrawBound {
+            call,
+            topology: host_topology(self.topology),
+            vertex,
+            index,
+            targets,
+            depth,
+            viewports: self.viewports.clone(),
+            scissors: self.scissors.iter().map(|r| [r.left, r.top, r.right, r.bottom]).collect(),
+            blend: self.blend,
+            stencil: self.stencil.unwrap_or(0),
+            refused,
+        }
+    }
+
+    /// With a program watched for packages (`crate::passrec::package`), before a draw of
+    /// the bound pipeline called as `call`: its package's plan and copies. Rectangles and
+    /// draws under a quad sample mask are refused: the layer draws them otherwise.
+    #[cfg(feature = "capture")]
+    fn package_draw(&self, list: &HostList, call: viper_capture::Call, remapped: bool) -> Option<crate::passrec::package::Token> {
+        use crate::passrec::package::{self, Call, Kind};
+        if !package::noting() {
+            return None;
+        }
+        let p = crate::pipeline::host_pipeline(self.pipeline as This)?;
+        let masked = self.quad_mask.is_some_and(|m| matches!(Self::quad_class_of(m, p), Quad::Pixels(..)));
+        let how = match (self.topology == RECTANGLES, masked) {
+            _ if remapped => Call::Unpackaged(Kind::Draw, "a viewport remapped for the interface"),
+            (true, _) => Call::Unpackaged(Kind::Draw, "rectangles, which the layer completes"),
+            (_, true) => Call::Unpackaged(Kind::Draw, "a quad sample mask (the program's quad variant draws it)"),
+            _ => Call::Draw,
+        };
+        package::before(list, p, how, || self.package_bound(p, Some(call)))
     }
 
     /// The views the tables of `p`'s stages name, as the title's records
@@ -5407,6 +5569,12 @@ impl State {
                     let cells = self.cells_before(list);
                     #[cfg(feature = "diagnostics")]
                     let recorded = self.record_before(list, false, || format!("mesh {x}"));
+                    #[cfg(feature = "capture")]
+                    if crate::passrec::package::noting()
+                        && let Some(p) = crate::pipeline::host_pipeline(self.pipeline as This)
+                    {
+                        let _ = self.package_before(list, p, mesh_package_call(false));
+                    }
                     // SAFETY: an open list with everything set.
                     unsafe { l6.DispatchMesh(x, 1, 1) };
                     #[cfg(feature = "diagnostics")]
@@ -5532,7 +5700,13 @@ impl State {
         words.clear();
         starts.clear();
         let lists = (&mut words, &mut starts, &mut selected);
+        #[cfg(feature = "capture")]
+        let captured = self.package_words.len();
         let handle = self.stage_lists(list, t, plan, compute, made, lists);
+        #[cfg(feature = "capture")]
+        if handle.is_none() {
+            self.package_words.truncate(captured);
+        }
         self.scratch.words = words;
         self.scratch.starts = starts;
         self.scratch.selected = selected;
@@ -5603,6 +5777,8 @@ impl State {
         if !t.host.half_views.is_empty() {
             crate::halves::add(crate::halves::N::Binds, 1);
         }
+        #[cfg(feature = "capture")]
+        let capture_words = crate::passrec::package::noting();
         for table_plan in &plan.tables {
             let slot = table_plan.slot;
             let Some(&Root::Table(table)) = self.roots_ref(compute).get(usize::from(slot)) else {
@@ -5693,6 +5869,11 @@ impl State {
             let strip_shifts = t.replaced && has_packed_shift(&built.words);
             if !strip_shifts && twins.is_empty() && viewed.is_empty() && reach as usize <= len {
                 starts.push(Placed { slot, source: Source::Table(at), len, chunk: built.chunk, offset: built.offset });
+                #[cfg(feature = "capture")]
+                if capture_words {
+                    let captured = reads.package_words(&built.words[..len]);
+                    self.package_words.extend(captured);
+                }
             } else {
                 if reach > built.count {
                     once!(
@@ -5739,6 +5920,10 @@ impl State {
                     strip_table_words_shifts(&mut words[start..]);
                 }
                 starts.push(Placed { slot, source: Source::Own(start), len: words.len() - start, chunk: 0, offset: 0 });
+                #[cfg(feature = "capture")]
+                if capture_words {
+                    self.package_words.extend(reads.package_words(&words[start..]));
+                }
             }
             // Diagnostics: the constant views in the heap view this stage
             // reads past their size (`crate::constcheck::read_past`).
@@ -5764,6 +5949,10 @@ impl State {
         if lone {
             words.push(host.title_null());
             starts.push(Placed { slot: 0, source: Source::Own(0), len: 1, chunk: 0, offset: 0 });
+            #[cfg(feature = "capture")]
+            if capture_words {
+                self.package_words.push(host.title_null());
+            }
         }
         // The stage's own lists, together.
         if !words.is_empty() {
@@ -6817,6 +7006,12 @@ impl State {
             if let Some(viewport) = frontend {
                 viewports(list, &[viewport]);
             }
+            #[cfg(feature = "capture")]
+            let packaged = self.package_draw(
+                list,
+                viper_capture::Call { indexed: false, count, instances, first: from, base_vertex: 0, first_instance },
+                frontend.is_some(),
+            );
             // SAFETY: an open list with everything set.
             unsafe {
                 list.list
@@ -6828,6 +7023,8 @@ impl State {
             }
             #[cfg(feature = "diagnostics")]
             crate::passrec::after(list, recorded);
+            #[cfg(feature = "capture")]
+            crate::passrec::package::after(list, packaged);
             #[cfg(feature = "diagnostics")]
             self.cells_after(list, cells);
             #[cfg(feature = "diagnostics")]
@@ -7115,6 +7312,12 @@ impl State {
                 self.set_hud_scissors(list, viewport);
                 viewports(list, &[viewport]);
             }
+            #[cfg(feature = "capture")]
+            let packaged = self.package_draw(
+                list,
+                viper_capture::Call { indexed: true, count: indices, instances, first, base_vertex: base, first_instance },
+                hud.is_some(),
+            );
             // SAFETY: an open list with everything set.
             unsafe {
                 list.list
@@ -7126,6 +7329,8 @@ impl State {
             }
             #[cfg(feature = "diagnostics")]
             crate::passrec::after(list, recorded);
+            #[cfg(feature = "capture")]
+            crate::passrec::package::after(list, packaged);
             #[cfg(feature = "diagnostics")]
             self.cells_after(list, cells);
             #[cfg(feature = "diagnostics")]
@@ -7193,6 +7398,15 @@ impl State {
                 }
             }
             return Prepare::Dropped;
+        };
+        // An indirect dispatch of a program watched for packages that does not run is
+        // counted with why (`crate::passrec::package`).
+        #[cfg(feature = "capture")]
+        let why = |what: &str| {
+            why(what);
+            if kind == DISPATCH && crate::passrec::package::noting() {
+                crate::passrec::package::dropped(p, true, what);
+            }
         };
         // Re-check quad mask once a cold pipeline resolves synchronously,
         // matching the warm fast-path above without a second `host_pipeline` call.
@@ -7361,6 +7575,25 @@ impl State {
         let recorded = self.record_before(list, kind == DISPATCH, || {
             format!("indirect kind {kind} max {max} stride {stride} at {arguments:#x}{}", if parts.is_some() { " in parts" } else { "" })
         });
+        #[cfg(feature = "capture")]
+        let packaged = {
+            use crate::passrec::package::{Call, Kind};
+            let call = match (kind, max, &counter, &parts) {
+                (DISPATCH, _, _, Some(_)) => Some(Call::Unpackaged(
+                    Kind::Indirect,
+                    "an indirect dispatch run in parts (more groups than the host runs at once)",
+                )),
+                (DISPATCH, 1, None, None) => Some(Call::Indirect(&bounded, at)),
+                (DISPATCH, ..) => Some(Call::Unpackaged(
+                    Kind::Indirect,
+                    "an indirect execution of several records, or of a count the card reads",
+                )),
+                (DRAW | INDEXED, ..) => Some(Call::Unpackaged(Kind::Draw, "an indirect draw (its counts in a record)")),
+                (MESH, ..) => Some(mesh_package_call(true)),
+                _ => None,
+            };
+            call.and_then(|call| self.package_before(list, p, call))
+        };
         // SAFETY: an open list with everything set; the scratch buffer and
         // host copies are kept alive by the list, and the signature is cached.
         unsafe {
@@ -7385,6 +7618,8 @@ impl State {
         };
         #[cfg(feature = "diagnostics")]
         crate::passrec::after(list, recorded);
+        #[cfg(feature = "capture")]
+        crate::passrec::package::after(list, packaged);
         #[cfg(feature = "diagnostics")]
         self.cells_after(list, cells);
         #[cfg(feature = "diagnostics")]
@@ -7395,6 +7630,31 @@ impl State {
             DRAWN.fetch_add(1, Ordering::Relaxed);
         }
         Prepare::Ready
+    }
+}
+
+#[cfg(feature = "capture")]
+fn direct_package_call(groups: [u32; 3], in_parts: bool) -> crate::passrec::package::Call<'static> {
+    use crate::passrec::package::{Call, Kind};
+    if in_parts {
+        return Call::Unpackaged(Kind::Dispatch, "a direct dispatch run in parts (more groups than the host runs at once)");
+    }
+    Call::Groups(groups)
+}
+
+#[cfg(feature = "capture")]
+fn mesh_package_call(indirect: bool) -> crate::passrec::package::Call<'static> {
+    use crate::passrec::package::{Call, Kind};
+    let reason = if indirect { "an indirect mesh dispatch" } else { "a direct mesh dispatch" };
+    Call::Unpackaged(Kind::Draw, reason)
+}
+
+/// The host's topology for the title's: its rectangles and the console's own
+/// topologies drawn as a triangle list.
+fn host_topology(topology: u32) -> u32 {
+    match topology {
+        RECTANGLES | TRIANGLE_FAN | LINE_LOOP | QUADS | QUAD_STRIP => 4,
+        t => t,
     }
 }
 
@@ -8330,9 +8590,67 @@ mod fixed_state_tests {
     }
 }
 
+#[cfg(feature = "capture")]
+fn package_root_views<'a>(
+    roots: &'a [Root],
+    srvs: &'a [(u8, u32)],
+    cbvs: &'a [(u8, u32)],
+    uavs: &'a [(u8, u32)],
+) -> impl Iterator<Item = (u64, u64)> + 'a {
+    srvs.iter().chain(cbvs).chain(uavs).filter_map(move |&(slot, _)| match roots.get(usize::from(slot)) {
+        Some(&Root::View(address, size)) => Some((address, size)),
+        _ => None,
+    })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn package_root_views_collect_a_uav_without_any_read_only_bindings() {
+        let roots = [Root::View(0x1000, 64), Root::View(0x2000, 256)];
+        let bindings = package_root_views(&roots, &[], &[], &[(1, 0), (2, 1)]);
+        assert_eq!(bindings.collect::<Vec<_>>(), vec![(0x2000, 256)]);
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn package_words_follow_only_fixed_and_selected_entries_of_the_final_table() {
+        let named = [Some(ResourceType::Srv), None, None, None];
+        let table = [7, 11, 13, 19];
+        let fixed = Reads { named: &named, bits: &[1], picks: &[] };
+        assert_eq!(fixed.package_words(&table), vec![7]);
+
+        let selected = Reads { picks: &[2, 8], ..fixed };
+        let mut final_table = table;
+        final_table[2] = pack_shift_into_word(23, 12);
+        assert_eq!(selected.package_words(&final_table), vec![7, 23]);
+        assert_eq!(table, [7, 11, 13, 19]);
+        assert_eq!(final_table, [7, 11, 0x3000_0017, 19]);
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn split_direct_dispatches_are_not_packaged_as_one_call() {
+        use crate::passrec::package::{Call, Kind};
+        let limit = crate::indirect::PART;
+        let groups = [limit, 2, 1];
+        assert!(matches!(direct_package_call(groups, false), Call::Groups(got) if got == groups));
+        assert!(matches!(
+            direct_package_call([limit + 1, 2, 1], true),
+            Call::Unpackaged(Kind::Dispatch, "a direct dispatch run in parts (more groups than the host runs at once)")
+        ));
+    }
+
+    #[cfg(feature = "capture")]
+    #[test]
+    fn mesh_capture_reports_unsupported_direct_and_indirect_calls() {
+        use crate::passrec::package::{Call, Kind};
+        assert!(matches!(mesh_package_call(false), Call::Unpackaged(Kind::Draw, "a direct mesh dispatch")));
+        assert!(matches!(mesh_package_call(true), Call::Unpackaged(Kind::Draw, "an indirect mesh dispatch")));
+    }
 
     /// Valid draws keep the exact products the unchecked code computed:
     /// `rects * 3 * stride` (vertices) and `rects * 6 * stride` (scratch).

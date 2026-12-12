@@ -604,6 +604,14 @@ pub(crate) struct HostPipeline {
     /// What the card's time spent in it goes under (`crate::cardzones::pipeline`): made at its
     /// first mark and kept for the run.
     pub(crate) card_name: std::sync::OnceLock<&'static str>,
+    /// Its root signature as serialized (the pass recorder's dispatch packages).
+    #[cfg(feature = "capture")]
+    pub(crate) root_blob: Vec<u8>,
+    /// A graphics pipeline's fixed-function state as the host was given it (the pass
+    /// recorder's draw packages); none for compute and mesh pipelines and for those made
+    /// with a geometry stage or a depth bounds test of the layer's.
+    #[cfg(feature = "capture")]
+    pub(crate) graphics: Option<viper_capture::GraphicsState>,
 }
 
 /// How [`with_rect_fallback`] ended.
@@ -988,6 +996,8 @@ impl HostPipeline {
                 return Err(BuildOutcome::Refused);
             }
         };
+        #[cfg(feature = "capture")]
+        let watched = crate::passrec::package::watches(&bound);
         let code = |i: usize| {
             bound.get(i).map_or(
                 D3D12_SHADER_BYTECODE::default(),
@@ -1049,6 +1059,10 @@ impl HostPipeline {
                 sample_mask: u32::MAX,
                 quad_stage: false,
                 card_name: std::sync::OnceLock::new(),
+                #[cfg(feature = "capture")]
+                root_blob: if watched { root_blob } else { Vec::new() },
+                #[cfg(feature = "capture")]
+                graphics: None,
             });
         }
         let Some(g) = g else {
@@ -1113,6 +1127,10 @@ impl HostPipeline {
                 sample_mask: g.sample_mask,
                 quad_stage: has_quad_stage,
                 card_name: std::sync::OnceLock::new(),
+                #[cfg(feature = "capture")]
+                root_blob: if watched { root_blob } else { Vec::new() },
+                #[cfg(feature = "capture")]
+                graphics: None,
             });
         }
 
@@ -1247,6 +1265,12 @@ impl HostPipeline {
             sample_mask: g.sample_mask,
             quad_stage: has_quad_stage,
             card_name: std::sync::OnceLock::new(),
+            #[cfg(feature = "capture")]
+            root_blob: if watched { root_blob } else { Vec::new() },
+            // SAFETY: the description's input layout points at `g`'s elements and names.
+            #[cfg(feature = "capture")]
+            graphics: (watched && !depth_bounds && rect_gs.is_none())
+                .then(|| unsafe { viper_capture::d3d12::state(&desc) }),
             state: {
                 let (d, r, b) = (&g.depth, &g.rasterizer, &g.blend.RenderTarget[0]);
                 let face = |f: &D3D12_DEPTH_STENCILOP_DESC| {

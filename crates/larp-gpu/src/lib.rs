@@ -87,7 +87,8 @@ pub mod antilag;
 pub mod copyback;
 #[cfg(feature = "diagnostics")]
 mod constcheck;
-#[cfg(feature = "diagnostics")]
+#[cfg(feature = "capture")]
+#[cfg_attr(not(feature = "diagnostics"), allow(dead_code))]
 pub mod passrec;
 #[cfg(feature = "diagnostics")]
 mod copystat;
@@ -121,6 +122,8 @@ pub mod object;
 pub mod overlay;
 mod output_mode;
 pub mod pipeline;
+#[cfg(feature = "capture")]
+pub mod program_options;
 mod primitive;
 pub mod query;
 pub mod queue;

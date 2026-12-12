@@ -15,6 +15,8 @@ use windows::Win32::Graphics::Dxgi::Common::*;
 
 use super::{VIEW_TAG, View, view_at};
 use crate::host::host;
+#[cfg(feature = "capture")]
+use crate::passrec::package::descriptor_stamps::{Stamp, StampBook, Write};
 
 mod stripes;
 use stripes::{Stripes, mode_from};
@@ -85,6 +87,8 @@ pub(crate) struct HostHeap {
     stripes: Stripes,
     made_locks: Box<[MadeStripe]>,
     made: Box<[std::sync::atomic::AtomicU64]>,
+    #[cfg(feature = "capture")]
+    capture_stamps: Option<StampBook>,
     /// Per-slot null descriptor kind (protected by the same stripe)
     /// so repeated `By::Write` buffer views skip redundant `null_for` driver calls.
     null_kind: Box<[std::sync::atomic::AtomicU8]>,
@@ -588,6 +592,9 @@ impl HostHeap {
             made: (0..count as usize)
                 .map(|_| std::sync::atomic::AtomicU64::new(0))
                 .collect(),
+            #[cfg(feature = "capture")]
+            capture_stamps: (!sampler && crate::passrec::package::descriptor_feedback_enabled())
+                .then(|| StampBook::new(count)),
             null_kind: (0..count as usize)
                 .map(|_| std::sync::atomic::AtomicU8::new(if sampler { NULL_KIND_OTHER } else { NULL_KIND_DEFAULT_SRV }))
                 .collect(),
@@ -1361,6 +1368,8 @@ impl HostHeap {
         if key == 0 {
             return;
         }
+        #[cfg(feature = "capture")]
+        let _write = self.capture_write(index);
         match view_at(key as u32, (key >> 32) as u32) {
             Some(view) => {
                 null_for(&view, self.cpu(index));
@@ -1505,10 +1514,25 @@ impl HostHeap {
         let Some(at) = first.checked_sub(self.dynamic_base) else {
             return;
         };
-        let old = give_back(&self.next, &self.kept, self.dynamic_base, self.dynamic, at, n, |given| {
-            self.free.fetch_add(given, std::sync::atomic::Ordering::Relaxed);
-            self.too_long.store(u32::MAX, std::sync::atomic::Ordering::Relaxed);
-        });
+        let old = give_back(
+            &self.next,
+            &self.kept,
+            self.dynamic_base,
+            self.dynamic,
+            at..at.saturating_add(n),
+            |first, taken| {
+                #[cfg(feature = "capture")]
+                crate::passrec::package::forget_transient(
+                    taken.iter().enumerate().filter(|(_, taken)| **taken).map(|(i, _)| self.cpu(first + i as u32)),
+                );
+                #[cfg(not(feature = "capture"))]
+                let _ = (first, taken);
+            },
+            |given| {
+                self.free.fetch_add(given, std::sync::atomic::Ordering::Relaxed);
+                self.too_long.store(u32::MAX, std::sync::atomic::Ordering::Relaxed);
+            },
+        );
         for old in old {
             crate::host::retire(old);
         }
@@ -1531,6 +1555,8 @@ impl HostHeap {
 
     /// Makes slot `index` read nothing: a null view, or a plain sampler.
     pub(crate) fn make_null(&self, index: u32) {
+        #[cfg(feature = "capture")]
+        let _write = self.capture_write(index);
         if self.sampler {
             self.null_sampler(index);
         } else {
@@ -1548,13 +1574,15 @@ impl HostHeap {
     /// What a list's single slot shows is held by the list, and what
     /// another user kept in the slot went when the slot was given back
     /// ([`HostHeap::release`]).
-    fn held_by_lists(&self, index: u32) -> bool {
+    pub(crate) fn held_by_lists(&self, index: u32) -> bool {
         index >= self.count
     }
 
     /// Makes slot `index` (a single slot of a list) from `view`, a null view if the host cannot: the host resource it
     /// shows, for the list to hold.
     pub(crate) fn make_held(&self, index: u32, view: &View) -> Option<ID3D12Resource> {
+        #[cfg(feature = "capture")]
+        let _write = self.capture_write(index);
         #[cfg(feature = "diagnostics")]
         {
             crate::nullviews::clear();
@@ -1578,12 +1606,16 @@ impl HostHeap {
         if let Some(Some(resource)) = &kept {
             crate::host::shown_after_let_go(resource, index, "held by a list");
         }
+        #[cfg(feature = "capture")]
+        crate::passrec::package::note_held(self.cpu(index), kept.as_ref().and_then(Option::as_ref));
         kept.flatten()
     }
 
     /// Makes slot `index` (as [`HostHeap::make_held`]) a null view of the
     /// kind `view` is.
     pub(crate) fn make_null_for(&self, index: u32, view: &View) {
+        #[cfg(feature = "capture")]
+        let _write = self.capture_write(index);
         null_for(view, self.cpu(index));
         self.set_shift(index, 0);
     }
@@ -1602,6 +1634,29 @@ impl HostHeap {
                 crate::host::retire(old);
             }
         }
+    }
+
+    /// The host resource slot `index` views and holds, if any (the pass
+    /// recorder's dispatch packages, `crate::passrec`).
+    #[cfg(feature = "capture")]
+    pub(crate) fn kept_at(&self, index: u32) -> Option<ID3D12Resource> {
+        self.kept.get(index as usize)?.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
+
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_stamp(&self, index: u32) -> Option<Stamp> {
+        self.capture_stamps.as_ref()?.stamp(index)
+    }
+
+    #[cfg(feature = "capture")]
+    fn capture_write(&self, index: u32) -> Option<Write<'_>> {
+        let stamps = self.capture_stamps.as_ref()?;
+        if self.held_by_lists(index) || !crate::passrec::package::watching() {
+            return None;
+        }
+        let write = stamps.begin(index)?;
+        crate::passrec::package::forget_note(self.cpu(index));
+        Some(write)
     }
 
     /// Slot `index` now views `resource`. A slot that held it already is
@@ -1633,6 +1688,8 @@ impl HostHeap {
     /// the host placed after the buffer.
     pub(crate) fn raw_at(&self, index: u32, buffer: &ID3D12Resource, offset: u64, len: u64) {
         let Some(host) = host() else { return };
+        #[cfg(feature = "capture")]
+        let _write = self.capture_write(index);
         let elements = (len / 4).clamp(1, u64::from(u32::MAX)) as u32;
         let desc = D3D12_SHADER_RESOURCE_VIEW_DESC {
             Format: DXGI_FORMAT_R32_TYPELESS,
@@ -1655,6 +1712,8 @@ impl HostHeap {
     /// Makes slot `index` (a dynamic one) a raw buffer view that reads
     /// zeros.
     pub(crate) fn null_raw_at(&self, index: u32) {
+        #[cfg(feature = "capture")]
+        let _write = self.capture_write(index);
         null_buffer_view(self.cpu(index));
         self.set_shift(index, 0);
         self.keep(index, None);
@@ -1666,6 +1725,8 @@ impl HostHeap {
     /// reaching whatever the host placed after the buffer.
     pub(crate) fn raw_uav_at(&self, index: u32, buffer: &ID3D12Resource, offset: u64, len: u64) {
         let Some(host) = host() else { return };
+        #[cfg(feature = "capture")]
+        let _write = self.capture_write(index);
         let elements = (len / 4).clamp(1, u64::from(u32::MAX)) as u32;
         let desc = D3D12_UNORDERED_ACCESS_VIEW_DESC {
             Format: DXGI_FORMAT_R32_TYPELESS,
@@ -1690,6 +1751,8 @@ impl HostHeap {
             );
             crate::shows::wrote(self.cpu(index), Some(buffer), "as a root view's raw buffer view")
         };
+        #[cfg(feature = "capture")]
+        crate::passrec::package::note_uav(self.cpu(index), Some(buffer), Some(&desc), None);
         self.set_shift(index, 0);
         self.keep_shown(index, buffer);
     }
@@ -1697,6 +1760,8 @@ impl HostHeap {
     /// Makes slot `index` (a dynamic one) a raw unordered access view of
     /// nothing: reads give zeros, writes are dropped.
     pub(crate) fn null_raw_uav_at(&self, index: u32) {
+        #[cfg(feature = "capture")]
+        let _write = self.capture_write(index);
         self.keep(index, None);
         self.set_shift(index, 0);
         let Some(host) = host() else { return };
@@ -1721,6 +1786,8 @@ impl HostHeap {
             )
         };
         crate::shows::wrote(self.cpu(index), None, "null");
+        #[cfg(feature = "capture")]
+        crate::passrec::package::note_uav(self.cpu(index), None, Some(&desc), None);
     }
 
     /// The shader-visible handle of slot `index`.
@@ -2014,6 +2081,8 @@ impl HostHeap {
                 }
             }
             let later = !for_draw && (view.is_buffer() || waiting.is_some());
+            #[cfg(feature = "capture")]
+            let mut _write = if later { None } else { self.capture_write(index) };
             self.made[index as usize].store(if later { 0 } else { key }, std::sync::atomic::Ordering::Relaxed);
             #[cfg(feature = "diagnostics")]
             let _making = for_draw.then(|| {
@@ -2071,6 +2140,10 @@ impl HostHeap {
                 {
                     skip_keep_none = true;
                 } else {
+                    #[cfg(feature = "capture")]
+                    if later {
+                        _write = self.capture_write(index);
+                    }
                     null_for(&view, self.cpu(index));
                     self.null_kind[index as usize].store(wanted, std::sync::atomic::Ordering::Relaxed);
                 }
@@ -3405,6 +3478,8 @@ fn buffer_uav(
             .CreateUnorderedAccessView(&shadow.buffer, None::<&ID3D12Resource>, Some(&desc), at)
     };
     crate::shows::wrote(at, Some(&shadow.buffer), "as an unordered buffer view");
+    #[cfg(feature = "capture")]
+    crate::passrec::package::note_uav(at, Some(&shadow.buffer), Some(&desc), None);
     #[cfg(feature = "diagnostics")]
     made_how(
         true,
@@ -3715,6 +3790,8 @@ pub(super) fn make(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<(Kept
             // SAFETY: a slot of our heap; the range lies in the host copy.
             unsafe { device.CreateConstantBufferView(Some(&desc), at) };
             crate::shows::wrote(at, Some(&shadow.buffer), "as a constant view");
+            #[cfg(feature = "capture")]
+            crate::passrec::package::note_cbv(at, Some(&shadow.buffer), &desc);
             Some((Some(shadow.buffer.clone()), 0))
         }
         View::Shader(resource, desc) => {
@@ -3763,6 +3840,8 @@ pub(super) fn make(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<(Kept
                     )
                 };
                 crate::shows::wrote(at, Some(texture), "as a shader view of an object");
+                #[cfg(feature = "capture")]
+                crate::passrec::package::note_srv(at, Some(texture), desc.as_ref(), Some(&copy));
                 Some((Some(texture.clone()), 0))
             } else if let (Some((data, len)), Some(desc)) =
                 (crate::resource::buffer_bytes(resource), desc)
@@ -3831,6 +3910,11 @@ pub(super) fn make(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<(Kept
                 )
             };
             crate::shows::wrote(at, Some(texture), "as an unordered view of an object");
+            #[cfg(feature = "capture")]
+            if crate::passrec::package::noting() {
+                let owner = crate::resource::capture_owner(resource, texture);
+                crate::passrec::package::note_uav(at, Some(texture), desc.as_ref(), owner.as_ref());
+            }
             Some((Some(texture.clone()), 0))
         }
         View::Sampler(words) => {
@@ -3842,12 +3926,16 @@ pub(super) fn make(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE) -> Option<(Kept
             };
             // SAFETY: a slot of our sampler heap.
             unsafe { device.CreateSampler(&desc, at) };
+            #[cfg(feature = "capture")]
+            crate::passrec::package::note_sampler(at, &desc);
             Some((None, 0))
         }
         View::ConsoleSampler(words) => {
             let desc = crate::sampler::console(words);
             // SAFETY: a slot of our sampler heap.
             unsafe { device.CreateSampler(&desc, at) };
+            #[cfg(feature = "capture")]
+            crate::passrec::package::note_sampler(at, &desc);
             Some((None, 0))
         }
         View::Placed(unordered, resource, desc) => {
@@ -3943,6 +4031,8 @@ fn make_event_found(
     crate::nullviews::made(if hosted.ready() { 0 } else { crate::nullviews::NOT_FILLED });
     // SAFETY: a live texture and a slot of our heap.
     unsafe { host.device.CreateShaderResourceView(texture, Some(&desc), at) };
+    #[cfg(feature = "capture")]
+    crate::passrec::package::note_event_srv(at, texture, &desc, &hosted);
     // The view's age at this write (`crate::texevents::view_age`): a view
     // first made here is noted now. A title slot's is counted by its age
     // (lists already on the card read the slot); a view first made in a
@@ -4269,6 +4359,8 @@ fn write_null(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE, is_buffer: impl Fn(&
             let desc = D3D12_CONSTANT_BUFFER_VIEW_DESC::default();
             // SAFETY: a slot of our heap; a zero location makes a null view.
             unsafe { host.device.CreateConstantBufferView(Some(&desc), at) };
+            #[cfg(feature = "capture")]
+            crate::passrec::package::note_cbv(at, None, &desc);
             return crate::shows::wrote(at, None, "null");
         }
         _ => return null_view(at),
@@ -4288,6 +4380,8 @@ fn write_null(view: &View, at: D3D12_CPU_DESCRIPTOR_HANDLE, is_buffer: impl Fn(&
         )
     };
     crate::shows::wrote(at, None, "null");
+    #[cfg(feature = "capture")]
+    crate::passrec::package::note_uav(at, None, Some(&desc), None);
 }
 
 /// How a shader takes the channels of a view's format.
@@ -4439,6 +4533,8 @@ fn null_buffer_view(at: D3D12_CPU_DESCRIPTOR_HANDLE) {
             .CreateShaderResourceView(None::<&ID3D12Resource>, Some(&desc), at)
     };
     crate::shows::wrote(at, None, "null");
+    #[cfg(feature = "capture")]
+    crate::passrec::package::note_srv(at, None, Some(&desc), None);
 }
 
 /// [`null_buffer_view`]'s description.
@@ -4470,6 +4566,8 @@ fn null_like(words: &[u32; 10], at: D3D12_CPU_DESCRIPTOR_HANDLE) {
             .CreateShaderResourceView(None::<&ID3D12Resource>, Some(&desc), at)
     };
     crate::shows::wrote(at, None, "null");
+    #[cfg(feature = "capture")]
+    crate::passrec::package::note_srv(at, None, Some(&desc), None);
 }
 
 /// [`null_like`]'s description; `None` if `words` names no texture
@@ -4508,6 +4606,8 @@ pub(super) fn null_view(at: D3D12_CPU_DESCRIPTOR_HANDLE) {
             .CreateShaderResourceView(None::<&ID3D12Resource>, Some(&desc), at)
     };
     crate::shows::wrote(at, None, "null");
+    #[cfg(feature = "capture")]
+    crate::passrec::package::note_srv(at, None, Some(&desc), None);
 }
 
 /// [`null_view`]'s description.
@@ -4525,9 +4625,9 @@ fn null_view_desc() -> D3D12_SHADER_RESOURCE_VIEW_DESC {
     }
 }
 
-/// Marks the dynamic slots `at..at + n` (from `base` on in `kept`) free
-/// and returns what they kept, for the caller to retire; `given` is told,
-/// under `next`'s lock, how many of them were taken.
+/// Marks the dynamic `slots` (from `base` on in `kept`) free
+/// and returns what they kept, for the caller to retire. Under `next`'s
+/// lock `before` sees the still-taken slots and `given` receives their count.
 ///
 /// A list's slots keep nothing (the list holds what they show): what
 /// another user of the slots kept goes here, not when the slot is next
@@ -4540,14 +4640,16 @@ fn give_back<T>(
     kept: &[Mutex<Option<T>>],
     base: u32,
     dynamic: u32,
-    at: u32,
-    n: u32,
+    slots: std::ops::Range<u32>,
+    before: impl FnOnce(u32, &[bool]),
     given: impl FnOnce(u32),
 ) -> Vec<T> {
     let mut old = Vec::new();
     let mut guard = next.lock().unwrap_or_else(|e| e.into_inner());
-    let end = at.saturating_add(n).min(dynamic) as usize;
+    let at = slots.start;
+    let end = slots.end.min(dynamic) as usize;
     if let Some(slots) = guard.1.get_mut(at as usize..end) {
+        before(base + at, slots);
         let mut count = 0;
         for (i, taken) in slots.iter_mut().enumerate() {
             if !*taken {
@@ -5497,7 +5599,7 @@ mod tests {
                     next.lock().unwrap().1[0] = true;
                     barrier.wait();
                     let mut count = 0;
-                    retired.extend(give_back(&next, &kept, 0, 1, 0, 1, |given| count = given));
+                    retired.extend(give_back(&next, &kept, 0, 1, 0..1, |_, _| {}, |given| count = given));
                     assert_eq!(count, 1);
                     barrier.wait();
                     // The taker looks at the slot before the next round.
@@ -5542,13 +5644,20 @@ mod tests {
         let next = Mutex::new((0u32, vec![true, false, true, true]));
         let kept: Vec<Mutex<Option<u32>>> = (0..6).map(|i| Mutex::new(Some(i))).collect();
         let mut count = 0;
-        let old = give_back(&next, &kept, 2, 4, 0, 3, |given| count = given);
+        let old = give_back(
+            &next, &kept, 2, 4, 0..3,
+            |first, taken| {
+                assert_eq!(first, 2);
+                assert_eq!(taken, [true, false, true]);
+            },
+            |given| count = given,
+        );
         assert_eq!((count, old), (2, vec![2, 4]));
         assert_eq!(*kept[3].lock().unwrap(), Some(3), "a free slot keeps what it had");
         assert_eq!(next.lock().unwrap().1, [false, false, false, true]);
-        let old = give_back(&next, &kept, 2, 4, 3, u32::MAX, |given| count = given);
+        let old = give_back(&next, &kept, 2, 4, 3..u32::MAX, |_, _| {}, |given| count = given);
         assert_eq!((count, old), (1, vec![5]));
-        let old = give_back(&next, &kept, 2, 4, 9, 1, |_| panic!("nothing to give back"));
+        let old = give_back(&next, &kept, 2, 4, 9..10, |_, _| panic!("nothing to give back"), |_| panic!("nothing to give back"));
         assert!(old.is_empty());
     }
 

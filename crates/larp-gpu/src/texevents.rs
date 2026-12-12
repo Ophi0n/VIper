@@ -441,6 +441,13 @@ pub(crate) struct Hosted {
     /// not drained yet): a list of a submission before it may run before
     /// the copy ([`hold`]).
     sent: AtomicU64,
+    /// The submission that first uploaded every subresource for capture.
+    #[cfg(feature = "capture")]
+    capture_uploaded: AtomicU64,
+    #[cfg(feature = "capture")]
+    capture_loaded: bool,
+    #[cfg(feature = "capture")]
+    capture_mips: Option<std::sync::Mutex<MipCoverage>>,
     /// Copies into it queued and not drained yet.
     queued: std::sync::atomic::AtomicU32,
     /// Its entry left the registry (released, or replaced by a later event
@@ -515,22 +522,71 @@ impl Hosted {
     fn make(shape: &Shape, kind: usize) -> Option<Hosted> {
         crate::host::host()?;
         let desc = crate::resource::placed_host_desc(&shape.desc)?;
-        Some(Hosted {
+        let rest = SHADER_READ;
+        #[cfg(feature = "capture")]
+        let rest = if crate::passrec::package::watching() {
+            D3D12_RESOURCE_STATES(rest.0 | D3D12_RESOURCE_STATE_COPY_SOURCE.0)
+        } else {
+            rest
+        };
+        Some(Self::described(desc, shape.desc, kind, rest))
+    }
+
+    fn described(desc: D3D12_RESOURCE_DESC, title: [u32; 14], kind: usize, rest: D3D12_RESOURCE_STATES) -> Self {
+        Self {
             desc,
-            title: shape.desc,
+            title,
             made: OnceLock::new(),
             kind,
             ready: AtomicBool::new(false),
             sent: AtomicU64::new(0),
+            #[cfg(feature = "capture")]
+            capture_uploaded: AtomicU64::new(0),
+            #[cfg(feature = "capture")]
+            capture_loaded: false,
+            #[cfg(feature = "capture")]
+            capture_mips: (kind == MIP_HANDLE && crate::passrec::package::watching())
+                .then(|| std::sync::Mutex::new(MipCoverage::empty(&desc))),
             queued: Default::default(),
             left: AtomicBool::new(false),
             entries: Default::default(),
-            rest: SHADER_READ,
+            rest,
             viewed: Mutex::new(Vec::new()),
             first_view: OnceLock::new(),
             #[cfg(feature = "diagnostics")]
             present: std::sync::atomic::AtomicU32::new(crate::texlevels::NEVER_READ),
-        })
+        }
+    }
+
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn capture_fixture(texture: ID3D12Resource, rest: D3D12_RESOURCE_STATES) -> Arc<Self> {
+        Self::capture_test_owner(texture, rest, 0)
+    }
+
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn capture_mip_fixture(texture: ID3D12Resource, rest: D3D12_RESOURCE_STATES) -> Arc<Self> {
+        Self::capture_test_owner(texture, rest, MIP_HANDLE)
+    }
+
+    #[cfg(all(test, feature = "capture"))]
+    pub(crate) fn capture_loaded_fixture(texture: ID3D12Resource, rest: D3D12_RESOURCE_STATES) -> Arc<Self> {
+        let mut fixture = Self::capture_test_owner(texture, rest, MIP_HANDLE);
+        Arc::get_mut(&mut fixture).unwrap().capture_loaded = true;
+        fixture
+    }
+
+    #[cfg(all(test, feature = "capture"))]
+    fn capture_test_owner(texture: ID3D12Resource, rest: D3D12_RESOURCE_STATES, kind: usize) -> Arc<Self> {
+        // SAFETY: the test owns a live committed resource.
+        let desc = unsafe { texture.GetDesc() };
+        let mut hosted = Self::described(desc, [0; 14], kind, rest);
+        if kind == MIP_HANDLE {
+            hosted.capture_mips = Some(std::sync::Mutex::new(MipCoverage::empty(&desc)));
+        }
+        hosted.made = OnceLock::from(Some((texture, 0)));
+        ALIVE[0].fetch_add(1, Relaxed);
+        ALIVE_BY[size_class(0)][0].fetch_add(1, Relaxed);
+        Arc::new(hosted)
     }
 
     /// For the levels of a mip handle's `shape` (`crate::mips`): described,
@@ -546,12 +602,84 @@ impl Hosted {
     pub(crate) fn for_loaded(shape: &Shape) -> Option<Arc<Hosted>> {
         let mut hosted = Hosted::make(shape, MIP_HANDLE)?;
         hosted.rest = D3D12_RESOURCE_STATES(SHADER_READ.0 | D3D12_RESOURCE_STATE_COPY_SOURCE.0);
+        #[cfg(feature = "capture")]
+        {
+            hosted.capture_loaded = true;
+        }
         Some(Arc::new(hosted))
     }
 
     /// The state each drain leaves it in ([`Hosted::rest`]).
     pub(crate) fn rest(&self) -> D3D12_RESOURCE_STATES {
         self.rest
+    }
+
+    /// Only watched registry textures also allow copy-source reads.
+    pub(crate) fn registry_rest(&self) -> D3D12_RESOURCE_STATES {
+        #[cfg(feature = "capture")]
+        {
+            self.rest
+        }
+        #[cfg(not(feature = "capture"))]
+        {
+            SHADER_READ
+        }
+    }
+
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_source(&self) -> bool {
+        self.rest.contains(D3D12_RESOURCE_STATE_COPY_SOURCE)
+    }
+
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_loaded(&self) -> bool {
+        self.capture_loaded
+    }
+
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_name(&self) -> &'static str {
+        if self.capture_loaded {
+            "loaded mip handle"
+        } else if self.kind == MIP_HANDLE {
+            "streamed mip handle"
+        } else {
+            "registry texture"
+        }
+    }
+
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_already_filled(&self) -> bool {
+        self.capture_uploaded.load(Relaxed) != 0
+    }
+
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_mip_sent(&self, coverage: MipCoverage, number: u64) {
+        let Some(mips) = &self.capture_mips else { return };
+        let mut mips = mips.lock().unwrap_or_else(|e| e.into_inner());
+        if coverage.full() {
+            self.capture_sent(number);
+        } else {
+            self.capture_uploaded.store(0, Relaxed);
+        }
+        *mips = coverage;
+    }
+
+    #[cfg(feature = "capture")]
+    pub(crate) fn full_capture_upload(&self, subresources: &[(u32, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)]) -> bool {
+        self.capture_source()
+            && !self.capture_already_filled()
+            && full_capture_subresources(&self.desc, subresources)
+    }
+
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_sent(&self, number: u64) {
+        let _ = self.capture_uploaded.compare_exchange(0, number, Relaxed, Relaxed);
+    }
+
+    #[cfg(feature = "capture")]
+    pub(crate) fn capture_ready(&self, finished: u64) -> bool {
+        let number = self.capture_uploaded.load(Relaxed);
+        number != 0 && finished >= number
     }
 
     /// The host's description of it.
@@ -839,6 +967,93 @@ impl Drop for Hosted {
         RETIRED[self.kind].fetch_add(1, Relaxed);
         // A running submission may still read it.
         crate::host::retire(texture);
+    }
+}
+
+#[cfg(feature = "capture")]
+fn full_capture_subresources(
+    desc: &D3D12_RESOURCE_DESC,
+    subresources: &[(u32, D3D12_PLACED_SUBRESOURCE_FOOTPRINT)],
+) -> bool {
+    let count = capture_subresource_count(desc);
+    count != 0
+        && subresources.len() == count
+        && subresources.iter().zip(0..).all(|((subresource, _), i)| *subresource == i)
+}
+
+#[cfg(feature = "capture")]
+fn capture_subresource_count(desc: &D3D12_RESOURCE_DESC) -> usize {
+    let layers = if desc.Dimension == D3D12_RESOURCE_DIMENSION_TEXTURE3D {
+        1
+    } else {
+        usize::from(desc.DepthOrArraySize)
+    };
+    usize::from(desc.MipLevels) * layers
+}
+
+/// Subresources populated by the operations that were actually recorded in a mip drain.
+#[cfg(feature = "capture")]
+#[derive(Clone, Default)]
+pub(crate) struct MipCoverage(Vec<bool>);
+
+#[cfg(feature = "capture")]
+impl MipCoverage {
+    fn empty(d: &D3D12_RESOURCE_DESC) -> Self {
+        Self(vec![false; capture_subresource_count(d)])
+    }
+
+    pub(crate) fn of(hosted: &Hosted) -> Self {
+        hosted.capture_mips.as_ref().map_or_else(Self::default, |coverage| coverage.lock().unwrap_or_else(|e| e.into_inner()).clone())
+    }
+
+    pub(crate) fn set(&mut self, subresource: u32, filled: bool) {
+        if let Some(slot) = self.0.get_mut(subresource as usize) {
+            *slot = filled;
+        }
+    }
+
+    pub(crate) fn has(&self, subresource: u32) -> bool {
+        self.0.get(subresource as usize).copied().unwrap_or(false)
+    }
+
+    pub(crate) fn full(&self) -> bool {
+        !self.0.is_empty() && self.0.iter().all(|filled| *filled)
+    }
+}
+
+#[cfg(all(test, feature = "capture"))]
+mod capture_tests {
+    use super::*;
+
+    #[test]
+    fn full_upload_covers_each_mip_and_slice() {
+        let desc = D3D12_RESOURCE_DESC {
+            Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE2D,
+            MipLevels: 2,
+            DepthOrArraySize: 2,
+            ..Default::default()
+        };
+        let parts = [0, 1, 2, 3].map(|i| (i, D3D12_PLACED_SUBRESOURCE_FOOTPRINT::default()));
+        assert!(full_capture_subresources(&desc, &parts));
+        assert!(!full_capture_subresources(&desc, &parts[1..]));
+        assert!(!full_capture_subresources(&desc, &[parts[0], parts[1], parts[1], parts[3]]));
+
+        let volume = D3D12_RESOURCE_DESC { Dimension: D3D12_RESOURCE_DIMENSION_TEXTURE3D, ..desc };
+        assert!(full_capture_subresources(&volume, &parts[..2]));
+    }
+
+    #[test]
+    fn a_mip_copy_defines_only_data_from_a_filled_source() {
+        let mut old = MipCoverage(vec![false; 2]);
+        let mut next = MipCoverage(vec![false; 2]);
+        old.set(0, true);
+        next.set(0, true);
+        next.set(1, old.has(1));
+        assert!(!next.full());
+        next.set(1, old.has(0));
+        assert!(next.full());
+        next.set(0, old.has(1));
+        assert!(!next.full());
     }
 }
 
@@ -3910,11 +4125,6 @@ pub(crate) fn take() -> Option<Drained> {
     #[cfg(feature = "diagnostics")]
     add(DRAIN_US, began.elapsed().as_micros() as u64);
     Some(Drained { unbind, uploads, mirrors })
-}
-
-/// The host state of the registry's textures after a drain.
-pub(crate) fn shader_read() -> D3D12_RESOURCE_STATES {
-    SHADER_READ
 }
 
 /// Diagnostics builds check: the bytes of every entry are hashed at its
