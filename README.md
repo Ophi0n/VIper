@@ -1,4 +1,18 @@
-# LarpCity (`larp`)
+# VIper
+
+This branch builds VIper on LarpCity. The play build uses the upstream translator by default. See the [lab entry points](docs/viper/README.md) for Core, Synth, Verify, capture, replay and Autolab.
+
+## Build and test
+
+~~~sh
+cargo build --locked --release -p larp
+cargo build --locked --release -p larp --features larp/capture -p viper-lab -p viper-probe
+cargo test --locked --release -p viper-record -p viper-capture -p viper-synth -p viper-lab -p viper-probe
+~~~
+
+Stage the play executable before building capture. Both commands produce the same executable name. Keep the matching shader replacements with each build.
+
+## Upstream LarpCity
 
 [![CI](https://github.com/larpcity/larp/actions/workflows/ci.yml/badge.svg)](https://github.com/larpcity/larp/actions/workflows/ci.yml)
 [![Latest Release](https://img.shields.io/github/v/release/larpcity/larp?label=latest%20stable)](https://github.com/larpcity/larp/releases/latest)
