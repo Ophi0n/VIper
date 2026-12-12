@@ -23,6 +23,9 @@ pub const SAMPLER_SPACE: u32 = 0;
 /// `t<root parameter index>` in this space.
 pub const ROOT_CBV_SPACE: u32 = 1;
 
+/// SFI0 bit for sampler descriptor heap indexing.
+pub(super) const FEATURE_SAMPLER_HEAP: u64 = 0x400_0000;
+
 /// The root SRV `t<SLOT_STRIDES>` in [`ROOT_CBV_SPACE`] of a shader that
 /// reads buffers through descriptors it picks from the view heap at an
 /// index it computes (SM 6.6 dynamic resources): a raw buffer of
@@ -279,7 +282,7 @@ pub(crate) struct Geometry {
 /// undefined: a host that caps its heap (NVIDIA at 1 000 000 views; a retail game's heap is
 /// larger) hung its GPU (GPU-based validation: "descriptor heap index out of bounds"), and AMD
 /// RDNA3 took a page fault and removed the device.
-static VIEW_LIMIT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub(super) static VIEW_LIMIT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// See [`VIEW_LIMIT`]: `null_slot` is the last slot of the host's view heap, kept null.
 pub fn set_view_heap_limit(null_slot: u32) {
@@ -288,6 +291,10 @@ pub fn set_view_heap_limit(null_slot: u32) {
 
 /// See [`VIEW_LIMIT`]: the null slot shaders translated now clamp view indices to (0: none).
 pub fn view_heap_limit() -> u32 {
+    #[cfg(feature = "research")]
+    if let Some(value) = super::options::scoped(|o| o.host.view_heap_limit) {
+        return value;
+    }
     VIEW_LIMIT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -295,7 +302,7 @@ pub fn view_heap_limit() -> u32 {
 /// slot (0: none). The host's own regions lie past it,
 /// so an index a program computes into the heap (root type `ResourceHeap`)
 /// is clamped to it; indices read from a table's list are not.
-static TITLE_LIMIT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub(super) static TITLE_LIMIT: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
 
 /// See [`TITLE_LIMIT`].
 pub fn set_view_title_limit(null_slot: u32) {
@@ -305,7 +312,7 @@ pub fn set_view_title_limit(null_slot: u32) {
 /// Whether a translated function returns from one block only
 /// (`bitcode::Module::single_return`): set under Wine, where vkd3d-proton's
 /// dxil-spirv reads the code. A native D3D12 driver gets the code as before.
-static SINGLE_RETURN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(super) static SINGLE_RETURN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// See [`SINGLE_RETURN`].
 pub fn set_single_return(on: bool) {
@@ -314,11 +321,19 @@ pub fn set_single_return(on: bool) {
 
 /// See [`SINGLE_RETURN`].
 pub fn single_return() -> bool {
+    #[cfg(feature = "research")]
+    if let Some(value) = super::options::scoped(|o| o.host.single_return) {
+        return value;
+    }
     SINGLE_RETURN.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// See [`TITLE_LIMIT`].
 pub fn view_title_limit() -> u32 {
+    #[cfg(feature = "research")]
+    if let Some(value) = super::options::scoped(|o| o.host.view_title_limit) {
+        return value;
+    }
     TITLE_LIMIT.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -815,7 +830,7 @@ impl Shader {
             index
         };
         // a view index past the host heap (`set_view_heap_limit`) reads its null slot instead
-        let limit = VIEW_LIMIT.load(std::sync::atomic::Ordering::Relaxed);
+        let limit = view_heap_limit();
         // (as `dx.op.binary` UMin: a compare and select emitted here made the bitcode invalid)
         let index = if !sampler && limit != 0 {
             let null = self.m.i32(limit);
@@ -909,8 +924,65 @@ impl Shader {
         self.op(block, "discard", Attr::NoUnwind, self.t.void, 82, &[kill]);
     }
 
+    #[cfg(feature = "research")]
+    fn record_descriptors(&mut self) -> bool {
+        let sites = self.m.resource_heap_indices();
+        if sites.is_empty() {
+            return false;
+        }
+        let mut origin = None;
+        let mut tail = self.entry;
+        for (block, index) in sites {
+            if origin != Some(block) {
+                origin = Some(block);
+                tail = block;
+            }
+            tail = self.record_descriptor(tail, index);
+        }
+        true
+    }
+
+    #[cfg(feature = "research")]
+    fn record_descriptor(&mut self, block: usize, index: V) -> usize {
+        use super::bitcode::{Bin, Term};
+        use super::feedback::{DESCRIPTOR_FEEDBACK_SLOTS, SLOT_DESCRIPTOR_FEEDBACK};
+
+        let feedback = self.root_uav_handle(SLOT_DESCRIPTOR_FEEDBACK);
+        let [one, two, five, low_bits, overflow] =
+            [1, 2, 5, 31, DESCRIPTOR_FEEDBACK_SLOTS / 32].map(|n| self.m.i32(n));
+        let i32t = self.t.i32;
+        let i1t = self.t.i1;
+        // Saturating the word address flags oversized heaps without an out-of-bounds store.
+        let word = self.m.bin(block, Bin::LShr, index, five);
+        let word = self.op(block, "binary.i32", Attr::ReadNone, i32t, 40, &[word, overflow]); // UMin
+        let byte = self.m.bin(block, Bin::Shl, word, two);
+        let bit = self.m.bin(block, Bin::And, index, low_bits);
+        let mask = self.m.bin(block, Bin::Shl, one, bit);
+        // One atomic for a wave whose active lanes target one word. Otherwise
+        // each active lane contributes its own mask to its own word.
+        self.flags |= flags::WAVE_OPS;
+        let same = self.op(block, "waveActiveAllEqual.i32", Attr::NoUnwind, i1t, 115, &[word]);
+        let or = self.m.i8(1);
+        let folded = self.op(block, "waveActiveBit.i32", Attr::NoUnwind, i32t, 120, &[mask, or]);
+        let first = self.op(block, "waveIsFirstLane", Attr::NoUnwind, i1t, 110, &[]);
+        let all = self.m.bool(true);
+        let writes = self.m.select(block, same, first, all);
+        let mask = self.m.select(block, same, folded, mask);
+        let next = self.m.split_terminator(block);
+        let atomic = self.m.new_block();
+        self.m.terminate(block, Term::CondBr(writes, atomic, next));
+        let undef = self.m.undef(i32t);
+        self.op(atomic, "atomicBinOp.i32", Attr::NoUnwind, i32t, 78, &[feedback, two, byte, undef, undef, mask]);
+        self.m.terminate(atomic, Term::Br(next));
+        next
+    }
+
     /// The finished container.
-    pub fn finish(mut self) -> Vec<u8> {
+    pub fn finish(self) -> Vec<u8> {
+        self.finish_with_feedback().0
+    }
+
+    pub(super) fn finish_with_feedback(mut self) -> (Vec<u8>, bool) {
         let ud_size = (self.user_data * 4).next_multiple_of(16);
         self.fix_user_data_size(ud_size);
         // The clean-up, before anything is declared about the code: a
@@ -933,6 +1005,10 @@ impl Shader {
                 }
             }
         }
+        #[cfg(feature = "research")]
+        let feedback = super::feedback::descriptor_feedback() && self.record_descriptors();
+        #[cfg(not(feature = "research"))]
+        let feedback = false;
         #[cfg(test)]
         LISTING.with(|l| l.replace(self.m.listing()));
         let pixel = self.program_kind().1 == 0;
@@ -1285,7 +1361,7 @@ impl Shader {
             features |= 0x200_0000;
         }
         if self.flags & flags::SAMPLER_HEAP != 0 {
-            features |= 0x400_0000;
+            features |= FEATURE_SAMPLER_HEAP;
         }
         if self.flags & flags::ATOMIC_TYPED64 != 0 {
             features |= 0x40_0000;
@@ -1324,7 +1400,10 @@ impl Shader {
             parts.push((b"PSG1", &psg1));
         }
         parts.extend([(b"PSV0", &psv0[..]), (b"HASH", &hash), (b"DXIL", &dxil)]);
-        container::build(&parts)
+        let made = container::build(&parts);
+        #[cfg(feature = "research")]
+        super::bitcode::stats::note(&self.m, &made);
+        (made, feedback)
     }
 
     /// The program's kind as DXIL names and numbers it: 0 pixel, 1 vertex,
@@ -1568,6 +1647,40 @@ mod tests {
         }
         s.m.terminate(b, Term::Ret);
         s.finish()
+    }
+
+    #[cfg(feature = "research")]
+    #[test]
+    fn descriptor_feedback_records_live_heap_sites_and_leaves_baseline_unchanged() {
+        let compile = || {
+            let mut s = Shader::new(false);
+            s.threads = Some([64, 1, 1]);
+            let entry = s.entry;
+            let zero = s.m.i32(0);
+            let one = s.m.i8(1);
+            let four = s.m.i32(4);
+            let undef = s.m.undef(s.t.i32);
+            let index = s.op(entry, "threadId.i32", Attr::ReadNone, s.t.i32, 93, &[zero]);
+            let used = s.heap_handle(entry, index, false, true, (11 | 0x1000, 0));
+            let dead = s.m.i32(42);
+            s.heap_handle(entry, dead, false, false, (11, 0));
+            s.op(entry, "rawBufferStore.i32", Attr::NoUnwind, s.t.void, 140,
+                &[used, zero, undef, index, undef, undef, undef, one, four]);
+            s.m.terminate(entry, Term::Ret);
+            s.finish_with_feedback()
+        };
+        let opt = super::super::Options::from_vars(|_| None, Default::default());
+        super::super::with_options(&opt, || {
+            let (baseline, recorded) = compile();
+            assert!(!recorded);
+            let ((watched, recorded), calls) = recording(|| {
+                super::super::feedback::with_descriptor_feedback(compile)
+            });
+            assert!(recorded);
+            assert_eq!(calls.iter().filter(|name| *name == "atomicBinOp.i32").count(), 1);
+            assert_ne!(baseline, watched);
+            assert_eq!(baseline, compile().0);
+        });
     }
 
     #[test]

@@ -419,14 +419,25 @@ pub struct UsedResource {
 /// The native programs in a `DXIL` part's data; empty for the PC layout.
 pub fn native_programs(part: &[u8]) -> Result<Vec<NativeProgram>, ShaderError> {
     let _zone = larp_tracy::zone!("shader: decode");
+    let mut out = Vec::new();
+    for_each_fssm(part, |fssm| {
+        out.extend(programs(fssm)?);
+        Ok(())
+    })?;
+    Ok(out)
+}
+
+fn for_each_fssm(
+    part: &[u8],
+    mut visit: impl FnMut(&[u8]) -> Result<(), ShaderError>,
+) -> Result<(), ShaderError> {
     if part.get(XDAT_OFFSET..XDAT_OFFSET + 4) != Some(b"XDAT") {
-        return Ok(Vec::new());
+        return Ok(());
     }
     let count = u32_at(part, XDAT_OFFSET + 4)? as usize;
     if count > MAX_XDAT_ENTRIES {
         return Err(Malformed("implausible XDAT entry count"));
     }
-    let mut out = Vec::new();
     for i in 0..count {
         let at = XDAT_OFFSET + 12 + 12 * i;
         if u32_at(part, at)? != KIND_NATIVE {
@@ -435,9 +446,9 @@ pub fn native_programs(part: &[u8]) -> Result<Vec<NativeProgram>, ShaderError> {
         let offset = u32_at(part, at + 4)?.into();
         let size = u32_at(part, at + 8)?.into();
         let blob = bytes(part, offset, size).ok_or(Malformed("XDAT entry out of bounds"))?;
-        out.extend(programs(&unpack(blob)?)?);
+        visit(&unpack(blob)?)?;
     }
-    Ok(out)
+    Ok(())
 }
 
 fn unpack(blob: &[u8]) -> Result<Vec<u8>, ShaderError> {
@@ -511,7 +522,28 @@ fn inflate_zlib_exact(source: &[u8], expected: usize) -> Option<Vec<u8>> {
     }
 }
 
-fn programs(fssm: &[u8]) -> Result<Vec<NativeProgram>, ShaderError> {
+/// Each stage's native record and up to `stage_bytes` of the data after it.
+#[cfg(feature = "research")]
+pub fn raw_records(part: &[u8], stage_bytes: usize) -> Result<Vec<(HwStage, Vec<u8>)>, ShaderError> {
+    let mut out = Vec::new();
+    for_each_fssm(part, |fssm| {
+        let payload = fssm_payload(fssm)?;
+        for (stage, at) in SLOTS {
+            let start = u64_at(payload, at)?;
+            if start == ABSENT {
+                continue;
+            }
+            bytes(payload, start, RECORD_SIZE).ok_or(Malformed("FSSM record out of bounds"))?;
+            let start = start as usize;
+            let end = (start + RECORD_SIZE as usize).saturating_add(stage_bytes).min(payload.len());
+            out.push((stage, payload[start..end].to_vec()));
+        }
+        Ok(())
+    })?;
+    Ok(out)
+}
+
+fn fssm_payload(fssm: &[u8]) -> Result<&[u8], ShaderError> {
     if fssm.get(0..4) != Some(b"FSSM") {
         return Err(Malformed("native blob lacks FSSM magic"));
     }
@@ -525,6 +557,11 @@ fn programs(fssm: &[u8]) -> Result<Vec<NativeProgram>, ShaderError> {
     if u64_at(payload, 0)? != GRAPHICS_SLOT_COUNT {
         return Err(Malformed("unexpected FSSM slot count"));
     }
+    Ok(payload)
+}
+
+fn programs(fssm: &[u8]) -> Result<Vec<NativeProgram>, ShaderError> {
+    let payload = fssm_payload(fssm)?;
     let mut out = Vec::new();
     for (stage, at) in SLOTS {
         let start = u64_at(payload, at)?;

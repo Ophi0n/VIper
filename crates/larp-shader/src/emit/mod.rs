@@ -110,11 +110,25 @@ pub use by_hash::{code_key, rules_for};
 pub mod sites;
 mod container;
 mod counted;
+#[cfg(feature = "research")]
+mod feedback;
+#[cfg(feature = "research")]
+pub use feedback::{DESCRIPTOR_FEEDBACK_BYTES, DESCRIPTOR_FEEDBACK_SLOTS, SLOT_DESCRIPTOR_FEEDBACK};
 #[cfg(any(feature = "host", all(test, windows)))]
 pub mod host;
 mod lower;
 mod made;
 mod own_bits;
+#[cfg(feature = "research")]
+mod options;
+#[cfg(feature = "research")]
+mod synth_catalogue;
+#[cfg(feature = "research")]
+pub use synth_catalogue::{FAMILIES as SYNTH_FAMILIES, RULES as SYNTH_RULES, Rule as SynthRule};
+#[cfg(feature = "research")]
+pub use bitcode::stats;
+#[cfg(feature = "research")]
+pub use options::{HostModel, Options, with_options};
 mod rect;
 mod sampler;
 mod shader;
@@ -156,6 +170,10 @@ pub const DEFAULT_LOOP_LIMIT: u32 = lower::LOOP_LIMIT;
 /// such loops are what makes a frame slow. The value is part of the
 /// translation, so the shader cache must key on it (`larp-gpu`'s does).
 pub fn loop_limit() -> u32 {
+    #[cfg(feature = "research")]
+    if let Some(value) = options::scoped(|o| o.loop_limit) {
+        return value;
+    }
     static LIMIT: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *LIMIT.get_or_init(|| {
         if cfg!(feature = "diagnostics") {
@@ -179,6 +197,10 @@ pub fn loop_limit() -> u32 {
 /// ([`crate::SWITCHES`]); a pixel program with it writes a view, which the
 /// card may run without early depth tests.
 pub fn loop_report() -> bool {
+    #[cfg(feature = "research")]
+    if let Some(value) = options::scoped(|o| o.loop_report) {
+        return value;
+    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| {
         cfg!(feature = "diagnostics") && loop_report_enabled(std::env::var_os("LARP_LOOP_REPORT").as_deref())
@@ -220,6 +242,10 @@ fn windows_switch_for(name: &str, value: Option<&std::ffi::OsStr>, on_wine: bool
 /// translation: the shader cache keys on it
 /// ([`crate::SWITCHES`], and its value as this host takes it). Ported from cool_fox 6becc5fc2.
 pub fn loop_exit() -> bool {
+    #[cfg(feature = "research")]
+    if let Some(value) = options::scoped(|o| o.loop_exit) {
+        return value;
+    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| windows_switch("LARP_LOOP_EXIT"))
 }
@@ -233,6 +259,10 @@ pub fn loop_exit() -> bool {
 /// translation: the shader cache keys on it ([`crate::SWITCHES`], and its value as this host
 /// takes it). Ported from cool_fox 1e316adbe.
 pub fn join_edges() -> bool {
+    #[cfg(feature = "research")]
+    if let Some(value) = options::scoped(|o| o.join_edges) {
+        return value;
+    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ON.get_or_init(|| windows_switch("LARP_JOIN_EDGES"))
 }
@@ -271,6 +301,10 @@ fn loop_report_enabled(value: Option<&std::ffi::OsStr>) -> bool {
 /// Part of the translation: the shader cache keys on it (`larp-gpu`'s
 /// does).
 pub fn shader_opt() -> u32 {
+    #[cfg(feature = "research")]
+    if let Some(value) = options::scoped(|o| o.shader_opt) {
+        return value;
+    }
     static PASSES: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
     *PASSES.get_or_init(|| parse_shader_opt(std::env::var("LARP_SHADER_OPT").ok().as_deref()))
 }
@@ -281,6 +315,10 @@ pub fn shader_opt() -> u32 {
 /// ([`larp_core::switch::on`]). Part of the translation: the shader cache
 /// keys on its value as read.
 pub fn defer_pixel_discards() -> bool {
+    #[cfg(feature = "research")]
+    if let Some(value) = options::scoped(|o| o.defer_discards) {
+        return value;
+    }
     static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     *ENABLED.get_or_init(|| larp_core::switch::on("LARP_DEFER_DISCARDS"))
 }
@@ -432,12 +470,39 @@ pub fn translate(container: &[u8]) -> Result<HostShader, ShaderError> {
     first
 }
 
+/// Translates a watched compute shader with resource heap index feedback. Bind
+/// a zeroed raw UAV of [`DESCRIPTOR_FEEDBACK_BYTES`] bytes at
+/// [`SLOT_DESCRIPTOR_FEEDBACK`] for this dispatch only.
+#[cfg(feature = "research")]
+pub fn translate_with_descriptor_feedback(container: &[u8]) -> Result<HostShader, ShaderError> {
+    if loop_report() {
+        return Err(ShaderError::Unsupported { offset: 0, what: "descriptor feedback alongside loop reporting" });
+    }
+    let shader = feedback::with_descriptor_feedback(|| translate(container))?;
+    let c = Container::parse(&shader.dxil)?;
+    let features = c.part(FourCC::SFI0)
+        .and_then(|part| part.data.try_into().ok())
+        .map(u64::from_le_bytes)
+        .ok_or(ShaderError::Malformed("missing feedback shader feature flags"))?;
+    if features & shader::FEATURE_SAMPLER_HEAP != 0 {
+        return Err(ShaderError::Unsupported { offset: 0, what: "descriptor feedback for a shader using the sampler heap" });
+    }
+    if !shader.root_uavs.contains(&SLOT_DESCRIPTOR_FEEDBACK) {
+        return Err(ShaderError::Unsupported { offset: 0, what: "descriptor feedback without resource heap accesses" });
+    }
+    Ok(shader)
+}
+
 /// [`translate`] with the forms of the host's wave size (or those [`lower::with_forced_wave32`]
 /// asks for).
 fn translate_for_host(container: &[u8]) -> Result<HostShader, ShaderError> {
     let _zone = larp_tracy::zone!("shader: translate");
     let c = Container::parse(container)?;
     let native = translated_program(&c)?;
+    #[cfg(feature = "research")]
+    if feedback::descriptor_feedback() && native.stage != HwStage::Cs {
+        return Err(ShaderError::Unsupported { offset: 0, what: "descriptor feedback for a non-compute shader" });
+    }
     let p = crate::spill::build(&native)?;
     // Host ray queries in place of listed structure walks ([`sites`]); as before if that
     // form does not translate.
@@ -500,6 +565,12 @@ pub fn quad_mask_ps(first: &[u8]) -> Result<HostShader, ShaderError> {
         slot_views: Vec::new(),
         lds_meetings: [0; 2],
     })
+}
+
+/// The translation rules' program hash, if the bytes contain a shader.
+#[cfg(feature = "research")]
+pub fn program_hash(container: &[u8]) -> Option<u64> {
+    Container::parse(container).ok().map(|c| by_hash::hash(&c))
 }
 
 /// The program of `c` that [`translate`] translates: its vertex, pixel, compute or mesh
@@ -571,7 +642,7 @@ fn names_none(word: &str) -> bool {
     word.trim().eq_ignore_ascii_case("none") || larp_core::switch::on_off(word) == Some(false)
 }
 
-#[cfg(test)]
+#[cfg(any(test, feature = "research"))]
 fn parse_no_live_quads(value: Option<&str>) -> NoLiveQuads {
     read_no_live_quads(value).0
 }
@@ -698,7 +769,14 @@ fn translate_built(c: &Container, native: &NativeProgram, p: &ir::Program) -> Re
         // Whole-quad mode is a pixel program's: no other stage has a kill that goes on.
         return structure::without_live_quads(|| translate_structured(c, native, p));
     }
-    if no_live_quads().takes(live_quads_host(), by_hash::hash(c)) && !structure::live_quad_sources(p).is_empty() {
+    let hash = by_hash::hash(c);
+    #[cfg(feature = "research")]
+    let scoped = options::scoped(|o| o.no_live_quads.takes(live_quads_host_for(o.host.amd, on_wine()), hash));
+    #[cfg(not(feature = "research"))]
+    let scoped: Option<bool> = None;
+    if scoped.unwrap_or_else(|| no_live_quads().takes(live_quads_host(), hash))
+        && !structure::live_quad_sources(p).is_empty()
+    {
         return structure::without_live_quads(|| translate_structured(c, native, p));
     }
     match translate_structured(c, native, p) {
@@ -1336,6 +1414,10 @@ fn widen_with(
 /// without it all ten bits are taken as the index, and a primitive with an edge flag set
 /// names a vertex past the declared count and is culled.
 fn corner_index_mask() -> u32 {
+    #[cfg(feature = "research")]
+    if let Some(value) = options::scoped(|o| if o.mesh_edge_flags { 0x1FF } else { 0x3FF }) {
+        return value;
+    }
     static ON: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
     if *ON.get_or_init(|| std::env::var_os("LARP_MESH_EDGE_FLAGS").is_some_and(|v| v == "1")) {
         0x1FF

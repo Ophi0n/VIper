@@ -9,6 +9,10 @@ use std::collections::HashMap;
 use std::hash::{BuildHasherDefault, Hasher};
 
 pub mod opt;
+#[cfg(feature = "research")]
+mod divergence;
+#[cfg(feature = "research")]
+pub mod stats;
 mod pairs;
 
 /// Fast, deterministic non-cryptographic hasher (FxHash) for internal lookup
@@ -1720,6 +1724,49 @@ impl Module {
     }
     pub fn terminate(&mut self, block: usize, t: Term) {
         self.blocks[block].term = Some(t);
+    }
+
+    /// Physical resource heap indices in each live block, including handles
+    /// used only for queries. An effective index shared by several handles in
+    /// the same block needs one record.
+    #[cfg(feature = "research")]
+    pub(super) fn resource_heap_indices(&self) -> Vec<(usize, V)> {
+        let Some(&heap) = self.func_ids.get("dx.op.createHandleFromHeap") else { return Vec::new() };
+        let reached = self.reached();
+        let mut sites = Vec::new();
+        for (block, instructions) in self.blocks.iter().enumerate().filter(|(i, _)| reached[*i]) {
+            let mut indices = std::collections::BTreeSet::new();
+            for &inst in &instructions.body {
+                if let Op::Call(function, args) = &self.insts[inst as usize].op
+                    && *function == heap
+                    && let [_, index, sampler, _] = args.as_slice()
+                    && self.int_value(*sampler) == Some(0)
+                    && indices.insert(*index)
+                {
+                    sites.push((block, *index));
+                }
+            }
+        }
+        sites
+    }
+
+    /// Moves a block's outgoing edges to an empty continuation, keeping the
+    /// values and phi edges of every original successor intact.
+    #[cfg(feature = "research")]
+    pub(super) fn split_terminator(&mut self, block: usize) -> usize {
+        let next = self.new_block();
+        let term = self.blocks[block].term.take();
+        self.blocks[next].term = term;
+        for &successor in successors(term).iter() {
+            for &id in &self.blocks[successor].phis {
+                if let Op::Phi(incoming) = &mut self.insts[id as usize].op {
+                    for (_, from) in incoming.iter_mut().filter(|(_, from)| *from == block) {
+                        *from = next;
+                    }
+                }
+            }
+        }
+        next
     }
 
     /// How `block` ends, once it does.

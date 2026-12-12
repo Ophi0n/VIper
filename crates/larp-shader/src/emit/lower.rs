@@ -4721,8 +4721,8 @@ fn lane_constant_masks(st: &Structured) -> bool {
 
 /// The widest wave the host GPU runs (0: not known – no host-specific forms); see
 /// [`set_host_max_wave`].
-static HOST_MAX_WAVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
-static HOST_IS_AMD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(super) static HOST_MAX_WAVE: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+pub(super) static HOST_IS_AMD: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 /// Tells the translator whether the host GPU is AMD (as `larp-gpu`'s
 /// `Host::is_amd` decides), enabling AMD-only workarounds (such as BVH
@@ -4733,6 +4733,10 @@ pub fn set_host_amd(on: bool) {
 
 /// Whether [`set_host_amd`] said the host GPU is AMD.
 pub(super) fn host_is_amd() -> bool {
+    #[cfg(feature = "research")]
+    if let Some(value) = super::options::scoped(|o| o.host.amd) {
+        return value;
+    }
     HOST_IS_AMD.load(std::sync::atomic::Ordering::Relaxed)
 }
 
@@ -4742,6 +4746,10 @@ pub(super) fn host_is_amd() -> bool {
 /// read once; the host is asked at each call (it is told when the device
 /// is made).
 pub fn coherent_views_enabled() -> bool {
+    #[cfg(feature = "research")]
+    if let Some(value) = super::options::scoped(|o| o.coherent_views) {
+        return value;
+    }
     static ASKED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
     let asked = *ASKED.get_or_init(|| larp_core::switch::asked("LARP_COHERENT_VIEWS"));
     asked.unwrap_or_else(host_is_amd)
@@ -4752,6 +4760,10 @@ pub fn coherent_views_enabled() -> bool {
 /// VIctory-Belobug-AMD `72e748ea` / Darner `builder_fences`), off by default
 /// on NVIDIA, and overrideable via `LARP_BVH_FENCES=0|1`.
 pub fn bvh_fences_enabled() -> bool {
+    #[cfg(feature = "research")]
+    if let Some(value) = super::options::scoped(|o| o.bvh_fences) {
+        return value;
+    }
     static ASKED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
     ASKED
         .get_or_init(|| larp_core::switch::asked("LARP_BVH_FENCES"))
@@ -4773,6 +4785,10 @@ pub fn bvh_fences_enabled() -> bool {
 /// (`0x887A0006`). Limited to pixel shaders (ported from iceboerg00/larp-amd
 /// `5d7f95f`) so compute shaders keep per-lane indices intact.
 pub fn heap_first_lane_enabled() -> bool {
+    #[cfg(feature = "research")]
+    if let Some(value) = super::options::scoped(|o| o.heap_first_lane) {
+        return value;
+    }
     // Read once: this runs for every heap handle lowered. The host's vendor
     // stays live, as the device is made after the first translations.
     static ASKED: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
@@ -4819,20 +4835,25 @@ pub fn host_float_bits() -> u32 {
     if let Some(bits) = TEST_HOST_FLOAT_BITS.get() {
         return bits & 0b111;
     }
+    #[cfg(feature = "research")]
+    if let Some(value) = super::options::scoped(|o| o.host_float) {
+        return value;
+    }
     static ASKED: std::sync::OnceLock<u32> = std::sync::OnceLock::new();
-    let bits = *ASKED.get_or_init(|| {
-        std::env::var("LARP_HOST_FLOAT").ok().and_then(|v| {
-            let s = v.trim();
-            if s == "0" || s.eq_ignore_ascii_case("off") {
-                Some(0)
-            } else if s == "1" || s.eq_ignore_ascii_case("on") {
-                Some(0b111)
-            } else {
-                s.parse::<u32>().ok().map(|b| b & 0b111)
-            }
-        }).unwrap_or(0b111)
-    });
+    let bits = *ASKED.get_or_init(|| parse_host_float_bits(std::env::var("LARP_HOST_FLOAT").ok().as_deref()));
     resolve_host_float_bits(bits, host_nvidia())
+}
+
+pub(super) fn parse_host_float_bits(value: Option<&str>) -> u32 {
+    value.map(str::trim).and_then(|s| {
+        if s == "0" || s.eq_ignore_ascii_case("off") {
+            Some(0)
+        } else if s == "1" || s.eq_ignore_ascii_case("on") {
+            Some(0b111)
+        } else {
+            s.parse::<u32>().ok().map(|b| b & 0b111)
+        }
+    }).unwrap_or(0b111)
 }
 
 #[cfg(test)]
@@ -4843,7 +4864,7 @@ thread_local! {
 }
 
 /// Whether the host GPU is NVIDIA's; see [`set_host_nvidia`].
-static HOST_NVIDIA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(super) static HOST_NVIDIA: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
 #[cfg(test)]
 thread_local! {
@@ -4864,13 +4885,17 @@ pub fn set_host_nvidia(nvidia: bool) {
 
 /// Whether the host GPU is NVIDIA's ([`set_host_nvidia`]).
 pub fn host_nvidia() -> bool {
+    #[cfg(feature = "research")]
+    if let Some(value) = super::options::scoped(|o| o.host.nvidia) {
+        return value;
+    }
     HOST_NVIDIA.load(std::sync::atomic::Ordering::Relaxed)
 }
 
 /// Default for [`ps_keep_waterfall_enabled`]; set once at device startup
 /// (`true` only on Windows AMD GPUs without native `SV_Barycentrics`, i.e.
 /// RDNA 1 / RX 5000).
-static PS_KEEP_WATERFALL_DEFAULT: std::sync::atomic::AtomicBool =
+pub(super) static PS_KEEP_WATERFALL_DEFAULT: std::sync::atomic::AtomicBool =
     std::sync::atomic::AtomicBool::new(false);
 
 #[cfg(test)]
@@ -4899,6 +4924,10 @@ pub fn ps_keep_waterfall_enabled() -> bool {
     if let Some(v) = TEST_PS_KEEP_WATERFALL.get() {
         return v;
     }
+    #[cfg(feature = "research")]
+    if let Some(value) = super::options::scoped(|o| o.ps_keep_waterfall) {
+        return value;
+    }
     static OVERRIDE: std::sync::OnceLock<Option<bool>> = std::sync::OnceLock::new();
     let override_val = *OVERRIDE.get_or_init(|| {
         parse_ps_keep_waterfall_override(std::env::var("LARP_PS_KEEP_WATERFALL").ok().as_deref())
@@ -4906,7 +4935,7 @@ pub fn ps_keep_waterfall_enabled() -> bool {
     override_val.unwrap_or_else(|| PS_KEEP_WATERFALL_DEFAULT.load(std::sync::atomic::Ordering::Relaxed))
 }
 
-fn parse_ps_keep_waterfall_override(override_val: Option<&str>) -> Option<bool> {
+pub(super) fn parse_ps_keep_waterfall_override(override_val: Option<&str>) -> Option<bool> {
     match override_val.map(str::trim) {
         Some(v) if v == "1" || v.eq_ignore_ascii_case("on") || v.eq_ignore_ascii_case("true") => Some(true),
         Some(v) if v == "0" || v.eq_ignore_ascii_case("off") || v.eq_ignore_ascii_case("false") => Some(false),
@@ -5138,6 +5167,10 @@ pub fn host_uses_wave32() -> bool {
     if let Some(wave32) = TEST_HOST_WAVE32.get() {
         return wave32;
     }
+    #[cfg(feature = "research")]
+    if let Some(value) = super::options::scoped(|o| FORCED_WAVE32.get() || o.host.max_wave == 32) {
+        return value;
+    }
     FORCED_WAVE32.get() || HOST_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed) == 32
 }
 
@@ -5150,6 +5183,10 @@ thread_local! {
 /// too: a program may then also be translated with the forms for 32 lanes
 /// ([`with_forced_wave32`]).
 pub(super) fn host_runs_wave64() -> bool {
+    #[cfg(feature = "research")]
+    if let Some(value) = super::options::scoped(|o| o.host.max_wave == 64) {
+        return value;
+    }
     HOST_MAX_WAVE.load(std::sync::atomic::Ordering::Relaxed) == 64
 }
 
@@ -6725,7 +6762,7 @@ impl<'a> Lower<'a> {
         self.s.samplers = self.samplers.len() as u32;
         let root_cbvs = self.s.root_cbvs.iter().map(|r| r.0).collect();
         let root_srvs = self.s.root_srvs.iter().map(|r| r.0).collect();
-        let root_uavs = self.s.root_uavs.iter().map(|r| r.0).collect();
+        let root_uavs: Vec<_> = self.s.root_uavs.iter().map(|r| r.0).collect();
         let cmp_samplers = self.s.cmp_samplers;
         let wave_size = self.s.wave_size;
         #[cfg(all(test, windows))]
@@ -6734,9 +6771,17 @@ impl<'a> Lower<'a> {
             .collect();
         #[cfg(test)]
         let user_rows = self.user_data.map_or_else(Vec::new, |h| self.s.m.cbuffer_rows(h));
-        let dxil = {
+        let (dxil, _feedback) = {
             let _zone = larp_tracy::zone!("shader: write DXIL");
-            self.s.finish()
+            self.s.finish_with_feedback()
+        };
+        #[cfg(feature = "research")]
+        let root_uavs = if _feedback {
+            let mut slots = root_uavs;
+            slots.push(super::SLOT_DESCRIPTOR_FEEDBACK);
+            slots
+        } else {
+            root_uavs
         };
         Ok(Lowered {
             #[cfg(all(test, windows))]
