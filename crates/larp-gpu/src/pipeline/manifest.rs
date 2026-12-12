@@ -51,7 +51,7 @@ const STALE: &str = "another build's, replaced at the next save";
 /// Variables of these names change nothing a blob's name follows from:
 /// runtime knobs, scripted input (a path that a test harness gives each
 /// run), logging, stall and crash diagnostics, and this switch itself.
-const RUNTIME_ONLY: [&str; 36] = [
+const RUNTIME_ONLY: [&str; 37] = [
     "LARP_PRELOAD",
     "LARP_KEEP_GRAPHICS_PIPELINES",
     "LARP_KEEP_DRAWN_PIPELINES",
@@ -85,6 +85,7 @@ const RUNTIME_ONLY: [&str; 36] = [
     // pipeline's description, so live A/B of either keeps the manifest.
     "LARP_DSP_REVERB",
     "LARP_SUBRENDER_WORKERS",
+    "LARP_OPT_RECORD_PRIORITY",
     // The input mapping and button prompts, and the mouse and driving knobs
     // with them: the play launchers set different values of the first four
     // (mnk/pad, keys/xbox/playstation) and of the last two between them, and
@@ -758,6 +759,7 @@ mod tests {
             ("LARP_TRACY_WAIT", "10"),
             ("LARP_DSP_REVERB", "0"),
             ("LARP_SUBRENDER_WORKERS", "6"),
+            ("LARP_OPT_RECORD_PRIORITY", "1"),
         ] {
             let mut recording = base.clone();
             recording.env.extend(blob_env([(OsString::from(key), OsString::from(value))].into_iter()));

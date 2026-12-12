@@ -1,8 +1,34 @@
 //! Environment-variable feature flags for GPU CPU-overhead optimizations.
-//! Every optimization defaults to ON; set `<FLAG>=0` or `<FLAG>=off` to
+//! Flags using `env_bool` default to ON; set `<FLAG>=0` or `<FLAG>=off` to
 //! disable it for A/B testing without rebuilding.
 
 use std::sync::OnceLock;
+
+/// LarpCity #6004: let recorders compete with the title's job pool. Opt in
+/// per launch because other ready threads can wait longer on busy machines.
+#[cfg(windows)]
+#[inline]
+pub(crate) fn recording_thread() {
+    thread_local! {
+        static RECORDER: () = {
+            use windows::Win32::System::Threading::{
+                GetCurrentThread, GetCurrentThreadId, GetThreadPriority, SetThreadPriority, THREAD_PRIORITY_HIGHEST,
+            };
+            if std::env::var("LARP_OPT_RECORD_PRIORITY").is_ok_and(|s| s.trim() == "1") {
+                // SAFETY: this pseudo-handle always refers to the calling thread.
+                // A failed priority query returns i32::MAX, so it leaves the thread alone.
+                unsafe {
+                    let thread = GetCurrentThread();
+                    let before = GetThreadPriority(thread);
+                    let raised = before < THREAD_PRIORITY_HIGHEST.0
+                        && SetThreadPriority(thread, THREAD_PRIORITY_HIGHEST).is_ok();
+                    tracing::info!(id = GetCurrentThreadId(), before, raised, "recording thread priority");
+                }
+            }
+        };
+    }
+    RECORDER.with(|_| {});
+}
 
 #[inline]
 pub(crate) fn env_bool(cell: &OnceLock<bool>, var: &str, label: &str) -> bool {
