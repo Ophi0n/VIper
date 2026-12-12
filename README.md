@@ -12,6 +12,12 @@ cargo test --locked --release -p viper-record -p viper-capture -p viper-synth -p
 
 Stage the play executable before building capture. Both commands produce the same executable name. Keep the matching shader replacements with each build.
 
+## Optional Windows play profile
+
+On the Ryzen 5 5600G and RX 6700 XT, set `LARP_OPT_RECORD_PRIORITY=1` to match command recording threads to the game's job priority. Other work may wait longer.
+Set `LARP_DEFER_CACHED_COMPUTE=1` to warm previously used compute pipelines and defer unused disk hits when the runner can wait for completion. Allow one run to learn the workload. First use can still hitch.
+Unset either variable before launching to roll it back independently.
+
 ## Upstream LarpCity
 
 [![CI](https://github.com/larpcity/larp/actions/workflows/ci.yml/badge.svg)](https://github.com/larpcity/larp/actions/workflows/ci.yml)
