@@ -1,0 +1,33 @@
+[package]
+name = "viper-probe"
+description = "Hardware probe runner: small compute shaders run on a D3D12 adapter, their results held against the typed IR's table."
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+publish.workspace = true
+
+[dependencies]
+larp-shader.workspace = true
+viper-record.workspace = true
+clap.workspace = true
+viper-capture = { workspace = true, features = ["shader"] }
+serde_json.workspace = true
+
+# Devices and pipelines come from `larp_shader::emit::host`.
+[target.'cfg(windows)'.dependencies]
+larp-shader = { workspace = true, features = ["host"] }
+windows = { workspace = true, features = [
+    "Win32_Foundation",
+    "Win32_Graphics_Direct3D",
+    "Win32_Graphics_Direct3D12",
+    "Win32_Graphics_Dxgi",
+    "Win32_Graphics_Dxgi_Common",
+    "Win32_Security",
+    "Win32_System_Performance",
+    "Win32_System_Registry",
+    "Win32_System_Threading",
+] }
+
+[lints]
+workspace = true

@@ -1,0 +1,15 @@
+{
+  "id": "gpu.lab.L10.group",
+  "name": "L10-group-barriers",
+  "version": 1,
+  "hypothesis": "H10 in the group: a group barrier around an LDS exchange between waves costs in proportion to the waves it waits for.",
+  "workload": "barrier",
+  "fixed": {"groups": 2560},
+  "axes": {"group": [64, 256, 1024]},
+  "work": {"axis": "iterations", "values": [64, 128, 256]},
+  "mode": "chained:4",
+  "warmup": {"runs": 3, "ms": 500},
+  "stop": {"noise": 0.005, "min_samples": 10, "min_time_s": 0.05, "timeout_s": 10},
+  "rounds": {"seed": 11, "block_ms": 50, "max_block": 32},
+  "smoke": {"fixed": {"groups": 2}, "axes": {"group": [64]}, "work": [2, 4]}
+}
