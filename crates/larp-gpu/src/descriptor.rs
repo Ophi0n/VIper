@@ -1527,7 +1527,11 @@ pub(crate) fn view(handle: u64) -> Option<View> {
     if handle == 0 {
         return None;
     }
-    let [tag, i, generation] = read_record::<3>(handle);
+    view_from_words(read_record::<3>(handle))
+}
+
+/// The view named by a descriptor header whose words have already been read.
+pub(crate) fn view_from_words([tag, i, generation]: [u32; 3]) -> Option<View> {
     if tag != VIEW_TAG {
         return None;
     }
@@ -1562,7 +1566,11 @@ pub(crate) struct Record {
 pub(crate) fn staged_record(handle: u64) -> Option<Record> {
     // (The handle is a view's descriptor slot the title passes back, 32
     // bytes.)
-    let [tag, i, generation, a, b, c, d, e] = read_record::<8>(handle);
+    staged_from_words(&read_record::<8>(handle))
+}
+
+/// The staged record named by a descriptor slot whose words have already been read.
+pub(crate) fn staged_from_words(&[tag, i, generation, a, b, c, d, e]: &[u32; 8]) -> Option<Record> {
     (tag == VIEW_TAG && generation >> KIND_SHIFT != CONSTANT).then_some(Record { i, generation, carried: [a, b, c, d, e] })
 }
 
