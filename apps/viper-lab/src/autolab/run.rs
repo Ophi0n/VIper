@@ -56,8 +56,7 @@ pub struct RunArgs {
     /// Replays in smoke mode: the plumbing alone, no time means anything.
     #[arg(long)]
     pub smoke: bool,
-    /// Also the variants that widen every program (`LARP_AMD_WIDEN=all`), made pipelines
-    /// of on the card: for a deliberate study only (`--allow-widen-all` of the replay).
+    /// Allow a historical package captured with `LARP_AMD_WIDEN=all` for an explicit study.
     #[arg(long)]
     pub allow_widen_all: bool,
     /// Test only these specified translator changes. Repeat for independent variants.

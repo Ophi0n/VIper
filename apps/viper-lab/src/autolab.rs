@@ -30,8 +30,7 @@ pub enum Command {
         package: PathBuf,
         #[arg(long)]
         out: PathBuf,
-        /// Also the points that widen every program (`LARP_AMD_WIDEN=all`), left out
-        /// otherwise: never made a pipeline of on a card but for a deliberate study.
+        /// Allow a historical package captured with `LARP_AMD_WIDEN=all` for an explicit study.
         #[arg(long)]
         allow_widen_all: bool,
     },

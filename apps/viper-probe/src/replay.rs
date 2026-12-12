@@ -72,8 +72,7 @@ pub struct Replay {
     /// replay's own noise floor.
     #[arg(long)]
     pub aa: bool,
-    /// Runs variants whose settings widen every program (`LARP_AMD_WIDEN=all`), which
-    /// are otherwise refused unrun: for a deliberate study only.
+    /// Allow a historical package captured with `LARP_AMD_WIDEN=all` for an explicit study.
     #[arg(long)]
     pub allow_widen_all: bool,
     /// A `viper.replay/1` record per variant, a JSON line each.
