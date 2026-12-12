@@ -141,11 +141,9 @@ impl Pending {
         &self.key
     }
 
-    /// Makes the host pipeline, and keeps it if it is a compute pipeline,
-    /// if a draw has asked for it or if it cannot be made (which is kept
-    /// as the answer); a graphics pipeline nothing has asked for is
-    /// released, its blob on disk, and stands as not queued again. That
-    /// choice is made under the queue's lock, where a first ask queues it
+    /// Makes the host pipeline and retains the result of a first use. Warmup can
+    /// pass over cached unasked pipelines. Compute pipelines compiled during
+    /// warmup remain live. Releases use the queue lock, where a first ask queues it
     /// ([`start`]): an ask before the choice is seen by it, and one after
     /// finds the pipeline not queued.
     fn make(&self) {
@@ -210,7 +208,11 @@ impl Pending {
         // is made and kept too, as if a draw had asked for it, under the same
         // commit guard as the drawn ones and the quad mask variants.
         let world = !compute && kept_under_commit_guard(self.world.load(Ordering::Relaxed), commit_low);
-        let always_keep = compute || keep_graphics_pipelines();
+        let always_keep = if compute {
+            !defer_cached_compute() || drawn_before(&self.key)
+        } else {
+            keep_graphics_pipelines()
+        };
         let guarded = keep_drawn || keep_quad || world;
         let keep_resident = always_keep || kept_under_commit_guard(guarded, commit_low);
         let warming = self.needs_blob_only(keep_resident);
@@ -271,7 +273,7 @@ impl Pending {
         };
         // A worker or the progress thread can pause retention while the driver builds.
         // A draw that asked meanwhile still wins under the queue lock in release_if_unasked.
-        let keep_finished = always_keep
+        let keep_finished = compute || always_keep
             || (made.is_some()
                 && retain_built_graphics(guarded, &GUARDED_BUILDS, &DRAWN_COMMIT_LOW, refresh_drawn_commit_guard));
         if made.is_none() || !self.release_if_unasked(keep_finished) {
@@ -461,6 +463,12 @@ static GUARDED_BUILDS: AtomicU64 = AtomicU64::new(0);
 static DRAWN_COMMIT_LOW: AtomicBool = AtomicBool::new(false);
 static DRAWN_COMMIT_WARNED: AtomicBool = AtomicBool::new(false);
 
+fn defer_cached_compute() -> bool {
+    static ASKED: OnceLock<bool> = OnceLock::new();
+    *ASKED.get_or_init(|| std::env::var("LARP_DEFER_CACHED_COMPUTE").is_ok_and(|value| value.trim() == "1"))
+        && waits_for_all()
+}
+
 fn parse_keep_drawn_pipelines(value: Option<&str>) -> bool {
     !value.is_some_and(|v| {
         matches!(v.trim().to_ascii_lowercase().as_str(), "0" | "off" | "false" | "no")
@@ -578,7 +586,7 @@ fn drawn_before(key: &str) -> bool {
             let drawn = super::created::drawn();
             tracing::info!(
                 count = drawn.len(),
-                "pipelines: graphics pipelines draws asked for in earlier runs are kept resident (LARP_KEEP_DRAWN_PIPELINES=0 to disable)"
+                "pipelines: prior draw and dispatch history loaded"
             );
             drawn
         })
@@ -1016,8 +1024,7 @@ pub(crate) fn ready(p: &Arc<Pending>) -> Option<&HostPipeline> {
             // The next start makes the variant with its pipeline ([`listed`]).
             super::created::note_quad(&base.key);
         }
-        if !p.computes() {
-            // The next start keeps it resident once made ([`drawn_before`]).
+        if !p.computes() || defer_cached_compute() {
             super::created::note_drawn(&p.key);
         }
     }
@@ -2415,6 +2422,7 @@ fn progress() {
                     tracing::info!(
                         made,
                         resident_graphics = KEPT_FOR_DRAWS.load(Ordering::Relaxed),
+                        resident_compute = KEPT_COMPUTE.load(Ordering::Relaxed),
                         loaded_with_blob = super::blobs::LOADED.load(Ordering::Relaxed),
                         skipped_with_blob = super::blobs::PASSED_OVER.load(Ordering::Relaxed),
                         created_without_blob = super::blobs::MADE.load(Ordering::Relaxed),

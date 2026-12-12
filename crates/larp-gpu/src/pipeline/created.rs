@@ -201,8 +201,7 @@ pub(crate) fn note_quad(key: &str) {
     }
 }
 
-/// A draw asked for the graphics pipeline with `key` (called at most once per
-/// pipeline per run from `make::ready`).
+/// A draw or dispatch asked for `key`, once per pipeline per run from `make::ready`.
 pub(crate) fn note_drawn(key: &str) {
     if super::blobs::dir().is_none() {
         return;
