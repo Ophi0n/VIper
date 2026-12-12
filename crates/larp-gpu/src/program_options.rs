@@ -172,7 +172,7 @@ mod tests {
         let base = base();
         let text = "\
 # a comment
-39f0e9aeb156a61c LARP_SHADER_OPT=0, LARP_LOOP_EXIT=0
+39f0e9aeb156a61c LARP_SHADER_OPT=0, LARP_LOOP_EXIT=1
 
 3E28EBD6128BD351\tas-captured   # the control
 ";
@@ -180,8 +180,8 @@ mod tests {
         assert_eq!(refused, Vec::<String>::new());
         assert_eq!(programs.len(), 2);
         let changed = &programs[&0x39f0_e9ae_b156_a61c];
-        assert_eq!(changed.changes_from(&base), "LARP_LOOP_EXIT=0 LARP_SHADER_OPT=0");
-        assert_eq!(changed.digest(), base.changed("LARP_SHADER_OPT=0, LARP_LOOP_EXIT=0").unwrap().digest());
+        assert_eq!(changed.changes_from(&base), "LARP_LOOP_EXIT=1 LARP_SHADER_OPT=0");
+        assert_eq!(changed.digest(), base.changed("LARP_SHADER_OPT=0, LARP_LOOP_EXIT=1").unwrap().digest());
         assert_ne!(translator_key(&[1; 32], changed), translator_key(&[1; 32], &base));
         assert_ne!(translator_key(&[1; 32], changed), translator_key(&[2; 32], changed));
         assert_eq!(programs[&0x3e28_ebd6_128b_d351].digest(), base.digest());
@@ -200,7 +200,7 @@ mod tests {
 3e28ebd6128bd351 =1
 3e28ebd6128bd351 host.view_title_limit=4000
 3e28ebd6128bd351 LARP_SHADER_OPT=0, host.view_heap_limit=4096
-39f0e9aeb156a61c LARP_LOOP_EXIT=0
+39f0e9aeb156a61c LARP_LOOP_EXIT=1
 ";
         let (programs, refused) = parse(text, &base());
         assert_eq!(programs.keys().collect::<Vec<_>>(), [&0x39f0_e9ae_b156_a61c]);
