@@ -1,8 +1,6 @@
-//! `viper-synth`'s semantics held against `larp-shader/vir`, mounted here as it is (spec,
-//! table, interpreter, its SMT encodings of the console and of the host, its rules), with
-//! two stand-ins: the decoder types it names come from `larp_shader`, and `harness` (the
-//! test bench, which needs the translator's private modules) gives only the random step
-//! `rules.rs` uses.
+//! `viper-synth`'s semantics checked against the independent VIR reference preserved from
+//! VIper's `55d3c3c`. The console decoder comes from `larp_shader`, and `harness` provides
+//! the reference rules' random step.
 //!
 //! - the console primitives: `eval.rs` against `vir/interp.rs` on special and random
 //!   operands, and against `vir/smt_expr.rs` under the title's MODE through z3;
@@ -20,7 +18,7 @@ mod ir {
 }
 
 #[rustfmt::skip]
-#[path = "../../larp-shader/vir"]
+#[path = "oracles"]
 #[allow(dead_code, unused_imports, clippy::all)]
 mod vir {
     pub mod interp;

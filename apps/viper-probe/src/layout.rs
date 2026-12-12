@@ -2,7 +2,7 @@
 //! variants, the predicate its header states, and the verdict. Nothing here touches a
 //! GPU: a read-back is a slice of dwords.
 
-pub const SOURCE: &str = include_str!("../../../crates/larp-shader/vir/probes/wave_layout.hlsl");
+pub const SOURCE: &str = include_str!("../fixtures/wave_layout.hlsl");
 
 /// A second pipeline that keeps the device busy while a variant runs "under load": each
 /// thread of a large dispatch goes `rounds` times round a loop.

@@ -3,9 +3,8 @@
 //! (`difftest/console.rs`), the fuzzer's table (`difftest/gen.rs`), the typed IR's
 //! semantics (`vir/table.rs`, with the sources each entry cites and what it leaves open),
 //! the hardware probes designed (`vir/probes.rs`) and the SMT tests (`vir/smt_tests.rs`).
-//! Those layers are mounted only in larp-shader's own tests, so they are read as text:
-//! a name written out, a family (a prefix or a stem the code matches, every other part of
-//! the name a string the code also matches), a template (`format!`).
+//! The current lowering and the VIper `55d3c3c` oracle sources are read as text:
+//! a name written out, a family recognized by prefix or stem, or a template.
 
 use serde::Serialize;
 
@@ -26,11 +25,26 @@ macro_rules! source {
 }
 
 pub const LOWER: Source = source!("crates/larp-shader/src/emit/lower.rs");
-pub const CONSOLE: Source = source!("crates/larp-shader/difftest/console.rs");
-pub const FUZZER: Source = source!("crates/larp-shader/difftest/gen.rs");
-pub const TABLE: Source = source!("crates/larp-shader/vir/table.rs");
-pub const PROBES: Source = source!("crates/larp-shader/vir/probes.rs");
-pub const SMT_TESTS: Source = source!("crates/larp-shader/vir/smt_tests.rs");
+pub const CONSOLE: Source = Source {
+    path: "55d3c3c:crates/larp-shader/difftest/console.rs",
+    text: include_str!("../../data/oracles/difftest/console.rs.txt"),
+};
+pub const FUZZER: Source = Source {
+    path: "55d3c3c:crates/larp-shader/difftest/gen.rs",
+    text: include_str!("../../data/oracles/difftest/gen.rs.txt"),
+};
+pub const TABLE: Source = Source {
+    path: "55d3c3c:crates/larp-shader/vir/table.rs",
+    text: include_str!("../../../../crates/viper-synth/tests/oracles/table.rs"),
+};
+pub const PROBES: Source = Source {
+    path: "55d3c3c:crates/larp-shader/vir/probes.rs",
+    text: include_str!("../../data/oracles/vir/probes.rs.txt"),
+};
+pub const SMT_TESTS: Source = Source {
+    path: "55d3c3c:crates/larp-shader/vir/smt_tests.rs",
+    text: include_str!("../../data/oracles/vir/smt_tests.rs.txt"),
+};
 
 /// Every source read, for the catalogue's account of what it was made from.
 pub const ALL: [&Source; 6] = [&LOWER, &CONSOLE, &FUZZER, &TABLE, &PROBES, &SMT_TESTS];

@@ -5,7 +5,7 @@
 
 use std::collections::BTreeMap;
 
-pub const SOURCE: &str = include_str!("../../../crates/larp-shader/vir/probes/semantic_probe.hlsl");
+pub const SOURCE: &str = include_str!("../fixtures/semantic_probe.hlsl");
 
 /// The threads of the probe's group: rows a group.
 pub const GROUP: usize = 64;
