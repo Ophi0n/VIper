@@ -149,19 +149,32 @@ fn translation(
     id: &'static str,
     translate: impl Fn(&[u8]) -> Result<HostShader, String> + Send + Sync,
 ) -> Result<HostShader, String> {
-    match CACHE.get() {
-        Some(cache) => cached(
+    let Some(cache) = CACHE.get() else {
+        #[cfg(feature = "capture")]
+        return crate::program_options::translating(container, || translate(container));
+        #[cfg(not(feature = "capture"))]
+        return translate(container);
+    };
+    // Freeze the process key before installing any thread-local override.
+    let key = build();
+    let load = |key: &[u8; 32]| {
+        cached(
             cache,
             id,
-            build(),
+            key,
             larp_shader::emit::host_uses_wave32(),
             larp_shader::emit::differs_by_diagnostics(container),
             &larp_shader::emit::rules_for(container),
             container,
             translate,
-        ),
-        None => translate(container),
+        )
+    };
+    #[cfg(feature = "capture")]
+    if let Some(options) = crate::program_options::of(container) {
+        let own = crate::program_options::translator_key(key, options);
+        return larp_shader::emit::with_options(options, || load(&own));
     }
+    load(key)
 }
 
 /// The cache entry's converter: the build, host wave mode, diagnostics mark,

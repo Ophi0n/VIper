@@ -362,6 +362,9 @@ fn translate(
         Ok(p) => p,
         Err(e) => return t.fail(e.to_string(), example),
     };
+    #[cfg(feature = "capture")]
+    larp_gpu::program_options::translating(&bytes, || translate_programs(&container, &hash, programs, &example, t, checks));
+    #[cfg(not(feature = "capture"))]
     translate_programs(&container, &hash, programs, &example, t, checks);
 }
 

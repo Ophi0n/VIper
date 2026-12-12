@@ -395,6 +395,7 @@ dependencies = [
  "larp-shader",
  "larp-tracy",
  "tracing",
+ "viper-capture",
  "windows",
  "windows-sys",
  "zlib-rs",

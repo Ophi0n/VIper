@@ -566,6 +566,8 @@ fn translation_settings_for(float_bits: u32) -> [u8; 32] {
             }
         }
     }
+    #[cfg(feature = "capture")]
+    crate::program_options::hash_listed(&mut hash);
     *hash.finalize().as_bytes()
 }
 
