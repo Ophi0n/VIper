@@ -17,6 +17,8 @@ Measure in-game differences on matched settings and warm pipeline caches. Compar
 
 Keep title files, shader bytecode or listings, capture packages, traces, and unsanitized game logs local. Share aggregate numeric results, program hashes, and synthetic fixture results.
 
+The [VODKA 0.7.0 comparison](vodka.md) examines CPU scheduling, Radeon rendering differences and the limits of the published benchmarks against the local VIper and LarpCity runs.
+
 ## Historical evidence
 
 The full [pre-consolidation documentation tree](https://github.com/Ophi0n/VIper/tree/bc178fc00eb6cdf35abd8d5fce492b27bad1686e/docs/viper) is reachable through `archive/viper-before-consolidation-2026-12-11`. Open any historical path or finding cited by the code there. For local lookup use `git show archive/viper-before-consolidation-2026-12-11:docs/viper/<path>`.
