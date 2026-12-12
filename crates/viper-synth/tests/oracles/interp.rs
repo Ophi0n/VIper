@@ -357,6 +357,7 @@ impl<'a> Wave<'a> {
                         Reg::V(r) => self.v[usize::from(r)][lane] = x as u32,
                         Reg::S(code) => self.s[usize::from(code)] = (x >> (32 * k)) as u32,
                         Reg::Scc => self.scc = x != 0,
+                        Reg::ModeIeee => unreachable!("MODE is outside this reference model"),
                     }
                 }
             }

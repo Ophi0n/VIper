@@ -154,7 +154,7 @@ impl Proposal {
     fn id(&self) -> String {
         let text = format!(
             "{}|{:?}|{:?}|{}",
-            larp_shader::SOURCES,
+            viper_capture::shader::sources(),
             self.a.env,
             self.b.env,
             self.why

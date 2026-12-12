@@ -14,25 +14,11 @@ pub struct Strategy {
 /// The strategies every lab has. `base` is the translator as it runs.
 const BUILT_IN: &str = "\
 base:
-no-loop-exit: LARP_LOOP_EXIT=0 LARP_JOIN_EDGES=0
 opt-0: LARP_SHADER_OPT=0
-fast-legacy-mul: LARP_FAST_LEGACY_MUL=1
-legacy-or: LARP_LEGACY_MUL_FORM=or
-legacy-minabs: LARP_LEGACY_MUL_FORM=minabs
-legacy-masked: LARP_LEGACY_MUL_FORM=masked
-legacy-fast: LARP_LEGACY_MUL_FORM=fast
-legacy-proofs: LARP_LEGACY_MUL_PROOFS=1
-legacy-guarded: LARP_FAST_LEGACY_MUL=guarded
-legacy-proofs-guarded: LARP_LEGACY_MUL_PROOFS=1 LARP_FAST_LEGACY_MUL=guarded
-fma-fast: LARP_FMA_FORM=fast
-fma-split: LARP_FMA_FORM=split
-fma-exact: LARP_FMA_FORM=exact
-legacy-fma-fused: LARP_LEGACY_FMA=fused
-scalar-memory: LARP_SCALAR_MEMORY=1
-amd-widen-off: LARP_AMD_WIDEN=off
-amd-widen-all: LARP_AMD_WIDEN=all
-wave-flow-proven: LARP_WAVE_FLOW=proven
-wave-flow-proven-no-widen: LARP_WAVE_FLOW=proven LARP_AMD_WIDEN=off
+join-edges: LARP_JOIN_EDGES=1
+loop-exit: LARP_LOOP_EXIT=1
+handle-hoist: LARP_SHADER_OPT=255
+guarded-load-reuse: LARP_SHADER_OPT=639
 wave32: LARP_HOST_MAX_WAVE=32
 ";
 
@@ -100,7 +86,7 @@ mod tests {
 
     #[test]
     fn the_built_in_strategies_read() {
-        let base = resolve(&["base".into(), "no-loop-exit".into()], None).unwrap();
+        let base = resolve(&["base".into(), "join-edges".into()], None).unwrap();
         assert_eq!(
             base[0],
             Strategy {
@@ -108,14 +94,7 @@ mod tests {
                 env: vec![]
             }
         );
-        let off = |key: &str| (key.to_owned(), "0".to_owned());
-        assert_eq!(base[1].env, [off("LARP_LOOP_EXIT"), off("LARP_JOIN_EDGES")]);
-        let names = ["legacy-proofs", "legacy-guarded", "legacy-proofs-guarded", "fma-fast", "fma-split"];
-        let products = resolve(&names.map(String::from), None).unwrap();
-        let set = |key: &str, value: &str| (key.to_owned(), value.to_owned());
-        assert_eq!(products[0].env, [set("LARP_LEGACY_MUL_PROOFS", "1")]);
-        assert_eq!(products[2].env, [set("LARP_LEGACY_MUL_PROOFS", "1"), set("LARP_FAST_LEGACY_MUL", "guarded")]);
-        assert_eq!(products[4].env, [set("LARP_FMA_FORM", "split")]);
+        assert_eq!(base[1].env, [("LARP_JOIN_EDGES".into(), "1".into())]);
         // Each variable a built-in strategy sets is a switch the translator reads or a
         // field of the lab's host model.
         for (key, _) in parse(BUILT_IN).unwrap().iter().flat_map(|s| &s.env) {

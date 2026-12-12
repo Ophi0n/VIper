@@ -73,9 +73,9 @@ pub(crate) fn variant(name: Option<&str>, vars: &dyn Fn(&str) -> Option<String>)
         native_half: value(6) != 0,
         native_half_ops: value(7) != 0,
         native_min_max: value(8) != 0,
-        learned_no_live_quads: Vec::new(),
+        ..emit::HostModel::default()
     };
-    let set = |name: &&str| Some(((*name).to_owned(), Json::Str(vars(name)?)));
+    let set = |name: &str| Some((name.to_owned(), Json::Str(vars(name)?)));
     Variant {
         name: name.map(str::to_owned),
         options: emit::Options::from_vars(vars, host),
@@ -83,7 +83,7 @@ pub(crate) fn variant(name: Option<&str>, vars: &dyn Fn(&str) -> Option<String>)
             uniform_readonly_loads: value(9) != 0,
         },
         host: Json::obj((0..HOST.len()).map(|n| (HOST[n].0, Json::from(value(n))))),
-        switches: Json::Obj(SWITCHES.iter().filter_map(set).collect()),
+        switches: Json::Obj(switches().filter_map(set).collect()),
     }
 }
 
@@ -97,49 +97,14 @@ pub(crate) fn strategy_vars(
         let own = s.env.iter().rev().find(|(key, _)| key == name);
         match own {
             Some((_, value)) => Some(value.clone()),
-            None if SWITCHES.contains(&name) => None,
+            None if switches().any(|switch| switch == name) => None,
             None => shell(name),
         }
     }
 }
 
-/// Whether what the program stores depends on the waves its invocations run in
-/// (`emit::partition`): the verdict, its first reason, and the counts; none where the
-/// program does not build.
-fn partition(p: &Program) -> Option<Json> {
-    let found = catch_unwind(|| emit::partition(&p.container)).ok()??;
-    let verdict = match found.verdict {
-        emit::partition::Verdict::Invariant => "invariant",
-        emit::partition::Verdict::ConsoleWaves => "needs console waves",
-        emit::partition::Verdict::Unknown => "unknown",
-    };
-    let counts = [
-        ("draw", found.draw),
-        ("own", found.own),
-        ("own_mask", found.own_mask),
-        ("cons", found.cons),
-        ("coll", found.coll),
-        ("unproven", found.unproven),
-        ("regions", found.regions),
-        ("regions_wide", found.regions_wide),
-        ("wave_scalars", found.wave_scalars),
-        ("effects", found.effects),
-    ];
-    let named = [("verdict", Json::from(verdict)), ("why", Json::from(found.why))];
-    Some(Json::obj(named.into_iter().chain(counts.map(|(k, n)| (k, Json::from(n))))))
-}
-
-/// One program as `dxil.json` records it: its translation, and its partition verdict.
-fn translate(p: &Program, assumed: stats::Assumptions, emit_to: Option<&Path>) -> Json {
-    let mut entry = translated(p, assumed, emit_to);
-    if let (Json::Obj(fields), Some(found)) = (&mut entry, partition(p)) {
-        fields.insert("partition".to_owned(), found);
-    }
-    entry
-}
-
 /// One program's translation.
-fn translated(p: &Program, assumed: stats::Assumptions, emit_to: Option<&Path>) -> Json {
+fn translate(p: &Program, assumed: stats::Assumptions, emit_to: Option<&Path>) -> Json {
     let error = |text: String| Json::obj([("error", Json::Str(text))]);
     let translated = catch_unwind(AssertUnwindSafe(|| stats::translate(&p.container, assumed)));
     let (shader, stats) = match translated {
@@ -157,11 +122,6 @@ fn translated(p: &Program, assumed: stats::Assumptions, emit_to: Option<&Path>) 
         "dxil_bytes".to_owned(),
         Json::from(shader.dxil.len() as u64),
     )]);
-    // Scalars of the wave read outside the lanes that wrote them: such a program is not
-    // translated exactly (finding W1).
-    if let Some(class) = emit::scalar_class(&p.container) {
-        fields.insert("scalar_escapes".to_owned(), Json::from(class.scalar_escapes));
-    }
     // What the run that wrote the dump translated, where it lies beside.
     if let Ok(dumped) = std::fs::read(p.path.with_extension("dxil")) {
         fields.insert("matches_dump".to_owned(), Json::Bool(dumped == shader.dxil));
@@ -266,7 +226,7 @@ pub(crate) fn write(
     let doc = Json::obj([
         ("kind", Json::from("dxil")),
         ("strategy", Json::from(v.name.as_deref())),
-        ("translator", Json::from(larp_shader::SOURCES)),
+        ("translator", Json::from(viper_capture::shader::sources())),
         ("host", v.host.clone()),
         ("switches", v.switches.clone()),
         (
@@ -319,12 +279,13 @@ fn summary(name: &str, dir: &Path) -> Result<()> {
     Ok(())
 }
 
+fn switches() -> impl Iterator<Item = &'static str> {
+    SWITCHES.iter().copied().chain(["LARP_HOST_FLOAT", "LARP_NO_LIVE_QUADS"])
+}
+
 /// The translator's switches set in the shell, which no strategy takes.
 fn left_in_the_shell() -> Vec<&'static str> {
-    SWITCHES
-        .iter()
-        .copied()
-        .filter(|name| std::env::var_os(name).is_some())
+    switches().filter(|name| std::env::var_os(name).is_some())
         .collect()
 }
 
@@ -362,7 +323,7 @@ pub fn run(
 /// The environment of strategy `s`'s own process (`worker`): the shell's
 /// without the translator's switches, then the strategy's variables.
 pub(crate) fn worker_env(worker: &mut Command, s: &strategy::Strategy) {
-    for name in SWITCHES {
+    for name in switches() {
         worker.env_remove(name);
     }
     worker

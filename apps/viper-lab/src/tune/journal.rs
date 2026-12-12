@@ -1,7 +1,7 @@
 //! The journal: `journal.jsonl`, records appended one a line as evaluations end and
 //! never rewritten. Opening it reads every line back into an index by key, so an
 //! interrupted run resumes where it stopped. A translation is reused only when the
-//! translator that made it is this one (`larp_shader::SOURCES`, the `diagnostics`
+//! translator that made it is this one (`viper_capture::shader::sources()`, the `diagnostics`
 //! build or not): the others are counted and said, never taken.
 
 use std::collections::{BTreeMap, HashMap};
@@ -31,7 +31,7 @@ pub fn diagnostics() -> bool {
 /// options, as `toolchain` entries.
 pub fn translator() -> BTreeMap<String, String> {
     BTreeMap::from([
-        ("translator".to_owned(), larp_shader::SOURCES.to_owned()),
+        ("translator".to_owned(), viper_capture::shader::sources().to_owned()),
         (
             "translator_diagnostics".to_owned(),
             u8::from(diagnostics()).to_string(),

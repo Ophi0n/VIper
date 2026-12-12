@@ -166,7 +166,7 @@ fn shell(name: &str) -> Option<String> {
 /// The space of `args` for the host model of the shell, its points' options and their
 /// digests.
 fn space_of(args: &SpaceArgs) -> (Space, Vec<Variant>, Vec<String>) {
-    let space = Space::new(args.inexact, space::host_is_amd(&shell));
+    let space = Space::new(args.inexact);
     let variants = space.variants(&shell);
     let digests = variants.iter().map(|v| v.options.digest()).collect();
     (space, variants, digests)

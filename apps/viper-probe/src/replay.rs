@@ -242,11 +242,6 @@ const WIDEN_ALL: &str = "LARP_AMD_WIDEN=all widens every program: studied offlin
                          only, never made a pipeline of on a card (--allow-widen-all for a \
                          deliberate study)";
 
-/// Why a translation under `options` may not run, unless `allow`.
-fn forbidden(options: &Options, allow: bool) -> Option<String> {
-    (shader::widens_all(options) && !allow).then(|| WIDEN_ALL.to_owned())
-}
-
 /// Why `dxil` cannot run under `p`'s root signature, if it cannot. A draw's stage must
 /// also declare the captured stage's inputs and outputs.
 fn refusal(p: &Package, dxil: &[u8]) -> Option<String> {
@@ -265,11 +260,11 @@ fn refusal(p: &Package, dxil: &[u8]) -> Option<String> {
 fn base(p: &Package, allow: bool) -> Result<Variant, String> {
     let dxil = p.blob(&p.manifest.translation.dxil)?;
     let digest = &p.manifest.translation.settings_digest;
-    let captured = shader::options(&p.manifest.translation.settings);
     Ok(Variant {
         name: "base".to_owned(),
         refused: refusal(p, &dxil),
-        forbidden: forbidden(&captured, allow),
+        forbidden: (!allow && shader::widens_all(&p.manifest.translation.settings))
+            .then(|| WIDEN_ALL.to_owned()),
         dxil,
         settings_digest: (!digest.is_empty()).then(|| digest.clone()),
         settings: Some("as-captured".to_owned()),
@@ -304,7 +299,7 @@ pub fn options_with(p: &Package, text: &str) -> Result<Options, String> {
         .map_err(|e| format!("--translate {text}: {e}"))
 }
 
-fn retranslated(p: &Package, text: &str, allow: bool) -> Result<Variant, String> {
+fn retranslated(p: &Package, text: &str) -> Result<Variant, String> {
     let console = p
         .manifest
         .translation
@@ -330,7 +325,7 @@ fn retranslated(p: &Package, text: &str, allow: bool) -> Result<Variant, String>
         settings_digest: Some(options.digest()),
         settings: Some(text.to_owned()),
         refused,
-        forbidden: forbidden(&options, allow),
+        forbidden: None,
     })
 }
 
@@ -364,7 +359,7 @@ pub fn variants(p: &Package, args: &Replay) -> Result<Vec<Variant>, String> {
         all.push(file(p, path)?);
     }
     for text in translations(args)? {
-        all.push(retranslated(p, &text, args.allow_widen_all)?);
+        all.push(retranslated(p, &text)?);
     }
     Ok(all)
 }

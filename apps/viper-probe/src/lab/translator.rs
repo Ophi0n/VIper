@@ -1,17 +1,14 @@
 //! L4 from the translator itself: a small console compute program, a chain of legacy
 //! products and sums (`v_mul_legacy_f32`, `v_add_f32`) or of fused multiply-adds
 //! (`v_fmac_f32`), packed as the console's compiler packs it and translated in this
-//! process under the form's switch (`larp_shader::emit::Options`, `with_options`), for the
-//! host `viper-lab` takes an RX 6700 XT for. What the module holds is counted here; the
-//! session writes the container beside the HLSL it times, and RGA reads both.
+//! process under LarpCity's active defaults for an RX 6700 XT. The other HLSL
+//! forms remain independent microbenchmarks.
 //!
-//! The encoder and the packing follow `crates/larp-shader/options_tests.rs` (its
-//! `corpus` frame): `s0..s3` root constants, `s4` a table whose first view is the output,
+//! The encoder and the packing follow the original VIper `corpus` frame:
+//! `s0..s3` root constants, `s4` a table whose first view is the output,
 //! `v0` the thread.
 
 use larp_shader::emit::{self, HostModel, HostShader, Options};
-
-use crate::lab::kernels::switch;
 
 const S_ENDPGM: u32 = 0xBF81_0000;
 /// A VGPR as a source operand.
@@ -98,10 +95,14 @@ pub struct Translated {
     pub counts: Vec<(String, f64)>,
 }
 
-/// The program of form `name` translated under its switch alone.
+/// Translate the native legacy product or fused multiply-add baseline.
 pub fn translate(name: &str) -> Result<Translated, String> {
-    let (var, value, legacy) = switch(name).ok_or(format!("`{name}` is no form"))?;
-    let options = Options::from_vars(|n| (n == var).then(|| value.to_owned()), rdna2());
+    let legacy = match name {
+        "or" => true,
+        "fmad" => false,
+        _ => return Err(format!("`{name}` is an HLSL-only experiment on this translator")),
+    };
+    let options = Options::from_vars(|_| None, rdna2());
     let console = container(&program(legacy));
     let (shader, stats) = emit::with_options(&options, || {
         emit::stats::translate(&console, emit::stats::Assumptions::default())
@@ -134,91 +135,16 @@ pub fn translate(name: &str) -> Result<Translated, String> {
 mod tests {
     use super::*;
 
-    const FORMS: [&str; 8] = [
-        "minabs",
-        "or",
-        "masked",
-        "plain",
-        "fast",
-        "fmad",
-        "mul-add-fast",
-        "mul-add-split",
-    ];
-
-    fn count(t: &Translated, key: &str) -> f64 {
-        t.counts
-            .iter()
-            .find(|(k, _)| k == key)
-            .map_or(0.0, |(_, n)| *n)
-    }
-
     #[test]
-    fn every_form_translates_into_a_module_of_its_own() {
-        let all: Vec<Translated> = FORMS
-            .iter()
-            .map(|f| translate(f).unwrap_or_else(|e| panic!("{e}")))
-            .collect();
-        for (name, t) in FORMS.iter().zip(&all) {
-            assert_eq!(&t.shader.dxil[..4], b"DXBC", "{name}");
-            let (var, value, _) = switch(name).expect("a switch");
-            assert!(
-                t.settings.contains(&format!("{var}={value}\n")),
-                "{name}: {}",
-                t.settings
-            );
-        }
-        for a in 0..all.len() {
-            for b in a + 1..all.len() {
-                assert_ne!(
-                    all[a].shader.dxil, all[b].shader.dxil,
-                    "{} and {}",
-                    FORMS[a], FORMS[b]
-                );
-                assert_ne!(all[a].digest, all[b].digest);
-            }
-        }
-    }
-
-    #[test]
-    fn the_forms_hold_what_their_switches_say() {
-        let fmad = translate("fmad").expect("fmad");
-        let split = translate("mul-add-split").expect("split");
-        let steps = f64::from(STEPS);
-        assert!(
-            count(&fmad, "translator.tertiary.f32#46") >= steps,
-            "{:?}",
-            fmad.counts
-        );
-        assert_eq!(
-            count(&split, "translator.tertiary.f32#46"),
-            0.0,
-            "{:?}",
-            split.counts
-        );
-        assert!(
-            count(&split, "translator.binary") >= 2.0 * steps,
-            "{:?}",
-            split.counts
-        );
-        let minabs = translate("minabs").expect("minabs");
-        let plain = translate("plain").expect("plain");
-        assert!(
-            count(&minabs, "translator.select") >= count(&plain, "translator.select") + steps,
-            "{:?}",
-            minabs.counts
-        );
-        assert_eq!(
-            count(&plain, "translator.binary.f32#36"),
-            0.0,
-            "{:?}",
-            plain.counts
-        );
-        assert!(
-            count(&minabs, "translator.binary.f32#36") >= steps,
-            "{:?}",
-            minabs.counts
-        );
-        assert!(translate("guarded").is_err());
+    fn only_native_baselines_produce_translator_modules() {
+        let legacy = translate("or").expect("legacy native translation");
+        let fused = translate("fmad").expect("fused native translation");
+        assert_eq!(&legacy.shader.dxil[..4], b"DXBC");
+        assert_eq!(&fused.shader.dxil[..4], b"DXBC");
+        assert_ne!(legacy.shader.dxil, fused.shader.dxil);
+        assert_eq!(legacy.digest, fused.digest);
+        assert!(translate("fast").is_err());
+        assert!(translate("mul-add-split").is_err());
     }
 
     #[test]

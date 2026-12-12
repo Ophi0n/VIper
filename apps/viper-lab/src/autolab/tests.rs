@@ -319,11 +319,7 @@ fn a_variant_is_the_smallest_change_for_each_distinct_dxil() {
         &[],
     );
     let v = variants::of(&p, false).expect("variants");
-    assert_eq!(
-        (v.points, v.withheld),
-        (4032, 1344),
-        "LARP_AMD_WIDEN=all left out"
-    );
+    assert_eq!(v.points, 10);
     assert_eq!(v.program, game_hash(&crate::tests::words(8)));
     assert_eq!(
         v.base_dxil,
@@ -332,7 +328,7 @@ fn a_variant_is_the_smallest_change_for_each_distinct_dxil() {
     assert!(!v.found.is_empty());
     assert_eq!(
         v.same_as_base + v.found.iter().map(|f| f.points).sum::<usize>(),
-        2688
+        v.points
     );
     let mut seen = vec![v.base_dxil.clone()];
     for f in &v.found {
@@ -349,10 +345,6 @@ fn a_variant_is_the_smallest_change_for_each_distinct_dxil() {
         assert!(!f.settings.contains("LARP_AMD_WIDEN=all"));
     }
     assert_eq!(v.found[0].changed, 1, "one switch alone makes the first");
-    let studied = variants::of(&p, true).expect("variants");
-    assert_eq!(studied.withheld, 0);
-    let all: usize = studied.found.iter().map(|f| f.points).sum();
-    assert_eq!(studied.same_as_base + all, 4032);
     let dir = folder("words-out");
     variants::write(&v, &p, &dir).unwrap();
     let text = std::fs::read_to_string(dir.join("variants.txt")).unwrap();
@@ -370,15 +362,13 @@ fn a_variant_is_the_smallest_change_for_each_distinct_dxil() {
 
 #[test]
 fn selected_variants_skip_the_full_search_and_deduplicate() {
-    let programs = crate::tests::integer_programs();
-    let code = &programs.iter().find(|(name, _)| *name == "median").expect("median program").1;
     let p = console_package(
         &folder("selected-variants"),
         "0123456789abcdef",
-        code,
+        &crate::tests::words(8),
         &[],
     );
-    let change = "LARP_SYNTH_RULES=med3";
+    let change = "LARP_SHADER_OPT=0";
     let selected = vec![change.to_owned(), change.to_owned()];
     let result = variants::of_selected(&p, false, &selected).expect("curated variants");
     assert_eq!((result.points, result.translations), (2, 1));
@@ -388,27 +378,11 @@ fn selected_variants_skip_the_full_search_and_deduplicate() {
     assert!(variants::of_selected(&p, false, &["host.view_heap_limit=1".to_owned()]).is_err());
 }
 
-/// The families of `LARP_SYNTH_RULES` that change a program are its variants, each alone,
-/// and `all` where it gives a DXIL no family alone does.
 #[test]
-fn the_synthesised_rules_are_variants_by_family() {
-    let programs = crate::tests::integer_programs();
-    let synthesised = |name: &str| {
-        let code = &programs.iter().find(|(n, _)| *n == name).expect("a program").1;
-        let p = console_package(&folder(name), "0123456789abcdef", code, &[]);
-        let v = variants::of(&p, false).expect("variants");
-        let found = v.found.iter().map(|f| f.settings.clone());
-        found.filter(|s| s.contains("LARP_SYNTH_RULES")).collect::<Vec<_>>()
-    };
-    assert_eq!(synthesised("median"), ["LARP_SYNTH_RULES=med3"]);
-    assert_eq!(
-        synthesised("products"),
-        [
-            "LARP_SYNTH_RULES=mad24",
-            "LARP_SYNTH_RULES=mul24",
-            "LARP_SYNTH_RULES=all"
-        ]
-    );
+fn removed_translator_options_are_refused() {
+    let p = console_package(&folder("legacy-synth-switch"), "0123456789abcdef", &crate::tests::words(8), &[]);
+    let found = variants::of_selected(&p, false, &["LARP_SYNTH_RULES=med3".to_owned()]);
+    assert!(found.is_err(), "{found:?}");
 }
 
 #[test]
@@ -448,13 +422,13 @@ fn changes_are_written_from_the_captured_settings() {
         &folder("masked"),
         "0123456789abcdef",
         &program("masked"),
-        &[("LARP_JOIN_EDGES", "0")],
+        &[("LARP_JOIN_EDGES", "1")],
     );
     let v = variants::of(&p, false).expect("variants");
     let unset = v.found.iter().find(|f| f.settings == "LARP_JOIN_EDGES=");
     let unset = unset.expect("the default given back by unsetting the captured value");
     assert_eq!(retranslated(&p, &unset.settings), unset.dxil);
-    assert!(v.found.iter().all(|f| f.settings != "LARP_JOIN_EDGES=0"));
+    assert!(v.found.iter().all(|f| f.settings != "LARP_JOIN_EDGES=1"));
 }
 
 #[test]
@@ -490,7 +464,7 @@ struct Fake {
     calls: RefCell<Vec<Vec<String>>>,
 }
 
-const FIXES: [&str; 2] = ["LARP_FMA_FORM=exact", "LARP_LEGACY_FMA=fused"];
+const FIXES: [&str; 2] = ["LARP_SHADER_OPT=1", "LARP_SHADER_OPT=3"];
 
 fn after<'a>(args: &'a [String], flag: &str) -> Option<&'a str> {
     let at = args.iter().position(|a| a == flag)?;
@@ -868,7 +842,7 @@ fn the_cost_of_exactness_is_timed_apart_and_never_wins() {
     }
     let out = folder("cost-out");
     let (captures_text, out_text) = (captures.display().to_string(), out.display().to_string());
-    let listed = "LARP_LOOP_EXIT=0";
+    let listed = "LARP_JOIN_EDGES=1";
     let args = run_args(&[
         &captures_text,
         "--probe",
@@ -1303,7 +1277,7 @@ fn bound_package(dir: &Path, code: &[u32], expected: &str) -> Package {
         translation: Translation {
             settings: shader::settings(&options),
             settings_digest: options.digest(),
-            translator: larp_shader::SOURCES.to_owned(),
+            translator: viper_capture::shader::sources().to_owned(),
             diagnostics: false,
             interface: Some(shader::interface(&made)),
             dxil: w.blob(&made.dxil).expect("a blob"),

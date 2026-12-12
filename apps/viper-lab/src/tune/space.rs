@@ -1,7 +1,6 @@
-//! The search space: every switch the translator reads (`larp_shader::SWITCHES`)
-//! with its role and domain, whether each value translates the console's bits
-//! exactly, the dependencies between switches, and the points (an assignment of a
-//! value to each searched switch) they make. A point is named by the translator's own
+//! The role, domain and fidelity of LarpCity translator options. The search
+//! space combines supported performance settings and leaves host and workaround
+//! settings fixed. A point is named by the translator's own
 //! canonical settings (`emit::Options::digest`): two spellings of one setting are one
 //! point.
 
@@ -77,230 +76,39 @@ const fn lever(name: &'static str, values: &'static [Value], why: &'static str) 
     }
 }
 
-const EXACT_FORMS: &[&str] = &["default", "or", "minabs"];
-
-const H1: &str = "proved in the model; DXIL's Ubfe, Ibfe and Bfi as D3D11 defines them (H1)";
-
-/// Every switch of `larp_shader::SWITCHES`, in its order.
-pub const SWITCHES: [Switch; 26] = [
-    Switch {
-        name: "LARP_AMD_WIDEN",
-        role: Role::Lever,
-        per_program: true,
-        values: &[
-            exact("default", "the translator's list"),
-            exact("off", "under the widening's hypothesis"),
-            exact(
-                "all",
-                "under the widening's hypothesis; for one program, its own hash",
-            ),
-        ],
-        why: "console wave64 compute programs widened on AMD",
-    },
-    kept(
-        "LARP_BVH_FENCES",
-        Role::Workaround,
-        "fences of the BVH builder's atomics: a fault's workaround",
-    ),
-    kept(
-        "LARP_DEFER_DISCARDS",
-        Role::Workaround,
-        "one exit for a pixel program's discards: a fault's workaround",
-    ),
-    lever(
-        "LARP_FAST_LEGACY_MUL",
-        &[
-            exact("0", ""),
-            inexact(
-                "1",
-                "the plain product: a zero factor's sign and infinities differ",
-            ),
-            inexact(
-                "guarded",
-                "plain where no factor comes from an operation that makes infinities",
-            ),
-        ],
-        "the legacy product without its zero test",
-    ),
-    lever(
-        "LARP_FMA_FORM",
-        &[
-            exact(
-                "fmad",
-                "exact where the driver fuses, which the owner's did not",
-            ),
-            inexact("fast", "fast-math flags: the driver may contract"),
-            inexact("split", "two roundings"),
-            exact("exact", "one rounding, through f64"),
-        ],
-        "the form of a console fused multiply-add",
-    ),
-    lever(
-        "LARP_HALF_ROUND",
-        &[
-            exact("bits", ""),
-            exact("add", "the same half for every input on a D3D12 host (z3)"),
-        ],
-        "the form of a conversion to an f16 to nearest even where no native one is used",
-    ),
-    kept(
-        "LARP_HEAP_FIRST_LANE",
-        Role::Workaround,
-        "heap indices read as one value on AMD: a fault's workaround",
-    ),
-    kept(
-        "LARP_HEAP_NONUNIFORM",
-        Role::Workaround,
-        "heap indices marked non-uniform: a driver crash's workaround",
-    ),
+/// LarpCity options with enough information to classify their safe use.
+pub const SWITCHES: [Switch; 14] = [
+    kept("LARP_BVH_FENCES", Role::Workaround, "keeps UAV atomics coherent"),
+    kept("LARP_COHERENT_VIEWS", Role::Workaround, "keeps views coherent where required"),
+    kept("LARP_DEFER_DISCARDS", Role::Workaround, "works around a shader compiler fault"),
+    kept("LARP_HEAP_FIRST_LANE", Role::Workaround, "works around an AMD pixel shader compiler fault"),
+    kept("LARP_HOST_FLOAT", Role::Host, "uses the host's supported float optimizations"),
+    kept("LARP_HOST_WAVE", Role::Host, "uses the selected device wave size"),
     lever(
         "LARP_JOIN_EDGES",
-        &[exact("1", ""), exact("0", "")],
-        "empty edge blocks left out of the module",
-    ),
-    kept(
-        "LARP_LANE32",
-        Role::Workaround,
-        "a wave32 pixel program's lane number below 32 on host waves of 64: a fix to measure",
-    ),
-    kept(
-        "LARP_LEGACY_FMA",
-        Role::Workaround,
-        "GFX10.1's or GFX10.3's reading of the legacy multiply-adds: semantics, no lever",
-    ),
-    lever(
-        "LARP_LEGACY_MUL_FORM",
-        &[
-            exact("default", "the host's form: minabs, or on RDNA 4"),
-            exact("or", ""),
-            exact("minabs", ""),
-            inexact("masked", "-0 where the console gives +0"),
-            inexact("fast", "fast-math flags"),
-        ],
-        "the zero test of the legacy product",
-    ),
-    lever(
-        "LARP_LEGACY_MUL_PROOFS",
-        &[
-            exact("0", ""),
-            exact("1", "zero tests proved unneeded left out"),
-        ],
-        "proofs that a legacy product needs no zero test",
+        &[exact("0", ""), exact("1", "")],
+        "removes empty edge blocks",
     ),
     lever(
         "LARP_LOOP_EXIT",
-        &[
-            exact("1", ""),
-            exact("0", "differs for a lane stopped by the iteration limit"),
-        ],
-        "a loop's latch leaves through the loop's exit",
+        &[exact("0", ""), inexact("1", "differs when a lane reaches the iteration limit")],
+        "a loop latch leaves through the loop's exit",
     ),
-    kept(
-        "LARP_LOOP_REPORT",
-        Role::Diagnostic,
-        "the diagnostics build's loop report",
-    ),
-    kept(
-        "LARP_MAD64_CARRY",
-        Role::Workaround,
-        "the carry of v_mad_u64_u32 compared on dwords: a driver fault's workaround",
-    ),
-    kept(
-        "LARP_MESH_COUNTS",
-        Role::Workaround,
-        "mesh output counts: a format choice",
-    ),
-    kept(
-        "LARP_MESH_EDGE_FLAGS",
-        Role::Workaround,
-        "mesh edge flags: a format choice",
-    ),
-    kept(
-        "LARP_NATIVE_HALF_OPS",
-        Role::Host,
-        "what the host's half-float probe said",
-    ),
-    kept(
-        "LARP_NO_LIVE_QUADS",
-        Role::Workaround,
-        "killed lanes leaving at the kill: a fault's workaround",
-    ),
-    kept(
-        "LARP_OMOD",
-        Role::Workaround,
-        "the output modifier as RDNA 2 applies it under the title's MODE: semantics, no lever",
-    ),
+    kept("LARP_LOOP_REPORT", Role::Diagnostic, "reports loops that reach the iteration limit"),
+    kept("LARP_MESH_EDGE_FLAGS", Role::Workaround, "controls mesh output format"),
+    kept("LARP_NO_LIVE_QUADS", Role::Workaround, "works around killed-lane driver faults"),
+    kept("LARP_PS_KEEP_WATERFALL", Role::Workaround, "preserves the pixel shader resource loop"),
+    kept("LARP_SHADER_LOOP_LIMIT", Role::Diagnostic, "sets the iteration limit in diagnostic builds"),
     lever(
-        "LARP_SCALAR_MEMORY",
-        &[
-            exact("0", ""),
-            inexact(
-                "1",
-                "exact only once directory entries cannot change under a list",
-            ),
-        ],
-        "the title's memory read by scalar loads",
-    ),
-    kept(
-        "LARP_SHADER_LOOP_LIMIT",
-        Role::Diagnostic,
-        "the diagnostics build's iteration limit",
-    ),
-    kept(
         "LARP_SHADER_OPT",
-        Role::Diagnostic,
-        "cleanup passes, all on: they isolate a fault, they are no lever",
-    ),
-    lever(
-        "LARP_SYNTH_RULES",
         &[
-            exact("off", ""),
-            exact("bfe", H1),
-            exact("bfm", H1),
-            exact("mad24", ""),
-            exact("med3", ""),
-            exact("mul24", H1),
-            exact("all", H1),
+            exact("127", "upstream defaults"),
+            exact("0", "no clean-up passes"),
+            exact("255", "enable handle hoisting"),
+            exact("639", "enable guarded load reuse"),
+            exact("767", "enable both opt-in passes"),
         ],
-        "integer instructions lowered by VIper-Synth's proved rules, by family",
-    ),
-    lever(
-        "LARP_WAVE_FLOW",
-        &[
-            exact("off", ""),
-            exact("proven", "under a theorem not yet proved"),
-        ],
-        "lane-mask branches proven alike for any wave taken by the whole wave",
-    ),
-];
-
-/// `(switch, value, other, values)`: `switch` at `value` (`*`: any but its default)
-/// needs `other` at one of `values`. A switch the code never reads under the other's
-/// value would only repeat a point.
-pub const NEEDS: [(&str, &str, &str, &[&str]); 4] = [
-    (
-        "LARP_LEGACY_MUL_FORM",
-        "*",
-        "LARP_FAST_LEGACY_MUL",
-        &["0", "guarded"],
-    ),
-    (
-        "LARP_LEGACY_MUL_PROOFS",
-        "*",
-        "LARP_FAST_LEGACY_MUL",
-        &["0", "guarded"],
-    ),
-    (
-        "LARP_LEGACY_MUL_PROOFS",
-        "*",
-        "LARP_LEGACY_MUL_FORM",
-        EXACT_FORMS,
-    ),
-    (
-        "LARP_FAST_LEGACY_MUL",
-        "guarded",
-        "LARP_LEGACY_MUL_FORM",
-        EXACT_FORMS,
+        "shader clean-up passes",
     ),
 ];
 
@@ -331,9 +139,8 @@ pub struct Space {
 }
 
 impl Space {
-    /// The space of the exact values (with `inexact`, of every value) on a host that
-    /// is AMD (`amd`) or not.
-    pub fn new(inexact: bool, amd: bool) -> Space {
+    /// The space of the exact values (all values with `inexact`).
+    pub fn new(inexact: bool) -> Space {
         let mut dims = Vec::new();
         let mut kept = Vec::new();
         for switch in &SWITCHES {
@@ -346,7 +153,6 @@ impl Space {
                 .collect();
             let left = match () {
                 _ if switch.role != Role::Lever => Some(switch.why),
-                _ if switch.name == "LARP_AMD_WIDEN" && !amd => Some("acts on an AMD host only"),
                 _ if values.len() < 2 => Some("inexact values only: the study apart (--inexact)"),
                 _ => None,
             };
@@ -361,11 +167,7 @@ impl Space {
             inexact,
             kept,
         };
-        space.points = space
-            .product()
-            .into_iter()
-            .filter(|p| space.valid(p))
-            .collect();
+        space.points = space.product();
         space
     }
 
@@ -387,18 +189,6 @@ impl Space {
             Some(d) => self.dims[d].values[point[d]].text,
             None => default_of(name),
         }
-    }
-
-    pub fn valid(&self, point: &Point) -> bool {
-        NEEDS.iter().all(|(switch, value, other, allowed)| {
-            let at = self.value(point, switch);
-            let applies = if *value == "*" {
-                at != default_of(switch)
-            } else {
-                at == *value
-            };
-            !applies || allowed.contains(&self.value(point, other))
-        })
     }
 
     /// The dimensions `point` moves from their default.
@@ -474,17 +264,4 @@ impl Space {
             })
             .collect()
     }
-}
-
-/// Whether the host model of `shell` is AMD (`LAB_HOST_AMD`, AMD unless told).
-pub fn host_is_amd(shell: &dyn Fn(&str) -> Option<String>) -> bool {
-    let empty = Strategy {
-        name: String::new(),
-        env: Vec::new(),
-    };
-    let vars = translate::strategy_vars(&empty, shell);
-    translate::variant(None, &vars)
-        .options
-        .settings()
-        .contains(&("host.amd", "1".to_owned()))
 }

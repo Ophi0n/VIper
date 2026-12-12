@@ -106,7 +106,7 @@ fn isa(hash: &str, [vector, scalar, vgprs, scratch, waves]: [f64; 5]) -> Outcome
 #[test]
 fn every_switch_the_translator_reads_has_a_domain_it_reads() {
     let names: Vec<&str> = space::SWITCHES.iter().map(|s| s.name).collect();
-    assert_eq!(names, larp_shader::SWITCHES);
+    assert!(larp_shader::SWITCHES.iter().all(|name| names.contains(name)));
     let shell = |_: &str| None;
     let digest = |env: Vec<(String, String)>| {
         let s = crate::strategy::Strategy {
@@ -131,42 +131,13 @@ fn every_switch_the_translator_reads_has_a_domain_it_reads() {
 }
 
 #[test]
-fn the_synthesised_rules_are_searched_by_family() {
-    let switch = space::SWITCHES
-        .iter()
-        .find(|s| s.name == "LARP_SYNTH_RULES")
-        .expect("the switch");
-    let values: Vec<&str> = switch.values.iter().map(|v| v.text).collect();
-    let last = values.len() - 1;
-    assert_eq!((values[0], values[last]), ("off", "all"));
-    assert_eq!(values[1..last], larp_shader::emit::SYNTH_FAMILIES[..]);
-}
-
-#[test]
-fn the_space_is_generated_with_its_dependencies() {
-    let exact = Space::new(false, true);
-    assert_eq!(exact.points.len(), 4032, "144 × 2 half roundings × 2 exact multiply-add forms × 7 rule sets");
+fn the_search_space_keeps_exact_and_limit_changing_variants_apart() {
+    let exact = Space::new(false);
     assert_eq!(exact.points[0], vec![0; exact.dims.len()]);
     assert!(exact.points.iter().all(|p| exact.exact(p)));
-    let all = Space::new(true, true);
-    assert_eq!(all.points.len(), 40320, "15 legacy forms × 4 multiply-add forms × 48 × 2 half roundings × 7 rule sets");
-    for p in &all.points {
-        let at = |name: &str| all.value(p, name);
-        if at("LARP_FAST_LEGACY_MUL") == "1" {
-            assert_eq!(
-                (at("LARP_LEGACY_MUL_FORM"), at("LARP_LEGACY_MUL_PROOFS")),
-                ("default", "0")
-            );
-        }
-        if ["masked", "fast"].contains(&at("LARP_LEGACY_MUL_FORM")) {
-            assert_eq!(at("LARP_LEGACY_MUL_PROOFS"), "0");
-            assert_ne!(at("LARP_FAST_LEGACY_MUL"), "guarded");
-        }
-    }
+    let all = Space::new(true);
+    assert_eq!(all.points.len(), 2 * exact.points.len());
     assert!(all.points.iter().any(|p| !all.exact(p)));
-    let other = Space::new(false, false);
-    assert_eq!(other.points.len(), 1344);
-    assert!(other.kept.iter().any(|(name, _)| *name == "LARP_AMD_WIDEN"));
     let (space, _, digests) = space_of(&SpaceArgs { inexact: false });
     let distinct: std::collections::BTreeSet<&String> = digests.iter().collect();
     assert_eq!(
@@ -189,8 +160,8 @@ fn acting<'a>(space: &'a Space, acting: &'a [&str]) -> impl Fn(usize) -> Outcome
 
 #[test]
 fn strategies_begin_at_base_find_what_acts_and_stop_when_told() {
-    let space = Space::new(false, true);
-    let outcome = acting(&space, &["LARP_JOIN_EDGES", "LARP_LEGACY_MUL_FORM"]);
+    let space = Space::new(true);
+    let outcome = acting(&space, &["LARP_JOIN_EDGES", "LARP_SHADER_OPT"]);
     let search = |budget, prune, seed| Search {
         space: &space,
         fidelity: Fidelity::L1,
@@ -209,18 +180,18 @@ fn strategies_begin_at_base_find_what_acts_and_stop_when_told() {
     assert_eq!(pruned[0].0, 0);
     assert_eq!(
         pruned.len(),
-        1 + 16 + 2,
-        "base, the sixteen single moves, the two pairs of the switches that act"
+        1 + space.singles().len() + 4,
+        "base, the single moves, and all four pairs of the switches that act"
     );
-    assert_eq!(classes(&pruned), 6);
+    assert_eq!(classes(&pruned), 10);
     let full = search(usize::MAX, false, 1).run(Strategy::Exhaustive, &mut |n| Some(outcome(n)));
-    assert_eq!(full.len(), 4032);
+    assert_eq!(full.len(), space.points.len());
     for strategy in [Strategy::Random, Strategy::Bandit] {
         let trail = search(usize::MAX, true, 7).run(strategy, &mut |n| Some(outcome(n)));
         let points: std::collections::BTreeSet<usize> = trail.iter().map(|(n, _)| *n).collect();
         assert_eq!(
             (trail[0].0, points.len(), trail.len()),
-            (0, 4032, 4032),
+            (0, space.points.len(), space.points.len()),
             "{strategy:?}"
         );
         let again = search(20, true, 7).run(strategy, &mut |n| Some(outcome(n)));
@@ -236,7 +207,7 @@ fn strategies_begin_at_base_find_what_acts_and_stop_when_told() {
 
 #[test]
 fn the_front_the_margin_and_the_hard_rejections() {
-    let space = Space::new(false, true);
+    let space = Space::new(true);
     let base_isa = [100.0, 50.0, 64.0, 0.0, 8.0];
     let mut tried = BTreeMap::from([
         (0, ok("b")),
@@ -420,12 +391,12 @@ fn a_run_resumes_from_its_journal_and_never_reuses_another_translators() {
     for (run, line) in loaded.runs.iter().zip(&all) {
         assert_eq!(run.clone().sealed().run_id, run.run_id);
         assert_eq!(run.bench.id, "offline.shader.dxil");
-        assert_eq!(run.toolchain["translator"], larp_shader::SOURCES);
+        assert_eq!(run.toolchain["translator"], viper_capture::shader::sources());
         assert_eq!(Entry::parse(line).unwrap().unwrap().line(), *line);
     }
     let other = all
         .join("\n")
-        .replace(larp_shader::SOURCES, &"0".repeat(64));
+        .replace(viper_capture::shader::sources(), &"0".repeat(64));
     std::fs::write(&path, other + "\n").unwrap();
     let journal = Journal::open(&out).unwrap();
     assert_eq!(journal.stale.values().sum::<usize>(), all.len());

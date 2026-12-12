@@ -104,10 +104,10 @@ fn translation_changes_are_read() {
     let captured = shader::options(&p.manifest.translation.settings);
     let same = options_with(&p, "as-captured").map(|o| o.digest());
     assert_eq!(same, Ok(captured.digest()));
-    let both = options_with(&p, "LARP_SHADER_OPT=0, LARP_FMA_FORM=fast").unwrap();
+    let both = options_with(&p, "LARP_SHADER_OPT=0, LARP_JOIN_EDGES=1").unwrap();
     let canonical = both.canonical();
     assert!(
-        canonical.contains("LARP_SHADER_OPT=0\n") && canonical.contains("LARP_FMA_FORM=fast\n")
+        canonical.contains("LARP_SHADER_OPT=0\n") && canonical.contains("LARP_JOIN_EDGES=1\n")
     );
     let refused = |text: &str, why: &str| {
         let found = options_with(&p, text);
@@ -212,7 +212,7 @@ fn a_packages_settings_translate_under_the_same_options() {
         ..HostModel::default()
     };
     let captured = Options::from_vars(
-        |name| (name == "LARP_FMA_FORM").then(|| "fast".to_owned()),
+        |name| (name == "LARP_JOIN_EDGES").then(|| "1".to_owned()),
         host,
     );
     let settings = shader::settings(&captured);
@@ -227,32 +227,23 @@ fn a_packages_settings_translate_under_the_same_options() {
     let changed = options_with(&p, "LARP_SHADER_OPT=0").unwrap();
     assert!(changed.canonical().contains("LARP_SHADER_OPT=0\n"));
     assert_ne!(changed.digest(), captured.digest());
-    let unset = options_with(&p, "LARP_FMA_FORM=").unwrap();
-    assert!(unset.canonical().contains("LARP_FMA_FORM=fmad\n"));
+    let unset = options_with(&p, "LARP_JOIN_EDGES=").unwrap();
+    assert!(unset.canonical().contains("LARP_JOIN_EDGES=0\n"));
 }
 
 #[test]
 fn a_translation_that_widens_every_program_is_refused_unless_asked_for() {
     let cases = text::cases(fixtures::CASES).expect("the cases");
     let mut p = fixture_package("widen", &cases[6], fixtures::WAVE_FAITHFUL);
-    for (text, widens) in [
-        ("LARP_AMD_WIDEN=all", true),
-        ("LARP_AMD_WIDEN=1", true),
-        ("LARP_AMD_WIDEN=off", false),
-        ("LARP_AMD_WIDEN=", false),
-        ("as-captured", false),
-    ] {
-        let options = options_with(&p, text).unwrap();
-        let why = forbidden(&options, false);
-        assert_eq!(why.is_some(), widens, "{text}");
+    assert!(options_with(&p, "LARP_AMD_WIDEN=all").is_err());
+    for (value, widens) in [("all", true), ("1", true), ("off", false), ("", false)] {
+        p.manifest.translation.settings.insert("LARP_AMD_WIDEN".to_owned(), value.to_owned());
+        let why = base(&p, false).unwrap().forbidden;
+        assert_eq!(why.is_some(), widens, "{value}");
         assert!(why.is_none_or(|w| w.contains("LARP_AMD_WIDEN=all")));
-        assert_eq!(forbidden(&options, true), None, "{text}, asked for");
+        assert_eq!(base(&p, true).unwrap().forbidden, None, "{value}, asked for");
     }
-    assert_eq!(base(&p, false).unwrap().forbidden, None);
-    p.manifest
-        .translation
-        .settings
-        .insert("LARP_AMD_WIDEN".to_owned(), "all".to_owned());
+    p.manifest.translation.settings.insert("LARP_AMD_WIDEN".to_owned(), "all".to_owned());
     let refused = base(&p, false).unwrap();
     assert!(refused.forbidden.is_some());
     assert_eq!(base(&p, true).unwrap().forbidden, None);

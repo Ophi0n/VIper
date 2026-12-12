@@ -6,6 +6,20 @@ use std::collections::BTreeMap;
 
 use larp_shader::emit::{HostModel, HostShader, Options};
 
+/// Fingerprint of the translator sources used in research records. Shader cache
+/// compatibility remains the runtime's decision.
+pub fn sources() -> &'static str {
+    static SOURCES: std::sync::OnceLock<String> = std::sync::OnceLock::new();
+    SOURCES.get_or_init(|| {
+        let mut hash = blake3::Hasher::new();
+        for source in larp_shader::sources().iter().chain(larp_shader::scoped_sources()) {
+            hash.update(&(source.len() as u64).to_le_bytes());
+            hash.update(source.as_bytes());
+        }
+        hash.finalize().to_hex().to_string()
+    })
+}
+
 /// `options`' settings as a package keeps them.
 pub fn settings(options: &Options) -> BTreeMap<String, String> {
     options
@@ -37,11 +51,13 @@ pub fn host_model(settings: &BTreeMap<String, String>) -> HostModel {
     let number = |name: &str| settings.get(name).and_then(|v| v.parse().ok()).unwrap_or(0);
     HostModel {
         amd: flag("host.amd"),
+        rdna2: flag("host.rdna2"),
         rdna4: flag("host.rdna4"),
         max_wave: number("host.max_wave"),
         view_heap_limit: number("host.view_heap_limit"),
         view_title_limit: number("host.view_title_limit"),
         native_half: flag("host.native_half"),
+        native_half_ops: flag("host.native_half_ops"),
         native_min_max: flag("host.native_min_max"),
         ..HostModel::default()
     }
@@ -53,14 +69,10 @@ pub fn options(settings: &BTreeMap<String, String>) -> Options {
     Options::from_vars(|name| settings.get(name).cloned(), host_model(settings))
 }
 
-/// Whether `options` widen every console wave64 compute program (`LARP_AMD_WIDEN=all`, or
-/// any spelling of it). Such a translation is studied offline under RGA only: a widened
-/// shader crashed a driver's compiler, so no pipeline of it is made on a card unless a
-/// study asks for it.
-pub fn widens_all(options: &Options) -> bool {
-    let widen = options
-        .settings()
-        .into_iter()
-        .find(|(name, _)| *name == "LARP_AMD_WIDEN");
-    widen.is_some_and(|(_, value)| value == "all")
+/// Refuse historically widened DXIL before creating a pipeline. Some variants removed
+/// the GPU device during driver compilation. City does not translate this option.
+pub fn widens_all(settings: &BTreeMap<String, String>) -> bool {
+    settings.get("LARP_AMD_WIDEN").is_some_and(|value| {
+        matches!(value.trim().to_ascii_lowercase().as_str(), "all" | "1" | "on" | "yes" | "true")
+    })
 }

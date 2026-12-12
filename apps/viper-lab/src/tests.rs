@@ -418,7 +418,6 @@ fn a_dump_goes_through_to_the_same_report_twice() {
         );
         assert!(dxil.get("blocks").num() >= Some(1.0));
         assert!(dxil.at("max_live/total").num() >= Some(1.0));
-        assert_eq!(dxil.get("scalar_escapes").num(), Some(0.0));
         assert_eq!(p.at("potential/basis").str(), Some("dxil"));
         assert_eq!(p.at("waves_per_simd/console").num(), Some(16.0));
     }
@@ -526,38 +525,30 @@ fn a_scalar_joined_behind_a_lane_branch_is_reported() {
     std::fs::remove_dir_all(&dir).unwrap();
 }
 
-/// The partition verdict of each program and their summary, weighted by the card's
-/// milliseconds: a scalar read outside the mask it was written under (in a skipped region,
-/// in a loop lanes leave apart) and a first-lane read need the console's waves; a scalar
-/// joined behind a branch of the whole wave does not.
+/// Historical partition verdicts remain readable and weighted by GPU time.
 #[test]
 fn the_partition_verdicts_are_reported_by_gpu_time() {
-    let programs = programs();
-    let code: Vec<_> = programs.iter().map(|p| p.1.clone()).collect();
-    let (dir, keys) = dump_dir("partition", &code);
-    translate::worker(&[dir.join("dump")], &dir.join("base"), false, 2).unwrap();
-    let dxil = read(&dir.join("base/dxil.json"));
-    let times: std::collections::BTreeMap<String, f64> =
-        keys.iter().enumerate().map(|(n, key)| (key.clone(), (n + 1) as f64)).collect();
+    let escape = "a scalar written under a lane mask and read outside it";
+    let programs = [
+        ("1111111111111111.compute", "invariant", "", 1.0),
+        ("2222222222222222.compute", "needs console waves", escape, 2.0),
+        ("3333333333333333.compute", "needs console waves", escape, 3.0),
+        ("4444444444444444.compute", "needs console waves", "first-lane read", 4.0),
+    ];
+    let dxil = Json::obj([("programs", Json::obj(programs.map(|(key, verdict, why, _)| {
+        (key, Json::obj([("partition", Json::obj([
+            ("verdict", Json::from(verdict)), ("why", Json::from(why)),
+        ]))]))
+    })))]);
+    let times = programs.into_iter().map(|(key, _, _, time)| (key.to_owned(), time)).collect();
     let report = report::build(&Json::Null, &dxil, &Json::Null, Some(&times));
-    let of = |name: &str| {
-        let n = programs.iter().position(|p| p.0 == name).unwrap();
-        let found = report.get("programs").get(&keys[n]).at("dxil/partition");
-        (found.get("verdict").str().unwrap().to_owned(), found.get("why").str().unwrap().to_owned(), times[&keys[n]])
-    };
-    let escape = larp_shader::emit::partition::ESCAPE;
-    assert_eq!(of("uniform").0, "invariant");
-    assert_eq!((of("masked").0.as_str(), of("masked").1.as_str()), ("needs console waves", escape));
-    assert_eq!((of("lane_loop").0.as_str(), of("lane_loop").1.as_str()), ("needs console waves", escape));
-    assert_eq!(of("first_lane").0, "needs console waves");
     let Json::Arr(rows) = report.at("totals/partition") else { panic!("no summary") };
     let row = |verdict: &str, why: &str| rows.iter().find(|r| r.get("verdict").str() == Some(verdict) && r.get("why").str() == Some(why)).unwrap();
     assert_eq!(row("needs console waves", escape).get("programs").num(), Some(2.0));
-    assert_eq!(row("needs console waves", escape).get("gpu_ms").num(), Some(of("masked").2 + of("lane_loop").2));
-    assert_eq!(row("invariant", "").get("gpu_ms").num(), Some(of("uniform").2));
+    assert_eq!(row("needs console waves", escape).get("gpu_ms").num(), Some(5.0));
+    assert_eq!(row("invariant", "").get("gpu_ms").num(), Some(1.0));
     let page = report::markdown(&report, 10, None);
     assert!(page.contains("## Partition invariance") && page.contains(&format!("| needs console waves | {escape} | 2 |")), "{page}");
-    std::fs::remove_dir_all(&dir).unwrap();
 }
 
 /// A strategy's switches are its own: one the shell sets is not taken, and the
@@ -568,31 +559,31 @@ fn a_strategy_takes_its_switches_from_itself_alone() {
     let s = strategy::Strategy {
         name: "mine".into(),
         env: vec![
-            ("LARP_FMA_FORM".into(), "split".into()),
+            ("LARP_JOIN_EDGES".into(), "1".into()),
             ("LAB_HOST_AMD".into(), "0".into()),
         ],
     };
     let shell = |key: &str| {
         let set = [
             ("LARP_SHADER_OPT", "0"),
-            ("LARP_FMA_FORM", "fast"),
+            ("LARP_JOIN_EDGES", "0"),
             ("LARP_HOST_MAX_WAVE", "32"),
             ("LAB_HOST_AMD", "1"),
         ];
         set.iter().find(|(k, _)| *k == key).map(|(_, v)| (*v).to_owned())
     };
     let vars = translate::strategy_vars(&s, shell);
-    assert_eq!(vars("LARP_FMA_FORM").as_deref(), Some("split"));
+    assert_eq!(vars("LARP_JOIN_EDGES").as_deref(), Some("1"));
     assert_eq!(vars("LARP_SHADER_OPT"), None);
     assert_eq!(vars("LARP_HOST_MAX_WAVE").as_deref(), Some("32"));
     assert_eq!(vars("LAB_HOST_AMD").as_deref(), Some("0"));
     let v = translate::variant(Some("mine"), &vars);
     let settings: std::collections::BTreeMap<_, _> = v.options.settings().into_iter().collect();
-    assert_eq!(settings["LARP_FMA_FORM"], "split");
+    assert_eq!(settings["LARP_JOIN_EDGES"], "1");
     assert_eq!(settings["LARP_SHADER_OPT"], "127");
     assert_eq!(settings["host.max_wave"], "32");
     assert_eq!(settings["host.amd"], "0");
-    assert_eq!(v.switches, Json::obj([("LARP_FMA_FORM", Json::from("split"))]));
+    assert_eq!(v.switches, Json::obj([("LARP_JOIN_EDGES", Json::from("1"))]));
 }
 
 /// Where the worker of [`strategies_in_this_process_write_what_their_own_processes_write`]
@@ -619,7 +610,7 @@ fn strategies_in_this_process_write_what_their_own_processes_write() {
     code.push(words(8));
     let (dir, _) = dump_dir("isolate", &code);
     let dump = dir.join("dump");
-    let names = ["base", "opt-0", "legacy-or", "fma-split", "amd-widen-all", "wave-flow-proven", "wave32"];
+    let names = ["base", "opt-0", "join-edges", "loop-exit", "handle-hoist", "wave32"];
     let names = names.map(String::from);
     translate::run(std::slice::from_ref(&dump), &names, None, &dir.join("here"), false, 2, false).unwrap();
     let exe = std::env::current_exe().unwrap();

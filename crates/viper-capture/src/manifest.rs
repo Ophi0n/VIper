@@ -72,7 +72,7 @@ pub struct Translation {
     pub settings: BTreeMap<String, String>,
     /// `Options::digest` of those settings.
     pub settings_digest: String,
-    /// `larp_shader::SOURCES`: the translator's source digest.
+    /// The translator source digest, for provenance.
     pub translator: String,
     /// Built with the `diagnostics` feature (it changes some translations).
     pub diagnostics: bool,

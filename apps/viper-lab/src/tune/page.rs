@@ -15,7 +15,7 @@ use super::holdout;
 use super::rank::{self, Candidate, Tally};
 use super::record::{self, Entry};
 use super::search::Trail;
-use super::space::{NEEDS, Space};
+use super::space::Space;
 use crate::json::Json;
 
 pub fn space(space: &Space, digests: &[String]) -> String {
@@ -52,15 +52,6 @@ pub fn space(space: &Space, digests: &[String]) -> String {
     writeln!(text, "kept at their default:").unwrap();
     for (name, why) in &space.kept {
         writeln!(text, "  {name}: {why}").unwrap();
-    }
-    writeln!(text, "dependencies:").unwrap();
-    for (switch, value, other, allowed) in NEEDS {
-        writeln!(
-            text,
-            "  {switch}={value} needs {other} in {}",
-            allowed.join(", ")
-        )
-        .unwrap();
     }
     text
 }
@@ -228,7 +219,7 @@ pub fn write(
     writeln!(
         md,
         "Translator `{}`, translations at {fidelity}, ISAs of {} DXILs{}. {} switches searched, {} points{}.\n",
-        &larp_shader::SOURCES[..16],
+        &viper_capture::shader::sources()[..16],
         known.isa.len(),
         if known.compiler.is_empty() {
             String::new()
@@ -373,7 +364,7 @@ pub fn write(
     }
     let doc = Json::obj([
         ("kind", Json::from("tune")),
-        ("translator", Json::from(larp_shader::SOURCES)),
+        ("translator", Json::from(viper_capture::shader::sources())),
         ("fidelity", Json::from(reached)),
         ("margin_pct", Json::from(args.margin_pct)),
         ("points", Json::from(space.points.len() as u64)),

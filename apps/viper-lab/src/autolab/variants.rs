@@ -56,8 +56,6 @@ pub struct Variants {
     pub translations: usize,
     /// Points that make the base's DXIL.
     pub same_as_base: usize,
-    /// Points left out because they widen every program (`LARP_AMD_WIDEN=all`).
-    pub withheld: usize,
     pub found: Vec<Found>,
     /// Changes the translator refused or failed on, and why.
     pub infeasible: Vec<(String, String)>,
@@ -110,9 +108,7 @@ fn console(p: &Package) -> Result<dump::Program> {
     dump::program(&p.dir, &bytes).context("the package's console program is no container")
 }
 
-/// The variants of `p`'s console program over the exact space; the points that widen
-/// every program (`LARP_AMD_WIDEN=all`, never made a pipeline of on a card) only with
-/// `widen_all`.
+/// The variants of `p`'s console program over the exact space.
 pub fn of(p: &Package, widen_all: bool) -> Result<Variants> {
     of_selected(p, widen_all, &[])
 }
@@ -121,6 +117,10 @@ pub fn of_selected(p: &Package, widen_all: bool, selected: &[String]) -> Result<
     let program = console(p)?;
     let hash = emit::program_hash(&program.container).context("no program hash")?;
     let t = &p.manifest.translation;
+    ensure!(
+        widen_all || !shader::widens_all(&t.settings),
+        "the package was captured with LARP_AMD_WIDEN=all"
+    );
     let captured = shader::options(&t.settings);
     let base_dxil = viper_capture::hash(&p.blob(&t.dxil).map_err(anyhow::Error::msg)?);
     let (made, dxil) = translate(&program, captured.clone());
@@ -135,8 +135,7 @@ pub fn of_selected(p: &Package, widen_all: bool, selected: &[String]) -> Result<
          capture with this build, or build the lab at the capture's commit"
     );
     let candidates: Vec<Vec<String>> = if selected.is_empty() {
-        let amd = t.settings.get("host.amd").is_some_and(|v| v == "1");
-        let space = Space::new(false, amd);
+        let space = Space::new(false);
         space.points.iter().map(|point| changes(&space, point, &captured)).collect()
     } else {
         selected.iter().map(|settings| settings.split(',').map(str::to_owned).collect()).collect()
@@ -144,7 +143,7 @@ pub fn of_selected(p: &Package, widen_all: bool, selected: &[String]) -> Result<
     let mut by_options: BTreeMap<String, Result<(String, usize), String>> = BTreeMap::new();
     let mut found: Vec<Found> = Vec::new();
     let mut infeasible = Vec::new();
-    let (mut same_as_base, mut withheld) = (0, 0);
+    let mut same_as_base = 0;
     for changed in &candidates {
         let settings = text(changed);
         ensure!(
@@ -152,10 +151,6 @@ pub fn of_selected(p: &Package, widen_all: bool, selected: &[String]) -> Result<
             "{settings} changes a process-wide option"
         );
         let options = captured.changed(&settings).map_err(anyhow::Error::msg)?;
-        if shader::widens_all(&options) && !widen_all {
-            withheld += 1;
-            continue;
-        }
         let digest = options.digest();
         let made = by_options.entry(digest.clone()).or_insert_with(|| {
             let (outcome, dxil) = translate(&program, options);
@@ -201,7 +196,6 @@ pub fn of_selected(p: &Package, widen_all: bool, selected: &[String]) -> Result<
         points: candidates.len(),
         translations: by_options.len(),
         same_as_base,
-        withheld,
         found,
         infeasible,
     })
@@ -212,15 +206,13 @@ pub fn file(v: &Variants, p: &Package) -> String {
     let mut text = format!(
         "# viper-lab autolab variants of program {} ({})\n\
          # translator {}; {} points of the exact space, {} translations, {} DXIL besides the base's\n\
-         # {} points left out: LARP_AMD_WIDEN=all is never made a pipeline of on a card\n\
          # each line: the smallest change from the captured settings that gives one DXIL\n",
         v.program,
         p.dir.display(),
-        larp_shader::SOURCES,
+        viper_capture::shader::sources(),
         v.points,
         v.translations,
-        v.found.len(),
-        v.withheld
+        v.found.len()
     );
     for f in &v.found {
         text += &f.settings;
@@ -250,7 +242,7 @@ pub fn summary(v: &Variants, p: &Package) -> Value {
         "package": p.dir.display().to_string(),
         "program": v.program,
         "package_program": p.manifest.program.hash,
-        "translator": larp_shader::SOURCES,
+        "translator": viper_capture::shader::sources(),
         "captured_translator": p.manifest.translation.translator,
         "base": {
             "dxil": v.base_dxil,
@@ -259,7 +251,6 @@ pub fn summary(v: &Variants, p: &Package) -> Value {
         "points": v.points,
         "translations": v.translations,
         "same_as_base": v.same_as_base,
-        "withheld_widen_all": v.withheld,
         "variants": found,
         "infeasible": infeasible,
     })

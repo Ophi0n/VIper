@@ -1,7 +1,6 @@
 //! `viper-lab console --mode-bits`: the float MODE each console program of a dump starts
-//! with, counted by stage. FLOAT_MODE as its record gives it (+0x44); IEEE_MODE and
-//! DX10_CLAMP where a record field VIper knows gives them (none does yet: the translator
-//! then assumes IEEE clear and DX10_CLAMP set). To find them: where in the record and the
+//! with, counted by stage. The record gives FLOAT_MODE at +0x44. Initial IEEE_MODE and
+//! DX10_CLAMP are unknown. To find them: where in the record and the
 //! stage data after it a whole `*_PGM_RSRC1` may sit (RDNA 2: FLOAT_MODE in bits 19:12,
 //! DX10_CLAMP 21, IEEE_MODE 23, VGPR blocks 5:0), and which programs write MODE in their
 //! code. Aggregated counts only.
@@ -83,19 +82,21 @@ fn mode_writes(p: &NativeProgram) -> Option<[bool; 4]> {
 impl Stage {
     fn add(&mut self, p: &NativeProgram, raw: &[u8]) {
         self.programs += 1;
-        *self.modes.entry((p.mode.float, p.mode.ieee, p.mode.dx10_clamp)).or_default() += 1;
-        *self.words.entry(dword(raw, FLOAT_MODE_AT).unwrap_or(0)).or_default() += 1;
+        let mode_word = dword(raw, FLOAT_MODE_AT).unwrap_or_default();
+        let float_mode = mode_word as u8;
+        *self.modes.entry((float_mode, None, None)).or_default() += 1;
+        *self.words.entry(mode_word).or_default() += 1;
         match mode_writes(p) {
             Some(wrote) => wrote.iter().zip(&mut self.writes).for_each(|(w, n)| *n += u64::from(*w)),
             None => self.undecoded += 1,
         }
-        if p.mode.float == 0 {
+        if float_mode == 0 {
             return;
         }
         self.searched += 1;
         for at in (0..raw.len() / 4 * 4).step_by(4) {
             let word = dword(raw, at).unwrap_or(0);
-            if (word >> 12 & 0xFF) as u8 != p.mode.float {
+            if (word >> 12 & 0xFF) as u8 != float_mode {
                 continue;
             }
             let c = self.candidates.entry(at).or_default();
