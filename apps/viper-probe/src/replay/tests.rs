@@ -117,7 +117,7 @@ fn translation_changes_are_read() {
         );
     };
     refused("LARP_SHADER_OPT", "NAME=VALUE");
-    refused("=1", "names no setting");
+    refused("=1", "`` is no setting of the translator");
     refused("LARP_NO_SUCH_SWITCH=1", "no setting of the translator");
 }
 

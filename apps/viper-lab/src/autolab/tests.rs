@@ -418,17 +418,21 @@ fn widening_every_program_is_asked_for_by_name_alone() {
 
 #[test]
 fn changes_are_written_from_the_captured_settings() {
+    let code = crate::tests::words(8);
     let p = console_package(
-        &folder("masked"),
+        &folder("reset-captured-optimization"),
         "0123456789abcdef",
-        &program("masked"),
-        &[("LARP_JOIN_EDGES", "1")],
+        &code,
+        &[("LARP_SHADER_OPT", "0")],
     );
     let v = variants::of(&p, false).expect("variants");
-    let unset = v.found.iter().find(|f| f.settings == "LARP_JOIN_EDGES=");
-    let unset = unset.expect("the default given back by unsetting the captured value");
+    let unset = v.found.iter().find(|f| f.settings == "LARP_SHADER_OPT=")
+        .expect("the default given back by unsetting the captured value");
+    let defaults = console_package(&folder("default-optimization"), "0123456789abcdef", &code, &[]);
+    assert_eq!(unset.dxil, defaults.manifest.translation.dxil);
     assert_eq!(retranslated(&p, &unset.settings), unset.dxil);
-    assert!(v.found.iter().all(|f| f.settings != "LARP_JOIN_EDGES=1"));
+    assert_ne!(unset.dxil, v.base_dxil);
+    assert!(v.found.iter().all(|f| f.settings != "LARP_SHADER_OPT=0"));
 }
 
 #[test]
@@ -834,15 +838,17 @@ fn restored_timing_mode_sets_only_the_timed_probe_and_reports_its_scope() {
 #[test]
 fn the_cost_of_exactness_is_timed_apart_and_never_wins() {
     let captures = folder("cost-captures");
-    for (name, hash, code) in [
-        ("winner", "1111111111111111", crate::tests::words(8)),
-        ("flat", "4444444444444444", program("lane_loop")),
-    ] {
-        console_package(&captures.join(name), hash, &code, &[]);
-    }
+    let code = crate::tests::words(8);
+    console_package(&captures.join("winner"), "1111111111111111", &code, &[]);
+    console_package(
+        &captures.join("flat"),
+        "4444444444444444",
+        &program("lane_loop"),
+        &[("LARP_SHADER_OPT", "0")],
+    );
     let out = folder("cost-out");
     let (captures_text, out_text) = (captures.display().to_string(), out.display().to_string());
-    let listed = "LARP_JOIN_EDGES=1";
+    let listed = "LARP_SHADER_OPT=";
     let args = run_args(&[
         &captures_text,
         "--probe",

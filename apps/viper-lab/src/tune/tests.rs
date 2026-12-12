@@ -712,6 +712,7 @@ fn replay_compares_the_strategies_on_the_complete_table() {
     let dump = synthetic_dump(&dir);
     let out = dir.join("tune");
     tune(&["run", s(&dump), "--out", s(&out), "--full"]);
+    let full_budget = Space::new(false).points.len();
     tune(&[
         "replay",
         "--out",
@@ -719,27 +720,30 @@ fn replay_compares_the_strategies_on_the_complete_table() {
         "--seeds",
         "3",
         "--budgets",
-        "1,288",
+        &format!("1,{full_budget}"),
+        "--full",
     ]);
     let doc = crate::json::Json::parse(&std::fs::read_to_string(out.join("replay.json")).unwrap())
         .unwrap();
     let crate::json::Json::Arr(rows) = doc.get("rows") else {
         panic!("no rows")
     };
-    let found = |strategy: &str, budget: f64| {
+    let found = |strategy: &str, budget: usize, column: &str| {
         rows.iter()
             .find(|r| {
-                r.get("strategy").str() == Some(strategy) && r.get("budget").num() == Some(budget)
+                r.get("strategy").str() == Some(strategy) && r.get("budget").num() == Some(budget as f64)
             })
-            .and_then(|r| r.get("outputs").num())
+            .and_then(|r| r.get(column).num())
             .unwrap()
     };
     for strategy in ["exhaustive", "random", "bandit"] {
-        assert_eq!(found(strategy, 288.0), 1.0, "{strategy}");
-        assert!(
-            found(strategy, 1.0) < 1.0,
-            "{strategy}: base alone is one output of several"
-        );
+        for column in ["outputs", "outputs_held_out"] {
+            assert_eq!(found(strategy, full_budget, column), 1.0, "{strategy}: {column}");
+            assert!(
+                found(strategy, 1, column) < 1.0,
+                "{strategy}: base alone is one output of several ({column})"
+            );
+        }
     }
     assert!(
         std::fs::read_to_string(out.join("replay.md"))
