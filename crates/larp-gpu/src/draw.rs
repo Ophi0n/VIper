@@ -7651,6 +7651,7 @@ fn mesh_package_call(indirect: bool) -> crate::passrec::package::Call<'static> {
 
 /// The host's topology for the title's: its rectangles and the console's own
 /// topologies drawn as a triangle list.
+#[cfg(feature = "capture")]
 fn host_topology(topology: u32) -> u32 {
     match topology {
         RECTANGLES | TRIANGLE_FAN | LINE_LOOP | QUADS | QUAD_STRIP => 4,

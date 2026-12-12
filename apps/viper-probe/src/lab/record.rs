@@ -122,6 +122,7 @@ impl Run {
 
 /// The run `line` holds, if it is a well-formed `viper.run/1` record whose `run_id` is
 /// the digest of its content and that gives a reason unless it is `ok`.
+#[cfg(test)]
 pub fn check(line: &str) -> Result<viper_record::Run, String> {
     let Record::Run(run) = Record::parse(line).map_err(|e| format!("{e:#}"))? else {
         return Err("a record of another schema than viper.run/1".to_owned());

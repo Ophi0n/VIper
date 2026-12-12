@@ -28,7 +28,6 @@ use super::eval::Outcome;
 use super::journal::Journal;
 use super::rank::{self, Candidate, State};
 use super::record::{COMPARISONS, GAME, comparisons, read_plan, read_runs, write_plan};
-use super::space::Space;
 use super::{SpaceArgs, holdout, space_of, weights};
 
 pub const PROGRAM: &str = "game.card.program";
