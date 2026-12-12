@@ -7,3 +7,4 @@ linux/*.sh text eol=lf
 linux/tests/*.sh text eol=lf
 linux/*.env text eol=lf
 docs/linux.md text eol=lf
+scripts/**/*.sh text eol=lf
