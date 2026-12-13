@@ -1658,7 +1658,13 @@ fn range_at(dest: u64) -> Option<(ID3D12Resource, u64, Option<(Arc<Sparse>, u64)
 /// acceleration structure invalidates its contents). Else refused, counted, and the record at
 /// `dest` ends (the title's structure there is not built); refused too where no heap memory can
 /// be had for the span (counted by `crate::sparse`). `what`: the kind of call, for the line.
-fn placed(dest: u64, need: u64, what: &'static str) -> Option<(ID3D12Resource, Option<Arc<Span>>)> {
+/// With the block and the span, the range itself: a build is checked against it again where it
+/// is recorded ([`build_room`]), with no lock of the title's taken there.
+fn placed(
+    dest: u64,
+    need: u64,
+    what: &'static str,
+) -> Option<(ID3D12Resource, Option<Arc<Span>>, u64)> {
     let refuse = |why: Option<usize>| {
         if let Some(why) = why {
             C[why].fetch_add(1, Ordering::Relaxed);
@@ -1682,9 +1688,9 @@ fn placed(dest: u64, need: u64, what: &'static str) -> Option<(ID3D12Resource, O
             }
             refuse(Some(C_LARGER))
         }
-        Some((block, _, None)) => Some((block, None)),
-        Some((block, _, Some((sparse, at)))) => match sparse.span(at, need) {
-            Some(span) => Some((block, Some(Arc::new(span)))),
+        Some((block, range, None)) => Some((block, None, range)),
+        Some((block, range, Some((sparse, at)))) => match sparse.span(at, need) {
+            Some(span) => Some((block, Some(Arc::new(span)), range)),
             None => refuse(None),
         },
     }
@@ -2080,6 +2086,8 @@ struct Job {
     /// A build's in a reserved block: the span of its destination's bytes, and the bytes it was
     /// taken for ([`placed`]).
     span: Option<(Arc<Span>, u64)>,
+    /// Destination range in bytes, read before taking the command list lock.
+    range: u64,
     /// A build's: its range of the title's scratch buffer, the host address and the bytes
     /// ([`title_scratch`]). `None` for a rehydrate's: the title gives a rehydrate no scratch,
     /// and the layer's own is used.
@@ -2131,10 +2139,11 @@ pub(crate) fn built(list: usize, count: u32, descs: *const u8) {
                 None if job.flags & 0x20 != 0 => (job.info.ResultDataMaxSizeInBytes, "an update with no structure, a full build"),
                 None => (job.info.ResultDataMaxSizeInBytes, "a build"),
             };
-            let Some((block, span)) = placed(dest, need, what) else { continue };
+            let Some((block, span, range)) = placed(dest, need, what) else { continue };
             let Some(scratch) = title_scratch(dest, scratches[i as usize], &scratches) else { continue };
             job.block = Some(block);
             job.span = span.map(|s| (s, need));
+            job.range = range;
             job.scratch = Some(scratch);
             jobs.push(job);
         }
@@ -2242,6 +2251,9 @@ pub(crate) fn rehydrated(list: usize, count: u32, descs: *const u8, cpu: *const 
         let _ = i;
         if let Some(mut job) = job(dest, d + 8) {
             job.flags &= !0x20;
+            if job.top {
+                job.range = range_at(dest).map_or(0, |r| r.1);
+            }
             size_job(ready, &mut job);
             #[cfg(feature = "diagnostics")]
             leaf_flags(&job, d, cpu as u64, i);
@@ -2296,7 +2308,7 @@ pub(crate) fn copied(list: usize, dest: u64, source: u64, mode: u32) {
         return;
     };
     // At the destination, in its block, when it fits the range the title gave it.
-    let Some((block, span)) = placed(dest, size, if compact.is_some() { "a compaction copy" } else { "a copy" }) else {
+    let Some((block, span, _)) = placed(dest, size, if compact.is_some() { "a compaction copy" } else { "a copy" }) else {
         return;
     };
     let done = crate::list::with_recording(list as crate::object::This, |l, state| {
@@ -2459,6 +2471,7 @@ fn job(dest: u64, inputs: u64) -> Option<Job> {
         info: D3D12_RAYTRACING_ACCELERATION_STRUCTURE_PREBUILD_INFO::default(),
         block: None,
         span: None,
+        range: 0,
         scratch: None,
         posts: Vec::new(),
         #[cfg(feature = "diagnostics")]
@@ -3310,18 +3323,23 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
                 gone(m, job.dest);
                 continue;
             };
-            // In a reserved block the build writes only bytes its span was taken for at the call
-            // ([`built`]): an update the structure there no longer takes is a full build here,
-            // larger than the standing structure the span covers, and is refused as a structure
-            // larger than its range.
-            if let Some((_, spanned)) = &job.span {
-                let full = info.ResultDataMaxSizeInBytes;
-                let writes = if updating { m.get(&job.dest).map_or(full, |s| s.size) } else { full };
-                if writes > *spanned {
-                    C[C_LARGER].fetch_add(1, Ordering::Relaxed);
-                    gone(m, job.dest);
-                    continue;
+            // An incompatible update becomes a full rebuild after placement. Even a mapped
+            // span can extend past the title's compacted allocation into another structure.
+            let standing = if updating { m.get(&job.dest).map(|s| s.size) } else { None };
+            let write_bytes = build_writes(updating, standing, info.ResultDataMaxSizeInBytes);
+            let room = build_room(job.span.as_ref().map(|s| s.1), job.block.as_ref().map(|_| job.range));
+            if write_bytes > room {
+                C[C_LARGER].fetch_add(1, Ordering::Relaxed);
+                static SAID: std::sync::atomic::AtomicU32 = std::sync::atomic::AtomicU32::new(0);
+                if SAID.fetch_add(1, Ordering::Relaxed) < 8 {
+                    tracing::warn!(
+                        at = format_args!("{:#x}", job.dest),
+                        write_bytes, room, update, updating,
+                        "host ray tracing: refused a build exceeding its destination range or mapped span"
+                    );
                 }
+                gone(m, job.dest);
+                continue;
             }
             let need = if updating { info.UpdateScratchDataSizeInBytes } else { info.ScratchDataSizeInBytes };
             let scratch_pos = match job.scratch {
@@ -3340,11 +3358,7 @@ fn record_jobs(ready: &Ready, l: &HostList, mut jobs: Vec<Job>, rehydrate: bool)
                 }
             };
             // (a range of a slab keeps its size; an update keeps the structure's)
-            let size = match &lease {
-                Some(l) => l.len,
-                None if updating => m.get(&job.dest).map_or(info.ResultDataMaxSizeInBytes, |s| s.size),
-                None => info.ResultDataMaxSizeInBytes,
-            };
+            let size = lease.as_ref().map_or(write_bytes, |l| l.len);
             scratch_at.push((scratch_pos, need.max(1), size.max(1)));
             l.keep(&resource);
             let span = job.span.as_ref().map(|s| s.0.clone());
@@ -3697,9 +3711,7 @@ fn instance_array(job: &Job) -> Option<Arc<Range>> {
     if let Some(r) = arrays().get(&job.dest).filter(|r| r.len >= len) {
         return Some(r.clone());
     }
-    // (the title's arena entries take a lock of its own: with none of ours held)
-    let given = range_at(job.dest).map_or(0, |r| r.1);
-    let most = top_asks().range(..=given).map(|(_, &count)| count).max().unwrap_or(0);
+    let most = top_asks().range(..=job.range).map(|(_, &count)| count).max().unwrap_or(0);
     let made = allocate(u64::from(most.max(job.count)) * 4, 0, true);
     match &made {
         Some(r) => {
@@ -3855,6 +3867,25 @@ fn batch_needs_barrier(
 #[inline]
 fn update_compatible(existing: (bool, bool, u32, u64), top: bool, flags: u32, geom_sig: u64) -> bool {
     existing.0 == top && existing.1 && existing.2 == (flags & !0x20) && existing.3 == geom_sig
+}
+
+/// The bytes a build writes at its destination: an update, the standing structure's size
+/// (`standing`; a full build's when none is mapped there); a full build, `full`.
+#[inline]
+fn build_writes(updating: bool, standing: Option<u64>, full: u64) -> u64 {
+    if updating {
+        standing.unwrap_or(full)
+    } else {
+        full
+    }
+}
+
+/// The most bytes a build may write at its destination: the span taken for it in a reserved
+/// block (`span`) and the range the title gave the destination (`range`, a build into a block),
+/// whichever is smaller. Neither (a rehydrate's): not limited here, its lease's size is.
+#[inline]
+fn build_room(span: Option<u64>, range: Option<u64>) -> u64 {
+    span.unwrap_or(u64::MAX).min(range.unwrap_or(u64::MAX))
 }
 
 /// Stable signature of an RT structure's geometry/instance layout for validating in-place
@@ -5894,6 +5925,32 @@ mod live_parts_tests {
         let tlas_sig_11 = geom_signature(true, 11, &[]);
         assert!(update_compatible((true, true, 0x01, tlas_sig_10), true, 0x21, tlas_sig_10));
         assert!(!update_compatible((true, true, 0x01, tlas_sig_10), true, 0x21, tlas_sig_11));
+    }
+
+    #[test]
+    fn rebuild_after_incompatible_update_respects_both_destination_limits() {
+        use super::{build_room, build_writes, geom_signature, update_compatible};
+
+        // Compacted allocation and full build sizes from LarpCity #6369.
+        const COMPACTED: u64 = 42_112;
+        const REBUILD: u64 = 64_896;
+        let sig = geom_signature(false, 3, &[]);
+        let other = geom_signature(false, 4, &[]);
+        let existing = (false, true, 0x05, sig);
+        let fits = |flags, geometry, span, range| {
+            let updating = flags & 0x20 != 0 && update_compatible(existing, false, flags, geometry);
+            build_writes(updating, Some(COMPACTED), REBUILD) <= build_room(span, range)
+        };
+        for span in [None, Some(65_536)] {
+            assert!(fits(0x25, sig, span, Some(COMPACTED)));
+            assert!(!fits(0x25, other, span, Some(COMPACTED)));
+            assert!(!fits(0x29, sig, span, Some(COMPACTED)));
+            assert!(fits(0x25, other, span, Some(REBUILD)));
+        }
+        assert!(!fits(0x25, sig, Some(COMPACTED - 1), Some(REBUILD)));
+        assert!(!fits(0x25, other, Some(COMPACTED), Some(REBUILD)));
+        assert!(fits(0x05, sig, None, None)); // Lease-backed rehydrate.
+        assert_eq!(build_writes(true, None, REBUILD), REBUILD);
     }
 
     #[test]
