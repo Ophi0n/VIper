@@ -220,9 +220,24 @@ fn budget_from(from: u8) -> &'static str {
     }
 }
 
+// Category targets guide eviction. A lower admission limit can also reject
+// a required load before the title has had a chance to evict anything.
+fn pool_limit(own: u64, target: u64, from: u8, native: bool) -> u64 {
+    if native && from == BUDGET_ASKED {
+        own
+    } else {
+        target
+    }
+}
+
+fn category_limit(bytes: u64, target: u64, own: u64) -> u64 {
+    ((u128::from(bytes) * u128::from(target) / u128::from(own)) as u64) & !0xFFFF
+}
+
 /// The budget the launch asked for (`larp run --stream-budget`) takes
 /// the place of the title's, with the category budgets lowered in its
-/// ratio. Where the launch asked for none and the adapter's dedicated
+/// ratio. With `LARP_STREAM_NATIVE_POOL=1` an explicit request scales only
+/// the categories. Where the launch asked for none and the adapter's dedicated
 /// memory is under 10 GiB, a third of the smaller of that and the
 /// process's card budget is asked for instead ([`auto_stream_budget`]).
 ///
@@ -273,16 +288,21 @@ fn lower_budget() {
         // them before a hand-out.
         unsafe {
             c[0] = at.read_volatile();
-            c[1] = ((u128::from(c[0]) * u128::from(asked) / u128::from(own)) as u64) & !0xFFFF;
+            c[1] = category_limit(c[0], asked, own);
             at.write_volatile(c[1]);
         }
     }
-    // SAFETY: the title's pool budget, as above.
-    unsafe { (t.budget as *mut u64).write_volatile(asked) };
-    BUDGET_FROM.store(from, Relaxed);
+    let native = larp_core::switch::asked("LARP_STREAM_NATIVE_POOL") == Some(true);
+    let pool = pool_limit(own, asked, from, native);
+    if pool != own {
+        // SAFETY: the title's pool budget, as above.
+        unsafe { (t.budget as *mut u64).write_volatile(pool) };
+        BUDGET_FROM.store(from, Relaxed);
+    }
     let mb = |i: usize| categories.iter().map(|c| format!("{:.1}", c[i] as f64 / 1048576.0)).collect::<Vec<_>>().join(", ");
     tracing::info!(
-        "streamed memory: the title's pool budget lowered from {} MB to {} MB ({}), its category budgets from {} MB to {} MB",
+        "streamed memory: pool {} MB (native {} MB), category target {} MB ({}), category budgets from {} MB to {} MB",
+        pool >> 20,
         own >> 20,
         asked >> 20,
         source,
@@ -1469,6 +1489,17 @@ pub(crate) fn line(frames: f64) {
 mod tests {
     use super::*;
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn native_pool_retains_admission_room_only_for_explicit_category_targets() {
+        let own = 3977 << 20;
+        let target = 3500 << 20;
+        assert_eq!(pool_limit(own, target, BUDGET_ASKED, false), target);
+        assert_eq!(pool_limit(own, target, BUDGET_AUTO, true), target);
+        assert_eq!(pool_limit(own, target, BUDGET_ASKED, true), own);
+        // 96 MiB * 3500 / 3977, rounded down to whole 64 KiB pages.
+        assert_eq!(category_limit(96 << 20, target, own), 1351 << 16);
+    }
 
     #[test]
     fn auto_stream_budget_only_lowers_small_cards_without_an_asked_budget() {

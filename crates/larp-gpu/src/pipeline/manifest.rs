@@ -51,8 +51,9 @@ const STALE: &str = "another build's, replaced at the next save";
 /// Variables of these names change nothing a blob's name follows from:
 /// runtime knobs, scripted input (a path that a test harness gives each
 /// run), logging, stall and crash diagnostics, and this switch itself.
-const RUNTIME_ONLY: [&str; 38] = [
+const RUNTIME_ONLY: [&str; 39] = [
     "LARP_PRELOAD",
+    "LARP_STREAM_NATIVE_POOL",
     "LARP_DEFER_CACHED_COMPUTE",
     "LARP_KEEP_GRAPHICS_PIPELINES",
     "LARP_KEEP_DRAWN_PIPELINES",
@@ -850,6 +851,7 @@ mod tests {
             ("LARP_EVEN_PACING", "1"),
             ("LARP_SWEEP_SETTLE", "1"),
             ("LARP_INLINE_SMALL_COPIES", "1"),
+            ("LARP_STREAM_NATIVE_POOL", "1"),
             ("LARP_UMA_SINGLE_COPY", "1"),
             ("LARP_FSR_VERSION", "3.1"),
         ] {
