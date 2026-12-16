@@ -1,10 +1,10 @@
-# Étape 2. Recensement hors jeu
+# Step 2. Offline counts
 
-## 2a. Instructions console
+## 2a. Console instructions
 
-19045 programmes, 0 non décodés, 37775622 instructions statiques.
+19045 programs, 0 undecoded, 37775622 static instructions.
 
-| Mnémonique | Classe | Opcode | Occurrences | Part (%) | SDWA | DPP16 | DPP8 |
+| Mnemonic | Class | Opcode | Occurrences | Share (%) | SDWA | DPP16 | DPP8 |
 | --- | --- | ---: | ---: | ---: | ---: | ---: | ---: |
 | `v_fmac_f32` | VOP2 | 0x2b | 3103686 | 8.216 | 0 | 0 | 0 |
 | `v_fma_f32` | VOP3 | 0x14b | 2052530 | 5.433 | 0 | 0 | 0 |
@@ -26,42 +26,42 @@
 | `v_madmk_f32` | VOP3 | 0x120 | 0 | 0.000 | 0 | 0 | 0 |
 | `v_madak_f32` | VOP3 | 0x121 | 0 | 0.000 | 0 | 0 | 0 |
 
-## 2b. Catalogue pondéré
+## 2b. Weighted catalog
 
-### Niveaux de confiance
+### Confidence levels
 
-Une forme peut tenir plusieurs niveaux ; aucun n'est fondu dans un pourcentage.
+A form can have multiple confidence levels. The levels are reported separately, without combining them into a single percentage.
 
-| Niveau | Formes | Instructions | Occurrences |
+| Level | Forms | Instructions | Occurrences |
 | --- | ---: | ---: | ---: |
-| non implémenté | 506 | 403 | 19118 |
-| implémenté non vérifié | 963 | 529 | 9553097 |
-| vérifié par tests | 210 | 159 | 25478621 |
-| vérifié par une référence indépendante | 204 | 120 | 25990730 |
-| prouvé dans un modèle | 215 | 183 | 19164768 |
-| validé sur le matériel hôte | 0 | 0 | 0 |
-| validé sur la console | 0 | 0 | 0 |
-| réfuté par un contre-exemple | 25 | 23 | 3556837 |
-| comportement indéterminé ou insuffisamment documenté | 299 | 98 | 20727485 |
+| Unimplemented | 506 | 403 | 19118 |
+| Implemented but unverified | 963 | 529 | 9553097 |
+| Verified by tests | 210 | 159 | 25478621 |
+| Verified against an independent reference | 204 | 120 | 25990730 |
+| Proved in a model | 215 | 183 | 19164768 |
+| Validated on host hardware | 0 | 0 | 0 |
+| Validated on the console | 0 | 0 | 0 |
+| Refuted by a counterexample | 25 | 23 | 3556837 |
+| Undefined or insufficiently documented behavior | 299 | 98 | 20727485 |
 
-Formes sans aucun niveau : 121.
+121 forms have no assigned level.
 
-### Couches
+### Layers
 
-| Couche | Résultat |
+| Layer | Result |
 | --- | --- |
-| Décodeur (contre la spécification) | agrees 1881, name_differs 3, phantom_fields 3 |
-| Traducteur (sonde) | inconclusive 147, lowered 1228, not_lowered 308, refused 204 |
-| IR (effets) | dropped 31, modelled 1844, refused 12 |
-| Interpréteur console | absent 1119, family 179, name 167, refused 422 |
+| Decoder (against the specification) | agrees 1881, name_differs 3, phantom_fields 3 |
+| Translator (probe) | inconclusive 147, lowered 1228, not_lowered 308, refused 204 |
+| IR (effects) | dropped 31, modelled 1844, refused 12 |
+| Console interpreter | absent 1119, family 179, name 167, refused 422 |
 | SMT | host_freedom 14, none 1633, proved 215, refuted 25 |
-| Table `vir` | 538 formes |
-| Fuzzer | 210 formes engendrées |
-| Sondes matérielles conçues | 333 formes |
+| `vir` table | 538 forms |
+| Fuzzer | 210 forms generated |
+| Hardware probes designed | 333 forms |
 
-### Absentes (non implémentées)
+### Missing (unimplemented)
 
-| Forme | Occurrences | Part (%) | Pourquoi |
+| Form | Occurrences | Share (%) | Reason |
 | --- | ---: | ---: | --- |
 | `s_wqm_b64/SOP1` | 14473 | 0.038 | s_wqm_b64 |
 | `s_wqm_b32/SOP1` | 3712 | 0.010 | s_wqm_b32 |
@@ -74,9 +74,9 @@ Formes sans aucun niveau : 121.
 | `buffer_atomic_cmpswap_x2/MUBUF` | 0 | 0.000 | buffer_atomic_cmpswap_x2 |
 | `buffer_atomic_csub/MUBUF` | 0 | 0.000 | buffer_atomic_csub |
 
-### Partielles (une forme ou un modificateur refusé)
+### Partial support (a form or modifier was rejected)
 
-| Forme | Occurrences | Part (%) | Pourquoi |
+| Form | Occurrences | Share (%) | Reason |
 | --- | ---: | ---: | --- |
 | `v_mad_u32_u24/VOP3` | 185258 | 0.490 | modifier CLAMP refused: unsupported: integer output modifiers |
 | `v_mul_lo_u32/VOP3` | 149733 | 0.396 | modifier CLAMP refused: unsupported: integer output modifiers |
@@ -89,9 +89,9 @@ Formes sans aucun niveau : 121.
 | `buffer_load_format_xyz/MUBUF` | 8647 | 0.023 | accepted without OFFEN, refused with the offset in a VGPR: a typed buffer load at an offset |
 | `image_store/MIMG` | 7502 | 0.020 | refused: an image store of some channels |
 
-### Sonde sans conclusion (refusée pour son propre programme)
+### Inconclusive probes (the probe program itself was rejected)
 
-| Forme | Occurrences | Part (%) | Pourquoi |
+| Form | Occurrences | Share (%) | Reason |
 | --- | ---: | ---: | --- |
 | `s_load_dwordx4/SMEM` | 805687 | 2.133 | inconclusive: a descriptor's address or format read as data |
 | `s_load_dwordx8/SMEM` | 291070 | 0.771 | inconclusive: a descriptor read only as data |
@@ -104,9 +104,9 @@ Formes sans aucun niveau : 121.
 | `v_interp_p2_f16/VOP3` | 45159 | 0.120 | inconclusive: an interpolated attribute the stage data does not list |
 | `image_sample_l/MIMG` | 38630 | 0.102 | inconclusive: a descriptor neither loaded nor built |
 
-### Peut-être mal décodées
+### Possible decoding errors
 
-| Forme | Occurrences | Part (%) | Pourquoi |
+| Form | Occurrences | Share (%) | Reason |
 | --- | ---: | ---: | --- |
 | `v_fma_legacy_f32/VOP3` | 22823 | 0.060 | name_differs: the decoder says v_mad_legacy_f32 |
 | `v_add_co_ci_u32/VOP2_SDWA` | 0 | 0.000 | phantom_fields: the decoder reads DST_SEL=2, DST_UNUSED=1, CLAMP=1, OMOD=3 from bits the specification gives to other fields |
@@ -115,9 +115,9 @@ Formes sans aucun niveau : 121.
 | `v_sub_co_ci_u32/VOP2_SDWA` | 0 | 0.000 | phantom_fields: the decoder reads DST_SEL=2, DST_UNUSED=1, CLAMP=1, OMOD=3 from bits the specification gives to other fields |
 | `v_subrev_co_ci_u32/VOP2_SDWA` | 0 | 0.000 | phantom_fields: the decoder reads DST_SEL=2, DST_UNUSED=1, CLAMP=1, OMOD=3 from bits the specification gives to other fields |
 
-### Modificateurs ignorés
+### Ignored modifiers
 
-| Forme | Occurrences | Part (%) | Pourquoi |
+| Form | Occurrences | Share (%) | Reason |
 | --- | ---: | ---: | --- |
 | `v_mad_u64_u32/VOP3B` | 0 | 0.000 | CLAMP: the translation is the same bytes with it as without it |
 | `v_movreld_b32/VOP1_SDWA` | 0 | 0.000 | DST_SEL: the translation is the same bytes with it as without it |
@@ -131,7 +131,7 @@ Formes sans aucun niveau : 121.
 
 ### Approximations
 
-| Forme | Occurrences | Part (%) | Pourquoi |
+| Form | Occurrences | Share (%) | Reason |
 | --- | ---: | ---: | --- |
 | `v_fmac_f32/VOP2` | 3103686 | 8.216 | the translation is right up to a choice the host is free to make (SMT) |
 | `v_fma_mix_f32/VOP3P` | 416795 | 1.103 | the translation is right up to a choice the host is free to make (SMT) |
@@ -144,9 +144,9 @@ Formes sans aucun niveau : 121.
 | `v_exp_f32/VOP1` | 129538 | 0.343 | transcendental: the host's precision stands for the console's |
 | `v_min_f32/VOP2` | 80113 | 0.212 | the translation is right up to a choice the host is free to make (SMT) |
 
-### Traduites, jamais vérifiées
+### Translated but never verified
 
-| Forme | Occurrences | Part (%) | Pourquoi |
+| Form | Occurrences | Share (%) | Reason |
 | --- | ---: | ---: | --- |
 | `s_waitcnt/SOPP` | 2116102 | 5.602 | the probe's translation is accepted; the IR drops it (scheduling only) |
 | `s_nop/SOPP` | 576963 | 1.527 | the probe's translation is accepted; the IR drops it (scheduling only) |
@@ -159,9 +159,9 @@ Formes sans aucun niveau : 121.
 | `buffer_load_dword/MUBUF` | 246920 | 0.654 | the probe's translation is accepted |
 | `v_rsq_f32/VOP1` | 226196 | 0.599 | the probe's translation is accepted |
 
-### Réfutées
+### Refuted
 
-| Forme | Occurrences | Part (%) | Pourquoi |
+| Form | Occurrences | Share (%) | Reason |
 | --- | ---: | ---: | --- |
 | `v_fma_f32/VOP3` | 2052530 | 5.433 | crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form (file) |
 | `v_mul_legacy_f32/VOP3` | 409272 | 1.083 | crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form (file) |
@@ -174,9 +174,9 @@ Formes sans aucun niveau : 121.
 | `v_max3_f32/VOP3` | 43282 | 0.115 | crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form (file) |
 | `v_rcp_f32/VOP3` | 32410 | 0.086 | crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form, crates/larp-shader/vir/smt_forms.rs::every_form (file) |
 
-### Prouvées
+### Proved
 
-| Forme | Occurrences | Part (%) | Pourquoi |
+| Form | Occurrences | Share (%) | Reason |
 | --- | ---: | ---: | --- |
 | `v_mul_legacy_f32/VOP2` | 4707914 | 12.463 | console: lane 0 (thread 0) of a wave32 compute dispatch whose every lane runs; each instruction is its vir table entry (vir/table.rs), never the translator's code; console MODE: rounding to nearest even, DX10_CLAMP set, IEEE clear; f32 denormals kept (`kept`) or flushed on input and output (`flushed`, the title's FLOAT_MODE 0xC0); host: f32 denormals treated as the console's MODE treats them; every other DXIL freedom free (FMad fused or not, fast-math flags as poison, NaN payloads, FMin/FMax and Saturate zero signs, conversions and shifts out of range, Frc's 1, division within two ULPs); a float result is compared as a float (any NaN equals any NaN, +0 differs from -0); a word bit for bit; the inputs are every value of v1 to v3 and of the root constants s0 to s3; the translation is the shipped translator's with default settings; console: lane 0 (thread 0) of a wave32 compute dispatch whose every lane runs; each instruction is its vir table entry (vir/table.rs), never the translator's code; console MODE: rounding to nearest even, DX10_CLAMP set, IEEE clear; f32 denormals kept (`kept`) or flushed on input and output (`flushed`, the title's FLOAT_MODE 0xC0); host: f32 denormals treated as the console's MODE treats them; every other DXIL freedom free (FMad fused or not, fast-math flags as poison, NaN payloads, FMin/FMax and Saturate zero signs, conversions and shifts out of range, Frc's 1, division within two ULPs); a float result is compared as a float (any NaN equals any NaN, +0 differs from -0); a word bit for bit; the inputs are every value of v1 to v3 and of the root constants s0 to s3; the translation is the shipped translator's with default settings; console: lane 0 (thread 0) of a wave32 compute dispatch whose every lane runs; each instruction is its vir table entry (vir/table.rs), never the translator's code; console MODE: rounding to nearest even, DX10_CLAMP set, IEEE clear; f32 denormals kept (`kept`) or flushed on input and output (`flushed`, the title's FLOAT_MODE 0xC0); host: f32 denormals treated as the console's MODE treats them; every other DXIL freedom free (FMad fused or not, fast-math flags as poison, NaN payloads, FMin/FMax and Saturate zero signs, conversions and shifts out of range, Frc's 1, division within two ULPs); a float result is compared as a float (any NaN equals any NaN, +0 differs from -0); a word bit for bit; the inputs are every value of v1 to v3 and of the root constants s0 to s3; the translation is the shipped translator's with default settings; console: lane 0 (thread 0) of a wave32 compute dispatch whose every lane runs; each instruction is its vir table entry (vir/table.rs), never the translator's code; console MODE: rounding to nearest even, DX10_CLAMP set, IEEE clear; f32 denormals kept (`kept`) or flushed on input and output (`flushed`, the title's FLOAT_MODE 0xC0); host: f32 denormals treated as the console's MODE treats them; every other DXIL freedom free (FMad fused or not, fast-math flags as poison, NaN payloads, FMin/FMax and Saturate zero signs, conversions and shifts out of range, Frc's 1, division within two ULPs); a float result is compared as a float (any NaN equals any NaN, +0 differs from -0); a word bit for bit; the inputs are every value of v1 to v3 and of the root constants s0 to s3; the translation is the shipped translator's with default settings; console: lane 0 (thread 0) of a wave32 compute dispatch whose every lane runs; each instruction is its vir table entry (vir/table.rs), never the translator's code; console MODE: rounding to nearest even, DX10_CLAMP set, IEEE clear; f32 denormals kept (`kept`) or flushed on input and output (`flushed`, the title's FLOAT_MODE 0xC0); host: f32 denormals treated as the console's MODE treats them; every other DXIL freedom free (FMad fused or not, fast-math flags as poison, NaN payloads, FMin/FMax and Saturate zero signs, conversions and shifts out of range, Frc's 1, division within two ULPs); a float result is compared as a float (any NaN equals any NaN, +0 differs from -0); a word bit for bit; the inputs are every value of v1 to v3 and of the root constants s0 to s3; the translation is the shipped translator's with default settings; console: lane 0 (thread 0) of a wave32 compute dispatch whose every lane runs; each instruction is its vir table entry (vir/table.rs), never the translator's code; console MODE: rounding to nearest even, DX10_CLAMP set, IEEE clear; f32 denormals kept (`kept`) or flushed on input and output (`flushed`, the title's FLOAT_MODE 0xC0); host: f32 denormals treated as the console's MODE treats them; every other DXIL freedom free (FMad fused or not, fast-math flags as poison, NaN payloads, FMin/FMax and Saturate zero signs, conversions and shifts out of range, Frc's 1, division within two ULPs); a float result is compared as a float (any NaN equals any NaN, +0 differs from -0); a word bit for bit; the inputs are every value of v1 to v3 and of the root constants s0 to s3; the translation is the shipped translator's with default settings; console: lane 0 (thread 0) of a wave32 compute dispatch whose every lane runs; each instruction is its vir table entry (vir/table.rs), never the translator's code; console MODE: rounding to nearest even, DX10_CLAMP set, IEEE clear; f32 denormals kept (`kept`) or flushed on input and output (`flushed`, the title's FLOAT_MODE 0xC0); host: f32 denormals treated as the console's MODE treats them; every other DXIL freedom free (FMad fused or not, fast-math flags as poison, NaN payloads, FMin/FMax and Saturate zero signs, conversions and shifts out of range, Frc's 1, division within two ULPs); a float result is compared as a float (any NaN equals any NaN, +0 differs from -0); a word bit for bit; the inputs are every value of v1 to v3 and of the root constants s0 to s3; the translation is the shipped translator's with default settings; console: lane 0 (thread 0) of a wave32 compute dispatch whose every lane runs; each instruction is its vir table entry (vir/table.rs), never the translator's code; console MODE: rounding to nearest even, DX10_CLAMP set, IEEE clear; f32 denormals kept (`kept`) or flushed on input and output (`flushed`, the title's FLOAT_MODE 0xC0); host: f32 denormals treated as the console's MODE treats them; every other DXIL freedom free (FMad fused or not, fast-math flags as poison, NaN payloads, FMin/FMax and Saturate zero signs, conversions and shifts out of range, Frc's 1, division within two ULPs); a float result is compared as a float (any NaN equals any NaN, +0 differs from -0); a word bit for bit; the inputs are every value of v1 to v3 and of the root constants s0 to s3; the translation is the shipped translator's with default settings |
 | `v_mov_b32/VOP1` | 1840690 | 4.873 | console: lane 0 (thread 0) of a wave32 compute dispatch whose every lane runs; each instruction is its vir table entry (vir/table.rs), never the translator's code; console MODE: rounding to nearest even, DX10_CLAMP set, IEEE clear; f32 denormals kept (`kept`) or flushed on input and output (`flushed`, the title's FLOAT_MODE 0xC0); host: f32 denormals treated as the console's MODE treats them; every other DXIL freedom free (FMad fused or not, fast-math flags as poison, NaN payloads, FMin/FMax and Saturate zero signs, conversions and shifts out of range, Frc's 1, division within two ULPs); a float result is compared as a float (any NaN equals any NaN, +0 differs from -0); a word bit for bit; the inputs are every value of v1 to v3 and of the root constants s0 to s3; the translation is the shipped translator's with default settings; console: lane 0 (thread 0) of a wave32 compute dispatch whose every lane runs; each instruction is its vir table entry (vir/table.rs), never the translator's code; console MODE: rounding to nearest even, DX10_CLAMP set, IEEE clear; f32 denormals kept (`kept`) or flushed on input and output (`flushed`, the title's FLOAT_MODE 0xC0); host: f32 denormals treated as the console's MODE treats them; every other DXIL freedom free (FMad fused or not, fast-math flags as poison, NaN payloads, FMin/FMax and Saturate zero signs, conversions and shifts out of range, Frc's 1, division within two ULPs); a float result is compared as a float (any NaN equals any NaN, +0 differs from -0); a word bit for bit; the inputs are every value of v1 to v3 and of the root constants s0 to s3; the translation is the shipped translator's with default settings; console: lane 0 (thread 0) of a wave32 compute dispatch whose every lane runs; each instruction is its vir table entry (vir/table.rs), never the translator's code; console MODE: rounding to nearest even, DX10_CLAMP set, IEEE clear; f32 denormals kept (`kept`) or flushed on input and output (`flushed`, the title's FLOAT_MODE 0xC0); host: f32 denormals treated as the console's MODE treats them; every other DXIL freedom free (FMad fused or not, fast-math flags as poison, NaN payloads, FMin/FMax and Saturate zero signs, conversions and shifts out of range, Frc's 1, division within two ULPs); a float result is compared as a float (any NaN equals any NaN, +0 differs from -0); a word bit for bit; the inputs are every value of v1 to v3 and of the root constants s0 to s3; the translation is the shipped translator's with default settings; console: lane 0 (thread 0) of a wave32 compute dispatch whose every lane runs; each instruction is its vir table entry (vir/table.rs), never the translator's code; console MODE: rounding to nearest even, DX10_CLAMP set, IEEE clear; f32 denormals kept (`kept`) or flushed on input and output (`flushed`, the title's FLOAT_MODE 0xC0); host: f32 denormals treated as the console's MODE treats them; every other DXIL freedom free (FMad fused or not, fast-math flags as poison, NaN payloads, FMin/FMax and Saturate zero signs, conversions and shifts out of range, Frc's 1, division within two ULPs); a float result is compared as a float (any NaN equals any NaN, +0 differs from -0); a word bit for bit; the inputs are every value of v1 to v3 and of the root constants s0 to s3; the translation is the shipped translator's with default settings |
@@ -189,9 +189,9 @@ Formes sans aucun niveau : 121.
 | `s_add_i32/SOP2` | 446636 | 1.182 | console: lane 0 (thread 0) of a wave32 compute dispatch whose every lane runs; each instruction is its vir table entry (vir/table.rs), never the translator's code; console MODE: rounding to nearest even, DX10_CLAMP set, IEEE clear; f32 denormals kept (`kept`) or flushed on input and output (`flushed`, the title's FLOAT_MODE 0xC0); host: f32 denormals treated as the console's MODE treats them; every other DXIL freedom free (FMad fused or not, fast-math flags as poison, NaN payloads, FMin/FMax and Saturate zero signs, conversions and shifts out of range, Frc's 1, division within two ULPs); a float result is compared as a float (any NaN equals any NaN, +0 differs from -0); a word bit for bit; the inputs are every value of v1 to v3 and of the root constants s0 to s3; the translation is the shipped translator's with default settings; console: lane 0 (thread 0) of a wave32 compute dispatch whose every lane runs; each instruction is its vir table entry (vir/table.rs), never the translator's code; console MODE: rounding to nearest even, DX10_CLAMP set, IEEE clear; f32 denormals kept (`kept`) or flushed on input and output (`flushed`, the title's FLOAT_MODE 0xC0); host: f32 denormals treated as the console's MODE treats them; every other DXIL freedom free (FMad fused or not, fast-math flags as poison, NaN payloads, FMin/FMax and Saturate zero signs, conversions and shifts out of range, Frc's 1, division within two ULPs); a float result is compared as a float (any NaN equals any NaN, +0 differs from -0); a word bit for bit; the inputs are every value of v1 to v3 and of the root constants s0 to s3; the translation is the shipped translator's with default settings |
 | `v_cndmask_b32/VOP2` | 345202 | 0.914 | console: lane 0 (thread 0) of a wave32 compute dispatch whose every lane runs; each instruction is its vir table entry (vir/table.rs), never the translator's code; console MODE: rounding to nearest even, DX10_CLAMP set, IEEE clear; f32 denormals kept (`kept`) or flushed on input and output (`flushed`, the title's FLOAT_MODE 0xC0); host: f32 denormals treated as the console's MODE treats them; every other DXIL freedom free (FMad fused or not, fast-math flags as poison, NaN payloads, FMin/FMax and Saturate zero signs, conversions and shifts out of range, Frc's 1, division within two ULPs); a float result is compared as a float (any NaN equals any NaN, +0 differs from -0); a word bit for bit; the inputs are every value of v1 to v3 and of the root constants s0 to s3; the translation is the shipped translator's with default settings; console: lane 0 (thread 0) of a wave32 compute dispatch whose every lane runs; each instruction is its vir table entry (vir/table.rs), never the translator's code; console MODE: rounding to nearest even, DX10_CLAMP set, IEEE clear; f32 denormals kept (`kept`) or flushed on input and output (`flushed`, the title's FLOAT_MODE 0xC0); host: f32 denormals treated as the console's MODE treats them; every other DXIL freedom free (FMad fused or not, fast-math flags as poison, NaN payloads, FMin/FMax and Saturate zero signs, conversions and shifts out of range, Frc's 1, division within two ULPs); a float result is compared as a float (any NaN equals any NaN, +0 differs from -0); a word bit for bit; the inputs are every value of v1 to v3 and of the root constants s0 to s3; the translation is the shipped translator's with default settings |
 
-### Effets implicites : l'IR et la spécification diffèrent
+### Implicit effects where the IR and the specification differ
 
-| Forme | Occurrences | Part (%) | Pourquoi |
+| Form | Occurrences | Share (%) | Reason |
 | --- | ---: | ---: | --- |
 | `v_interp_p1ll_f16/VOP3` | 45159 | 0.120 | the IR reads M0, the specification does not say so |
 | `v_interp_p2_f16/VOP3` | 45159 | 0.120 | the IR reads M0, the specification does not say so |
@@ -204,13 +204,13 @@ Formes sans aucun niveau : 121.
 | `ds_gws_sema_release_all/DS` | 0 | 0.000 | the IR reads M0, the specification does not say so |
 | `ds_gws_sema_v/DS` | 0 | 0.000 | the IR reads M0, the specification does not say so |
 
-Le [catalogue](02-catalogue/catalogue.md) conserve les tableaux générés.
+The [catalog](02-catalogue/catalogue.md) contains the generated tables.
 
-## 2c. Sites des règles synthétisées
+## 2c. Sites for synthesized rules
 
-0 programmes non décodés.
+0 programs failed to decode.
 
-| Règle | Famille | Sites | Programmes |
+| Rule | Family | Sites | Programs |
 | --- | --- | ---: | ---: |
 | r-9f0854ba0c1fa8bf | bfe | 2610 | 76 |
 | r-748a5004485e2094 | bfe | 123755 | 12821 |
@@ -220,9 +220,9 @@ Le [catalogue](02-catalogue/catalogue.md) conserve les tableaux générés.
 | r-73c114154e2f38d9 | mul24 | 1267 | 71 |
 | r-47943f5a309021cb | mul24 | 15592 | 946 |
 
-L'ensemble chaud contient 102 programmes. Chaque programme compte une seule fois par famille.
+The hot set contains 102 programs. Each program counts once per family.
 
-| Famille | Programmes chauds avec au moins un site |
+| Family | Hot programs with at least one site |
 | --- | ---: |
 | bfe | 66 |
 | bfm | 4 |
@@ -230,7 +230,7 @@ L'ensemble chaud contient 102 programmes. Chaque programme compte une seule fois
 | med3 | 12 |
 | mul24 | 10 |
 
-## 2d. Facteurs constants des produits legacy
+## 2d. Constant factors in legacy products
 
 ~~~text
 19045 programs, 0 of them not decoded, 5140009 legacy products, 0 programs with a denormal constant factor
@@ -240,7 +240,7 @@ literal infinity or NaN             224
 literal normal                   680285
 ~~~
 
-## 2e. Bits MODE par étage
+## 2e. MODE bits by stage
 
 ~~~text
 19045 programs in 19045 containers

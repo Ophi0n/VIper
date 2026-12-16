@@ -1,56 +1,56 @@
 # VIper 18 — RX 6700 XT
 
-Campagne du 10 décembre 2026 au commit `353754517d06642ffbb4cc85fecae83f9f8b9f8e`. Carte AMD Radeon RX 6700 XT, 12 243 Mio dédiés, pilote 32.0.21045.29003. GPU intégré non énuméré parmi les adaptateurs matériels actifs. Radeon Chill désactivé globalement, HAGS indéterminé, mode développeur désactivé. RGA 2.15 avec le compilateur `amdxc64.dll` 8.18.10.0500 du pilote actif. Le binaire release avec capture provient de la CI verte du commit épinglé. [Environnement et empreintes](00-environment.md) · [CI archived](https://github.com/Ophi0n/VIper/actions)
+The campaign ran on December 10, 2026 at commit `353754517d06642ffbb4cc85fecae83f9f8b9f8e`. The AMD Radeon RX 6700 XT had 12,243 MiB of dedicated memory and ran driver 32.0.21045.29003. The active hardware adapter list did not include an integrated GPU. Radeon Chill was disabled globally and Developer Mode was off. The HAGS setting was unknown. RGA 2.15 used `amdxc64.dll` 8.18.10.0500 from the active driver. The capture-enabled release binary came from the successful CI run for the pinned commit. [Environment and hashes](00-environment.md) · CI archive
 
-## Mesuré
+## Measurements
 
-| Étape | Résultat et références |
+| Step | Results and references |
 | --- | --- |
-| 0 — Paquet | Copie du paquet chaud de la campagne 17, 107 871 fichiers avant remplacement des binaires. L’artefact release a servi aux mesures et a été restauré après la capture. [Environnement](00-environment.md) |
-| 1 — Justesse | Sur RX 6700 XT et WARP, H1, FMA exacte selon les modèles admis, arrondis f16 et constantes inline 64 bits passent. `v_mad_u64_u32` échoue sur 124 des 324 cas de retenue `i64` indiqués sur le GPU AMD. Aucun écart signalé dans le test en `dwords` ou sur WARP. Sept tests de fences et de files passent. Le banc synthétique Criterion est documenté. [Tests et journaux](01-tests.md) |
-| 2 — Recensement | 19 045 programmes, 37 775 622 instructions, zéro programme non décodé. Le catalogue pondéré compte 121 formes sans niveau de confiance. Les sites touchent 66 programmes chauds pour bfe, 4 pour bfm, 37 pour mad24, 12 pour med3 et 10 pour mul24. Le test legacy compte 5 140 009 produits et zéro programme avec facteur constant dénormalisé. [Instructions, niveaux, sites et MODE par étage](02-counts.md) · [Catalogue](02-catalogue/catalogue.md) |
-| 3 — RGA | 102 programmes traduits par stratégie. La variante de référence reproduit 22 des DXIL du dump et en modifie 80, avec un modèle hôte dépourvu de l’étalonnage formel de la campagne 16. L’appel initial n’a produit aucun listage. La reprise avec 94 signatures explicites et SM6.6 a donné 80 listages par stratégie, avec 14 pixels refusés par RGA et 8 mesh hors de son backend. Chaque variante modifie une partie des ISA comparables. `synth-mad24` retire au total 1 442 VALU et 47 SALU sur les 22 shaders modifiés. `fma-exact` ajoute 644 567 VALU et du scratch sur quatre programmes. Les huit tableaux complets incluent les registres et la couverture. [Exécution initiale](03-rga.md) · [Reprise et comparaisons statiques](03-rga/report.md) |
-| 4 — Chauffe | Interruption du premier lancement sous pression disque et mémoire, puis reprise sur les écritures conservées. Le menu s’est libéré sur la reprise après 484 133 ms et 95 239 pipelines traités. Trois relevés à zéro. [Chauffe et reprise](04-warmup.md) |
-| 5 — Manifeste | 19 048 programmes en 440 s, 0 conservée, 0 modifiée, 27 559 entrées nouvelles, 8 entrées non traduites. Code de sortie 0. [Manifeste](05-manifest.md) |
-| 6 — Contrôle | Attente de 357 655 ms, trois relevés à zéro. Le jeu a pris la clé par sortie sur 19 048 programmes, avec 20 000 lectures affichées, zéro défaut de cache et zéro divergence signalée. [Démarrage de contrôle](06-check.md) |
-| 7 — Chemin critique | Six passes jouées sur trois manches. Une seule paire admise pour le comparatif à cache chaud. A-1 donne 23,7 FPS et 42,1 ms/image, B-1 donne 25,3 FPS et 39,6 ms/image. Rapport B/A de 0,9406 descriptif. Le joueur a signalé « Aucune différence visible » après A-1. [Validation et mesures](07-ab-card-times.md) · [Chemin critique et bornes](07-critical-path.md) |
-| 8 — Capture | Dix cibles, cinq compute et cinq pixel, classées par coût sur l’ensemble des relevés admis. Le build release avec capture termine sa fenêtre de 180 s à 21,8 FPS et 45,9 ms/image dans les relevés CardTimes retenus. Aucun retrait du GPU, aucune compilation signalée dans la fenêtre. La capture compte les appels indirects. Elle ouvre zéro paquet et écrit zéro manifeste. [Cibles, coûts, refus et couverture](08-capture.md) · [Étapes de rejeu](08-autolab.md) |
+| 0 — Package | The campaign started with a copy of the warm-cache package from campaign 17, which contained 107,871 files before binary replacement. The measurements used the release artifact, which was restored after capture. [Environment](00-environment.md) |
+| 1 — Correctness | On the RX 6700 XT and WARP, the tests passed for H1, exact FMA under the accepted models, f16 rounding and 64-bit inline constants. On the AMD GPU, `v_mad_u64_u32` failed 124 of the 324 reported `i64` carry cases. The `dwords` test and WARP reported no mismatches. Seven fence and queue tests passed. The report also documents the synthetic Criterion benchmark. [Tests and logs](01-tests.md) |
+| 2 — Inventory | The inventory covers 19,045 programs and 37,775,622 instructions. All programs decoded. The weighted catalogue contains 121 forms without a confidence level. Candidate sites occur in 66 hot programs for bfe, 4 for bfm, 37 for mad24, 12 for med3 and 10 for mul24. The legacy test counted 5,140,009 products and found no program with a constant denormal factor. [Instructions, levels, sites and MODE by stage](02-counts.md) · [Catalogue](02-catalogue/catalogue.md) |
+| 3 — RGA | Each strategy translated 102 programs. The baseline reproduced 22 DXIL outputs from the dump and changed 80. The host model lacked the formal calibration from campaign 16. The first invocation produced no listings. Retrying with 94 explicit signatures and SM6.6 produced 80 listings per strategy. RGA rejected 14 pixel shaders and its backend did not cover 8 mesh shaders. Each variant changed some of the comparable ISA listings. Across the 22 changed shaders, `synth-mad24` removed a total of 1,442 VALU and 47 SALU instructions. `fma-exact` added 644,567 VALU instructions and required scratch space in four programs. The eight full tables include register usage and coverage. [Initial run](03-rga.md) · [Retry and static comparisons](03-rga/report.md) |
+| 4 — Warm-up | Disk and memory pressure interrupted the first launch. The next launch reused the cache entries already written. The menu accepted input after 484,133 ms and 95,239 processed pipelines. Three reports showed zero pipelines pending. [Warm-up and restart](04-warmup.md) |
+| 5 — Manifest | The tool processed 19,048 programs in 440 s, with 0 entries retained, 0 changed, 27,559 new and 8 untranslated. Exit code 0. [Manifest](05-manifest.md) |
+| 6 — Check | The wait lasted 357,655 ms and three reports showed zero pipelines pending. The game used output-based cache keys for 19,048 programs. The log showed 20,000 reads, zero cache misses and zero mismatches. [Verification launch](06-check.md) |
+| 7 — Critical path | Of six runs across three rounds, only one pair qualified for the warm-cache comparison. A-1 measured 23.7 FPS and 42.1 ms/frame. B-1 measured 25.3 FPS and 39.6 ms/frame. The B/A ratio of 0.9406 is descriptive only. The visual check after A-1 found no visible difference. [Validation and measurements](07-ab-card-times.md) · [Critical path and bounds](07-critical-path.md) |
+| 8 — Capture | The ten targets comprised five compute and five pixel programs, ranked by cost across all retained reports. The capture-enabled release build completed the 180 s window. Retained CardTimes reports showed 21.8 FPS and 45.9 ms/frame. The window had no reported GPU removal or pipeline compilation. Capture counted indirect calls, started zero packages and wrote zero manifests. [Targets, costs, refusals and coverage](08-capture.md) · [Replay steps](08-autolab.md) |
 
-### Chemin critique
+### Critical path
 
-| Quantité de la seule passe instrumentée admise | ms/image |
+| Metric for the only accepted instrumented run | ms/frame |
 | --- | ---: |
-| Image complète | 39,600 |
-| File graphique occupée | 29,950 |
-| File graphique inactive | 10,477 |
-| Inactivité liée à une soumission encore à envoyer | 4,884 |
-| Inactivité derrière une attente de la file de copie | 3,714 |
-| Sommeil de cadence | 0,000 |
-| Image du titre en attente de la carte, W | 0,211 |
-| Seuil s | 1,188 |
+| Full frame | 39.600 |
+| Graphics queue busy | 29.950 |
+| Graphics queue idle | 10.477 |
+| Idle time while a submission was still unsent | 4.884 |
+| Idle time waiting for the copy queue | 3.714 |
+| Frame pacing sleep | 0.000 |
+| Time the game frame spent waiting for the GPU, W | 0.211 |
+| Threshold s | 1.188 |
 
-Les médianes de séries différentes ne s’additionnent pas exactement. Le coût de l’instrumentation et sa borne D restent indéterminés avec une seule paire. R1 à R5 sont écartés sur les valeurs de B-1, et les mesures ne départagent pas R6 et R7. Les bornes par cause et les autres lignes figurent dans [le rapport du chemin critique](07-critical-path.md).
+Medians from separate series do not add up exactly. With only one pair, the instrumentation overhead and its bound D remain unknown. The B-1 values rule out R1 through R5. The measurements cannot distinguish R6 from R7. The [critical path report](07-critical-path.md) gives bounds for each cause and the remaining metrics.
 
-### Écarts et limites
+### Deviations and limitations
 
-- Des analyses statiques indépendantes ont commencé pendant la copie du paquet. Le premier lancement de chauffe a été arrêté lorsque C: et la réserve de mémoire virtuelle sont tombés sous 0,6 Gio. La reprise a gardé le cache écrit. Le temps de chauffe de reprise et celui du démarrage de contrôle décrivent des états de cache différents. [Chauffe](04-warmup.md) · [Contrôle](06-check.md)
-- Le rapport RGA combiné de l’outil refuse plusieurs dossiers qui contiennent chacun un `dxil.json`. Le second essai reprend la procédure documentée de préparation des signatures de la campagne 16, avec un agrégat calculé sur les listages de chaque stratégie. RGA ne renseigne aucune largeur de vague utilisable dans ces résultats. [RGA](03-rga.md)
-- Les passes B-2, B-3 et A-3 ont un relevé avec un pipeline en création dans leur fenêtre. Les manches 2 et 3 sont exclues. Un accident de conduite est signalé sur B-2, sans heure précise. La session a gardé les six passes prévues. Le filtre CardTimes officiel garde aussi des relevés hors des 180 s dès qu’ils atteignent 2 000 draws par image. Leur nombre est consigné. [Validité des passes](07-ab-card-times.md) · [Couverture de B-1](07-critical-path.md)
-- Le bilan de capture compte 34 345 plans entrés. Cinq cibles rencontrent un refus de correspondance avec la copie hôte de la texture et une cible est refusée pour son accès mémoire par adresse ou son usage de structures. Quatre cibles pixel portent des temps non nuls dans CardTimes mais aucun appel attribué par le producteur de paquets. [Lecture des refus](08-capture.md)
+- Independent static analyses started during the package copy. The first warm-up stopped when free space on drive C and the virtual memory reserve both fell below 0.6 GiB. The restart reused the cache entries already written. The resumed warm-up and the verification launch therefore reflect different cache states. [Warm-up](04-warmup.md) · [Verification](06-check.md)
+- The combined RGA report tool rejects multiple directories when each contains a `dxil.json`. The retry followed the signature preparation procedure documented for campaign 16 and aggregated the listings for each strategy. RGA reported no usable wave widths in these results. [RGA](03-rga.md)
+- B-2, B-3 and A-3 each had one report showing pipeline creation within the measurement window, excluding rounds 2 and 3. A driving collision occurred during B-2 at an unknown time. The session kept the six scheduled runs. The standard CardTimes filter also retains reports outside the 180 s window if they reach 2,000 draws per frame. The reports below give the counts. [Run validity](07-ab-card-times.md) · [B-1 coverage](07-critical-path.md)
+- Capture started 34,345 plans. Five targets failed the check for a matching host texture copy. One failed because it accesses memory by address or traces structures. CardTimes measured nonzero GPU times for four pixel targets for which the package recorder attributed no calls. [Analysis of capture refusals](08-capture.md)
 
-### Étapes écartées ou reportées
+### Skipped and deferred steps
 
-| Étape | Raison |
+| Step | Reason |
 | --- | --- |
-| 8a | L’artefact release avec capture a été utilisé. |
-| 8c et 8d | Aucun paquet rejouable. Aucune variante évaluée par Autolab ni par le rejeu de la forme legacy fusionnée. |
-| 8e | Aucun gagnant à vérifier. |
-| Extension de CardTimes, A/B de runtime et vérification longue | Reportés comme le prévoit le protocole. Cela inclut `heap-pass`, `tex-ahead`, `alias-share`, `fed-upload`, `LARP_LATE_MOST` et les A/B de shaders pixel refusés. |
-| Capture complémentaire et adoption après changement de traduction | Reportées. Il manque la couverture du chemin de capture ou un build suivant à valider. |
-| Boucle de recherche et campagnes de laboratoire restantes de la 16 | Reportées, hors des essais de la présente campagne. |
+| 8a | The capture-enabled release artifact was available and used. |
+| 8c and 8d | No replayable packages were available. Neither Autolab nor fused legacy replay evaluated any variants. |
+| 8e | No winner to verify. |
+| CardTimes extensions, runtime A/B tests and extended verification | Deferred under the protocol. This includes `heap-pass`, `tex-ahead`, `alias-share`, `fed-upload`, `LARP_LATE_MOST` and A/B tests for rejected pixel shaders. |
+| Additional capture and adoption after a translation change | Deferred pending capture path coverage or a subsequent build to validate. |
+| Research loop and remaining lab work from campaign 16 | Deferred as outside the scope of this campaign. |
 
-[Protocole, étapes 8 et 9 et travaux reportés](https://github.com/Ophi0n/VIper/blob/viper/night/docs/viper/18-campagne-nuit.md)
+[Protocol, steps 8 and 9, and deferred work](https://github.com/Ophi0n/VIper/blob/353754517d06642ffbb4cc85fecae83f9f8b9f8e/docs/viper/18-campagne-nuit.md)
 
-## Estimé
+## Estimates
 
-Aucun gain de variante n’a été estimé à partir du recensement ou de RGA. Les FPS des deux passes admises et de la capture décrivent ces séances, sans estimation du coût causal de l’instrumentation ou de la capture.
+No performance gains were estimated from the inventory or RGA results. The FPS figures describe the two accepted runs and the capture session. They do not establish how much overhead the instrumentation or capture caused.

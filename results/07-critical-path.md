@@ -1,20 +1,20 @@
-# 07d — Chemin critique de la campagne 18
+# 07d — Campaign 18 critical path
 
-Relevés du côté B instrumenté avec CardTimes. Le seul journal admis est B-1.
-Seule la paire A-1/B-1 est admise. B-2 et B-3 contiennent chacune un relevé avec un pipeline en création dans la fenêtre de jeu. A-3 en contient également un. Les manches 2 et 3 sont exclues et aucune passe de remplacement n’est utilisée.
+CardTimes recorded detailed GPU timings on side B. Only the B-1 log qualified.
+A-1/B-1 was the only valid pair. B-2, B-3 and A-3 each had one report showing pipeline creation during the gameplay window. This excluded rounds 2 and 3. No replacement runs were used.
 
-CardTimes a appliqué son filtre de 2 000 draws par image au journal complet de B-1. Sur les 39 relevés retenus, 34 se trouvent dans la fenêtre de 180 s. Un relevé la précède de 3,3 s et quatre la suivent, jusqu’à +196,2 s. Les chiffres ci-dessous décrivent les 39 relevés conservés par l’outil d’origine.
+CardTimes applied its filter of 2,000 draws per frame to the full B-1 log. Of the 39 retained reports, 34 fell within the 180 s window. One preceded the start by 3.3 s and four came after the end, up to +196.2 s. The figures below cover all 39 reports kept by the original tool.
 
-## Lecture du protocole
+## Applying the protocol
 
-**Cas non établi.** Dans la passe B-1, I dépasse le seuil s et B reste sous 97 % de F_A, ce qui écarte R1. Le sommeil de cadence S est à 0,000 ms et W est inférieur à s, ce qui écarte R2 à R5. La comparaison A/B ne contient qu’une passe de chaque côté. Sa borne bootstrap n’est pas utilisable comme h et D reste non mesuré. Les résultats disponibles ne départagent donc pas R6 et R7.
+**Classification unresolved.** In B-1, I exceeds the threshold s and B stays below 97% of F_A, ruling out R1. Frame pacing sleep S is 0.000 ms and W is below s, ruling out R2 through R5. The A/B comparison has just one run per side. Its bootstrap bound cannot serve as h, so D remains unmeasured. The available results cannot distinguish R6 from R7.
 
-| Condition prioritaire | Valeurs non mesurées |
+| Priority condition | Missing measurements |
 | --- | --- |
-| R6 | D (borne issue de F_A et h) |
-| R7 | D (borne issue de F_A et h) |
+| R6 | D (bound derived from F_A and h) |
+| R7 | D (bound derived from F_A and h) |
 
-| Symbole | Quantité | Valeur |
+| Symbol | Quantity | Value |
 | --- | --- | ---: |
 | F | frame | 39.600 |
 | B | card busy | 29.950 |
@@ -23,22 +23,22 @@ CardTimes a appliqué son filtre de 2 000 draws par image au journal complet de 
 | W | the title's frame waiting for the card | 0.211 |
 | I_copy | card idle: a submission sent and not begun, behind a wait for the copy queue | 3.714 |
 | I_unsent | card idle: a submission not yet sent | 4.884 |
-| F_A | A, médiane de ms/image dans le résumé | 42.100 |
-| h | B/A pour game.frame_ms, borne haute à 95 % | non mesuré |
-| s | 3 % de F | 1.188 |
-| D | max(0, F_A × (h − 1)) | non mesuré |
+| F_A | A, median ms/frame in the summary | 42.100 |
+| h | Upper 95% bound on B/A for game.frame_ms | unmeasured |
+| s | 3% of F | 1.188 |
+| D | max(0, F_A × (h − 1)) | unmeasured |
 
-Les temps et bornes sont en millisecondes par image. h est un ratio. D impute tout le coût possible de l’instrumentation au côté CPU.
+Times and bounds are in milliseconds per frame. The value h is a ratio. D assigns all potential instrumentation overhead to the CPU.
 
-## Relevé de la passe instrumentée
+## Instrumented run
 
-La dispersion entre passes ne peut pas être mesurée avec un seul journal admis.
+A single qualifying log cannot show the spread between runs.
 
-| Passe | Relevés CardTimes | F, ms | I, ms | W, ms |
+| Run | CardTimes reports | F, ms | I, ms | W, ms |
 | --- | ---: | ---: | ---: | ---: |
 | B-1 | 39 | 39.600 | 10.477 | 0.211 |
 
-## Tous les relevés CardTimes retenus
+## All retained CardTimes reports
 
 39 reports kept of 91 frame lines, 39 of them with the card's times.
 
@@ -76,9 +76,9 @@ The frame without one cause of the card's idle time. BOUNDS, not predictions: ea
 | a submission sent and not begun, no wait put on the queue | 0.676 | 38.924 | 25.7 | 39.389 | 25.4 |
 | lists of one submission | 1.251 | 38.349 | 26.1 | 39.389 | 25.4 |
 
-### Temps GPU par programme
+### GPU time by program
 
-Médianes et percentiles calculés sur les relevés qui contiennent le programme. Les trois programmes demandés par défaut précèdent les 30 autres les plus lourds quand ils sont disponibles.
+Medians and percentiles use only reports that contain the program. The three programs requested by default appear first when available, followed by the 30 most expensive remaining programs.
 
 | program | samples | median | mean | p5 | p95 |
 |---|---:|---:|---:|---:|---:|
@@ -116,7 +116,7 @@ Médianes et percentiles calculés sur les relevés qui contiennent le programme
 | 3b471c122be79b3e.compute | 1 | 0.185 | 0.185 | 0.185 | 0.185 |
 | 48e74d16cbfa45e3.pixel | 1 | 0.185 | 0.185 | 0.185 | 0.185 |
 
-### Classement des captures
+### Capture ranking
 
 | program over all reports | listed in | ms a frame | at most |
 |---|---:|---:|---:|
@@ -152,7 +152,7 @@ Médianes et percentiles calculés sur les relevés qui contiennent le programme
 | 1cd9bc634417a981.pixel | 35 of 39 | 0.122 | 0.133 |
 | 84fa3f0e36ec63f4.pixel | 28 of 39 | 0.115 | 0.137 |
 
-### Travail propre de la couche
+### Work performed by the layer itself
 
 | work | samples | median | mean | p5 | p95 |
 |---|---:|---:|---:|---:|---:|
@@ -165,7 +165,7 @@ Médianes et percentiles calculés sur les relevés qui contiennent le programme
 | layer: mip handles' copies | 1 | 0.200 | 0.200 | 0.200 | 0.200 |
 | layer: copies back behind the lists | 36 | 0.195 | 0.195 | 0.190 | 0.199 |
 
-### Temps entre les listes
+### Time between command lists
 
 | between lists | samples | median | mean | p5 | p95 |
 |---|---:|---:|---:|---:|---:|

@@ -1,12 +1,12 @@
-# 05 — Manifeste de traduction
+# 05 — Translation manifest
 
-Commande exécutée avec le jeu fermé, sur la copie VIper 18 et son enregistrement hôte du premier démarrage.
+The command ran with the game closed, using the VIper 18 copy and its host record from the first launch.
 
-Code de sortie 0. Manifeste écrit selon le journal oui.
+The command exited with code 0. The log confirmed that the manifest was written.
 
-## Sortie de la commande
+## Command output
 
 - programs  : 19048 in 440 s
 - entries   : 0 kept, 0 changed, 27559 new, 8 not translated
 
-Les huit entrées non traduites gardent leur chemin de repli par les sources. Elles peuvent déclencher un travail au démarrage. Le manifeste ne contient que les sorties calculées.
+The eight untranslated entries still fall back to the translator sources and may trigger work at startup. The manifest contains only the outputs that were computed.

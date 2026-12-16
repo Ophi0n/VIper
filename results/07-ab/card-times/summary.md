@@ -1,7 +1,7 @@
 # Bench card-times
 
-- A : paquet de campagne, larp.exe 07DAD6EDCA35, variables []
-- B : paquet de campagne, larp.exe 07DAD6EDCA35, variables [LARP_CARD_TIMES=1]
+- A uses the campaign package, larp.exe 07DAD6EDCA35, variables []
+- B uses the campaign package, larp.exe 07DAD6EDCA35, variables [LARP_CARD_TIMES=1]
 
 Reports kept: frame lines of 2000 draws/frame or more. A and B are medians over every kept report of the side; the spread is the largest gap between the medians of one side's runs.
 

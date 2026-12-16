@@ -1,9 +1,9 @@
-# 08 — Rejeu et vérification
+# 08 — Replay and verification
 
-| Étape | État | Condition manquante ou raison |
+| Step | Status | Missing prerequisite or reason |
 | --- | --- | --- |
-| 8a, repli diagnostic | Sans objet | L’artefact release avec capture était disponible et a été utilisé. |
-| 8b, capture | Exécutée, 0 paquet | Refus pendant la construction du plan. Les issues des dix cibles sont dans le [rapport de capture](08-capture.md). |
-| 8c, Autolab | Non exécutée | Aucun manifeste de paquet rejouable. La garde de traduction, les A/A, les temps de variantes et les coûts de l’exactitude restent sans mesure. |
-| 8d, multiplication-addition legacy fusionnée | Non exécutée | Aucun paquet pour les verdicts as-captured et fused. |
-| 8e, contrôle en jeu | Non exécutée | Aucun gagnant de rejeu à vérifier. |
+| 8a, diagnostic fallback | Not needed | The capture-enabled release artifact was available and used. |
+| 8b, capture | Ran, 0 packages | Capture failed during plan construction. The [capture report](08-capture.md) lists the outcomes for all ten targets. |
+| 8c, Autolab | Not run | No replayable package manifest was available. The translation check, A/A comparisons, variant timings and costs of exactness remain unmeasured. |
+| 8d, fused legacy multiply-add | Not run | No package was available for the as-captured and fused verdicts. |
+| 8e, in-game check | Not run | No replay winner to verify. |
