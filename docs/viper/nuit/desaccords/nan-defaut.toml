@@ -31,7 +31,7 @@ nom = "RX 5700 XT captures show v_mad_f32(0, inf, 1) = 0xffc00000"
 racine = "H-gfx1010"
 nature = "capture-materielle"
 appareil = "gfx1010, AMD Radeon RX 5700 XT"
-lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (vecteurs mad1010-007, -024)"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (test vectors mad1010-007, -024)"
 lecture = "NegFFC00000"
 
 [[source]]
@@ -39,7 +39,7 @@ nom = "RX 6800 XT captures show v_interp_p1_f32 0x00000001 × +inf = 0xffc00000 
 racine = "H-gfx1030"
 nature = "capture-materielle"
 appareil = "gfx1030, AMD Radeon RX 6800 XT"
-lieu = "emulation/rocjitsu/lib/arith/tests/graphics/interp_gfx10_test.cpp:542-560 (vecteur interp1030-007) ; lib/arith/tests/dot/dot2_test.cpp"
+lieu = "emulation/rocjitsu/lib/arith/tests/graphics/interp_gfx10_test.cpp:542-560 (test vector interp1030-007) ; lib/arith/tests/dot/dot2_test.cpp"
 lecture = "NegFFC00000"
 
 [[source]]
@@ -57,6 +57,6 @@ protocole = "Load a = 0 and b = +inf from a buffer and write asuint(a * b). Repe
 
 [viper]
 choix = "Both interpreters use Pos7FC00000. The translation returns the host's result."
-lieu = "crates/larp-shader/vir/spec.rs ; vir/interp.rs ; difftest/console.rs (nan_of de dxil.rs)"
+lieu = "crates/larp-shader/vir/spec.rs ; vir/interp.rs ; difftest/console.rs (nan_of from dxil.rs)"
 risque = "Low visual risk. Bit-for-bit oracle comparisons and game code that checks the sign of a NaN with asuint can observe the difference. Discrepancies were observed for mad1010-007 and mad1010-024 across the derived interpreter, console interpreter and translation."
 correction_proposee = "Use 0xFFC0_0000 in spec.rs and interp.rs when no operand is a NaN (the DefaultNan::NegFFC00000 hypothesis), based on gfx1010 and gfx1030 captures. Confirm it on gfx1031 with the D3D12 probe above."

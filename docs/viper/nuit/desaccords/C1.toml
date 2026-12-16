@@ -45,7 +45,7 @@ nom = "RX 5700 XT legacy MAD captures show +0 for (-0) × 1 + (-0) and for 0 × 
 racine = "H-gfx1010"
 nature = "capture-materielle"
 appareil = "gfx1010, AMD Radeon RX 5700 XT"
-lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (vecteurs mad1010-011, -014, -028)"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (test vectors mad1010-011, -014, -028)"
 lecture = "PlusZero"
 
 [test_materiel]

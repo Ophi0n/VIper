@@ -50,7 +50,7 @@ fn run(variant: &str, samples: Vec<f64>) -> Run {
 #[test]
 fn the_bench_definition_of_the_architecture_reads() {
     let line = r#"{"schema": "viper.bench/1", "id": "cpu.shader.translate", "version": 1,
-        "description": "Traduction complète d'un programme synthétique", "kind": "cpu",
+        "description": "Full translation of a synthetic program", "kind": "cpu",
         "metric": {"name": "time_per_op", "unit": "ns", "better": "lower", "mode": "latency"},
         "ops_per_iteration": 1, "params": {"size": [64, 512, 4096], "threads": [1, 4, 8]},
         "protocol": {"warmup_s": 1.0, "processes": 5, "samples_per_process": 50, "order": "random"},

@@ -37,7 +37,7 @@ lecture = "Fused"
 nom = "llvm-mc-18 -mcpu=gfx1030 decoder cross-check on the VIper corpus"
 racine = "R2"
 nature = "genere-du-document"
-lieu = "crates/larp-shader/vir/oracle/llvm.rs ; .github/workflows/oracles.yml ; Ã©carts connus dans vir/oracle/llvm_known.toml"
+lieu = "crates/larp-shader/vir/oracle/llvm.rs ; .github/workflows/oracles.yml ; known differences in vir/oracle/llvm_known.toml"
 lecture = "Fused"
 
 [[source]]
@@ -66,7 +66,7 @@ nom = "RX 5700 XT captures show two roundings for v_mad_legacy_f32 (0x3f800001 Ã
 racine = "H-gfx1010"
 nature = "capture-materielle"
 appareil = "gfx1010, AMD Radeon RX 5700 XT"
-lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:194 (vecteurs mad1010-001, -002)"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:194 (test vectors mad1010-001, -002)"
 lecture = "SeparatelyRounded"
 
 [test_materiel]

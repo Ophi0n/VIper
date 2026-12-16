@@ -16,7 +16,7 @@ enonce = "With DX10_CLAMP clear, clamp preserves NaN and quiets it if IEEE = 1."
 nom = "RDNA 2 ISA guide, MODE register, DX10_CLAMP bit 8. When set, NaN yields 0. When clear, NaN passes through. It documents both values and leaves the title's setting unspecified"
 racine = "R1"
 nature = "document"
-lieu = "rdna2-shader-instruction-set-architecture.pdf, table du registre MODE (kuhar/amdgpu-isa-manuals rdna2/README.md, champ DX10_CLAMP)"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, MODE register table (kuhar/amdgpu-isa-manuals rdna2/README.md, DX10_CLAMP field)"
 lecture = "muet"
 
 [[source]]
@@ -38,7 +38,7 @@ nom = "RX 6800 XT captures of v_cvt_f16_f32 / v_cvt_f32_f64 with clamp applied t
 racine = "H-gfx1030"
 nature = "capture-materielle"
 appareil = "gfx1030, AMD Radeon RX 6800 XT"
-lieu = "emulation/rocjitsu/tests/valu_fp_mode_test.cpp:3455-3462 (cvt1030-001 à -004) ; lib/arith/tests/graphics/interp_gfx10_test.cpp:560 (interp1030-016)"
+lieu = "emulation/rocjitsu/tests/valu_fp_mode_test.cpp:3455-3462 (cvt1030-001 to -004) ; lib/arith/tests/graphics/interp_gfx10_test.cpp:560 (interp1030-016)"
 lecture = "muet"
 
 [[source]]
@@ -46,7 +46,7 @@ nom = "RX 5700 XT clamped MAD vectors (evidence inferred from the check_gfx1010 
 racine = "H-gfx1010"
 nature = "capture-materielle"
 appareil = "gfx1010, AMD Radeon RX 5700 XT"
-lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp (mad1010-120 à -129)"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp (mad1010-120 to -129)"
 lecture = "muet"
 
 [[source]]

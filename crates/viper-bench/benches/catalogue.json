@@ -3,7 +3,7 @@
     "schema": "viper.bench/1",
     "id": "cpu.descriptor.sampler_lookup.model",
     "version": 1,
-    "description": "Modèle portable du regard d'un draw sur un emplacement de sampler : sampler_stands (chargements atomiques et lecture d'enregistrement sous verrou de séquence) contre les premières lignes de make_from (verrou de bande, verrou global des vues, copie de la vue)",
+    "description": "Portable sampler lookup model. Compare sampler_stands (atomic loads and a seqlock read) with the start of make_from (stripe lock, global view lock and view copy).",
     "kind": "cpu",
     "bench": "sampler",
     "harness": "criterion",
@@ -20,7 +20,7 @@
       "work": [0, 300, 3000],
       "writer": [false, true]
     },
-    "plan": "threads x dist à miss 0, work 0, sans écrivain ; miss 2 et 10 à 4 threads, uniform ; écrivain à 1, 4 et 8 threads, uniform ; work 300 et 3000 avec miss 2 et écrivain à 1 et 8 threads",
+    "plan": "Cross thread counts with distributions at miss 0, work 0 and no writer. Test misses of 2 and 10 with four threads and a uniform distribution. Test a writer with 1, 4 and 8 threads under uniform access. Test work of 300 and 3000 with miss 2 and a writer at 1 and 8 threads.",
     "protocol": { "warmup_s": 3.0, "measurement_s": 5.0, "samples_per_process": 100, "processes": 5, "order": "random" },
     "threshold_pct": 2.0,
     "floor": 0.2,

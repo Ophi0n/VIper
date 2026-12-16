@@ -16,7 +16,7 @@ enonce = "The zero check sees the raw operand. A denormal is treated as nonzero,
 nom = "RDNA 2 ISA guide"
 racine = "R1"
 nature = "document"
-lieu = "rdna2-shader-instruction-set-architecture.pdf, 6.4 (FP_DENORM) et 12.7 : muet sur l'ordre"
+lieu = "rdna2-shader-instruction-set-architecture.pdf, 6.4 (FP_DENORM) and 12.7 do not specify the order"
 lecture = "muet"
 
 [[source]]
@@ -45,7 +45,7 @@ nom = "RX 5700 XT capture of v_mad_legacy_f32(0x00000001, 0x7f800001, 0) = 0 (de
 racine = "H-gfx1010"
 nature = "capture-materielle"
 appareil = "gfx1010, AMD Radeon RX 5700 XT"
-lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (vecteur mad1010-017)"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (test vector mad1010-017)"
 lecture = "AfterFlush"
 
 [test_materiel]

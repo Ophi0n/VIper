@@ -17,7 +17,7 @@ nom = "RX 5700 XT captures of v_mad_f32 / v_mad_legacy_f32 with neg on src0 = 0x
 racine = "H-gfx1010"
 nature = "capture-materielle"
 appareil = "gfx1010, AMD Radeon RX 5700 XT"
-lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp (vecteurs mad1010-116 à -119)"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp (test vectors mad1010-116 to -119)"
 lecture = "SignFlipped"
 
 [[source]]
@@ -39,7 +39,7 @@ lecture = "SignFlipped"
 nom = "VIper's translation returns 0xfff983cb in the DXIL interpreter (original sign, quieted)"
 racine = "V"
 nature = "modele-de-compilateur"
-lieu = "crates/larp-shader/src/emit/lower.rs (modificateur neg) ; difftest/dxil.rs"
+lieu = "crates/larp-shader/src/emit/lower.rs (neg modifier) ; difftest/dxil.rs"
 lecture = "Arithmetic"
 
 [test_materiel]

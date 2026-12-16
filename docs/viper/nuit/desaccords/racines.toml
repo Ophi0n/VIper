@@ -1,11 +1,11 @@
 # Roots of the sources cited in the registry (docs/viper/nuit/references-isa.md, section 2.3,
-# on the viper/night branch). Count distinct roots to assess independence. Two sources
+# at revision bc178fc0). Count distinct roots to assess independence. Two sources
 # that share a root or derive from one another contribute dependent evidence.
 # `derive_de` lists the roots on which some or all of a root's claims depend.
 
 [[racine]]
 id = "R1"
-nom = "Documentation AMD"
+nom = "AMD documentation"
 membres = ["RDNA 2 ISA guide (PDF, 30 November 2020)", "RDNA 2 MR-ISA XML (MIT, ROCm/rocm-systems@097bd950)", "gem5 descriptions", "RDNA 3 guide pseudocode"]
 nature = "document"
 derive_de = []

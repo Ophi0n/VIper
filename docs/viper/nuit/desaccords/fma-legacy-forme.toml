@@ -45,7 +45,7 @@ nom = "RX 5700 XT capture of v_mad_legacy_f32(-0, 1, -0) = +0"
 racine = "H-gfx1010"
 nature = "capture-materielle"
 appareil = "gfx1010, AMD Radeon RX 5700 XT"
-lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (vecteur mad1010-028)"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (test vector mad1010-028)"
 lecture = "AddC"
 
 [test_materiel]

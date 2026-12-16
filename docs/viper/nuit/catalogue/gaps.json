@@ -43,15 +43,15 @@
   "usage": "docs/viper/nuit/catalogue/usage-2026-12-09-rx6700xt.json"
 },
 "levels": [
-{"id":"non_implemente","label":"non implémenté"},
-{"id":"implemente_non_verifie","label":"implémenté non vérifié"},
-{"id":"verifie_par_tests","label":"vérifié par tests"},
-{"id":"verifie_par_reference_independante","label":"vérifié par une référence indépendante"},
-{"id":"prouve_dans_un_modele","label":"prouvé dans un modèle"},
-{"id":"valide_materiel_hote","label":"validé sur le matériel hôte"},
-{"id":"valide_console","label":"validé sur la console"},
-{"id":"refute_par_contre_exemple","label":"réfuté par un contre-exemple"},
-{"id":"indetermine","label":"comportement indéterminé ou insuffisamment documenté"}
+{"id":"non_implemente","label":"unimplemented"},
+{"id":"implemente_non_verifie","label":"implemented, unverified"},
+{"id":"verifie_par_tests","label":"verified by tests"},
+{"id":"verifie_par_reference_independante","label":"verified by an independent reference"},
+{"id":"prouve_dans_un_modele","label":"proved in a model"},
+{"id":"valide_materiel_hote","label":"validated on host hardware"},
+{"id":"valide_console","label":"validated on the console"},
+{"id":"refute_par_contre_exemple","label":"refuted by a counterexample"},
+{"id":"indetermine","label":"undetermined or insufficiently documented behaviour"}
 ],
 "summary": {
   "console_interpreter": {
@@ -79,55 +79,55 @@
     "implemente_non_verifie": {
       "forms": 963,
       "instructions": 529,
-      "label": "implémenté non vérifié",
+      "label": "implemented, unverified",
       "occurrences": 5650079
     },
     "indetermine": {
       "forms": 299,
       "instructions": 98,
-      "label": "comportement indéterminé ou insuffisamment documenté",
+      "label": "undetermined or insufficiently documented behaviour",
       "occurrences": 17632621
     },
     "non_implemente": {
       "forms": 506,
       "instructions": 403,
-      "label": "non implémenté",
+      "label": "unimplemented",
       "occurrences": 0
     },
     "prouve_dans_un_modele": {
       "forms": 215,
       "instructions": 183,
-      "label": "prouvé dans un modèle",
+      "label": "proved in a model",
       "occurrences": 13688635
     },
     "refute_par_contre_exemple": {
       "forms": 25,
       "instructions": 23,
-      "label": "réfuté par un contre-exemple",
+      "label": "refuted by a counterexample",
       "occurrences": 2948688
     },
     "valide_console": {
       "forms": 0,
       "instructions": 0,
-      "label": "validé sur la console",
+      "label": "validated on the console",
       "occurrences": 0
     },
     "valide_materiel_hote": {
       "forms": 0,
       "instructions": 0,
-      "label": "validé sur le matériel hôte",
+      "label": "validated on host hardware",
       "occurrences": 0
     },
     "verifie_par_reference_independante": {
       "forms": 204,
       "instructions": 120,
-      "label": "vérifié par une référence indépendante",
+      "label": "verified by an independent reference",
       "occurrences": 21130910
     },
     "verifie_par_tests": {
       "forms": 210,
       "instructions": 159,
-      "label": "vérifié par tests",
+      "label": "verified by tests",
       "occurrences": 20034154
     }
   },

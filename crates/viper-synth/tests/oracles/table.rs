@@ -24,8 +24,7 @@ pub const LLVM: &str = "LLVM AMDGPU backend (llvm-project main, llvm/lib/Target/
 pub const ACO: &str = "Mesa ACO (mesa main, src/amd/compiler)";
 pub const GEM5: &str = "gem5 Vega GPU model (stable 9d368896, src/arch/amdgpu/vega/insts)";
 pub const GEM5_NOW: &str = "gem5 Vega GPU model (branch stable as read on 2026-12-10, src/arch/amdgpu/vega/insts)";
-/// Read for VIper by another work of the same night (`docs/viper/nuit/references-isa.md`,
-/// branch `viper/night`); cited as that document reports them.
+/// Sources as recorded in docs/viper/nuit/references-isa.md at revision bc178fc0.
 pub const XML: &str = "AMD machine-readable ISA, RDNA 2 XML (as docs/viper/nuit/references-isa.md, 1.2, reads it)";
 pub const ROCJITSU: &str = "AMD rocjitsu, rj-arith (rocm-systems 097bd950, as docs/viper/nuit/references-isa.md, 1.3, reads it)";
 

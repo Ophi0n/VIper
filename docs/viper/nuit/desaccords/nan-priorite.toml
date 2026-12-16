@@ -21,7 +21,7 @@ nom = "RX 6800 XT capture of v_interp_p2_f32 shows 0 × inf + 0xffc00001 returni
 racine = "H-gfx1030"
 nature = "capture-materielle"
 appareil = "gfx1030, AMD Radeon RX 6800 XT"
-lieu = "emulation/rocjitsu/lib/arith/tests/graphics/interp_gfx10_test.cpp:553-559 (vecteurs interp1030-012, -013)"
+lieu = "emulation/rocjitsu/lib/arith/tests/graphics/interp_gfx10_test.cpp:553-559 (test vectors interp1030-012, -013)"
 lecture = "InvalidFirst"
 
 [[source]]

@@ -63,3 +63,9 @@ Use the generated PowerShell commands in `autolab.md` with `scripts/bench/Run-Be
 ```
 
 The verifier checks for pipeline compilation and for the expected per-program settings and digest. Compare the selected programs and overall frame times. Use complete paired rounds and review refusals or ambiguous verdicts before claiming a game-side gain. See the [benchmark runner](../../../scripts/bench/README.md) for command parameters.
+
+## A measured replay
+
+For dispatch `f8425d3c03df62a0`, the capture included four resources and two observable outputs. The original and the retranslated shader matched both output hashes on the RX 6700 XT. The hardware test used isolated dispatches, seed 41, two processes and a 2% threshold. Both A/A controls passed after 1,000 paired rounds each.
+
+The two baseline measurements were 177.60 and 177.88 µs per dispatch. All seven variants matched the captured outputs. None passed the performance threshold. The four variants with `FMA_FORM=exact` took 2.30–2.32 times as long as baseline. These measurements cover a single dispatch and say nothing about whole-frame gains. [Archived experiment](https://github.com/Ophi0n/VIper/blob/bc178fc00eb6cdf35abd8d5fce492b27bad1686e/docs/viper/nuit/capture-couverture.md)

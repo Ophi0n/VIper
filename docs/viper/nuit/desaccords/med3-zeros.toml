@@ -23,8 +23,8 @@ lecture = "FloatEq"
 nom = "rocjitsu reports measuring -0 < +0 on gfx1010, gfx1030, gfx1100 and MI350X"
 racine = "H-gfx1030"
 nature = "capture-materielle"
-appareil = "gfx1030, AMD Radeon RX 6800 XT (et gfx1010)"
-lieu = "emulation/rocjitsu/tests/legacy_minmax_test.cpp:338-397 (vecteurs med3-001 à med3-020)"
+appareil = "gfx1030, AMD Radeon RX 6800 XT (and gfx1010)"
+lieu = "emulation/rocjitsu/tests/legacy_minmax_test.cpp:338-397 (test vectors med3-001 to med3-020)"
 lecture = "SignedOrder"
 
 [[source]]

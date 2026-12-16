@@ -24,7 +24,7 @@ nom = "RX 6800 XT captures show that v_interp_p1_f32 follows MODE.FP_DENORM (0x0
 racine = "H-gfx1030"
 nature = "capture-materielle"
 appareil = "gfx1030, AMD Radeon RX 6800 XT"
-lieu = "emulation/rocjitsu/lib/arith/tests/graphics/interp_gfx10_test.cpp:542-560 (vecteurs interp1030-004, -005)"
+lieu = "emulation/rocjitsu/lib/arith/tests/graphics/interp_gfx10_test.cpp:542-560 (test vectors interp1030-004, -005)"
 lecture = "Flush"
 
 [[source]]
@@ -32,7 +32,7 @@ nom = "RX 5700 XT captures show that f32 MAD flushes the inputs, product, and ou
 racine = "H-gfx1010"
 nature = "capture-materielle"
 appareil = "gfx1010, AMD Radeon RX 5700 XT"
-lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (mad1010-003 à -006, -029 à -032, -077, -078)"
+lieu = "emulation/rocjitsu/lib/arith/tests/fp/separately_rounded_mad_test.cpp:176-221 (mad1010-003 to -006, -029 to -032, -077, -078)"
 lecture = "Flush"
 
 [[source]]

@@ -30,7 +30,7 @@ lecture = "Src0"
 nom = "VIper's Bin::FMin/FMax return b when a is a NaN"
 racine = "V"
 nature = "modele-de-compilateur"
-lieu = "crates/larp-shader/vir/interp.rs:100-101 ; difftest/console.rs (min_max : nan_of des deux)"
+lieu = "crates/larp-shader/vir/interp.rs:100-101 ; difftest/console.rs (min_max applies nan_of to both inputs)"
 lecture = "Src1"
 
 [test_materiel]

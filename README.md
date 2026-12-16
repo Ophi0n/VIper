@@ -22,7 +22,7 @@
 
 VIper builds on LarpCity. Its experimental capture build can save a compute dispatch with its inputs and expected outputs. You can close the game, change the shader translator, then replay that exact workload on your GPU.
 
-On a Radeon RX 6700 XT, [one captured dispatch](https://github.com/Ophi0n/VIper/blob/bc178fc00eb6cdf35abd8d5fce492b27bad1686e/docs/viper/nuit/capture-couverture.md) took about **178 µs**. All seven alternative translations reproduced both outputs. None beat the original. Four took over twice as long. That was a useful result to get without playing the same scene seven more times.
+On a Radeon RX 6700 XT, [one captured dispatch](docs/viper/lab/autolab.md#a-measured-replay) took about **178 µs**. All seven alternative translations reproduced both outputs. None beat the original. Four took over twice as long. That was a useful result to get without playing the same scene seven more times.
 
 | If you want to… | Start here |
 | --- | --- |
