@@ -21,4 +21,6 @@ Huge thanks to everyone whose PRs, debugging, DRED/RGD captures, and hardware te
 
 ## Licensing
 
+SPDX-License-Identifier: GPL-3.0-or-later
+
 VIper is distributed under [GPL-3.0-or-later](LICENSE). Third-party components retain their own licenses, including [D3D12 Memory Allocator](crates/larp-gpu/d3d12ma/LICENSE.txt), its [notices](crates/larp-gpu/d3d12ma/NOTICES.txt) and [NVIDIA Image Scaling](crates/larp-gpu/src/nis/LICENSE.txt).
