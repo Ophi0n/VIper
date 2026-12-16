@@ -9,10 +9,11 @@
 </p>
 
 <p align="center">
+  <a href="https://github.com/Ophi0n/VIper/releases/latest">Latest release</a> ·
   <a href="#inside-the-lab">Inside the lab</a> ·
   <a href="#frame-times">Frame times</a> ·
   <a href="#build-and-test">Build and test</a> ·
-  <a href="#a-note-from-ophion">Community</a>
+  <a href="#community">Community</a>
 </p>
 
 ## Inside the lab
@@ -29,7 +30,7 @@ On a Radeon RX 6700 XT, [one captured dispatch](https://github.com/Ophi0n/VIper/
 | Try a different translation | [Synth and Verify](docs/viper/nuit/oracles.md) search for equivalent rewrites, check their assumptions and keep counterexamples. |
 | Test it on hardware | [Autolab](docs/viper/lab/autolab.md) checks outputs, measures noise against a copy of the baseline and times variants in pairs. |
 
-**Where this can go next.** Does a faster translation on RDNA 2 still win on another GPU? Forks can share [rewrite rules](docs/viper/nuit/synth/rules.jsonl) and synthetic tests, then measure them against local captures. The [session script](scripts/capture/Research-Session.ps1) sets unstable samples aside so the rest of the queue can run. Capture coverage is still partial. Keep game files, captures, saves and raw logs private.
+**Does a faster translation on RDNA 2 still win on another GPU?** Forks can share [rewrite rules](docs/viper/nuit/synth/rules.jsonl) and synthetic tests, then measure them against local captures. The [session script](scripts/capture/Research-Session.ps1) sets unstable samples aside so the rest of the queue can run. Capture coverage is still partial. Keep game files, captures, saves and raw logs private.
 
 ## Frame times
 
@@ -92,7 +93,7 @@ cargo build --locked --release -p larp
 cargo test --locked --release -p viper-record -p viper-capture -p viper-synth -p viper-lab -p viper-probe
 ```
 
-In a separate copy of a compatible FULL package, place `target\release\larp.exe` and the matching `target\shader-replace\` under `bin\`. Run `configure.cmd`, then `series-s.cmd` or `series-x.cmd`. Stage this build before [building with capture](docs/viper/lab/autolab.md). Both builds write the same executable name.
+The [Windows update](https://github.com/Ophi0n/VIper/releases/latest) requires an existing compatible FULL package. For a source build, place `target\release\larp.exe` and the matching `target\shader-replace\` under `bin\` in a separate copy of that package. Run `configure.cmd`, then `series-s.cmd` or `series-x.cmd`. Stage this build before [building with capture](docs/viper/lab/autolab.md). Both builds write the same executable name.
 
 The repository does not include game files. Supply your own lawfully obtained copy. VIper is independent of the game's developer and publisher.
 
@@ -100,18 +101,18 @@ The repository does not include game files. Supply your own lawfully obtained co
 
 </details>
 
-## A note from Ophion
+## Community
 
-I started VIper as a personal experiment. I had one PC and a lot of questions about where each frame went. I'm sharing the tools because you might ask a better question, or get a completely different answer on your hardware.
+VIper began as a personal experiment. I’m sharing it because I’d love to see what you discover on different hardware.
 
-I may drop in with an update when I have something worth sharing. I won't be maintaining a release schedule or keeping up with every issue. Please don't wait for me to merge a patch before putting it to use.
+[Pull requests](CONTRIBUTING.md) are welcome. I may publish occasional updates, but I can’t promise a review or a merge. If you want to keep building on an idea, start a fork and share it with the community.
 
 **Feel free to fork, experiment, improve things, and take this project further than I ever could.**
-
-If you find something surprising, I'd love to see your fork or a small example I can run.
 
 **Ophion** · [Fluxer](https://fluxer.com/) `Ophion#1082` · [GitHub](https://github.com/Ophi0n)
 
 ---
 
-[GPL-3.0-or-later](LICENSE) · Built on the work of LarpCity, Larp-AMD, CNF, VIctory, Darner and their [contributors](AUTHORS.md).
+[GPL-3.0-or-later](LICENSE) · [Report a security issue](SECURITY.md)
+
+Built on the work of LarpCity, Larp-AMD, CNF, VIctory, Darner and their [contributors](AUTHORS.md).
