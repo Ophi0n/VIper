@@ -1,18 +1,18 @@
-# Campagne 17 — Programmes de calcul à capturer
+# Campaign 17 — Compute programs selected for capture
 
-Les deux fenêtres chronométrées de 180 s sont retenues. Cardtimes ne garde que les relevés en jeu avec au moins 2 000 draws par image. Le classement utilise la médiane des millisecondes GPU par image sur les relevés qui mentionnent chaque programme.
+The ranking uses both 180 s benchmark windows. CardTimes retains only in-game samples with at least 2,000 draws per frame. Each program ranks by its median GPU time per frame across the samples that list it.
 
-| Passe | Relevés en jeu | FPS natifs médians | Temps d’image médian |
+| Run | In-game samples | Median native FPS | Median frame time |
 | --- | ---: | ---: | ---: |
-| A-1 | 34 | 25,0 | 40,0 ms |
-| A-2 | 35 | 25,2 | 39,7 ms |
+| A-1 | 34 | 25.0 | 40.0 ms |
+| A-2 | 35 | 25.2 | 39.7 ms |
 
-A-2 contient un relevé avec un pipeline en création à 174,9 s. Le propriétaire a choisi de garder toute la passe dans le classement, y compris ce relevé.
+One sample in A-2 showed a pipeline being created at 174.9 s. The ranking includes the entire run, including that sample.
 
-| Programme | Millisecondes GPU médianes par image | Relevés où il apparaît |
+| Program | Median GPU time per frame (ms) | Samples listing the program |
 | --- | ---: | ---: |
-| 191ecaed66eea3b1.compute | 1,031 | 15 |
-| 90f66a7ce8cd6085.compute | 0,715 | 30 |
-| 915ed81ea580a276.compute | 0,638 | 34 |
-| f8425d3c03df62a0.compute | 0,556 | 4 |
-| df3aef23e6df0b24.compute | 0,530 | 20 |
+| 191ecaed66eea3b1.compute | 1.031 | 15 |
+| 90f66a7ce8cd6085.compute | 0.715 | 30 |
+| 915ed81ea580a276.compute | 0.638 | 34 |
+| f8425d3c03df62a0.compute | 0.556 | 4 |
+| df3aef23e6df0b24.compute | 0.530 | 20 |
