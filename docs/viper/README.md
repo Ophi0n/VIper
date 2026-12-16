@@ -11,7 +11,7 @@ VIper is a Windows D3D12 compatibility runtime and shader translator with tools 
 
 ## Runtime measurement
 
-See the [build and test commands](../../README.md#build-and-test) and [package layout](../setup-and-quickstart.md). `cargo tfast` runs the fast translator check. Record the adapter and driver for hardware timings.
+See the [build and test commands](../../README.md#build-and-test) and [package layout](../setup-and-quickstart.md). `cargo test --locked -p larp-shader` runs the translator tests. Record the adapter and driver for hardware timings.
 
 Measure in-game differences on matched settings and warm pipeline caches. Compare frame times and output fidelity. Keep the release and capture builds on the same commit when attributing a difference to capture. Treat synthetic correctness, WARP results, physical GPU timings, and in-game gains as separate evidence.
 

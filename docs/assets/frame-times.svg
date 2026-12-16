@@ -1,0 +1,64 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="960" height="410" viewBox="0 0 960 410" role="img" aria-labelledby="title description">
+<title id="title">Frame and GPU timings on a Radeon RX 6700 XT</title>
+<desc id="description">Lines span the median to the 99th percentile. Ticks mark the 95th. Each statistic is the median across runs. Both GPU metrics use the same scale.</desc>
+<rect width="960" height="410" rx="20" fill="#1c162a"/>
+<g font-family="Inter, Segoe UI, Helvetica, Arial, sans-serif" style="font-variant-numeric:tabular-nums">
+<text x="32" y="43" text-anchor="start" font-size="25" font-weight="650" fill="#fff8f1">Frame time</text>
+<text x="200" y="43" text-anchor="start" font-size="17" font-weight="400" fill="#c5bdd7">Milliseconds per frame  /  lower is better</text>
+<text x="735" y="43" text-anchor="end" font-size="17" font-weight="600" fill="#c5bdd7">Median</text>
+<text x="831" y="43" text-anchor="end" font-size="17" font-weight="600" fill="#c5bdd7">P95</text>
+<text x="927" y="43" text-anchor="end" font-size="17" font-weight="600" fill="#c5bdd7">P99</text>
+<path d="M32 64 L928 64" stroke="#403652" stroke-width="1"/>
+<path d="M220 80 L220 180" stroke="#403652" stroke-width="1"/>
+<text x="220" y="204" text-anchor="middle" font-size="16" font-weight="400" fill="#c5bdd7">30</text>
+<path d="M300 80 L300 180" stroke="#403652" stroke-width="1"/>
+<text x="300" y="204" text-anchor="middle" font-size="16" font-weight="400" fill="#c5bdd7">35</text>
+<path d="M380 80 L380 180" stroke="#403652" stroke-width="1"/>
+<text x="380" y="204" text-anchor="middle" font-size="16" font-weight="400" fill="#c5bdd7">40</text>
+<path d="M460 80 L460 180" stroke="#403652" stroke-width="1"/>
+<text x="460" y="204" text-anchor="middle" font-size="16" font-weight="400" fill="#c5bdd7">45</text>
+<path d="M540 80 L540 180" stroke="#403652" stroke-width="1"/>
+<text x="540" y="204" text-anchor="middle" font-size="16" font-weight="400" fill="#c5bdd7">50</text>
+<path d="M620 80 L620 180" stroke="#403652" stroke-width="1"/>
+<text x="620" y="204" text-anchor="middle" font-size="16" font-weight="400" fill="#c5bdd7">55</text>
+<text x="32" y="108" text-anchor="start" font-size="20" font-weight="650" fill="#bba5ef">LarpCity</text>
+<text x="187" y="107" text-anchor="end" font-size="16" font-weight="500" fill="#c5bdd7">1 run</text>
+<path d="M394.67 101 L546.98 101" stroke="#bba5ef" stroke-width="3"/>
+<circle cx="394.67" cy="101" r="7" fill="#bba5ef"/>
+<path d="M482.1 94 L482.1 108" stroke="#bba5ef" stroke-width="3"/>
+<circle cx="546.98" cy="101" r="5" stroke="#bba5ef" stroke-width="3" fill="#1c162a"/>
+<text x="735" y="108" text-anchor="end" font-size="20" font-weight="600" fill="#fff8f1">40.92</text>
+<text x="831" y="108" text-anchor="end" font-size="20" font-weight="600" fill="#c5bdd7">46.38</text>
+<text x="927" y="108" text-anchor="end" font-size="20" font-weight="600" fill="#c5bdd7">50.44</text>
+<text x="32" y="166" text-anchor="start" font-size="20" font-weight="650" fill="#ff91ab">VIper</text>
+<text x="187" y="165" text-anchor="end" font-size="16" font-weight="500" fill="#c5bdd7">3 runs</text>
+<path d="M280.85 159 L363.7 159" stroke="#ff91ab" stroke-width="3"/>
+<circle cx="280.85" cy="159" r="7" fill="#ff91ab"/>
+<path d="M332.05 152 L332.05 166" stroke="#ff91ab" stroke-width="3"/>
+<circle cx="363.7" cy="159" r="5" stroke="#ff91ab" stroke-width="3" fill="#1c162a"/>
+<text x="735" y="166" text-anchor="end" font-size="20" font-weight="600" fill="#fff8f1">33.80</text>
+<text x="831" y="166" text-anchor="end" font-size="20" font-weight="600" fill="#c5bdd7">37.00</text>
+<text x="927" y="166" text-anchor="end" font-size="20" font-weight="600" fill="#c5bdd7">38.98</text>
+<path d="M32 230 L928 230" stroke="#403652" stroke-width="1"/>
+<path d="M480 254 L480 379" stroke="#403652" stroke-width="1"/>
+<text x="32" y="274" text-anchor="start" font-size="22" font-weight="650" fill="#fff8f1">GPU busy</text>
+<text x="452" y="274" text-anchor="end" font-size="16" font-weight="500" fill="#c5bdd7">Median  /  ms</text>
+<text x="32" y="321" text-anchor="start" font-size="18" font-weight="600" fill="#bba5ef">LarpCity</text>
+<path d="M137 315 L378 315" stroke="#403652" stroke-width="11"/>
+<path d="M137 315 L356.98 315" stroke="#bba5ef" stroke-width="11"/>
+<text x="452" y="322" text-anchor="end" font-size="20" font-weight="600" fill="#fff8f1">31.43</text>
+<text x="32" y="364" text-anchor="start" font-size="18" font-weight="600" fill="#ff91ab">VIper</text>
+<path d="M137 358 L378 358" stroke="#403652" stroke-width="11"/>
+<path d="M137 358 L356.09 358" stroke="#ff91ab" stroke-width="11"/>
+<text x="452" y="365" text-anchor="end" font-size="20" font-weight="600" fill="#fff8f1">31.30</text>
+<text x="508" y="274" text-anchor="start" font-size="22" font-weight="650" fill="#fff8f1">GPU wait</text>
+<text x="928" y="274" text-anchor="end" font-size="16" font-weight="500" fill="#c5bdd7">Median  /  ms</text>
+<text x="508" y="321" text-anchor="start" font-size="18" font-weight="600" fill="#bba5ef">LarpCity</text>
+<path d="M613 315 L854 315" stroke="#403652" stroke-width="11"/>
+<path d="M613 315 L673.33 315" stroke="#bba5ef" stroke-width="11"/>
+<text x="928" y="322" text-anchor="end" font-size="20" font-weight="600" fill="#fff8f1">8.62</text>
+<text x="508" y="364" text-anchor="start" font-size="18" font-weight="600" fill="#ff91ab">VIper</text>
+<path d="M613 358 L854 358" stroke="#403652" stroke-width="11"/>
+<path d="M613 358 L627.24 358" stroke="#ff91ab" stroke-width="11"/>
+<text x="928" y="365" text-anchor="end" font-size="20" font-weight="600" fill="#fff8f1">2.03</text>
+</g></svg>

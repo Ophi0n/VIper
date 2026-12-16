@@ -1,6 +1,6 @@
 # Contributor architecture
 
-This is a source-tree map for contributors to the compatibility layer. For installation and user-facing options, see [the documentation hub](../README.md#documentation-hub). Start with [CONTRIBUTING.md](../CONTRIBUTING.md) and [AGENTS.md](../AGENTS.md) before changing code or opening a PR.
+This is a source-tree map for contributors to the compatibility layer. For installation and user-facing options, see [the package guide](setup-and-quickstart.md). Start with [CONTRIBUTING.md](../CONTRIBUTING.md) and [AGENTS.md](../AGENTS.md) before changing code or opening a PR.
 
 ## Workspace map
 

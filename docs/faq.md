@@ -79,7 +79,7 @@ Both work at the same time by default: press a controller button or move the mou
 ### 9. Where did the source code come from, and what if I don't trust prebuilt `.exe` files?
 LarpCity started from the `src.zip` that CNF published in its Fluxer announcements (commit `1c2a608`, `GPL-3.0-or-later`). The [`stock-original`](https://github.com/larpcity/larp/tree/stock-original) branch holds that source unmodified, and every change since is in the commit history of `main`.
 
-If you'd rather not run a prebuilt `.exe`, [build it from source](../README.md#building-from-source).
+If you'd rather not run a prebuilt `.exe`, [build it from source](../README.md#build-and-test).
 
 ---
 
